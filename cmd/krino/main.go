@@ -22,12 +22,15 @@ import (
 
 	"github.com/radmike78/scanner/pkg/assistant"
 	"github.com/radmike78/scanner/pkg/bundle"
+	"github.com/radmike78/scanner/pkg/collect"
 	"github.com/radmike78/scanner/pkg/correlate"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/match"
 	"github.com/radmike78/scanner/pkg/prioritize"
 	"github.com/radmike78/scanner/pkg/remediate"
 	"github.com/radmike78/scanner/pkg/report"
+	"github.com/radmike78/scanner/pkg/threat"
 )
 
 var version = "0.0.1-dev"
@@ -45,6 +48,8 @@ func run(args []string) error {
 		return fmt.Errorf("a subcommand is required")
 	}
 	switch args[0] {
+	case "scan":
+		return scan(args[1:])
 	case "triage":
 		return triage(args[1:])
 	case "verify":
@@ -70,6 +75,7 @@ func run(args []string) error {
 func usage() {
 	fmt.Fprint(os.Stderr, `krino — correlate and prioritize scan results
 
+  krino scan      IMAGE [--platform linux/amd64] [--db DIR] [--offline] [--format text|json|sarif] [--output FILE]
   krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json]
   krino verify   --bundle FILE --finding ID [--smoke-test CMD] [--network] [--dry-run]
   krino feeds    --bundle FILE [--due]
@@ -222,6 +228,167 @@ func explain(args []string) error {
 		"tools":         assistant.Tools(),
 		"context":       pack,
 	})
+}
+
+// scan is the whole pipeline against a real image: pull it over the OCI
+// distribution spec, read its package databases, match them against advisory
+// data, then correlate, score and report. No daemon and no local container
+// engine is involved — the image is read from the registry the same way a
+// runtime would fetch it.
+func scan(args []string) error {
+	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
+	platform := fs.String("platform", "linux/amd64", "platform to select from a multi-architecture image")
+	dbDir := fs.String("db", defaultDBDir(), "directory holding the advisory archives")
+	offline := fs.Bool("offline", false, "use only the archives already in --db; never reach the network for advisory data")
+	maxAge := fs.Duration("max-db-age", 24*time.Hour, "re-download an advisory archive older than this")
+	format := fs.String("format", "text", "text, sarif or json")
+	output := fs.String("output", "", "also write the full scan bundle here, for later triage, verify or explain")
+	policyPath := fs.String("policy", "", "prioritization policy JSON (defaults built in)")
+	failOn := fs.String("fail-on", "", "exit non-zero when any finding lands in this action bucket (act_now, schedule)")
+	kevSrc := fs.String("kev", threat.KEVURL, "CISA KEV catalogue: a URL or a local file, empty to skip")
+	epssSrc := fs.String("epss", threat.EPSSURL, "EPSS scores: a URL or a local file, empty to skip")
+	// The image reference is accepted before or after the flags: Go's flag
+	// package stops at the first non-flag argument, and "scan IMAGE --output x"
+	// is how everyone actually types it.
+	ref, rest := splitPositional(args)
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if ref == "" || fs.NArg() > 0 {
+		return fmt.Errorf("usage: krino scan IMAGE [flags]")
+	}
+	ctx := context.Background()
+
+	started := time.Now()
+	a, err := collect.Image(ctx, ref, collect.Options{Platform: *platform})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "pulled %s (%s) in %s: %d package(s)\n",
+		ref, a.Source.Digest, time.Since(started).Round(time.Millisecond), len(a.Packages))
+	for _, gap := range a.Gaps {
+		fmt.Fprintf(os.Stderr, "  gap: %s\n", gap)
+	}
+
+	ecos := match.EcosystemsFor(a)
+	var feeds []feed.State
+	if !*offline && len(ecos) > 0 {
+		feeds, err = match.Fetch(ctx, *dbDir, ecos, *maxAge)
+		if err != nil {
+			return err
+		}
+	}
+	db, err := match.Load(*dbDir, ecos)
+	if err != nil {
+		return err
+	}
+	if db.Count == 0 && len(a.Packages) > 0 {
+		return fmt.Errorf("no advisory data for %v in %s: run without --offline, or point --db at a directory holding the archives",
+			ecos, *dbDir)
+	}
+	fmt.Fprintf(os.Stderr, "matched against %d advisor(ies) across %v\n\n", db.Count, db.Loaded)
+
+	graph := asset.Graph{Assets: []asset.Asset{*a}}
+	policy := prioritize.DefaultPolicy()
+	if *policyPath != "" {
+		raw, err := os.ReadFile(*policyPath)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &policy); err != nil {
+			return fmt.Errorf("decode policy: %w", err)
+		}
+	}
+
+	// Exploitation data ranks what was found; it never finds anything.
+	intel := threat.Load(ctx, *kevSrc, *epssSrc)
+	fmt.Fprintf(os.Stderr, "%s\n\n", intel.Summary())
+
+	// No agent has reported on a freshly pulled image, so every finding is
+	// unobserved — which the report says plainly rather than treating as safe.
+	corr := correlate.Correlate(&graph, nil)
+	scored := prioritize.Apply(corr.Apply(intel.Apply(db.Match(a))), &graph, policy)
+
+	b := &bundle.Bundle{Graph: graph, Findings: scored, Feeds: feeds}
+	if *output != "" {
+		f, err := os.Create(*output)
+		if err != nil {
+			return err
+		}
+		if err := b.Write(f); err != nil {
+			f.Close()
+			return err
+		}
+		if err := f.Close(); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "bundle written to %s\n\n", *output)
+	}
+
+	estate := report.Survey(&graph)
+	switch *format {
+	case "text":
+		if err := report.WriteText(os.Stdout, report.Input{
+			Findings: scored, Coverage: corr.Coverage, Estate: &estate,
+		}); err != nil {
+			return err
+		}
+	case "sarif":
+		if err := writeJSON(report.BuildSARIF(scored, version)); err != nil {
+			return err
+		}
+	case "json":
+		if err := writeJSON(map[string]any{
+			"estate":   estate,
+			"summary":  report.Summarize(scored),
+			"findings": scored,
+		}); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("unknown format %q", *format)
+	}
+
+	if *failOn != "" {
+		s := report.Summarize(scored)
+		switch *failOn {
+		case "act_now":
+			if s.Act > 0 {
+				return fmt.Errorf("%d finding(s) require action", s.Act)
+			}
+		case "schedule":
+			if s.Act+s.Schedule > 0 {
+				return fmt.Errorf("%d finding(s) at or above schedule", s.Act+s.Schedule)
+			}
+		default:
+			return fmt.Errorf("unknown --fail-on value %q", *failOn)
+		}
+	}
+	return nil
+}
+
+// splitPositional pulls the first bare argument out of a flag list.
+func splitPositional(args []string) (string, []string) {
+	var positional string
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if positional == "" && !strings.HasPrefix(a, "-") {
+			positional = a
+			continue
+		}
+		rest = append(rest, a)
+	}
+	return positional, rest
+}
+
+// defaultDBDir keeps advisory archives in the user cache, so repeated scans on
+// a laptop or a CI runner with a warm cache do not re-download them.
+func defaultDBDir() string {
+	if dir, err := os.UserCacheDir(); err == nil {
+		return filepath.Join(dir, "krino", "db")
+	}
+	return filepath.Join(".krino", "db")
 }
 
 // verifyFix builds the fixed image and runs it, which is the difference between

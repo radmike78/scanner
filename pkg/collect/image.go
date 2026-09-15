@@ -1,0 +1,279 @@
+package collect
+
+import (
+	"archive/tar"
+	"context"
+	"fmt"
+	"io"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/google/go-containerregistry/pkg/authn"
+	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
+
+	"github.com/radmike78/scanner/pkg/asset"
+)
+
+// Options configure an image scan.
+type Options struct {
+	// Platform picks one image out of a multi-architecture index. Defaults to
+	// linux/amd64 — guessing from the host would make a scan's results depend
+	// on where it ran, which is not a property anyone wants.
+	Platform string
+	// Insecure allows plain HTTP, for local registries in test setups.
+	Insecure bool
+	// MaxLayerBytes bounds how much of a single layer will be read, so a
+	// hostile or broken image cannot exhaust the scanner. Zero means 2 GiB.
+	MaxLayerBytes int64
+}
+
+// DefaultMaxLayerBytes is generous for real images and still bounded.
+const DefaultMaxLayerBytes = 2 << 30
+
+// Image pulls an image and returns it as an asset with its inventory.
+func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
+	if opt.MaxLayerBytes == 0 {
+		opt.MaxLayerBytes = DefaultMaxLayerBytes
+	}
+	platform := opt.Platform
+	if platform == "" {
+		platform = "linux/amd64"
+	}
+	plat, err := v1.ParsePlatform(platform)
+	if err != nil {
+		return nil, fmt.Errorf("platform %q: %w", platform, err)
+	}
+
+	var nameOpts []name.Option
+	if opt.Insecure {
+		nameOpts = append(nameOpts, name.Insecure)
+	}
+	parsed, err := name.ParseReference(ref, nameOpts...)
+	if err != nil {
+		return nil, fmt.Errorf("reference %q: %w", ref, err)
+	}
+
+	img, err := remote.Image(parsed,
+		remote.WithContext(ctx),
+		// The same credential sources a developer already has: the Docker
+		// config, Podman's auth.json, and cloud credential helpers.
+		remote.WithAuthFromKeychain(authn.DefaultKeychain),
+		remote.WithPlatform(*plat),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("pull %s: %w", ref, err)
+	}
+
+	digest, err := img.Digest()
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := img.ConfigFile()
+	if err != nil {
+		return nil, err
+	}
+	layers, err := img.Layers()
+	if err != nil {
+		return nil, err
+	}
+
+	a := &asset.Asset{
+		ID:   asset.NewID(asset.KindContainerImage, digest.String()),
+		Kind: asset.KindContainerImage,
+		Name: ref,
+		Source: asset.Source{
+			Collector: asset.CollectorRegistry,
+			Reference: ref,
+			Digest:    digest.String(),
+		},
+		Platform: asset.Platform{
+			OS:           cfg.OS,
+			Architecture: cfg.Architecture,
+		},
+		User:        cfg.Config.User,
+		CollectedAt: time.Now().UTC(),
+	}
+
+	files, err := flatten(layers, opt.MaxLayerBytes)
+	if err != nil {
+		return nil, err
+	}
+	if err := inventory(a, files); err != nil {
+		return nil, err
+	}
+	if len(a.Packages) == 0 {
+		a.Partial = true
+		a.Gaps = append(a.Gaps, "no package database was found in this image: it may be a scratch or distroless image, "+
+			"or built by a package manager this collector does not read yet (rpm is not implemented)")
+	}
+	return a, nil
+}
+
+// interesting decides which paths are worth keeping while walking layers.
+// Reading every file of every layer into memory would not survive a real
+// image; this keeps the walk streaming and the memory bounded.
+func interesting(p string) bool {
+	switch p {
+	case "var/lib/dpkg/status", "lib/apk/db/installed", "etc/os-release", "usr/lib/os-release":
+		return true
+	}
+	switch {
+	case strings.HasSuffix(p, "/package-lock.json"), p == "package-lock.json":
+		return true
+	case strings.HasSuffix(p, ".dist-info/METADATA"), strings.HasSuffix(p, ".egg-info/PKG-INFO"):
+		return true
+	case strings.HasPrefix(p, "var/lib/rpm/"):
+		// Recorded so the gap can be reported honestly rather than silently
+		// producing an empty inventory for a Red Hat image.
+		return true
+	}
+	return false
+}
+
+// flatten builds the image's final view of the files worth reading. Layers are
+// applied in order; a later layer replaces an earlier file, and a whiteout
+// marker removes it, exactly as the runtime would see it.
+func flatten(layers []v1.Layer, maxBytes int64) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	deleted := map[string]bool{}
+
+	for _, layer := range layers {
+		rc, err := layer.Uncompressed()
+		if err != nil {
+			return nil, err
+		}
+		err = func() error {
+			defer rc.Close()
+			tr := tar.NewReader(io.LimitReader(rc, maxBytes))
+			for {
+				hdr, err := tr.Next()
+				if err == io.EOF {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				clean := strings.TrimPrefix(path.Clean("/"+hdr.Name), "/")
+				base := path.Base(clean)
+
+				// Whiteouts: .wh..wh..opq clears a directory, .wh.<name>
+				// deletes one entry.
+				if base == ".wh..wh..opq" {
+					dir := path.Dir(clean)
+					for f := range files {
+						if strings.HasPrefix(f, dir+"/") {
+							delete(files, f)
+						}
+					}
+					continue
+				}
+				if strings.HasPrefix(base, ".wh.") {
+					target := path.Join(path.Dir(clean), strings.TrimPrefix(base, ".wh."))
+					delete(files, target)
+					deleted[target] = true
+					continue
+				}
+				if hdr.Typeflag != tar.TypeReg || !interesting(clean) {
+					continue
+				}
+				buf, err := io.ReadAll(io.LimitReader(tr, maxBytes))
+				if err != nil {
+					return err
+				}
+				files[clean] = buf
+				delete(deleted, clean)
+			}
+		}()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+// inventory runs each parser over the files that were found.
+func inventory(a *asset.Asset, files map[string][]byte) error {
+	if b, ok := files["etc/os-release"]; ok {
+		a.Platform.Distro, a.Platform.DistroVersion = osRelease(string(b))
+	} else if b, ok := files["usr/lib/os-release"]; ok {
+		a.Platform.Distro, a.Platform.DistroVersion = osRelease(string(b))
+	}
+
+	if b, ok := files["var/lib/dpkg/status"]; ok {
+		pkgs, err := dpkgStatus(strings.NewReader(string(b)))
+		if err != nil {
+			return fmt.Errorf("dpkg status: %w", err)
+		}
+		a.Packages = append(a.Packages, located(pkgs, "var/lib/dpkg/status")...)
+	}
+	if b, ok := files["lib/apk/db/installed"]; ok {
+		pkgs, err := apkInstalled(strings.NewReader(string(b)))
+		if err != nil {
+			return fmt.Errorf("apk database: %w", err)
+		}
+		a.Packages = append(a.Packages, located(pkgs, "lib/apk/db/installed")...)
+	}
+
+	for p, b := range files {
+		switch {
+		case strings.HasSuffix(p, "package-lock.json"):
+			pkgs, err := nodeLockfile(strings.NewReader(string(b)), p)
+			if err != nil {
+				// A malformed lockfile is a gap in this image's inventory, not
+				// a reason to fail the whole scan and report nothing.
+				a.Partial = true
+				a.Gaps = append(a.Gaps, fmt.Sprintf("could not read %s: %v", p, err))
+				continue
+			}
+			a.Packages = append(a.Packages, pkgs...)
+		case strings.HasSuffix(p, ".dist-info/METADATA"), strings.HasSuffix(p, ".egg-info/PKG-INFO"):
+			pkgs, err := pythonMetadata(strings.NewReader(string(b)), p)
+			if err != nil {
+				a.Partial = true
+				a.Gaps = append(a.Gaps, fmt.Sprintf("could not read %s: %v", p, err))
+				continue
+			}
+			a.Packages = append(a.Packages, pkgs...)
+		}
+	}
+
+	for p := range files {
+		if strings.HasPrefix(p, "var/lib/rpm/") {
+			a.Partial = true
+			a.Gaps = append(a.Gaps, "this image uses an rpm database, which this collector cannot read yet: "+
+				"its OS packages are missing from the inventory, and that is a gap rather than a clean result")
+			break
+		}
+	}
+	return nil
+}
+
+func located(pkgs []asset.Package, at string) []asset.Package {
+	for i := range pkgs {
+		pkgs[i].Locations = append(pkgs[i].Locations, at)
+	}
+	return pkgs
+}
+
+// osRelease reads ID and VERSION_ID, which is how a distro identifies itself
+// and therefore which advisory feed applies.
+func osRelease(s string) (string, string) {
+	var id, version string
+	for _, line := range strings.Split(s, "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		v = strings.Trim(v, `"'`)
+		switch k {
+		case "ID":
+			id = v
+		case "VERSION_ID":
+			version = v
+		}
+	}
+	return id, version
+}

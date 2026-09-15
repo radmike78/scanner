@@ -76,6 +76,16 @@ the whole point.
 
 ## Try it
 
+Against a real image, right now:
+
+```
+krino scan mcr.microsoft.com/dotnet/runtime-deps:8.0-bookworm-slim
+```
+
+That pulls the image over the OCI distribution spec, reads its package
+databases, downloads the advisory archives it needs, and reports. See
+[scanning.md](docs/scanning.md).
+
 ```
 make demo          # both example bundles: a Linux workload, and a Windows estate
 make test
@@ -131,6 +141,7 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [remediation.md](docs/remediation.md) | Fix plans: compatibility verdicts, consequences, and proving a fix before it merges |
 | [fix-verification.md](docs/fix-verification.md) | Building the fixed image with Podman and running it, so "upgrade to 2.17.1" becomes something you can merge |
 | [gaps.md](docs/gaps.md) | What the market still asks for, checked against what this does |
+| [scanning.md](docs/scanning.md) | Scanning a real image: what the collector reads, how matching works, what is not implemented |
 | [operator.md](docs/operator.md) | The Kubernetes operator: six kinds, RBAC, what is privileged and what is not |
 | [ui.md](docs/ui.md) | The interface: a fix queue, not a CVE list, plus management and compliance reporting |
 | [prioritization.md](docs/prioritization.md) | The scoring model, in full, with the rationale for each weight |
@@ -147,10 +158,11 @@ engine, the prioritization engine, multi-engine consensus, the assistant
 grounding layer, and SARIF/JSON reporting — all with tests, over example
 bundles you can run.
 
-Collection (registry pulls, rootfs walks, libguestfs, registry hives) and
-matching (Grype, Trivy, Clair, govulncheck over OSV, Red Hat CSAF, MSRC and
-distro advisories) are wrapped from mature projects rather than rebuilt; see
-[roadmap.md](docs/roadmap.md) for sequencing.
+`krino scan` works end to end today for Debian, Ubuntu and Alpine images, plus
+npm and Python packages inside them, matched against OSV and enriched with KEV
+and EPSS. rpm inventory, the remaining matching engines and the distro CSAF
+feeds are the next pieces; see [scanning.md](docs/scanning.md) for exactly what
+is and is not implemented, and [roadmap.md](docs/roadmap.md) for sequencing.
 
 ## License
 

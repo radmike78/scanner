@@ -39,17 +39,26 @@ Implemented in this repository, with tests and runnable example bundles:
 - VEX emission grounded in observed runtime evidence
   ([`pkg/vex`](../pkg/vex))
 
-## Next — collection and matching (~6 weeks)
+- Collector: OCI pull, layer flattening with whiteouts, dpkg/apk/npm/Python
+  inventory ([`pkg/collect`](../pkg/collect))
+- Matcher: OSV archives with Debian and Alpine version ordering, CVSS v3.1
+  scoring, distro urgency ([`pkg/match`](../pkg/match))
+- Exploitation data: CISA KEV and EPSS, from a URL or a file
+  ([`pkg/threat`](../pkg/threat))
+
+## Next — the rest of collection and matching
 
 Wrapped as libraries, not rebuilt:
 
-1. Image pull over OCI distribution + credential handling
-   (`~/.docker/config.json`, Podman's `auth.json`, cloud credential helpers,
-   OpenShift service-account pull secrets)
-2. Local store backends: `containers/storage` (Podman, CRI-O) and containerd's
+1. rpm inventory, so Red Hat, Fedora and SUSE images stop being reported as a
+   gap — the single biggest hole in the collector today
+2. Go binary build info and Java archive coordinates, so distroless and JVM
+   images are not scanned as empty
+3. Local store backends: `containers/storage` (Podman, CRI-O) and containerd's
    content store. No Docker socket: Podman is the only engine this tool drives
-3. `syft` for SBOM; Grype, Trivy and Clair (`claircore`) as matching engines
-   behind the consensus layer, with `grype-db`/`trivy-db` as feeds
+4. `syft` for SBOM; Grype, Trivy and Clair (`claircore`) as further matching
+   engines behind the consensus layer, which currently has one engine and so
+   nothing to reconcile
 4. The updater daemon behind `pkg/feed`: incremental fetch, signed bundles,
    atomic swap and rollback, air-gapped export/import
 5. Red Hat CSAF and MSRC ingestion — the two feeds that do the most work
