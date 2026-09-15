@@ -5,6 +5,7 @@ go 1.24
 require (
 	github.com/google/go-containerregistry v0.20.2
 	k8s.io/apimachinery v0.31.3
+	sigs.k8s.io/yaml v1.4.0
 )
 
 require (

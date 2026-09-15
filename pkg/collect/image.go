@@ -3,8 +3,12 @@ package collect
 import (
 	"archive/tar"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"io"
+	"net/http"
+	"os"
 	"path"
 	"strings"
 	"time"
@@ -19,6 +23,17 @@ import (
 
 // Options configure an image scan.
 type Options struct {
+	// Keychain resolves registry credentials. Nil means anonymous, which is
+	// fine for public images and useless for everything else — see pkg/registry.
+	Keychain authn.Keychain
+	// CACert is a PEM bundle for registries with an internal certificate
+	// authority, which is the right answer for a self-signed registry.
+	CACert string
+	// SkipTLSVerify disables certificate verification. It exists because
+	// internal registries with expired or mismatched certificates exist, but a
+	// scan that used it records the fact as a gap: results fetched over an
+	// unverified connection are not evidence of the same quality.
+	SkipTLSVerify bool
 	// Platform picks one image out of a multi-architecture index. Defaults to
 	// linux/amd64 — guessing from the host would make a scan's results depend
 	// on where it ran, which is not a property anyone wants.
@@ -56,15 +71,23 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 		return nil, fmt.Errorf("reference %q: %w", ref, err)
 	}
 
+	keychain := opt.Keychain
+	if keychain == nil {
+		keychain = authn.DefaultKeychain
+	}
+	rt, err := transport(opt)
+	if err != nil {
+		return nil, err
+	}
+
 	img, err := remote.Image(parsed,
 		remote.WithContext(ctx),
-		// The same credential sources a developer already has: the Docker
-		// config, Podman's auth.json, and cloud credential helpers.
-		remote.WithAuthFromKeychain(authn.DefaultKeychain),
+		remote.WithAuthFromKeychain(keychain),
 		remote.WithPlatform(*plat),
+		remote.WithTransport(rt),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("pull %s: %w", ref, err)
+		return nil, fmt.Errorf("pull %s: %w", ref, describeAuthError(err))
 	}
 
 	digest, err := img.Digest()
@@ -97,6 +120,12 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 		CollectedAt: time.Now().UTC(),
 	}
 
+	if opt.SkipTLSVerify {
+		a.Partial = true
+		a.Gaps = append(a.Gaps, "this image was pulled with certificate verification disabled: "+
+			"the registry's identity was not established, so treat this inventory as unverified")
+	}
+
 	files, err := flatten(layers, opt.MaxLayerBytes)
 	if err != nil {
 		return nil, err
@@ -110,6 +139,52 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 			"or built by a package manager this collector does not read yet (rpm is not implemented)")
 	}
 	return a, nil
+}
+
+// transport builds the HTTP transport, honouring an internal certificate
+// authority where one is configured.
+func transport(opt Options) (http.RoundTripper, error) {
+	base := remote.DefaultTransport.(*http.Transport).Clone()
+	if opt.CACert == "" && !opt.SkipTLSVerify {
+		return base, nil
+	}
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if opt.CACert != "" {
+		pem, err := os.ReadFile(opt.CACert)
+		if err != nil {
+			return nil, fmt.Errorf("ca certificate: %w", err)
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("ca certificate %s contains no usable certificates", opt.CACert)
+		}
+		tlsCfg.RootCAs = pool
+	}
+	if opt.SkipTLSVerify {
+		tlsCfg.InsecureSkipVerify = true
+	}
+	base.TLSClientConfig = tlsCfg
+	return base, nil
+}
+
+// describeAuthError turns a bare 401 or 403 into something a person can act
+// on, because "UNAUTHORIZED" with no further detail is the single most common
+// way a scanner wastes somebody's afternoon.
+func describeAuthError(err error) error {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "UNAUTHORIZED"), strings.Contains(msg, "401"):
+		return fmt.Errorf("%w\n  the registry rejected the credentials this scan offered — check which source was used above, "+
+			"or pass --pull-secret, --auth-file, or --username and --password", err)
+	case strings.Contains(msg, "DENIED"), strings.Contains(msg, "403"):
+		return fmt.Errorf("%w\n  the credentials were accepted but do not grant pull access to this repository", err)
+	case strings.Contains(msg, "certificate"):
+		return fmt.Errorf("%w\n  the registry's certificate could not be verified — pass --ca-cert with your internal CA bundle", err)
+	}
+	return err
 }
 
 // interesting decides which paths are worth keeping while walking layers.

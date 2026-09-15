@@ -17,7 +17,9 @@ scanned — through `/proc`, which needs none of their tooling.
 
 Scanning an image needs no engine at all: images are pulled over the OCI
 distribution spec, using the credentials already in
-`$XDG_RUNTIME_DIR/containers/auth.json` or `~/.docker/config.json`.
+`$XDG_RUNTIME_DIR/containers/auth.json` or `~/.docker/config.json`. Private
+registries also take `--pull-secret`, `--auth-file`, `--username`/`--password-stdin`
+or `--token`; see [scanning.md](scanning.md#private-registries).
 
 ```
 krino scan image quay.io/acme/payments:1.8.2 --format sarif > results.sarif

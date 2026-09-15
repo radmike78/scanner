@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"github.com/radmike78/scanner/pkg/finding"
 	"github.com/radmike78/scanner/pkg/match"
 	"github.com/radmike78/scanner/pkg/prioritize"
+	"github.com/radmike78/scanner/pkg/registry"
 	"github.com/radmike78/scanner/pkg/remediate"
 	"github.com/radmike78/scanner/pkg/report"
 	"github.com/radmike78/scanner/pkg/threat"
@@ -245,6 +247,15 @@ func scan(args []string) error {
 	output := fs.String("output", "", "also write the full scan bundle here, for later triage, verify or explain")
 	policyPath := fs.String("policy", "", "prioritization policy JSON (defaults built in)")
 	failOn := fs.String("fail-on", "", "exit non-zero when any finding lands in this action bucket (act_now, schedule)")
+	username := fs.String("username", "", "registry username")
+	password := fs.String("password", "", "registry password or token (prefer --password-stdin)")
+	passwordStdin := fs.Bool("password-stdin", false, "read the registry password from stdin, so it never reaches the process list")
+	token := fs.String("token", "", "registry bearer token, used instead of a password")
+	authFile := fs.String("auth-file", "", "Docker config.json or Podman auth.json to read credentials from")
+	pullSecret := fs.String("pull-secret", "", "Kubernetes image pull secret: a Secret in JSON or YAML, or a bare .dockerconfigjson")
+	anonymous := fs.Bool("anonymous", false, "ignore all stored credentials and pull anonymously")
+	caCert := fs.String("ca-cert", "", "PEM bundle for a registry with an internal certificate authority")
+	skipTLS := fs.Bool("insecure-skip-tls-verify", false, "do not verify the registry certificate; the scan records that its inventory is unverified")
 	kevSrc := fs.String("kev", threat.KEVURL, "CISA KEV catalogue: a URL or a local file, empty to skip")
 	epssSrc := fs.String("epss", threat.EPSSURL, "EPSS scores: a URL or a local file, empty to skip")
 	// The image reference is accepted before or after the flags: Go's flag
@@ -259,8 +270,38 @@ func scan(args []string) error {
 	}
 	ctx := context.Background()
 
+	auth := registry.Auth{
+		Username:   *username,
+		Password:   *password,
+		Token:      *token,
+		AuthFile:   *authFile,
+		PullSecret: *pullSecret,
+		Anonymous:  *anonymous,
+	}
+	if *passwordStdin {
+		raw, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return fmt.Errorf("reading password from stdin: %w", err)
+		}
+		auth.Password = strings.TrimRight(string(raw), "\r\n")
+	}
+	keychain, order, err := auth.Keychain()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "credentials, in order: %s\n", strings.Join(order, " → "))
+	if *skipTLS {
+		fmt.Fprintln(os.Stderr, "WARNING: certificate verification is disabled for this pull; "+
+			"the registry's identity will not be established and the scan will say so")
+	}
+
 	started := time.Now()
-	a, err := collect.Image(ctx, ref, collect.Options{Platform: *platform})
+	a, err := collect.Image(ctx, ref, collect.Options{
+		Platform:      *platform,
+		Keychain:      keychain,
+		CACert:        *caCert,
+		SkipTLSVerify: *skipTLS,
+	})
 	if err != nil {
 		return err
 	}

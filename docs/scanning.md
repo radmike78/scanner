@@ -11,6 +11,53 @@ OCI distribution spec, using the credentials already in
 `$XDG_RUNTIME_DIR/containers/auth.json`, `~/.docker/config.json` or a cloud
 credential helper.
 
+## Private registries
+
+Credentials come from whichever of these you already have, tried in this order,
+with the winning source printed at the top of every scan so a wrong account is a
+five-second diagnosis:
+
+```
+credentials, in order: pull secret /tmp/regcred.json (1 registry) → docker config and credential helpers → anonymous
+```
+
+| Source | Flag | Notes |
+| --- | --- | --- |
+| Explicit credentials | `--username` / `--password`, `--password-stdin`, `--token` | `--password-stdin` keeps the secret out of the process list and shell history |
+| Kubernetes pull secret | `--pull-secret FILE` | A `Secret` in JSON **or** YAML as `kubectl get secret -o yaml` prints it, or the bare `.dockerconfigjson`. `stringData` works too |
+| Docker or Podman file | `--auth-file FILE` | Both use the same `auths` shape, so one reader serves both |
+| Podman, Buildah, CRI-O | *(automatic)* | `REGISTRY_AUTH_FILE`, `$XDG_RUNTIME_DIR/containers/auth.json`, `~/.config/containers/auth.json` — where Docker's own keychain does not look |
+| Docker config and credential helpers | *(automatic)* | `~/.docker/config.json`, plus `docker-credential-*` helpers for ECR, GCR and ACR |
+| Anonymous | `--anonymous` | Explicitly ignores stored credentials, which is what you want on a machine with stale ones |
+
+```
+kubectl get secret regcred -n payments -o yaml > regcred.yaml
+krino scan registry.internal:5000/payments:1.8.2 --pull-secret regcred.yaml
+
+echo "$REGISTRY_TOKEN" | krino scan ghcr.io/acme/api:1.2 --username acme-bot --password-stdin
+```
+
+Docker Hub is filed under four different names across these files —
+`docker.io`, `index.docker.io`, `registry-1.docker.io` and
+`https://index.docker.io/v1/` — so they are all normalised to one key. A
+credential stored under any spelling is found when an image names another.
+
+**Internal certificate authorities.** `--ca-cert bundle.pem` adds your CA to the
+trust store, which is the right answer for a self-signed registry.
+`--insecure-skip-tls-verify` exists because expired and mismatched certificates
+exist, but a scan that used it warns on the way in and records a gap on the way
+out: *"the registry's identity was not established, so treat this inventory as
+unverified"*.
+
+**When authentication fails**, the error says which case it is rather than
+printing a bare `UNAUTHORIZED`: credentials rejected, credentials accepted but
+without pull access, or a certificate that could not be verified — each with the
+flag that addresses it.
+
+Credentials are never logged, never written into scan output, and never travel
+in a bundle. A scan result is a document people forward; a password that reaches
+it has leaked.
+
 ## What it does, in order
 
 1. **Pull and flatten.** Layers are applied in order, so a file replaced in a

@@ -45,6 +45,9 @@ Implemented in this repository, with tests and runnable example bundles:
   scoring, distro urgency ([`pkg/match`](../pkg/match))
 - Exploitation data: CISA KEV and EPSS, from a URL or a file
   ([`pkg/threat`](../pkg/threat))
+- Registry credentials: explicit flags, Kubernetes pull secrets, Podman and
+  Docker auth files, credential helpers, internal CAs
+  ([`pkg/registry`](../pkg/registry))
 
 ## Next — the rest of collection and matching
 

@@ -53,6 +53,14 @@ The controller wiring is mechanical. The judgement is in
   agents and Windows nodes without a sensor all land in
   `status.coverage.gaps`, next to the numbers they weaken.
 
+## Registry credentials in a cluster
+
+Scan Jobs use the `imagePullSecrets` the scanned workload already names — the
+operator mounts that Secret into the Job and passes it as `--pull-secret`, so
+private registries work without a second credential store and without anyone
+copying a password into this tool's own configuration. A registry with an
+internal CA is configured once on the `Scan` and mounted the same way.
+
 ## RBAC, and what it deliberately does not ask for
 
 Read-only across pods, nodes, services, ingresses, routes and the workload
