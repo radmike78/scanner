@@ -85,5 +85,9 @@ is read in the browser or attached to an audit response.
 - **Readable on a phone and in a projector.** These screens get shown in
   stand-ups and steering meetings.
 
-A clickable mockup of screens 1–3 is published separately; see the link in the
-pull request or ask for it to be regenerated from this document.
+A clickable mockup of screens 1, 2 and 3 lives in
+[`ui-mockup.html`](ui-mockup.html) and is published at
+<https://claude.ai/artifact/RQuF6Xo9z71gxYk6ZoncQD>. Its figures come from the
+sample bundles in `testdata/`, so the Linux workload has agent coverage and the
+Windows estate does not — which is what makes the "unranked, not cleared"
+handling visible rather than theoretical.

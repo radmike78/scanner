@@ -1,0 +1,892 @@
+<title>Fix Queue</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --ground: #eef1f4;
+    --surface: #ffffff;
+    --sunk: #e7ebef;
+    --line: #d4dce3;
+    --line-strong: #b3c0ca;
+    --ink: #15202b;
+    --ink-muted: #55687a;
+    --ink-faint: #7a8a98;
+    --accent: #2c5fa4;
+    --accent-soft: #e3ebf7;
+    --critical: #a8372c;
+    --critical-soft: #f7e6e3;
+    --warn: #8f5d10;
+    --warn-soft: #f8eeda;
+    --calm: #3f6073;
+    --calm-soft: #e4ecf0;
+    --good: #22685a;
+    --good-soft: #deeee9;
+    --aside: #6f8090;
+    --aside-soft: #e9edf1;
+    --shadow: 0 1px 2px rgba(21,32,43,.06), 0 10px 24px -18px rgba(21,32,43,.5);
+    --sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --cond: 'IBM Plex Sans Condensed', 'IBM Plex Sans', system-ui, sans-serif;
+    --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0f1418;
+      --surface: #171e24;
+      --sunk: #1d252c;
+      --line: #2a343d;
+      --line-strong: #3c4a56;
+      --ink: #e6ecf2;
+      --ink-muted: #9fb0bd;
+      --ink-faint: #7b8c99;
+      --accent: #86afe7;
+      --accent-soft: #1b2938;
+      --critical: #e8907f;
+      --critical-soft: #341f1c;
+      --warn: #d9a441;
+      --warn-soft: #302512;
+      --calm: #a0b8c6;
+      --calm-soft: #1c252b;
+      --good: #6dc0a9;
+      --good-soft: #13281f;
+      --aside: #8697a4;
+      --aside-soft: #1b2228;
+      --shadow: 0 1px 2px rgba(0,0,0,.45), 0 12px 28px -20px rgba(0,0,0,.95);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground: #0f1418;
+    --surface: #171e24;
+    --sunk: #1d252c;
+    --line: #2a343d;
+    --line-strong: #3c4a56;
+    --ink: #e6ecf2;
+    --ink-muted: #9fb0bd;
+    --ink-faint: #7b8c99;
+    --accent: #86afe7;
+    --accent-soft: #1b2938;
+    --critical: #e8907f;
+    --critical-soft: #341f1c;
+    --warn: #d9a441;
+    --warn-soft: #302512;
+    --calm: #a0b8c6;
+    --calm-soft: #1c252b;
+    --good: #6dc0a9;
+    --good-soft: #13281f;
+    --aside: #8697a4;
+    --aside-soft: #1b2228;
+    --shadow: 0 1px 2px rgba(0,0,0,.45), 0 12px 28px -20px rgba(0,0,0,.95);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .shell { max-width: 1060px; margin: 0 auto; padding-inline: 20px; padding-block: 0 56px; }
+
+  /* ---------- masthead ---------- */
+  .masthead {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 20;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .masthead-inner {
+    max-width: 1060px; margin: 0 auto; padding: 14px 20px 0;
+    display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: baseline;
+  }
+  .wordmark {
+    font-family: var(--mono); font-weight: 600; font-size: 14px;
+    letter-spacing: .04em; color: var(--ink);
+  }
+  .wordmark span { color: var(--accent); }
+  .scan-meta {
+    font-size: 12.5px; color: var(--ink-muted); font-family: var(--mono);
+    display: flex; flex-wrap: wrap; gap: 4px 10px;
+  }
+  .scan-meta b { font-weight: 500; color: var(--ink); }
+
+  .tabs {
+    max-width: 1060px; margin: 0 auto; padding: 0 20px;
+    display: flex; gap: 2px; overflow-x: auto;
+  }
+  .tab {
+    appearance: none; background: none; border: 0;
+    border-bottom: 2px solid transparent;
+    padding: 12px 14px 10px;
+    font-family: var(--cond); font-size: 15px; font-weight: 600; letter-spacing: .01em;
+    color: var(--ink-muted); cursor: pointer; white-space: nowrap;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 3px; }
+
+  /* ---------- trust strip ---------- */
+  .trust {
+    display: flex; flex-wrap: wrap; gap: 8px 28px;
+    padding: 14px 0 0;
+    font-size: 13px;
+  }
+  .trust-item { display: flex; gap: 8px; align-items: flex-start; }
+  .trust-key {
+    font-family: var(--cond); font-weight: 600; text-transform: uppercase;
+    letter-spacing: .07em; font-size: 11px; color: var(--ink-faint);
+    padding-top: 2px; white-space: nowrap;
+  }
+  .trust-val { color: var(--ink-muted); }
+  .trust-val b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  /* ---------- headline ---------- */
+  .lede {
+    font-family: var(--cond); font-weight: 700;
+    font-size: clamp(26px, 4.4vw, 38px); line-height: 1.12; letter-spacing: -.01em;
+    text-wrap: balance; margin: 28px 0 6px; max-width: 22ch;
+  }
+  .lede em { font-style: normal; color: var(--accent); }
+  .sub { color: var(--ink-muted); margin: 0 0 20px; max-width: 62ch; }
+
+  .counters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 28px; }
+  .counter {
+    display: flex; align-items: baseline; gap: 7px;
+    padding: 7px 13px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--surface);
+    font-size: 13px; color: var(--ink-muted);
+  }
+  .counter b { font-family: var(--mono); font-size: 15px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .counter.is-act { border-color: var(--critical); background: var(--critical-soft); color: var(--critical); }
+  .counter.is-act b { color: var(--critical); }
+
+  /* ---------- fix cards ---------- */
+  .queue { display: flex; flex-direction: column; gap: 12px; }
+  .fix {
+    display: grid; grid-template-columns: 44px 1fr; gap: 0 16px;
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 3px; box-shadow: var(--shadow);
+    padding: 16px 18px;
+  }
+  .fix.is-top { border-left: 3px solid var(--critical); padding-left: 15px; }
+  .rank {
+    font-family: var(--mono); font-size: 19px; font-weight: 600;
+    color: var(--ink-faint); font-variant-numeric: tabular-nums; padding-top: 1px;
+  }
+  .fix.is-top .rank { color: var(--critical); }
+  .fix-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; justify-content: space-between; }
+  .fix-title {
+    font-family: var(--cond); font-weight: 600; font-size: 19px; line-height: 1.25;
+    margin: 0; letter-spacing: -.005em;
+  }
+  .fix-title code { font-family: var(--mono); font-size: .88em; font-weight: 500; }
+  .owner { font-size: 12px; color: var(--ink-faint); font-family: var(--mono); white-space: nowrap; }
+  .clears { margin: 8px 0 0; color: var(--ink-muted); font-size: 14px; }
+  .clears b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .targets {
+    margin: 9px 0 0; display: flex; flex-wrap: wrap; gap: 5px;
+    font-family: var(--mono); font-size: 12px;
+  }
+  .target { padding: 2px 7px; border-radius: 2px; background: var(--sunk); color: var(--ink-muted); }
+
+  .badges { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0 0; }
+  .badge {
+    font-family: var(--cond); font-size: 11.5px; font-weight: 600;
+    letter-spacing: .05em; text-transform: uppercase;
+    padding: 3px 8px; border-radius: 2px;
+  }
+  .badge.kev { background: var(--critical-soft); color: var(--critical); }
+  .badge.net { background: var(--warn-soft); color: var(--warn); }
+  .badge.drift { background: var(--accent-soft); color: var(--accent); }
+  .badge.win { background: var(--calm-soft); color: var(--calm); }
+  .badge.cfg { background: var(--good-soft); color: var(--good); }
+
+  .fix-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+  .btn {
+    font-family: var(--cond); font-weight: 600; font-size: 13.5px;
+    padding: 7px 14px; border-radius: 2px; cursor: pointer;
+    border: 1px solid var(--accent); background: var(--accent); color: var(--surface);
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn.ghost { background: transparent; color: var(--accent); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  details.why { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 10px; }
+  details.why > summary {
+    cursor: pointer; font-family: var(--cond); font-weight: 600; font-size: 13.5px;
+    color: var(--accent); list-style: none;
+  }
+  details.why > summary::-webkit-details-marker { display: none; }
+  details.why > summary::before { content: "▸ "; }
+  details.why[open] > summary::before { content: "▾ "; }
+  details.why > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+  .why-body { margin-top: 10px; font-size: 13.5px; color: var(--ink-muted); }
+  .why-body ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+  .why-body code, .mono { font-family: var(--mono); font-size: .92em; color: var(--ink); }
+
+  /* ---------- set-aside ledger ---------- */
+  .ledger { margin-top: 26px; background: var(--surface); border: 1px solid var(--line); border-radius: 3px; }
+  .ledger > summary {
+    cursor: pointer; padding: 14px 18px; list-style: none;
+    font-family: var(--cond); font-weight: 600; font-size: 16px;
+    display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap;
+  }
+  .ledger > summary::-webkit-details-marker { display: none; }
+  .ledger > summary small { font-family: var(--sans); font-weight: 400; font-size: 13px; color: var(--ink-muted); }
+  .ledger > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .ledger-body { border-top: 1px solid var(--line); overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; min-width: 620px; }
+  th, td { text-align: left; padding: 10px 18px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th {
+    font-family: var(--cond); font-size: 11px; text-transform: uppercase; letter-spacing: .07em;
+    color: var(--ink-faint); font-weight: 600; background: var(--sunk);
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.id { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+  td.reason { color: var(--ink-muted); }
+  .src { color: var(--accent); text-decoration: none; border-bottom: 1px solid currentColor; }
+
+  /* ---------- finding detail ---------- */
+  .detail-head { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: baseline; margin: 28px 0 4px; }
+  .detail-id { font-family: var(--mono); font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
+  .score-pill {
+    font-family: var(--mono); font-weight: 600; font-size: 14px;
+    background: var(--critical-soft); color: var(--critical);
+    padding: 4px 10px; border-radius: 2px; font-variant-numeric: tabular-nums;
+  }
+  .detail-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; margin-top: 20px; align-items: start; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 3px; padding: 18px; }
+  .panel h3 {
+    font-family: var(--cond); font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--ink-faint); margin: 0 0 14px; font-weight: 600;
+  }
+  .factor { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin-bottom: 14px; }
+  .factor-name { font-weight: 600; font-size: 14px; }
+  .factor-num { font-family: var(--mono); font-size: 13px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+  .factor-note { grid-column: 1 / -1; font-size: 13px; color: var(--ink-muted); }
+  .meter { grid-column: 1 / -1; height: 5px; background: var(--sunk); border-radius: 2px; overflow: hidden; margin-top: 3px; }
+  .meter > span { display: block; height: 100%; background: var(--accent); }
+  .meter.crit > span { background: var(--critical); }
+  .override {
+    margin-top: 4px; padding: 10px 12px; background: var(--critical-soft);
+    border-left: 3px solid var(--critical); color: var(--critical);
+    font-size: 13.5px; border-radius: 0 2px 2px 0;
+  }
+  .evidence { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+  .evidence li { display: grid; grid-template-columns: 76px 1fr; gap: 10px; font-size: 13.5px; }
+  .ev-when { font-family: var(--mono); font-size: 12px; color: var(--ink-faint); }
+  .ev-what code { display: block; word-break: break-all; }
+  .ev-what small { color: var(--ink-muted); }
+  .engines { display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
+  .engine { display: flex; gap: 10px; align-items: baseline; }
+  .engine .mark { font-family: var(--mono); font-weight: 600; width: 16px; }
+  .engine .mark.yes { color: var(--good); }
+  .engine .mark.na { color: var(--ink-faint); }
+  .engine .nm { font-family: var(--mono); font-size: 13px; }
+  .engine small { color: var(--ink-muted); }
+
+  /* ---------- executive report ---------- */
+  .report-head { margin: 28px 0 22px; }
+  .report-head h2 {
+    font-family: var(--cond); font-weight: 700; font-size: clamp(22px, 3.4vw, 30px);
+    margin: 0 0 4px; letter-spacing: -.01em; text-wrap: balance;
+  }
+  .report-head p { margin: 0; color: var(--ink-muted); }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 3px; padding: 16px 16px 14px; }
+  .tile-num {
+    font-family: var(--cond); font-weight: 700; font-size: 34px; line-height: 1;
+    font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+  }
+  .tile-num.crit { color: var(--critical); }
+  .tile-num.good { color: var(--good); }
+  .tile-label { font-size: 13px; color: var(--ink-muted); margin-top: 7px; }
+  .tile-delta { font-family: var(--mono); font-size: 12px; color: var(--good); margin-top: 5px; }
+
+  .section { margin-top: 26px; }
+  .section h3 {
+    font-family: var(--cond); font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--ink-faint); margin: 0 0 12px; font-weight: 600;
+  }
+  .chart-wrap { background: var(--surface); border: 1px solid var(--line); border-radius: 3px; padding: 18px; }
+  svg { display: block; width: 100%; height: auto; }
+  .bar { fill: var(--line-strong); }
+  .bar.now { fill: var(--critical); }
+  .axis { fill: var(--ink-faint); font-family: var(--mono); font-size: 11px; }
+  .val { fill: var(--ink-muted); font-family: var(--mono); font-size: 11px; font-weight: 500; }
+  .val.now { fill: var(--critical); font-weight: 600; }
+  .grid-line { stroke: var(--line); stroke-width: 1; }
+
+  .meters { background: var(--surface); border: 1px solid var(--line); border-radius: 3px; padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+  .cov { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+  .cov-name { font-weight: 600; font-size: 14px; }
+  .cov-num { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .cov-note { grid-column: 1 / -1; font-size: 13px; color: var(--ink-muted); }
+  .cov .meter.warn > span { background: var(--warn); }
+  .cov .meter.ok > span { background: var(--good); }
+
+  .status { font-family: var(--cond); font-weight: 600; font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; padding: 3px 8px; border-radius: 2px; white-space: nowrap; }
+  .status.ok { background: var(--good-soft); color: var(--good); }
+  .status.due { background: var(--warn-soft); color: var(--warn); }
+  .status.late { background: var(--critical-soft); color: var(--critical); }
+
+  .provenance {
+    margin-top: 22px; padding: 14px 16px; background: var(--sunk);
+    border-radius: 3px; font-family: var(--mono); font-size: 12px;
+    color: var(--ink-muted); line-height: 1.7; word-break: break-word;
+  }
+
+  .colophon {
+    margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line);
+    font-size: 12.5px; color: var(--ink-faint); max-width: 70ch;
+  }
+
+  @media (max-width: 860px) {
+    .detail-grid { grid-template-columns: 1fr; }
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 460px) {
+    .fix { grid-template-columns: 1fr; gap: 6px; }
+    .rank { font-size: 14px; }
+    .tiles { grid-template-columns: 1fr; }
+    .evidence li { grid-template-columns: 1fr; gap: 2px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="wordmark">scanner<span>/</span>prod-east</div>
+    <div class="scan-meta">
+      <span><b>44</b> workloads</span>
+      <span>·</span>
+      <span><b>7</b> KubeVirt VMs</span>
+      <span>·</span>
+      <span>scanned <b>12m</b> ago</span>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button class="tab" id="tab-queue" role="tab" aria-selected="true" aria-controls="panel-queue">Fix queue</button>
+    <button class="tab" id="tab-detail" role="tab" aria-selected="false" aria-controls="panel-detail">Finding</button>
+    <button class="tab" id="tab-report" role="tab" aria-selected="false" aria-controls="panel-report">Executive report</button>
+  </nav>
+</header>
+
+<main class="shell">
+
+  <div class="trust">
+    <div class="trust-item">
+      <span class="trust-key">Runtime coverage</span>
+      <span class="trust-val"><b>34 of 44</b> workloads watched — 3 Windows nodes have no sensor, so their findings stay unranked rather than cleared</span>
+    </div>
+    <div class="trust-item">
+      <span class="trust-key">Data</span>
+      <span class="trust-val">Red Hat CSAF <b>12m</b> · OSV <b>40m</b> · MSRC <b>4h</b> · NVD <b>9d</b> — past its 7-day budget</span>
+    </div>
+  </div>
+
+  <!-- ===================== FIX QUEUE ===================== -->
+  <section id="panel-queue" role="tabpanel" aria-labelledby="tab-queue">
+    <h1 class="lede"><em>6 fixes</em> clear 312 findings across 24 workloads.</h1>
+    <p class="sub">Ranked by exploitation likelihood and what the agents actually saw running. Grouped by the change you make, not by the CVE — one base image bump closes 143 of these at once.</p>
+
+    <div class="counters">
+      <span class="counter is-act"><b>6</b> fix now</span>
+      <span class="counter"><b>18</b> scheduled</span>
+      <span class="counter"><b>74</b> monitored</span>
+      <span class="counter"><b>312</b> set aside</span>
+    </div>
+
+    <div class="queue">
+
+      <article class="fix is-top">
+        <div class="rank">1</div>
+        <div>
+          <div class="fix-head">
+            <h2 class="fix-title">Bump <code>log4j-core</code> 2.14.1 → 2.17.1 in payments</h2>
+            <span class="owner">payments-team</span>
+          </div>
+          <p class="clears">Clears <b>1</b> finding — loaded into the running JVM and serving <span class="mono">:8443</span> behind a Route.</p>
+          <div class="targets"><span class="target">payments</span></div>
+          <div class="badges">
+            <span class="badge kev">Known exploited</span>
+            <span class="badge net">Internet-facing</span>
+          </div>
+          <div class="fix-actions">
+            <button class="btn" type="button">Open pull request</button>
+            <button class="btn ghost" type="button">View finding</button>
+          </div>
+          <details class="why">
+            <summary>Why this is first</summary>
+            <div class="why-body">
+              <ul>
+                <li>CVE-2021-44228 is in the CISA KEV catalog; EPSS <code>0.944</code>.</li>
+                <li>Agent on <code>worker-03</code> saw <code>/opt/app/lib/log4j-core-2.14.1.jar</code> mapped into <code>java</code> (pid 1) 1,204 times over 48h.</li>
+                <li>That same process holds the listening socket on port 8443.</li>
+                <li>Confirmed by grype, trivy and clair. Score <code>92.5</code>.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </article>
+
+      <article class="fix">
+        <div class="rank">2</div>
+        <div>
+          <div class="fix-head">
+            <h2 class="fix-title">Rebuild on <code>ubi9:9.4-1123</code></h2>
+            <span class="owner">platform-eng</span>
+          </div>
+          <p class="clears">Clears <b>143</b> findings across 4 workloads — one base image, one pull request.</p>
+          <div class="targets">
+            <span class="target">payments</span><span class="target">checkout</span>
+            <span class="target">ledger</span><span class="target">notify</span>
+          </div>
+          <div class="badges">
+            <span class="badge kev">1 known exploited</span>
+            <span class="badge net">1 internet-facing</span>
+          </div>
+          <div class="fix-actions">
+            <button class="btn" type="button">Open pull request</button>
+            <button class="btn ghost" type="button">List the 143</button>
+          </div>
+          <details class="why">
+            <summary>Why one card instead of 143</summary>
+            <div class="why-body">
+              <ul>
+                <li>All 143 sit in RPMs inherited from <code>ubi9:9.4-1071</code>; the newer tag carries every fix.</li>
+                <li>9 of them are loaded at runtime somewhere in the four workloads; the rest are installed and idle.</li>
+                <li>Red Hat CSAF confirms fixed builds for all 143 — no NVD-only guesses in this group.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </article>
+
+      <article class="fix">
+        <div class="rank">3</div>
+        <div>
+          <div class="fix-head">
+            <h2 class="fix-title">Apply <code>KB5034129</code> to VM <code>fin01</code></h2>
+            <span class="owner">win-infra</span>
+          </div>
+          <p class="clears">Clears <b>6</b> findings — takes the guest from build <span class="mono">10.0.20348.1970</span> to <span class="mono">.2340</span>.</p>
+          <div class="targets"><span class="target">finance / VirtualMachineInstance fin01</span></div>
+          <div class="badges">
+            <span class="badge kev">1 known exploited</span>
+            <span class="badge net">Internet-facing</span>
+            <span class="badge win">Windows guest</span>
+          </div>
+          <div class="fix-actions">
+            <button class="btn" type="button">Schedule maintenance window</button>
+            <button class="btn ghost" type="button">View snapshot</button>
+          </div>
+          <details class="why">
+            <summary>What we can and cannot see here</summary>
+            <div class="why-body">
+              <ul>
+                <li>Inventory came from a CSI snapshot of the VM disk, read offline through the registry hive — not from inside the running guest.</li>
+                <li>No in-guest agent, so reachability is <code>unobserved</code>: these six are ranked on exploitation likelihood and exposure only, and none of them were demoted for looking idle.</li>
+                <li>MSRC lists KB5034129 as superseding the four KBs this guest is missing.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </article>
+
+      <article class="fix">
+        <div class="rank">4</div>
+        <div>
+          <div class="fix-head">
+            <h2 class="fix-title">Pin <code>requests ≥ 2.20.0</code> in the payments entrypoint</h2>
+            <span class="owner">payments-team</span>
+          </div>
+          <p class="clears">Clears <b>1</b> finding — the package is not in the image, so a rebuild will not remove it.</p>
+          <div class="targets"><span class="target">payments</span></div>
+          <div class="badges">
+            <span class="badge drift">Added at runtime</span>
+            <span class="badge net">Internet-facing</span>
+          </div>
+          <div class="fix-actions">
+            <button class="btn" type="button">Open pull request</button>
+            <button class="btn ghost" type="button">See what else drifted</button>
+          </div>
+          <details class="why">
+            <summary>How this got here</summary>
+            <div class="why-body">
+              <ul>
+                <li>The image SBOM has no <code>requests</code>. The live rootfs does, at 2.19.1, installed by the container entrypoint at startup.</li>
+                <li>The agent saw <code>/usr/lib/python3.9/site-packages/requests/__init__.py</code> read by <code>python3</code> (pid 884).</li>
+                <li>Image scanning alone never reports this class of finding.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </article>
+
+      <article class="fix">
+        <div class="rank">5</div>
+        <div>
+          <div class="fix-head">
+            <h2 class="fix-title">Rebuild billing on <code>ltsc2022-2340</code></h2>
+            <span class="owner">billing-team</span>
+          </div>
+          <p class="clears">Clears <b>11</b> findings in the Windows container base layer.</p>
+          <div class="targets"><span class="target">billing</span></div>
+          <div class="badges"><span class="badge win">Windows container</span></div>
+          <div class="fix-actions">
+            <button class="btn" type="button">Open pull request</button>
+          </div>
+          <details class="why">
+            <summary>Why not patch in place</summary>
+            <div class="why-body">
+              <ul>
+                <li>Windows servicing state lives in the base layer; updates ship as whole tags rather than in-place patches.</li>
+                <li>No ETW sensor on <code>win-worker-01</code>, so nothing here was demoted for appearing unused.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </article>
+
+      <article class="fix">
+        <div class="rank">6</div>
+        <div>
+          <div class="fix-head">
+            <h2 class="fix-title">Drop <code>privileged: true</code> from the log-shipper DaemonSet</h2>
+            <span class="owner">observability</span>
+          </div>
+          <p class="clears">Clears <b>1</b> configuration finding and lowers the blast radius on <b>9</b> others.</p>
+          <div class="targets"><span class="target">logging / DaemonSet log-shipper</span></div>
+          <div class="badges"><span class="badge cfg">Configuration</span></div>
+          <div class="fix-actions">
+            <button class="btn" type="button">Show the manifest diff</button>
+          </div>
+          <details class="why">
+            <summary>What the privilege costs you</summary>
+            <div class="why-body">
+              <ul>
+                <li>The pod needs <code>hostPath</code> reads on <code>/var/log</code>, which does not require <code>privileged</code>.</li>
+                <li>Nine vulnerability findings on this workload currently carry a blast-radius multiplier because a compromise reaches the node.</li>
+              </ul>
+            </div>
+          </details>
+        </div>
+      </article>
+
+    </div>
+
+    <details class="ledger">
+      <summary>312 set aside <small>— every one with a reason, and a document behind it</small></summary>
+      <div class="ledger-body">
+        <table>
+          <thead>
+            <tr><th>Finding</th><th>Package</th><th>Why it is not on the list</th><th>Source</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="id">CVE-2024-2511</td>
+              <td class="id">openssl-libs 3.0.7-18.el9</td>
+              <td class="reason">Red Hat states this build is <span class="mono">not_affected</span> — <span class="mono">vulnerable_code_not_present</span></td>
+              <td><a class="src" href="#" onclick="return false;">CSAF VEX</a></td>
+            </tr>
+            <tr>
+              <td class="id">CVE-2024-21320</td>
+              <td class="id">Windows-Schannel 10.0.20348.2031</td>
+              <td class="reason">MSRC states it is already fixed by KB5034129, which this image has installed</td>
+              <td><a class="src" href="#" onclick="return false;">MSRC CVRF</a></td>
+            </tr>
+            <tr>
+              <td class="id">CVE-2023-4911</td>
+              <td class="id">glibc 2.34-60.el9</td>
+              <td class="reason">Vendor will not fix, and 30 days of clean runtime coverage never saw it load — monitored, not silenced</td>
+              <td><a class="src" href="#" onclick="return false;">Coverage</a></td>
+            </tr>
+            <tr>
+              <td class="id">CVE-2022-37434</td>
+              <td class="id">zlib 1.2.11-39.el9</td>
+              <td class="reason">Matched by NVD CPE data only, with no Red Hat advisory — the signature of a backported fix. Needs confirmation before anyone is asked to act</td>
+              <td><a class="src" href="#" onclick="return false;">Adjudication</a></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <!-- ===================== FINDING DETAIL ===================== -->
+  <section id="panel-detail" role="tabpanel" aria-labelledby="tab-detail" hidden>
+    <div class="detail-head">
+      <span class="detail-id">CVE-2021-44228</span>
+      <span class="score-pill">92.5 · act now</span>
+      <span class="owner">log4j-core 2.14.1 · payments</span>
+    </div>
+    <p class="sub">Every number below was computed by the scanner, not summarised afterwards. This is the same reasoning the report and the assistant answer from.</p>
+
+    <div class="detail-grid">
+      <div class="panel">
+        <h3>Why it ranks here</h3>
+
+        <div class="factor">
+          <span class="factor-name">Exploitation</span>
+          <span class="factor-num">1.00 × 0.35</span>
+          <span class="factor-note">Listed in CISA KEV — known exploited in the wild. EPSS 0.944.</span>
+          <span class="meter crit"><span style="width:100%"></span></span>
+        </div>
+
+        <div class="factor">
+          <span class="factor-name">Reachability</span>
+          <span class="factor-num">0.70 × 0.25</span>
+          <span class="factor-note">The package's code was loaded into a running process during the observed window.</span>
+          <span class="meter"><span style="width:70%"></span></span>
+        </div>
+
+        <div class="factor">
+          <span class="factor-name">Exposure</span>
+          <span class="factor-num">1.00 × 0.20</span>
+          <span class="factor-note">Reachable from outside the cluster via Route <span class="mono">payments.apps.prod-east</span>.</span>
+          <span class="meter"><span style="width:100%"></span></span>
+        </div>
+
+        <div class="factor">
+          <span class="factor-name">Impact</span>
+          <span class="factor-num">1.00 × 0.20</span>
+          <span class="factor-note">CVSS base 10.0.</span>
+          <span class="meter"><span style="width:100%"></span></span>
+        </div>
+
+        <p class="override">Override applied: in CISA KEV and not proven unused, so this is act-now regardless of score.</p>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div class="panel">
+          <h3>What the agent saw</h3>
+          <ul class="evidence">
+            <li>
+              <span class="ev-when">1 Sep 09:04</span>
+              <span class="ev-what">
+                <code>library_load /opt/app/lib/log4j-core-2.14.1.jar</code>
+                <small>by java (pid 1) · 1,204 times</small>
+              </span>
+            </li>
+            <li>
+              <span class="ev-when">1 Sep 09:04</span>
+              <span class="ev-what">
+                <code>socket_listen 0.0.0.0:8443</code>
+                <small>by /usr/lib/jvm/java-17/bin/java</small>
+              </span>
+            </li>
+            <li>
+              <span class="ev-when">window</span>
+              <span class="ev-what">
+                <code>48h observed, 0 events dropped</code>
+                <small>agent-worker-03 · eBPF · enforce mode · kernel 5.14.0-427.el9</small>
+              </span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="panel">
+          <h3>Engine agreement</h3>
+          <div class="engines">
+            <div class="engine"><span class="mark yes">✓</span><span class="nm">grype</span><small>OSV match on the Maven coordinate</small></div>
+            <div class="engine"><span class="mark yes">✓</span><span class="nm">trivy</span><small>same coordinate, same fixed version</small></div>
+            <div class="engine"><span class="mark yes">✓</span><span class="nm">clair</span><small>independent match path</small></div>
+            <div class="engine"><span class="mark na">—</span><span class="nm">govulncheck</span><small>not a Go module; silence here is not disagreement</small></div>
+          </div>
+          <p class="cov-note" style="margin-top:12px;">Confirmed: every engine that covers this ecosystem reported it.</p>
+        </div>
+
+        <div class="panel">
+          <h3>Remediation</h3>
+          <p style="margin:0 0 8px;font-size:14px;">Upgrade to <span class="mono">2.17.1</span> and redeploy. The package comes from the image, so a rebuild carries the fix.</p>
+          <p class="cov-note" style="margin:0;">No vendor VEX statement exists for this pair, so nothing here is suppressed.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== EXECUTIVE REPORT ===================== -->
+  <section id="panel-report" role="tabpanel" aria-labelledby="tab-report" hidden>
+    <div class="report-head">
+      <h2>Security posture — prod-east, September 2026</h2>
+      <p>Containers and OpenShift Virtualization VMs, Linux and Windows.</p>
+    </div>
+
+    <div class="tiles">
+      <div class="tile">
+        <div class="tile-num crit">6</div>
+        <div class="tile-label">Open findings that need action now</div>
+        <div class="tile-delta">↓ 8 since August</div>
+      </div>
+      <div class="tile">
+        <div class="tile-num">9<span style="font-size:18px;"> d</span></div>
+        <div class="tile-label">Median time to fix, act-now findings</div>
+        <div class="tile-delta">↓ from 21 d in April</div>
+      </div>
+      <div class="tile">
+        <div class="tile-num crit">3</div>
+        <div class="tile-label">Internet-facing workloads carrying an act-now finding</div>
+        <div class="tile-delta">↓ 2 since August</div>
+      </div>
+      <div class="tile">
+        <div class="tile-num good">78<span style="font-size:18px;">%</span></div>
+        <div class="tile-label">Workloads with runtime coverage</div>
+        <div class="tile-delta">↑ from 61% in July</div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>Act-now findings, six months</h3>
+      <div class="chart-wrap">
+        <svg viewBox="0 0 640 210" role="img" aria-label="Act-now findings fell from 41 in April to 6 in September">
+          <line class="grid-line" x1="34" y1="160" x2="626" y2="160"></line>
+          <line class="grid-line" x1="34" y1="110" x2="626" y2="110"></line>
+          <line class="grid-line" x1="34" y1="60" x2="626" y2="60"></line>
+          <text class="axis" x="10" y="164">0</text>
+          <text class="axis" x="4" y="114">20</text>
+          <text class="axis" x="4" y="64">40</text>
+
+          <rect class="bar" x="52"  y="57"  width="62" height="103" rx="1"></rect>
+          <text class="val" x="83"  y="48" text-anchor="middle">41</text>
+          <text class="axis" x="83"  y="180" text-anchor="middle">Apr</text>
+
+          <rect class="bar" x="149" y="77"  width="62" height="83" rx="1"></rect>
+          <text class="val" x="180" y="68" text-anchor="middle">33</text>
+          <text class="axis" x="180" y="180" text-anchor="middle">May</text>
+
+          <rect class="bar" x="246" y="87"  width="62" height="73" rx="1"></rect>
+          <text class="val" x="277" y="78" text-anchor="middle">29</text>
+          <text class="axis" x="277" y="180" text-anchor="middle">Jun</text>
+
+          <rect class="bar" x="343" y="105" width="62" height="55" rx="1"></rect>
+          <text class="val" x="374" y="96" text-anchor="middle">22</text>
+          <text class="axis" x="374" y="180" text-anchor="middle">Jul</text>
+
+          <rect class="bar" x="440" y="125" width="62" height="35" rx="1"></rect>
+          <text class="val" x="471" y="116" text-anchor="middle">14</text>
+          <text class="axis" x="471" y="180" text-anchor="middle">Aug</text>
+
+          <rect class="bar now" x="537" y="145" width="62" height="15" rx="1"></rect>
+          <text class="val now" x="568" y="136" text-anchor="middle">6</text>
+          <text class="axis" x="568" y="180" text-anchor="middle">Sep</text>
+
+          <text class="axis" x="34" y="202">Findings ranked act-now at month end. Total findings over the same period rose from 2,411 to 3,180.</text>
+        </svg>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>Accepted risk</h3>
+      <div class="ledger-body" style="background:var(--surface);border:1px solid var(--line);border-radius:3px;">
+        <table>
+          <thead>
+            <tr><th>Finding</th><th>Justification</th><th>Owner</th><th>Expires</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="id">CVE-2024-2511</td>
+              <td class="reason">Vendor states not affected — vulnerable code not present</td>
+              <td>platform-eng</td><td class="id">n/a</td>
+              <td><span class="status ok">Vendor VEX</span></td>
+            </tr>
+            <tr>
+              <td class="id">CVE-2023-4911</td>
+              <td class="reason">No fix from vendor; not loaded in 30 days of coverage; node access already restricted</td>
+              <td>platform-eng</td><td class="id">2026-12-01</td>
+              <td><span class="status ok">Active</span></td>
+            </tr>
+            <tr>
+              <td class="id">CVE-2023-29491</td>
+              <td class="reason">Compensating control: workload has no shell and no egress</td>
+              <td>checkout-team</td><td class="id">2026-10-04</td>
+              <td><span class="status due">Review due</span></td>
+            </tr>
+            <tr>
+              <td class="id">CVE-2022-40897</td>
+              <td class="reason">Accepted pending base image migration</td>
+              <td>ledger-team</td><td class="id">2026-08-15</td>
+              <td><span class="status late">Expired, unreviewed</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>How much to trust this report</h3>
+      <div class="meters">
+        <div class="cov">
+          <span class="cov-name">Runtime coverage</span>
+          <span class="cov-num">34 / 44 workloads</span>
+          <span class="meter ok"><span style="width:78%"></span></span>
+          <span class="cov-note">10 workloads have no agent — 3 Windows nodes and 7 KubeVirt guests. Their findings are ranked without reachability, never demoted for looking idle.</span>
+        </div>
+        <div class="cov">
+          <span class="cov-name">Vulnerability data freshness</span>
+          <span class="cov-num">15 / 16 sources fresh</span>
+          <span class="meter warn"><span style="width:94%"></span></span>
+          <span class="cov-note">NVD is 9 days old, past its 7-day budget. It is a fallback source here, so the effect is limited to unconfirmed CPE matches — which are demoted anyway.</span>
+        </div>
+      </div>
+    </div>
+
+    <p class="provenance">
+      Scan snapshot <b>2026-09-15T11:48Z</b> · policy <b>default@v3</b> ·
+      feeds: redhat-csaf@2026-09-15T11:36 · osv@2026-09-15T11:08 · msrc@2026-09-15T07:50 · nvd@2026-09-06T02:14<br>
+      Reproduce: <b>scanctl score --bundle prod-east-2026-09-15.json --policy default-v3.json</b>
+    </p>
+
+    <p class="colophon">The compliance edition of this report adds control mapping and per-control evidence, and keeps the accepted-risk table as an appendix. Both are generated from the same scan snapshot, so the numbers cannot drift apart.</p>
+  </section>
+
+  <p class="colophon">Interface mockup for the scanner in this repository. Figures come from the sample scan bundles in <span class="mono">testdata/</span> — a Linux workload with an agent reporting, and a Windows estate with no sensor deployed — so they are illustrative, not a real environment.</p>
+</main>
+
+<script>
+  (function () {
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+    var panels = {
+      'tab-queue': document.getElementById('panel-queue'),
+      'tab-detail': document.getElementById('panel-detail'),
+      'tab-report': document.getElementById('panel-report')
+    };
+
+    function select(id) {
+      tabs.forEach(function (t) {
+        var on = t.id === id;
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        panels[t.id].hidden = !on;
+      });
+    }
+
+    tabs.forEach(function (t) {
+      t.addEventListener('click', function () { select(t.id); });
+      t.addEventListener('keydown', function (e) {
+        var i = tabs.indexOf(t);
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          var next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+          next.focus();
+          select(next.id);
+        }
+      });
+    });
+
+    // "View finding" on the top card jumps to the detail view.
+    var viewFinding = document.querySelector('#panel-queue .btn.ghost');
+    if (viewFinding) {
+      viewFinding.addEventListener('click', function () {
+        select('tab-detail');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
+  })();
+</script>
