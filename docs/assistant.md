@@ -1,7 +1,7 @@
 # The assistant
 
 Source: [`pkg/assistant`](../pkg/assistant/assistant.go). Try it with
-`medic explain --bundle FILE --about CVE-2021-44228 --question "..."`.
+`krino explain --bundle FILE --about CVE-2021-44228 --question "..."`.
 
 An assistant that answers "why is this at the top of my list, and what do I do
 about it" is a good fit here, because the hard part of this product is
@@ -67,7 +67,7 @@ installations keep every feature except the assistant.
 
 Whatever the backend: log every prompt and response for audit, apply the same
 retention rules as the findings themselves, and make the pack inspectable before
-it is sent — which is exactly what `medic explain` prints.
+it is sent — which is exactly what `krino explain` prints.
 
 ## Honest answers
 

@@ -1,4 +1,6 @@
-# Medic
+# Krino
+
+*κρίνω — to separate, and thereby to judge. The root of* criterion *and* critic.
 
 A vulnerability, configuration and runtime security scanner for containers and
 virtual machines — Linux and Windows — whose product is **triage that ends in
@@ -45,7 +47,7 @@ work"** is the product, and everything in this repository is built to that:
 ## What it looks like
 
 ```
-$ medic triage --bundle testdata/example-bundle.json
+$ krino triage --bundle testdata/example-bundle.json
 
 5 findings — 1 to act on now, 2 to schedule, 1 monitored, 1 suppressed
 
@@ -88,10 +90,10 @@ kubectl get scans                           # leads with act-now and coverage, n
 ```
 
 ```
-medic triage    --bundle FILE [--policy FILE] [--format text|sarif|json] [--fail-on act_now] [--fail-on-stale]
-medic explain  --bundle FILE [--about CVE-2021-44228] [--question "..."]
-medic feeds    --bundle FILE [--due]
-medic validate --bundle FILE
+krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json] [--fail-on act_now] [--fail-on-stale]
+krino explain  --bundle FILE [--about CVE-2021-44228] [--question "..."]
+krino feeds    --bundle FILE [--due]
+krino validate --bundle FILE
 ```
 
 Reports are shaped by what the scan found. A customer running nothing but

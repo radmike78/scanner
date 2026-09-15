@@ -1,6 +1,6 @@
-# The Medic operator
+# The Krino operator
 
-API: [`pkg/apis/medic/v1alpha1`](../pkg/apis/medic/v1alpha1) · manifests:
+API: [`pkg/apis/krino/v1alpha1`](../pkg/apis/krino/v1alpha1) · manifests:
 [`deploy/`](../deploy) · decisions: [`pkg/operator`](../pkg/operator)
 
 ```

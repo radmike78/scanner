@@ -1,9 +1,9 @@
 # A daily scan of everything, gated on what actually needs action.
-apiVersion: medic.dev/v1alpha1
+apiVersion: krino.dev/v1alpha1
 kind: ScanSchedule
 metadata:
   name: nightly
-  namespace: medic-system
+  namespace: krino-system
 spec:
   schedule: "0 2 * * *"
   scanTemplate:
@@ -13,7 +13,7 @@ spec:
           includeRunningFilesystem: true   # surfaces drift, which images alone cannot
 ---
 # The runtime sensor, starting where every runtime tool should: learning.
-apiVersion: medic.dev/v1alpha1
+apiVersion: krino.dev/v1alpha1
 kind: Agent
 metadata:
   name: cluster
@@ -30,7 +30,7 @@ spec:
     enabled: false
 ---
 # Ranking policy. Weights sum to 1; CVSS is an impact term, not the ranking.
-apiVersion: medic.dev/v1alpha1
+apiVersion: krino.dev/v1alpha1
 kind: Policy
 metadata:
   name: default
@@ -49,7 +49,7 @@ spec:
 ---
 # An accepted risk. Owner, justification and expiry are all required, because
 # an exception without them is just a silence.
-apiVersion: medic.dev/v1alpha1
+apiVersion: krino.dev/v1alpha1
 kind: Exception
 metadata:
   name: glibc-2023-4911-payments

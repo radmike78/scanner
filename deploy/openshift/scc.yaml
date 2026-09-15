@@ -5,7 +5,7 @@
 apiVersion: security.openshift.io/v1
 kind: SecurityContextConstraints
 metadata:
-  name: medic-agent
+  name: krino-agent
 allowHostDirVolumePlugin: true
 allowHostIPC: false
 allowHostNetwork: false
@@ -24,10 +24,10 @@ seLinuxContext:
 seccompProfiles: [runtime/default]
 volumes: [configMap, downwardAPI, emptyDir, hostPath, projected, secret]
 users:
-  - system:serviceaccount:medic-system:medic-agent
+  - system:serviceaccount:krino-system:krino-agent
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: medic-agent
-  namespace: medic-system
+  name: krino-agent
+  namespace: krino-system

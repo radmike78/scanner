@@ -1,4 +1,4 @@
-// Package operator holds the decisions the Medic operator makes, kept as pure
+// Package operator holds the decisions the Krino operator makes, kept as pure
 // functions so they can be tested without a cluster.
 //
 // The controller wiring (managers, informers, owned Jobs and DaemonSets) is
@@ -16,7 +16,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	v1alpha1 "github.com/radmike78/scanner/pkg/apis/medic/v1alpha1"
+	v1alpha1 "github.com/radmike78/scanner/pkg/apis/krino/v1alpha1"
 	"github.com/radmike78/scanner/pkg/correlate"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"

@@ -4,29 +4,27 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.16.5
-  name: fixtests.medic.dev
+  name: agents.krino.dev
 spec:
-  group: medic.dev
+  group: krino.dev
   names:
-    kind: FixTest
-    listKind: FixTestList
-    plural: fixtests
-    singular: fixtest
-  scope: Namespaced
+    kind: Agent
+    listKind: AgentList
+    plural: agents
+    singular: agent
+  scope: Cluster
   versions:
   - additionalPrinterColumns:
-    - jsonPath: .spec.findingID
-      name: Finding
+    - jsonPath: .spec.mode
+      name: Mode
       type: string
-    - jsonPath: .status.verdict
-      name: Verdict
+    - jsonPath: .status.readySummary
+      name: Ready
       type: string
     name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: |-
-          FixTest builds the fixed image and runs it, so a fix is something a team can
-          merge rather than a version number in a ticket.
+        description: Agent is the runtime sensor's configuration.
         properties:
           apiVersion:
             description: |-
@@ -46,77 +44,85 @@ spec:
           metadata:
             type: object
           spec:
-            description: FixTestSpec is what to build and how to exercise it.
+            description: AgentSpec configures the DaemonSets.
             properties:
-              baseImage:
-                description: BaseImage is the image under test. Pin it by digest.
-                type: string
-              findingID:
-                type: string
-              fixedVersion:
-                type: string
-              network:
+              budget:
                 description: |-
-                  Network gives the candidate a network namespace. Off by default: the
-                  candidate is code that changed seconds ago and nobody has reviewed.
-                type: boolean
-              newBaseImage:
-                description: |-
-                  NewBaseImage rebuilds on a newer base instead of patching in place. It
-                  needs SourceContainerfileRef: without the application's own build file a
-                  rebase would produce an image with the new base and none of the
-                  application.
-                type: string
-              package:
-                description: Package and FixedVersion are the change to apply.
-                type: string
-              scanRef:
-                description: ScanRef and FindingID say which finding this is testing.
+                  Budget is the ceiling the agent enforces on itself. It is part of the
+                  API because "our agent cannot take your fleet down" is a property people
+                  should be able to read, set and audit.
                 properties:
-                  kind:
+                  cpu:
+                    default: 200m
                     type: string
-                  name:
-                    type: string
-                  namespace:
-                    type: string
-                  uri:
-                    description: URI is set when results live outside the cluster.
+                  eventsPerSecond:
+                    default: 20000
+                    description: |-
+                      EventsPerSecond is the point at which the agent starts shedding load —
+                      and reporting that it did, so correlation knows not to read silence as
+                      absence.
+                    format: int32
+                    type: integer
+                  memory:
+                    default: 256Mi
                     type: string
                 type: object
-              smokeTest:
-                description: SmokeTest runs inside the candidate.
-                items:
-                  type: string
-                type: array
-              sourceContainerfileRef:
-                description: ObjectReference points at another object.
+              learnDuration:
+                default: 336h
+                description: LearnDuration is how long to baseline before enforce
+                  becomes available.
+                type: string
+              linux:
+                description: |-
+                  Linux and Windows configure the two sensors: eBPF on Linux nodes, ETW on
+                  Windows nodes. Windows is opt-in because it deploys a HostProcess
+                  container, which some clusters forbid.
                 properties:
-                  kind:
-                    type: string
-                  name:
-                    type: string
-                  namespace:
-                    type: string
-                  uri:
-                    description: URI is set when results live outside the cluster.
-                    type: string
+                  enabled:
+                    default: true
+                    type: boolean
+                  nodeSelector:
+                    additionalProperties:
+                      type: string
+                    type: object
+                  tolerations:
+                    items:
+                      additionalProperties:
+                        type: string
+                      type: object
+                    type: array
                 type: object
-            required:
-            - baseImage
-            - findingID
+              mode:
+                default: learn
+                description: |-
+                  Mode is learn or enforce. A new agent starts in learn: it collects and
+                  baselines and routes no alerts, which is what inverts the alert-fatigue
+                  curve every runtime tool in this category dies of.
+                enum:
+                - learn
+                - enforce
+                type: string
+              windows:
+                description: SensorSpec is one platform's DaemonSet configuration.
+                properties:
+                  enabled:
+                    default: true
+                    type: boolean
+                  nodeSelector:
+                    additionalProperties:
+                      type: string
+                    type: object
+                  tolerations:
+                    items:
+                      additionalProperties:
+                        type: string
+                      type: object
+                    type: array
+                type: object
             type: object
           status:
-            description: FixTestStatus is what the test found.
+            description: AgentStatus reports the fleet.
             properties:
-              baselineComparison:
-                description: |-
-                  BaselineComparison says whether the candidate behaved like the image it
-                  replaces, or why that could not be checked.
-                type: string
-              candidateImage:
-                description: CandidateImage is the built image, kept so a human can
-                  run it themselves.
-                type: string
               conditions:
                 items:
                   description: Condition contains details for one aspect of the current
@@ -173,35 +179,25 @@ spec:
                   - type
                   type: object
                 type: array
-              containerfileRef:
+              degraded:
                 description: |-
-                  ContainerfileRef holds the generated build file. It is the change that
-                  closes the finding, so it is an output people are meant to keep.
-                properties:
-                  kind:
-                    type: string
-                  name:
-                    type: string
-                  namespace:
-                    type: string
-                  uri:
-                    description: URI is set when results live outside the cluster.
-                    type: string
-                type: object
-              headline:
-                type: string
-              symptoms:
-                description: |-
-                  Symptoms are the recognised failure patterns found in the output, each
-                  with what it means.
+                  Degraded lists nodes running below full capability: probes that failed
+                  to attach, kernels without BTF, ceilings being hit.
                 items:
                   type: string
                 type: array
-              verdict:
-                description: |-
-                  Verdict is pass, pass_with_warnings, incompatible, failed or
-                  inconclusive. The last is its own outcome on purpose: reporting a
-                  registry timeout as a broken upgrade teaches people to ignore the tool.
+              desiredNodes:
+                format: int32
+                type: integer
+              learningUntil:
+                description: LearningUntil is when the baseline is complete enough
+                  for enforce mode.
+                format: date-time
+                type: string
+              readyNodes:
+                format: int32
+                type: integer
+              readySummary:
                 type: string
             type: object
         type: object

@@ -8,9 +8,9 @@ resources:
   - operator/namespace.yaml
   - operator/rbac.yaml
   - operator/deployment.yaml
-  - crds/medic.dev_scans.yaml
-  - crds/medic.dev_scanschedules.yaml
-  - crds/medic.dev_policies.yaml
-  - crds/medic.dev_agents.yaml
-  - crds/medic.dev_fixtests.yaml
-  - crds/medic.dev_exceptions.yaml
+  - crds/krino.dev_scans.yaml
+  - crds/krino.dev_scanschedules.yaml
+  - crds/krino.dev_policies.yaml
+  - crds/krino.dev_agents.yaml
+  - crds/krino.dev_fixtests.yaml
+  - crds/krino.dev_exceptions.yaml

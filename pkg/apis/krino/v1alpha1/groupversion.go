@@ -1,4 +1,4 @@
-// Package v1alpha1 is the Medic operator's API.
+// Package v1alpha1 is the Krino operator's API.
 //
 // Six kinds, each matching a thing an operator actually does: run a scan,
 // run one on a schedule, say how findings are ranked, run the runtime sensor,
@@ -7,7 +7,7 @@
 // repository.
 //
 // +kubebuilder:object:generate=true
-// +groupName=medic.dev
+// +groupName=krino.dev
 // +versionName=v1alpha1
 package v1alpha1
 
@@ -19,7 +19,7 @@ const (
 	// GroupName is the API group. Secure the domain before publishing CRDs
 	// under it: an API group is effectively permanent once clusters store
 	// objects in it.
-	GroupName = "medic.dev"
+	GroupName = "krino.dev"
 	// Version is the API version. It stays v1alpha1 until the shape has
 	// survived contact with real clusters.
 	Version = "v1alpha1"

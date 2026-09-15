@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.16.5
-  name: exceptions.medic.dev
+  name: exceptions.krino.dev
 spec:
-  group: medic.dev
+  group: krino.dev
   names:
     kind: Exception
     listKind: ExceptionList

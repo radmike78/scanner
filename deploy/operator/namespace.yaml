@@ -1,9 +1,9 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: medic-system
+  name: krino-system
   labels:
-    app.kubernetes.io/name: medic
+    app.kubernetes.io/name: krino
     # The operator and its scan Jobs run unprivileged; only the runtime sensor
     # DaemonSet needs more, and it says so for itself.
     pod-security.kubernetes.io/enforce: restricted

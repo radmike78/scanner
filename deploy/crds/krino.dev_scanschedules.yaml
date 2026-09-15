@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.16.5
-  name: scanschedules.medic.dev
+  name: scanschedules.krino.dev
 spec:
-  group: medic.dev
+  group: krino.dev
   names:
     kind: ScanSchedule
     listKind: ScanScheduleList

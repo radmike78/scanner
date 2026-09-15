@@ -147,7 +147,7 @@ func Run(ctx context.Context, s Spec, r Runner, workDir string) (*Result, error)
 	}
 
 	// Start it, unprivileged.
-	name := "medic-fixtest-" + slug(s.FindingID)
+	name := "krino-fixtest-" + slug(s.FindingID)
 	_, _ = r.Run(ctx, Command{Name: "podman", Args: []string{"rm", "-f", "--ignore", name}, Timeout: time.Minute})
 	runArgs := append([]string{"run", "--detach", "--name", name}, safeRunFlags(s)...)
 	runArgs = append(runArgs, s.Tag())

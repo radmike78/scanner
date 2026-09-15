@@ -78,7 +78,7 @@ can also contain:
 ## Or just build it and see
 
 Any option the scanner can apply itself is marked testable, and
-`medic verify --finding CVE-…` builds the candidate image with Podman, runs it
+`krino verify --finding CVE-…` builds the candidate image with Podman, runs it
 unprivileged and reports what happened — including what broke and why. That is
 the difference between telling someone a version number and handing them a
 Containerfile they can merge. See [fix-verification.md](fix-verification.md).

@@ -1,31 +1,31 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: medic-operator
-  namespace: medic-system
+  name: krino-operator
+  namespace: krino-system
   labels:
-    app.kubernetes.io/name: medic
+    app.kubernetes.io/name: krino
     app.kubernetes.io/component: operator
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: medic
+      app.kubernetes.io/name: krino
       app.kubernetes.io/component: operator
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: medic
+        app.kubernetes.io/name: krino
         app.kubernetes.io/component: operator
     spec:
-      serviceAccountName: medic-operator
+      serviceAccountName: krino-operator
       securityContext:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: operator
-          image: ghcr.io/acme/medic:latest
+          image: ghcr.io/acme/krino:latest
           args: [operator, --leader-elect]
           securityContext:
             allowPrivilegeEscalation: false

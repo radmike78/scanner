@@ -28,7 +28,7 @@ Implemented in this repository, with tests and runnable example bundles:
 - Fix verification: generate the Containerfile, build the candidate with Podman,
   run it unprivileged, diagnose what broke ([`pkg/verify`](../pkg/verify))
 - SARIF, JSON and terminal reporting ([`pkg/report`](../pkg/report))
-- `medic` over a scan bundle ([`cmd/medic`](../cmd/medic))
+- `krino` over a scan bundle ([`cmd/krino`](../cmd/krino))
 
 - Operator API: six kinds with generated CRDs, manifests, RBAC and the
   decisions that govern them ([`pkg/apis`](../pkg/apis), [`deploy/`](../deploy),

@@ -5,23 +5,23 @@
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
-  name: medic-agent-windows
-  namespace: medic-system
+  name: krino-agent-windows
+  namespace: krino-system
   labels:
-    app.kubernetes.io/name: medic
+    app.kubernetes.io/name: krino
     app.kubernetes.io/component: agent-windows
 spec:
   selector:
     matchLabels:
-      app.kubernetes.io/name: medic
+      app.kubernetes.io/name: krino
       app.kubernetes.io/component: agent-windows
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: medic
+        app.kubernetes.io/name: krino
         app.kubernetes.io/component: agent-windows
     spec:
-      serviceAccountName: medic-agent
+      serviceAccountName: krino-agent
       nodeSelector:
         kubernetes.io/os: windows
       securityContext:
@@ -31,7 +31,7 @@ spec:
       hostNetwork: true
       containers:
         - name: agent
-          image: ghcr.io/acme/medic:windows
+          image: ghcr.io/acme/krino:windows
           args: [agent, --mode, learn, --sensor, etw]
           resources:
             limits: {cpu: 200m, memory: 512Mi}

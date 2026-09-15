@@ -1,17 +1,17 @@
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: medic-operator
-  namespace: medic-system
+  name: krino-operator
+  namespace: krino-system
 ---
-# Read-only, and deliberately narrow. Medic never needs cluster-wide secret
+# Read-only, and deliberately narrow. Krino never needs cluster-wide secret
 # access: it reads only the imagePullSecrets that the workloads it is scanning
 # already name. A security tool that asks for every secret in the cluster is one
 # a platform team is right to refuse.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: medic-operator
+  name: krino-operator
 rules:
   - apiGroups: [""]
     resources: [pods, nodes, services, namespaces, serviceaccounts]
@@ -28,10 +28,10 @@ rules:
   - apiGroups: ["route.openshift.io"]
     resources: [routes]
     verbs: [get, list, watch]
-  - apiGroups: ["medic.dev"]
+  - apiGroups: ["krino.dev"]
     resources: [scans, scanschedules, policies, agents, fixtests, exceptions]
     verbs: [get, list, watch, create, update, patch, delete]
-  - apiGroups: ["medic.dev"]
+  - apiGroups: ["krino.dev"]
     resources: [scans/status, scanschedules/status, agents/status, fixtests/status, exceptions/status]
     verbs: [get, update, patch]
   - apiGroups: ["apiextensions.k8s.io"]
@@ -41,22 +41,22 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: medic-operator
+  name: krino-operator
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: medic-operator
+  name: krino-operator
 subjects:
   - kind: ServiceAccount
-    name: medic-operator
-    namespace: medic-system
+    name: krino-operator
+    namespace: krino-system
 ---
 # Pull secrets are read per-namespace, and only the ones a scanned workload
 # names. This Role is bound by the operator into each namespace it scans.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: medic-pull-secrets
+  name: krino-pull-secrets
 rules:
   - apiGroups: [""]
     resources: [secrets]
@@ -65,8 +65,8 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: medic-operator-leader-election
-  namespace: medic-system
+  name: krino-operator-leader-election
+  namespace: krino-system
 rules:
   - apiGroups: ["coordination.k8s.io"]
     resources: [leases]
@@ -81,13 +81,13 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: medic-operator-leader-election
-  namespace: medic-system
+  name: krino-operator-leader-election
+  namespace: krino-system
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: medic-operator-leader-election
+  name: krino-operator-leader-election
 subjects:
   - kind: ServiceAccount
-    name: medic-operator
-    namespace: medic-system
+    name: krino-operator
+    namespace: krino-system

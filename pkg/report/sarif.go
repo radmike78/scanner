@@ -197,7 +197,7 @@ func result(f finding.Finding) Result {
 			Kind:               "module",
 		}}}},
 		Properties:   props,
-		Fingerprints: map[string]string{"medicKey/v1": f.Key()},
+		Fingerprints: map[string]string{"krinoKey/v1": f.Key()},
 	}
 	if f.Score != nil {
 		props["score"] = f.Score.Value

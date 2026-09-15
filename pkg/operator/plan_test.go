@@ -7,7 +7,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	v1alpha1 "github.com/radmike78/scanner/pkg/apis/medic/v1alpha1"
+	v1alpha1 "github.com/radmike78/scanner/pkg/apis/krino/v1alpha1"
 	"github.com/radmike78/scanner/pkg/correlate"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
