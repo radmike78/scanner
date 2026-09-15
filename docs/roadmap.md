@@ -49,6 +49,11 @@ Implemented in this repository, with tests and runnable example bundles:
   Docker auth files, credential helpers, internal CAs
   ([`pkg/registry`](../pkg/registry))
 
+- Absorption rate: are we keeping pace, per team, with a date attached
+  ([`pkg/absorb`](../pkg/absorb))
+- Rebuild impact: what a rebase clears and introduces, measured from two real
+  inventories ([`pkg/rebase`](../pkg/rebase))
+
 ## Next — the rest of collection and matching
 
 Wrapped as libraries, not rebuilt:

@@ -140,6 +140,7 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [running.md](docs/running.md) | Running it: Podman hosts, any Kubernetes distribution, CI, air-gapped |
 | [remediation.md](docs/remediation.md) | Fix plans: compatibility verdicts, consequences, and proving a fix before it merges |
 | [fix-verification.md](docs/fix-verification.md) | Building the fixed image with Podman and running it, so "upgrade to 2.17.1" becomes something you can merge |
+| [mythos.md](docs/mythos.md) | Keeping pace when discovery outruns remediation: absorption rate and rebuild impact |
 | [gaps.md](docs/gaps.md) | What the market still asks for, checked against what this does |
 | [scanning.md](docs/scanning.md) | Scanning a real image: what the collector reads, how matching works, what is not implemented |
 | [operator.md](docs/operator.md) | The Kubernetes operator: six kinds, RBAC, what is privileged and what is not |

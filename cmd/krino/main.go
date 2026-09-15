@@ -21,6 +21,7 @@ import (
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/verify"
 
+	"github.com/radmike78/scanner/pkg/absorb"
 	"github.com/radmike78/scanner/pkg/assistant"
 	"github.com/radmike78/scanner/pkg/bundle"
 	"github.com/radmike78/scanner/pkg/collect"
@@ -29,6 +30,7 @@ import (
 	"github.com/radmike78/scanner/pkg/finding"
 	"github.com/radmike78/scanner/pkg/match"
 	"github.com/radmike78/scanner/pkg/prioritize"
+	"github.com/radmike78/scanner/pkg/rebase"
 	"github.com/radmike78/scanner/pkg/registry"
 	"github.com/radmike78/scanner/pkg/remediate"
 	"github.com/radmike78/scanner/pkg/report"
@@ -52,6 +54,10 @@ func run(args []string) error {
 	switch args[0] {
 	case "scan":
 		return scan(args[1:])
+	case "rebase":
+		return rebaseCmd(args[1:])
+	case "absorb":
+		return absorbCmd(args[1:])
 	case "triage":
 		return triage(args[1:])
 	case "verify":
@@ -78,6 +84,8 @@ func usage() {
 	fmt.Fprint(os.Stderr, `krino — correlate and prioritize scan results
 
   krino scan      IMAGE [--platform linux/amd64] [--db DIR] [--offline] [--format text|json|sarif] [--output FILE]
+  krino rebase    IMAGE --candidate IMAGE [--list-tags] [flags as for scan]
+  krino absorb    BUNDLE BUNDLE [BUNDLE...]
   krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json]
   krino verify   --bundle FILE --finding ID [--smoke-test CMD] [--network] [--dry-run]
   krino feeds    --bundle FILE [--due]
@@ -230,6 +238,183 @@ func explain(args []string) error {
 		"tools":         assistant.Tools(),
 		"context":       pack,
 	})
+}
+
+// rebaseCmd answers the question a rebuild is actually asking: if this image
+// were built on a newer base, what would it fix and what would it bring with
+// it? Both sides are pulled and matched, because a newer tag is not reliably a
+// better one and inferring that from version strings is guessing.
+func rebaseCmd(args []string) error {
+	fs := flag.NewFlagSet("rebase", flag.ContinueOnError)
+	candidate := fs.String("candidate", "", "the image to compare against, usually the same application rebuilt on a newer base")
+	listTags := fs.Bool("list-tags", false, "list the tags this repository publishes and stop")
+	platform := fs.String("platform", "linux/amd64", "platform to select from a multi-architecture image")
+	dbDir := fs.String("db", defaultDBDir(), "directory holding the advisory archives")
+	offline := fs.Bool("offline", false, "use only the archives already in --db")
+	maxAge := fs.Duration("max-db-age", 24*time.Hour, "re-download an advisory archive older than this")
+	kevSrc := fs.String("kev", threat.KEVURL, "CISA KEV catalogue: a URL or a local file, empty to skip")
+	epssSrc := fs.String("epss", threat.EPSSURL, "EPSS scores: a URL or a local file, empty to skip")
+	authFile := fs.String("auth-file", "", "Docker config.json or Podman auth.json")
+	pullSecret := fs.String("pull-secret", "", "Kubernetes image pull secret")
+	format := fs.String("format", "text", "text or json")
+
+	ref, rest := splitPositional(args)
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if ref == "" {
+		return fmt.Errorf("usage: krino rebase IMAGE --candidate IMAGE")
+	}
+	ctx := context.Background()
+
+	keychain, _, err := registry.Auth{AuthFile: *authFile, PullSecret: *pullSecret}.Keychain()
+	if err != nil {
+		return err
+	}
+
+	if *listTags {
+		tags, err := rebase.Tags(ctx, ref, keychain)
+		if err != nil {
+			return err
+		}
+		for _, t := range tags {
+			fmt.Println(t)
+		}
+		return nil
+	}
+	if *candidate == "" {
+		return fmt.Errorf("--candidate is required: name the image to compare against, or use --list-tags to see what the repository publishes")
+	}
+
+	scanOne := func(ref string) (*asset.Asset, []finding.Finding, error) {
+		a, err := collect.Image(ctx, ref, collect.Options{Platform: *platform, Keychain: keychain})
+		if err != nil {
+			return nil, nil, err
+		}
+		ecos := match.EcosystemsFor(a)
+		if !*offline && len(ecos) > 0 {
+			if _, err := match.Fetch(ctx, *dbDir, ecos, *maxAge); err != nil {
+				return nil, nil, err
+			}
+		}
+		db, err := match.Load(*dbDir, ecos)
+		if err != nil {
+			return nil, nil, err
+		}
+		graph := asset.Graph{Assets: []asset.Asset{*a}}
+		corr := correlate.Correlate(&graph, nil)
+		intel := threat.Load(ctx, *kevSrc, *epssSrc)
+		scored := prioritize.Apply(corr.Apply(intel.Apply(db.Match(a))), &graph, prioritize.DefaultPolicy())
+		fmt.Fprintf(os.Stderr, "scanned %s: %d package(s), %d finding(s)\n", ref, len(a.Packages), len(scored))
+		return a, scored, nil
+	}
+
+	current, currentFindings, err := scanOne(ref)
+	if err != nil {
+		return err
+	}
+	cand, candFindings, err := scanOne(*candidate)
+	if err != nil {
+		return err
+	}
+
+	result := rebase.Compare(current, cand, currentFindings, candFindings)
+	if *format == "json" {
+		return writeJSON(result)
+	}
+
+	fmt.Fprintln(os.Stdout)
+	fmt.Println(result.Summary())
+	fmt.Printf("\n  clears %d · introduces %d · carried %d · packages changed %d, added %d, removed %d\n\n",
+		len(result.Clears), len(result.Introduces), len(result.Carried),
+		len(result.PackagesChanged), len(result.PackagesAdded), len(result.PackagesRemoved))
+
+	print := func(label string, fs []finding.Finding, limit int) {
+		if len(fs) == 0 {
+			return
+		}
+		fmt.Printf("%s:\n", label)
+		for i, f := range fs {
+			if i == limit {
+				fmt.Printf("  … and %d more\n", len(fs)-limit)
+				break
+			}
+			pkg := "-"
+			if f.Package != nil {
+				pkg = f.Package.Name + " " + f.Package.Version
+			}
+			action := "unscored"
+			if f.Score != nil {
+				action = string(f.Score.Action)
+			}
+			fmt.Printf("  %-14s %-10s %s\n", f.RuleID, action, pkg)
+		}
+		fmt.Println()
+	}
+	print("Cleared by the rebuild", result.Clears, 15)
+	print("Introduced by the rebuild", result.Introduces, 15)
+	return nil
+}
+
+// absorbCmd reports whether the programme is keeping pace. When discovery is
+// effectively unbounded, the backlog is a level set by two rates, and the ratio
+// between them is the only honest health metric.
+func absorbCmd(args []string) error {
+	fs := flag.NewFlagSet("absorb", flag.ContinueOnError)
+	format := fs.String("format", "text", "text or json")
+
+	var paths []string
+	var rest []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			rest = append(rest, a)
+			continue
+		}
+		paths = append(paths, a)
+	}
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if len(paths) < 2 {
+		return fmt.Errorf("usage: krino absorb OLDER.json NEWER.json [NEWER.json...] — two or more scan bundles, in any order")
+	}
+
+	var snaps []absorb.Snapshot
+	for _, p := range paths {
+		b, err := bundle.Load(p)
+		if err != nil {
+			return err
+		}
+		at := time.Time{}
+		for _, a := range b.Graph.Assets {
+			if a.CollectedAt.After(at) {
+				at = a.CollectedAt
+			}
+		}
+		if at.IsZero() {
+			return fmt.Errorf("%s records no collection time, so it cannot be placed in a series", p)
+		}
+		snaps = append(snaps, absorb.Snapshot{At: at, Findings: b.Findings})
+	}
+
+	window := absorb.FromSnapshots(snaps)
+	if *format == "json" {
+		return writeJSON(window)
+	}
+
+	fmt.Println(window.Summary())
+	fmt.Println()
+	for _, d := range window.Deltas {
+		fmt.Printf("  %s → %s: +%d created, -%d resolved, %d carried\n",
+			d.From.Format("2006-01-02"), d.To.Format("2006-01-02"),
+			len(d.Created), len(d.Resolved), len(d.Carried))
+	}
+	if window.Saturated() {
+		fmt.Println("\nBelow 1.0 the backlog grows no matter how hard anyone works inside it.")
+		fmt.Println("The levers that move this ratio are automation of the fix, raising the unit of")
+		fmt.Println("work from findings to changes, and removing components rather than patching them.")
+	}
+	return nil
 }
 
 // scan is the whole pipeline against a real image: pull it over the OCI
