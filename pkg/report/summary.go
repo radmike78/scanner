@@ -8,6 +8,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/radmike78/scanner/pkg/correlate"
+	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
 )
 
@@ -54,9 +55,19 @@ func Summarize(findings []finding.Finding) Summary {
 	return s
 }
 
+// Input is everything a report needs. Feed freshness is part of it rather than
+// an optional extra: a finding list means nothing without the age of the data
+// it was matched against, and stale data fails silently.
+type Input struct {
+	Findings []finding.Finding
+	Coverage map[string]correlate.Coverage
+	Feeds    *feed.Report
+}
+
 // WriteText renders a terminal report: the headline, then the act-now findings
 // with their reasoning, then a short accounting of what was set aside and why.
-func WriteText(w io.Writer, findings []finding.Finding, cov map[string]correlate.Coverage) error {
+func WriteText(w io.Writer, in Input) error {
+	findings, cov := in.Findings, in.Coverage
 	s := Summarize(findings)
 	fmt.Fprintf(w, "%d findings — %d to act on now, %d to schedule, %d monitored, %d suppressed\n",
 		s.Total, s.Act, s.Schedule, s.Monitor, s.Suppressed)
@@ -68,6 +79,12 @@ func WriteText(w io.Writer, findings []finding.Finding, cov map[string]correlate
 	}
 	if learning := learningAssets(cov); len(learning) > 0 {
 		fmt.Fprintf(w, "agents for %s are still in learn mode: collecting a baseline, routing no alerts\n", strings.Join(learning, ", "))
+	}
+	if in.Feeds != nil {
+		fmt.Fprintln(w, in.Feeds.Summary())
+		for _, a := range in.Feeds.Blocking() {
+			fmt.Fprintf(w, "  ! %s\n", a.Message)
+		}
 	}
 
 	ranked := make([]finding.Finding, len(findings))

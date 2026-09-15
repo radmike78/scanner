@@ -83,7 +83,7 @@ func TestTextReportLeadsWithWhatToActOn(t *testing.T) {
 		f("CVE-7", finding.ActionMonitor, finding.SeverityCritical),
 	}
 	cov := map[string]correlate.Coverage{"container_image:sha256:abc": {Observed: true, Lossy: true}}
-	if err := WriteText(&buf, fs, cov); err != nil {
+	if err := WriteText(&buf, Input{Findings: fs, Coverage: cov}); err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()

@@ -19,6 +19,8 @@ Implemented in this repository, with tests and runnable example bundles:
   ([`pkg/consensus`](../pkg/consensus))
 - Assistant grounding, guardrails and read-only tool surface
   ([`pkg/assistant`](../pkg/assistant))
+- Feed registry, per-source freshness model and update scheduling
+  ([`pkg/feed`](../pkg/feed))
 - SARIF, JSON and terminal reporting ([`pkg/report`](../pkg/report))
 - `scanctl` over a scan bundle ([`cmd/scanctl`](../cmd/scanctl))
 
@@ -31,9 +33,12 @@ Wrapped as libraries, not rebuilt:
    OpenShift service-account pull secrets)
 2. Local store backends: `containers/storage` (Podman, CRI-O) and containerd's
    content store, plus the Docker socket
-3. `syft` for SBOM, `grype` for matching, `grype-db`/`trivy-db` as the feed
-4. Red Hat CSAF and MSRC ingestion — the two feeds that do the most work
-5. KubeVirt containerDisk path (free: it is an OCI image)
+3. `syft` for SBOM; Grype, Trivy and Clair (`claircore`) as matching engines
+   behind the consensus layer, with `grype-db`/`trivy-db` as feeds
+4. The updater daemon behind `pkg/feed`: incremental fetch, signed bundles,
+   atomic swap and rollback, air-gapped export/import
+5. Red Hat CSAF and MSRC ingestion — the two feeds that do the most work
+6. KubeVirt containerDisk path (free: it is an OCI image)
 
 ## Then — agent, learn mode first (~8 weeks)
 

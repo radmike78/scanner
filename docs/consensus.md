@@ -29,6 +29,13 @@ Same capability, inverted into a confidence tier:
 | `resolved` | engines disagreed, cause known | explain, do not escalate |
 | `contested` | one engine, cause unknown | **the only tier a human sees as a disagreement** |
 
+Engines are chosen to *fail differently*. Grype and Trivy both match largely on
+package identity, so their agreement is weaker evidence than it looks; Clair
+resolves RHEL content through repository-to-CPE mapping, and `govulncheck`
+resolves Go through symbol reachability. Two engines running the same logic
+agreeing is not consensus, it is duplication — `DefaultEngines()` records how
+each one matches for exactly this reason.
+
 An engine that does not cover an ecosystem is not a dissenter: `govulncheck`
 saying nothing about an rpm is not disagreement, and `EngineProfile.Ecosystems`
 encodes that.

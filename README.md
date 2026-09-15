@@ -73,8 +73,9 @@ make test
 ```
 
 ```
-scanctl score    --bundle FILE [--policy FILE] [--format text|sarif|json] [--fail-on act_now]
+scanctl score    --bundle FILE [--policy FILE] [--format text|sarif|json] [--fail-on act_now] [--fail-on-stale]
 scanctl explain  --bundle FILE [--about CVE-2021-44228] [--question "..."]
+scanctl feeds    --bundle FILE [--due]
 scanctl validate --bundle FILE
 ```
 
@@ -102,7 +103,9 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [event-schema.md](docs/event-schema.md) | Agent → control plane contract, backpressure, idempotency |
 | [agent.md](docs/agent.md) | eBPF and ETW sensors, learn mode, resource ceilings, kernel skew |
 | [windows.md](docs/windows.md) | Windows containers and Windows KubeVirt guests end to end |
-| [data-sources.md](docs/data-sources.md) | Vulnerability feeds, VEX, and the backport problem |
+| [data-sources.md](docs/data-sources.md) | Vulnerability feeds, matching engines, VEX, and the backport problem |
+| [feeds.md](docs/feeds.md) | Keeping the data current: per-source cadence, staleness as a first-class state |
+| [ui.md](docs/ui.md) | The interface: a fix queue, not a CVE list, plus management and compliance reporting |
 | [prioritization.md](docs/prioritization.md) | The scoring model, in full, with the rationale for each weight |
 | [consensus.md](docs/consensus.md) | Multi-engine agreement as a confidence signal, not a longer list |
 | [assistant.md](docs/assistant.md) | The grounded chat assistant and its guardrails |
@@ -118,8 +121,9 @@ grounding layer, and SARIF/JSON reporting — all with tests, over example
 bundles you can run.
 
 Collection (registry pulls, rootfs walks, libguestfs, registry hives) and
-matching (OSV, Red Hat CSAF, MSRC, distro advisories) are wrapped from mature
-projects rather than rebuilt; see [roadmap.md](docs/roadmap.md) for sequencing.
+matching (Grype, Trivy, Clair, govulncheck over OSV, Red Hat CSAF, MSRC and
+distro advisories) are wrapped from mature projects rather than rebuilt; see
+[roadmap.md](docs/roadmap.md) for sequencing.
 
 ## License
 

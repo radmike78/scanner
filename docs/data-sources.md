@@ -1,5 +1,9 @@
 # Vulnerability data and VEX
 
+Update cadence, staleness budgets and the freshness model live in
+[feeds.md](feeds.md). This document covers what the sources are and how they are
+weighed.
+
 ## Feeds, in priority order
 
 | Source | Used for | Notes |
@@ -57,6 +61,23 @@ Suppression rules:
   unauditable one.
 - Everything else is *demoted*, never hidden. A `wont_fix` package that nothing
   loads becomes `monitor` with an explanation, not silence.
+
+## Matching engines
+
+Three engines run by default, and they are chosen to fail differently rather
+than to agree loudly ([consensus.md](consensus.md)):
+
+- **Grype** — package-name and CPE matching over `grype-db`; broad coverage.
+- **Trivy** — `trivy-db` with vendor advisory precedence.
+- **Clair** (`claircore`'s `libindex`/`libvuln`, Apache-2.0) — matches RHEL
+  content through **repository-to-CPE mapping** rather than package names. That
+  is a structurally different method, so when Clair and Grype disagree about a
+  UBI package it usually means something real about the mapping or the
+  advisory, not that one database is a day behind. It is also already deployed
+  wherever Quay is, so its reports can often be consumed rather than recomputed.
+- **govulncheck** — symbol-level reachability for Go; its silence is a
+  reachability statement, not a coverage gap.
+- **osv-scanner** — an independent read on language ecosystems.
 
 ## Offline
 

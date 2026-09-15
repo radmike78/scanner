@@ -72,6 +72,49 @@ type EngineProfile struct {
 	// golang, python, java). An engine that does not cover an ecosystem is not
 	// disagreeing when it stays silent about it.
 	Ecosystems []string `json:"ecosystems,omitempty"`
+
+	// Notes records how this engine matches, which is what makes its agreement
+	// or silence informative rather than redundant.
+	Notes string `json:"notes,omitempty"`
+}
+
+// DefaultEngines is the shipped engine set. They are deliberately not
+// interchangeable: engines that match the same way agree for the same reasons,
+// and agreement between two copies of the same logic is not evidence.
+func DefaultEngines() []EngineProfile {
+	return []EngineProfile{
+		{
+			Name:              "grype",
+			ConsumesVendorVEX: true,
+			Ecosystems:        []string{"rpm", "deb", "apk", "npm", "pypi", "golang", "maven", "nuget", "gem"},
+			Notes:             "package-name and CPE matching over grype-db; broad ecosystem coverage, historically inclusive on distro packages",
+		},
+		{
+			Name:              "trivy",
+			ConsumesVendorVEX: true,
+			Ecosystems:        []string{"rpm", "deb", "apk", "npm", "pypi", "golang", "maven", "nuget", "gem", "composer"},
+			Notes:             "trivy-db with vendor advisory precedence; its inclusive default over-flags exactly the backport cases vendor VEX resolves",
+		},
+		{
+			Name:              "clair",
+			ConsumesVendorVEX: true,
+			Ecosystems:        []string{"rpm", "deb", "apk", "npm", "pypi", "golang", "maven", "nuget", "gem"},
+			Notes: "claircore libindex/libvuln; matches RHEL through repository-to-CPE mapping rather than package names, " +
+				"so it disagrees with the others for structural reasons rather than feed-timing ones — which is what makes it worth running on OpenShift",
+		},
+		{
+			Name:              "govulncheck",
+			ConsumesVendorVEX: false,
+			Ecosystems:        []string{"golang"},
+			Notes:             "symbol-level reachability against the Go vulndb: when it stays silent on a Go module, that is a reachability statement, not a coverage gap",
+		},
+		{
+			Name:              "osv-scanner",
+			ConsumesVendorVEX: false,
+			Ecosystems:        []string{"npm", "pypi", "golang", "maven", "nuget", "gem", "composer", "crates"},
+			Notes:             "straight OSV.dev matching; useful as an independent read on language ecosystems",
+		},
+	}
 }
 
 func (p EngineProfile) covers(pkgType string) bool {

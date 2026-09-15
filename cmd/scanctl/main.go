@@ -12,10 +12,12 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/radmike78/scanner/pkg/assistant"
 	"github.com/radmike78/scanner/pkg/bundle"
 	"github.com/radmike78/scanner/pkg/correlate"
+	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/prioritize"
 	"github.com/radmike78/scanner/pkg/report"
 )
@@ -37,6 +39,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "score":
 		return score(args[1:])
+	case "feeds":
+		return feeds(args[1:])
 	case "explain":
 		return explain(args[1:])
 	case "validate":
@@ -57,6 +61,7 @@ func usage() {
 	fmt.Fprint(os.Stderr, `scanctl — correlate and prioritize scan results
 
   scanctl score    --bundle FILE [--policy FILE] [--format text|sarif|json]
+  scanctl feeds    --bundle FILE [--due]
   scanctl explain  --bundle FILE [--about TEXT] [--question TEXT] [--include-suppressed]
   scanctl validate --bundle FILE
   scanctl version
@@ -69,6 +74,7 @@ func score(args []string) error {
 	policyPath := fs.String("policy", "", "prioritization policy JSON (defaults built in)")
 	format := fs.String("format", "text", "text, sarif or json")
 	failOn := fs.String("fail-on", "", "exit non-zero when any finding lands in this action bucket (act_now, schedule)")
+	failStale := fs.Bool("fail-on-stale", false, "exit non-zero when the vulnerability data is past its staleness budget")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -93,10 +99,21 @@ func score(args []string) error {
 
 	corr := correlate.Correlate(&b.Graph, b.Batches)
 	scored := prioritize.Apply(corr.Apply(b.Findings), &b.Graph, policy)
+	// Feed state is only assessed when the bundle recorded it. No recorded
+	// state means this pipeline stage did not report on its data sources, which
+	// is a different thing from data sources that never synced — and reporting
+	// the second when we only know the first would cry wolf on every scan.
+	var freshness *feed.Report
+	if len(b.Feeds) > 0 {
+		r := feed.Assess(feed.DefaultSources(), b.Feeds, time.Now())
+		freshness = &r
+	}
 
 	switch *format {
 	case "text":
-		if err := report.WriteText(os.Stdout, scored, corr.Coverage); err != nil {
+		if err := report.WriteText(os.Stdout, report.Input{
+			Findings: scored, Coverage: corr.Coverage, Feeds: freshness,
+		}); err != nil {
 			return err
 		}
 	case "sarif":
@@ -105,9 +122,10 @@ func score(args []string) error {
 		}
 	case "json":
 		if err := writeJSON(map[string]any{
-			"summary":  report.Summarize(scored),
-			"coverage": corr.Coverage,
-			"findings": scored,
+			"summary":   report.Summarize(scored),
+			"coverage":  corr.Coverage,
+			"freshness": freshness,
+			"findings":  scored,
 		}); err != nil {
 			return err
 		}
@@ -115,6 +133,14 @@ func score(args []string) error {
 		return fmt.Errorf("unknown format %q", *format)
 	}
 
+	if *failStale {
+		if freshness == nil {
+			return fmt.Errorf("--fail-on-stale: this bundle records no feed state, so data freshness cannot be verified")
+		}
+		if blocking := freshness.Blocking(); len(blocking) > 0 {
+			return fmt.Errorf("%s", freshness.Summary())
+		}
+	}
 	if *failOn != "" {
 		s := report.Summarize(scored)
 		switch *failOn {
@@ -181,6 +207,47 @@ func explain(args []string) error {
 		"tools":         assistant.Tools(),
 		"context":       pack,
 	})
+}
+
+// feeds reports how current the vulnerability data is. Staleness is a silent
+// failure otherwise: the scan runs, the report looks normal, and the advisory
+// that would have mattered simply is not in the database.
+func feeds(args []string) error {
+	fs := flag.NewFlagSet("feeds", flag.ContinueOnError)
+	path := fs.String("bundle", "", "scan bundle whose feed state to read")
+	due := fs.Bool("due", false, "list the sources that should be updated now instead")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	var states []feed.State
+	if *path != "" {
+		b, err := bundle.Load(*path)
+		if err != nil {
+			return err
+		}
+		states = b.Feeds
+	}
+	sources := feed.DefaultSources()
+	now := time.Now()
+
+	if *due {
+		for _, s := range feed.Due(sources, states, now) {
+			fmt.Printf("%-18s %-12s every %-6s %s\n", s.ID, s.Kind, s.Cadence, s.Notes)
+		}
+		return nil
+	}
+
+	rep := feed.Assess(sources, states, now)
+	fmt.Println(rep.Summary())
+	fmt.Println()
+	for _, a := range rep.Assessments {
+		mark := " "
+		if a.Blocking() {
+			mark = "!"
+		}
+		fmt.Printf("%s %-18s %-12s %s\n", mark, a.Source.ID, a.Status, a.Message)
+	}
+	return nil
 }
 
 func validate(args []string) error {

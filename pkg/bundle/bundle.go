@@ -14,6 +14,7 @@ import (
 	"os"
 
 	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
 	"github.com/radmike78/scanner/pkg/runtimeevent"
 )
@@ -22,6 +23,10 @@ type Bundle struct {
 	Graph    asset.Graph          `json:"graph"`
 	Batches  []runtimeevent.Batch `json:"batches,omitempty"`
 	Findings []finding.Finding    `json:"findings,omitempty"`
+	// Feeds is the state of the vulnerability data this scan was matched
+	// against. It travels with the results so a report can state how current
+	// they are, and so a scan can be reproduced against the same snapshots.
+	Feeds []feed.State `json:"feeds,omitempty"`
 }
 
 // Load reads a bundle and validates the parts that correlation depends on.
