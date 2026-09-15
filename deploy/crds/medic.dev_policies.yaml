@@ -1,0 +1,96 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.16.5
+  name: policies.medic.dev
+spec:
+  group: medic.dev
+  names:
+    kind: Policy
+    listKind: PolicyList
+    plural: policies
+    singular: policy
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Policy is how findings are ranked and what may be silenced. It is
+          cluster-scoped and versioned in git for the same reason any other policy is:
+          a platform team has to be able to review and diff it.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: PolicySpec mirrors the prioritization engine's policy.
+            properties:
+              actThreshold:
+                default: 70
+                description: ActThreshold and ScheduleThreshold bucket the 0..100
+                  score.
+                format: int32
+                type: integer
+              demoteContested:
+                default: true
+                description: |-
+                  DemoteContested downgrades findings where matching engines disagree for
+                  a reason the tool could not explain.
+                type: boolean
+              demoteUnconfirmedCPEMatches:
+                default: true
+                description: |-
+                  DemoteUnconfirmedCPEMatches downgrades NVD-only matches on OS vendor
+                  packages: the backport-blindness guard.
+                type: boolean
+              engines:
+                description: |-
+                  Engines are the matchers to run. More than one is what makes agreement
+                  meaningful; engines that match the same way agree for the same reasons.
+                items:
+                  type: string
+                type: array
+              scheduleThreshold:
+                default: 40
+                format: int32
+                type: integer
+              trustVendorStatements:
+                default: true
+                description: |-
+                  TrustVendorStatements consumes VEX. Turning it off is for audits that
+                  must see everything; leaving it on is the answer to being asked to fix a
+                  CVE the vendor has stated does not apply.
+                type: boolean
+              weights:
+                description: Weights are the four factors, and they must sum to 1.
+                properties:
+                  exploit:
+                    type: string
+                  exposure:
+                    type: string
+                  impact:
+                    type: string
+                  reachability:
+                    type: string
+                type: object
+            type: object
+        type: object
+    served: true
+    storage: true

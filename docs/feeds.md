@@ -1,7 +1,7 @@
 # Keeping the data current
 
-Source: [`pkg/feed`](../pkg/feed). `scanctl feeds --bundle FILE`,
-`scanctl feeds --due`, `scanctl score --fail-on-stale`.
+Source: [`pkg/feed`](../pkg/feed). `medic feeds --bundle FILE`,
+`medic feeds --due`, `medic triage --fail-on-stale`.
 
 Stale vulnerability data fails silently. The scan runs, the report looks
 completely normal, and the advisory that would have mattered simply is not in

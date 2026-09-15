@@ -1,4 +1,4 @@
-// Command scanctl runs the correlation and prioritization stages over a scan
+// Command medic runs the correlation and prioritization stages over a scan
 // bundle. It is the demoable slice of the pipeline: inventory and runtime
 // events in, a ranked and justified finding list out.
 //
@@ -34,7 +34,7 @@ var version = "0.0.1-dev"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "scanctl:", err)
+		fmt.Fprintln(os.Stderr, "medic:", err)
 		os.Exit(1)
 	}
 }
@@ -45,8 +45,8 @@ func run(args []string) error {
 		return fmt.Errorf("a subcommand is required")
 	}
 	switch args[0] {
-	case "score":
-		return score(args[1:])
+	case "triage":
+		return triage(args[1:])
 	case "verify":
 		return verifyFix(args[1:])
 	case "feeds":
@@ -68,19 +68,19 @@ func run(args []string) error {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `scanctl — correlate and prioritize scan results
+	fmt.Fprint(os.Stderr, `medic — correlate and prioritize scan results
 
-  scanctl score    --bundle FILE [--policy FILE] [--format text|sarif|json]
-  scanctl verify   --bundle FILE --finding ID [--smoke-test CMD] [--network] [--dry-run]
-  scanctl feeds    --bundle FILE [--due]
-  scanctl explain  --bundle FILE [--about TEXT] [--question TEXT] [--include-suppressed]
-  scanctl validate --bundle FILE
-  scanctl version
+  medic triage    --bundle FILE [--policy FILE] [--format text|sarif|json]
+  medic verify   --bundle FILE --finding ID [--smoke-test CMD] [--network] [--dry-run]
+  medic feeds    --bundle FILE [--due]
+  medic explain  --bundle FILE [--about TEXT] [--question TEXT] [--include-suppressed]
+  medic validate --bundle FILE
+  medic version
 `)
 }
 
-func score(args []string) error {
-	fs := flag.NewFlagSet("score", flag.ContinueOnError)
+func triage(args []string) error {
+	fs := flag.NewFlagSet("triage", flag.ContinueOnError)
 	path := fs.String("bundle", "", "scan bundle to read")
 	policyPath := fs.String("policy", "", "prioritization policy JSON (defaults built in)")
 	format := fs.String("format", "text", "text, sarif or json")
@@ -236,7 +236,7 @@ func verifyFix(args []string) error {
 	network := fs.Bool("network", false, "give the candidate a network namespace (off by default)")
 	dryRun := fs.Bool("dry-run", false, "print the Containerfile and the podman commands without running anything")
 	grace := fs.Duration("startup-grace", 15*time.Second, "how long the entrypoint must stay up to count as started")
-	workDir := fs.String("work-dir", "", "where to write the Containerfile (default: ./.scanner/fix-<finding>)")
+	workDir := fs.String("work-dir", "", "where to write the Containerfile (default: ./.medic/fix-<finding>)")
 	srcFile := fs.String("containerfile", "", "the application's own Containerfile, required to test a base image swap")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -290,7 +290,7 @@ func verifyFix(args []string) error {
 	if *dryRun {
 		fmt.Printf("# %s\n\n%s\n", filepath.Join(dir, "Containerfile"), spec.Containerfile())
 		fmt.Printf("podman build --pull=newer --file %s --tag %s %s\n", filepath.Join(dir, "Containerfile"), spec.Tag(), dir)
-		fmt.Printf("podman run --detach --name scanner-fixtest %s %s\n",
+		fmt.Printf("podman run --detach --name medic-fixtest %s %s\n",
 			"--cap-drop=ALL --security-opt=no-new-privileges --read-only --network=none", spec.Tag())
 		return nil
 	}

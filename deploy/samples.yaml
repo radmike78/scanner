@@ -1,0 +1,65 @@
+# A daily scan of everything, gated on what actually needs action.
+apiVersion: medic.dev/v1alpha1
+kind: ScanSchedule
+metadata:
+  name: nightly
+  namespace: medic-system
+spec:
+  schedule: "0 2 * * *"
+  scanTemplate:
+    failOn: actNow
+    targets:
+      - workloads:
+          includeRunningFilesystem: true   # surfaces drift, which images alone cannot
+---
+# The runtime sensor, starting where every runtime tool should: learning.
+apiVersion: medic.dev/v1alpha1
+kind: Agent
+metadata:
+  name: cluster
+spec:
+  mode: learn
+  learnDuration: 336h
+  budget:
+    cpu: 200m
+    memory: 256Mi
+    eventsPerSecond: 20000
+  linux:
+    enabled: true
+  windows:
+    enabled: false
+---
+# Ranking policy. Weights sum to 1; CVSS is an impact term, not the ranking.
+apiVersion: medic.dev/v1alpha1
+kind: Policy
+metadata:
+  name: default
+spec:
+  weights:
+    exploit: "0.35"
+    reachability: "0.25"
+    exposure: "0.20"
+    impact: "0.20"
+  actThreshold: 70
+  scheduleThreshold: 40
+  trustVendorStatements: true
+  demoteUnconfirmedCPEMatches: true
+  demoteContested: true
+  engines: [grype, trivy, clair]
+---
+# An accepted risk. Owner, justification and expiry are all required, because
+# an exception without them is just a silence.
+apiVersion: medic.dev/v1alpha1
+kind: Exception
+metadata:
+  name: glibc-2023-4911-payments
+  namespace: payments
+spec:
+  ruleID: CVE-2023-4911
+  package: glibc
+  owner: platform-eng
+  justification: >-
+    Vendor will not fix; 30 days of runtime coverage never saw it load; node
+    access is already restricted.
+  source: https://access.redhat.com/security/cve/CVE-2023-4911
+  expiresAt: "2026-12-01T00:00:00Z"

@@ -1,4 +1,4 @@
-<title>Fix Queue</title>
+<title>Medic Fix Queue</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
   :root {
@@ -387,7 +387,7 @@
 
 <header class="masthead">
   <div class="masthead-inner">
-    <div class="wordmark">scanner<span>/</span>prod-east</div>
+    <div class="wordmark">medic<span>/</span>prod-east</div>
     <div class="scan-meta">
       <span><b>44</b> workloads</span>
       <span>·</span>
@@ -758,8 +758,8 @@
           <h3>Fix test — run 14 minutes ago</h3>
           <p class="compat" style="margin-top:0;"><b class="mechanical">Pass</b> built, carries 2.17.1, started clean, smoke test passed.</p>
           <ul class="checks" style="margin-top:12px;">
-            <li><span class="how auto">ok</span><span>Containerfile written to <span class="mono">.scanner/fix-cve-2021-44228/</span></span></li>
-            <li><span class="how auto">ok</span><span>Built with Podman as <span class="mono">localhost/scanner-fixtest:cve-2021-44228</span></span></li>
+            <li><span class="how auto">ok</span><span>Containerfile written to <span class="mono">.medic/fix-cve-2021-44228/</span></span></li>
+            <li><span class="how auto">ok</span><span>Built with Podman as <span class="mono">localhost/medic-fixtest:cve-2021-44228</span></span></li>
             <li><span class="how auto">ok</span><span>Confirmed <span class="mono">log4j-core</span> is <span class="mono">2.17.1</span> inside the image</span></li>
             <li><span class="how auto">ok</span><span>Ran unprivileged — all capabilities dropped, read-only root, no network — and stayed up for 15s</span></li>
             <li><span class="how auto">ok</span><span>Smoke test <span class="mono">/usr/local/bin/selftest</span> exited 0</span></li>
@@ -902,13 +902,13 @@
     <p class="provenance">
       Scan snapshot <b>2026-09-15T11:48Z</b> · policy <b>default@v3</b> ·
       feeds: redhat-csaf@2026-09-15T11:36 · osv@2026-09-15T11:08 · msrc@2026-09-15T07:50 · nvd@2026-09-06T02:14<br>
-      Reproduce: <b>scanctl score --bundle prod-east-2026-09-15.json --policy default-v3.json</b>
+      Reproduce: <b>medic triage --bundle prod-east-2026-09-15.json --policy default-v3.json</b>
     </p>
 
     <p class="colophon">The compliance edition of this report adds control mapping and per-control evidence, and keeps the accepted-risk table as an appendix. Both are generated from the same scan snapshot, so the numbers cannot drift apart.</p>
   </section>
 
-  <p class="colophon">Interface mockup for the scanner in this repository. This estate has VMs and Windows hosts, so the interface shows them; on a host running nothing but Docker or Podman containers, the VM and Windows wording does not appear at all. Figures come from the sample scan bundles in <span class="mono">testdata/</span> — a Linux workload with an agent reporting, and a Windows estate with no sensor deployed — so they are illustrative, not a real environment.</p>
+  <p class="colophon">Interface mockup for Medic, the scanner in this repository. This estate has VMs and Windows hosts, so the interface shows them; on a host running nothing but Docker or Podman containers, the VM and Windows wording does not appear at all. Figures come from the sample scan bundles in <span class="mono">testdata/</span> — a Linux workload with an agent reporting, and a Windows estate with no sensor deployed — so they are illustrative, not a real environment.</p>
 </main>
 
 <script>

@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# The base install: CRDs, the operator, and nothing privileged. Add the agent
+# overlay when you want runtime correlation, and the openshift overlay on
+# OpenShift.
+resources:
+  - operator/namespace.yaml
+  - operator/rbac.yaml
+  - operator/deployment.yaml
+  - crds/medic.dev_scans.yaml
+  - crds/medic.dev_scanschedules.yaml
+  - crds/medic.dev_policies.yaml
+  - crds/medic.dev_agents.yaml
+  - crds/medic.dev_fixtests.yaml
+  - crds/medic.dev_exceptions.yaml

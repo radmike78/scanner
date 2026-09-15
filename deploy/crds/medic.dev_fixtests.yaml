@@ -1,0 +1,211 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.16.5
+  name: fixtests.medic.dev
+spec:
+  group: medic.dev
+  names:
+    kind: FixTest
+    listKind: FixTestList
+    plural: fixtests
+    singular: fixtest
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.findingID
+      name: Finding
+      type: string
+    - jsonPath: .status.verdict
+      name: Verdict
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          FixTest builds the fixed image and runs it, so a fix is something a team can
+          merge rather than a version number in a ticket.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: FixTestSpec is what to build and how to exercise it.
+            properties:
+              baseImage:
+                description: BaseImage is the image under test. Pin it by digest.
+                type: string
+              findingID:
+                type: string
+              fixedVersion:
+                type: string
+              network:
+                description: |-
+                  Network gives the candidate a network namespace. Off by default: the
+                  candidate is code that changed seconds ago and nobody has reviewed.
+                type: boolean
+              newBaseImage:
+                description: |-
+                  NewBaseImage rebuilds on a newer base instead of patching in place. It
+                  needs SourceContainerfileRef: without the application's own build file a
+                  rebase would produce an image with the new base and none of the
+                  application.
+                type: string
+              package:
+                description: Package and FixedVersion are the change to apply.
+                type: string
+              scanRef:
+                description: ScanRef and FindingID say which finding this is testing.
+                properties:
+                  kind:
+                    type: string
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                  uri:
+                    description: URI is set when results live outside the cluster.
+                    type: string
+                type: object
+              smokeTest:
+                description: SmokeTest runs inside the candidate.
+                items:
+                  type: string
+                type: array
+              sourceContainerfileRef:
+                description: ObjectReference points at another object.
+                properties:
+                  kind:
+                    type: string
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                  uri:
+                    description: URI is set when results live outside the cluster.
+                    type: string
+                type: object
+            required:
+            - baseImage
+            - findingID
+            type: object
+          status:
+            description: FixTestStatus is what the test found.
+            properties:
+              baselineComparison:
+                description: |-
+                  BaselineComparison says whether the candidate behaved like the image it
+                  replaces, or why that could not be checked.
+                type: string
+              candidateImage:
+                description: CandidateImage is the built image, kept so a human can
+                  run it themselves.
+                type: string
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              containerfileRef:
+                description: |-
+                  ContainerfileRef holds the generated build file. It is the change that
+                  closes the finding, so it is an output people are meant to keep.
+                properties:
+                  kind:
+                    type: string
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                  uri:
+                    description: URI is set when results live outside the cluster.
+                    type: string
+                type: object
+              headline:
+                type: string
+              symptoms:
+                description: |-
+                  Symptoms are the recognised failure patterns found in the output, each
+                  with what it means.
+                items:
+                  type: string
+                type: array
+              verdict:
+                description: |-
+                  Verdict is pass, pass_with_warnings, incompatible, failed or
+                  inconclusive. The last is its own outcome on purpose: reporting a
+                  registry timeout as a broken upgrade teaches people to ignore the tool.
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

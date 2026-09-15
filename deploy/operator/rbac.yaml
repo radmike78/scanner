@@ -1,0 +1,93 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: medic-operator
+  namespace: medic-system
+---
+# Read-only, and deliberately narrow. Medic never needs cluster-wide secret
+# access: it reads only the imagePullSecrets that the workloads it is scanning
+# already name. A security tool that asks for every secret in the cluster is one
+# a platform team is right to refuse.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: medic-operator
+rules:
+  - apiGroups: [""]
+    resources: [pods, nodes, services, namespaces, serviceaccounts]
+    verbs: [get, list, watch]
+  - apiGroups: ["apps"]
+    resources: [deployments, daemonsets, statefulsets, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: ["batch"]
+    resources: [jobs]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: ["networking.k8s.io"]
+    resources: [ingresses]
+    verbs: [get, list, watch]
+  - apiGroups: ["route.openshift.io"]
+    resources: [routes]
+    verbs: [get, list, watch]
+  - apiGroups: ["medic.dev"]
+    resources: [scans, scanschedules, policies, agents, fixtests, exceptions]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: ["medic.dev"]
+    resources: [scans/status, scanschedules/status, agents/status, fixtests/status, exceptions/status]
+    verbs: [get, update, patch]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: [customresourcedefinitions]
+    verbs: [get, list, watch]   # to discover whether this cluster runs VMs at all
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: medic-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: medic-operator
+subjects:
+  - kind: ServiceAccount
+    name: medic-operator
+    namespace: medic-system
+---
+# Pull secrets are read per-namespace, and only the ones a scanned workload
+# names. This Role is bound by the operator into each namespace it scans.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: medic-pull-secrets
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: medic-operator-leader-election
+  namespace: medic-system
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, watch, create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: medic-operator-leader-election
+  namespace: medic-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: medic-operator-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: medic-operator
+    namespace: medic-system

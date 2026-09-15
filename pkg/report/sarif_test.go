@@ -71,7 +71,7 @@ func TestSARIFCarriesScoringAndEvidenceInProperties(t *testing.T) {
 func TestFingerprintsAreStableAcrossScans(t *testing.T) {
 	a := BuildSARIF([]finding.Finding{f("CVE-5", finding.ActionAct, finding.SeverityHigh)}, "test")
 	b := BuildSARIF([]finding.Finding{f("CVE-5", finding.ActionSchedule, finding.SeverityHigh)}, "test")
-	if a.Runs[0].Results[0].Fingerprints["scannerKey/v1"] != b.Runs[0].Results[0].Fingerprints["scannerKey/v1"] {
+	if a.Runs[0].Results[0].Fingerprints["medicKey/v1"] != b.Runs[0].Results[0].Fingerprints["medicKey/v1"] {
 		t.Fatal("fingerprint changed with the score: consumers use it to track one finding over time")
 	}
 }

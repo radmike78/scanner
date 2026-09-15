@@ -1,0 +1,33 @@
+# The operator ships and binds its own SecurityContextConstraint, scoped to the
+# agent's ServiceAccount. Nobody should have to run
+# `oc adm policy add-scc-to-user privileged` to install a security tool — a tool
+# that asks for that is one a platform team is right to refuse.
+apiVersion: security.openshift.io/v1
+kind: SecurityContextConstraints
+metadata:
+  name: medic-agent
+allowHostDirVolumePlugin: true
+allowHostIPC: false
+allowHostNetwork: false
+allowHostPID: true
+allowHostPorts: false
+allowPrivilegeEscalation: false
+allowPrivilegedContainer: false
+allowedCapabilities: [BPF, PERFMON, SYS_RESOURCE]
+defaultAddCapabilities: []
+requiredDropCapabilities: [ALL]
+readOnlyRootFilesystem: true
+runAsUser:
+  type: RunAsAny
+seLinuxContext:
+  type: MustRunAs
+seccompProfiles: [runtime/default]
+volumes: [configMap, downwardAPI, emptyDir, hostPath, projected, secret]
+users:
+  - system:serviceaccount:medic-system:medic-agent
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: medic-agent
+  namespace: medic-system

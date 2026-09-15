@@ -28,7 +28,11 @@ Implemented in this repository, with tests and runnable example bundles:
 - Fix verification: generate the Containerfile, build the candidate with Podman,
   run it unprivileged, diagnose what broke ([`pkg/verify`](../pkg/verify))
 - SARIF, JSON and terminal reporting ([`pkg/report`](../pkg/report))
-- `scanctl` over a scan bundle ([`cmd/scanctl`](../cmd/scanctl))
+- `medic` over a scan bundle ([`cmd/medic`](../cmd/medic))
+
+- Operator API: six kinds with generated CRDs, manifests, RBAC and the
+  decisions that govern them ([`pkg/apis`](../pkg/apis), [`deploy/`](../deploy),
+  [`pkg/operator`](../pkg/operator))
 
 ## Next — collection and matching (~6 weeks)
 
@@ -49,7 +53,9 @@ Wrapped as libraries, not rebuilt:
 ## Then — agent, learn mode first (~8 weeks)
 
 6. eBPF agent emitting the event schema, learn mode default, ceilings enforced
-7. OpenShift operator that ships and binds its own SCC
+7. The operator's controller loops: managers, informers, owned Jobs and
+   DaemonSets. Every judgement they need is already written and tested in
+   `pkg/operator`
 8. ETW agent for Windows nodes
 9. VM snapshot path: CSI VolumeSnapshot → scanner Job → libguestfs; NTFS and
    registry-hive reader for Windows guests

@@ -1,11 +1,11 @@
 # Running the scanner
 
-One static binary, `scanctl`, plus an optional agent and control plane. Nothing
+One static binary, `medic`, plus an optional agent and control plane. Nothing
 below assumes a particular Kubernetes distribution, and nothing VM-related is
 installed or mentioned unless VMs are actually found.
 
 Everything here describes the target design; what exists today is
-[`cmd/scanctl`](../cmd/scanctl) over a scan bundle. See
+[`cmd/medic`](../cmd/medic) over a scan bundle. See
 [roadmap.md](roadmap.md).
 
 ## A single container host (Podman)
@@ -20,14 +20,14 @@ distribution spec, using the credentials already in
 `$XDG_RUNTIME_DIR/containers/auth.json` or `~/.docker/config.json`.
 
 ```
-scanctl scan image quay.io/acme/payments:1.8.2 --format sarif > results.sarif
+medic scan image quay.io/acme/payments:1.8.2 --format sarif > results.sarif
 ```
 
-Local images come straight from `containers/storage`, which `scanctl` reads
+Local images come straight from `containers/storage`, which `medic` reads
 directly:
 
 ```
-scanctl scan image --local localhost/payments:dev
+medic scan image --local localhost/payments:dev
 ```
 
 An image that exists only in a Docker daemon's storage is the one gap this
@@ -38,27 +38,27 @@ Running containers are scanned through `/proc/<pid>/root`, whatever started
 them:
 
 ```
-sudo scanctl scan running --all
+sudo medic scan running --all
 ```
 
 The runtime agent starts in learn mode — two weeks of baselining before it
 routes a single alert:
 
 ```
-podman run -d --name scanner-agent --pid=host --cgroupns=host --privileged \
+podman run -d --name medic-agent --pid=host --cgroupns=host --privileged \
   -v /sys/kernel/debug:/sys/kernel/debug:ro \
-  ghcr.io/acme/scanner:latest agent --mode learn
+  ghcr.io/acme/medic:latest agent --mode learn
 ```
 
 ### Rootless Podman
 
 Run as the owning user so storage and `auth.json` resolve, and expect UID
 mapping: paths inside the container are remapped through a user namespace, and
-`fuse-overlayfs` layers are not where a rootful lookup expects them. `scanctl`
+`fuse-overlayfs` layers are not where a rootful lookup expects them. `medic`
 handles the mapping but has to be told whose containers to look at:
 
 ```
-scanctl scan running --all --rootless-user alice
+medic scan running --all --rootless-user alice
 ```
 
 The eBPF agent still needs root on the host, whatever the containers do.
@@ -67,13 +67,13 @@ For periodic scans, a systemd timer beats a scheduler:
 
 ```
 # /etc/systemd/system/scanner.service   (Type=oneshot)
-ExecStart=/usr/local/bin/scanctl scan running --all --format sarif --output /var/log/scanner/latest.sarif
+ExecStart=/usr/local/bin/medic scan running --all --format sarif --output /var/log/scanner/latest.sarif
 ```
 
 ### Testing a fix on the same host
 
 ```
-scanctl verify --bundle scan.json --finding CVE-2022-37434 \
+medic verify --bundle scan.json --finding CVE-2022-37434 \
   --smoke-test /usr/local/bin/selftest
 ```
 
@@ -145,7 +145,7 @@ enough to change your scheduling.
 ## CI
 
 ```yaml
-- run: scanctl scan image $IMAGE --format sarif --output results.sarif --fail-on act_now
+- run: medic scan image $IMAGE --format sarif --output results.sarif --fail-on act_now
 - uses: github/codeql-action/upload-sarif@v3
   with: { sarif_file: results.sarif }
 ```
@@ -160,12 +160,12 @@ to be meaningful.
 
 ```
 # on a connected host
-scanctl db export --output scanner-db-2026-09-15.tar.zst
+medic db export --output scanner-db-2026-09-15.tar.zst
 
 # inside the enclave
-scanctl db import scanner-db-2026-09-15.tar.zst   # signature verified on import
+medic db import scanner-db-2026-09-15.tar.zst   # signature verified on import
 ```
 
 Same signed bundle as the online updater uses, so the disconnected path is not a
-second code path that rots. `scanctl feeds` reports how old the imported data is
+second code path that rots. `medic feeds` reports how old the imported data is
 and refuses to pretend an unsynced source is a clean one.

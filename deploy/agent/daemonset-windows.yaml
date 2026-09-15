@@ -1,0 +1,37 @@
+# Windows nodes have no eBPF, so the sensor is an ETW HostProcess container.
+# It is separate and opt-in because HostProcess containers are forbidden in some
+# clusters, and a Windows estate with no sensor is reported as unobserved rather
+# than treated as quiet.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: medic-agent-windows
+  namespace: medic-system
+  labels:
+    app.kubernetes.io/name: medic
+    app.kubernetes.io/component: agent-windows
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: medic
+      app.kubernetes.io/component: agent-windows
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: medic
+        app.kubernetes.io/component: agent-windows
+    spec:
+      serviceAccountName: medic-agent
+      nodeSelector:
+        kubernetes.io/os: windows
+      securityContext:
+        windowsOptions:
+          hostProcess: true
+          runAsUserName: "NT AUTHORITY\\SYSTEM"
+      hostNetwork: true
+      containers:
+        - name: agent
+          image: ghcr.io/acme/medic:windows
+          args: [agent, --mode, learn, --sensor, etw]
+          resources:
+            limits: {cpu: 200m, memory: 512Mi}

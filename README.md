@@ -1,8 +1,10 @@
-# scanner
+# Medic
 
 A vulnerability, configuration and runtime security scanner for containers and
-VMs running on Kubernetes — Linux and Windows — whose product is
-**triage, not detection**.
+virtual machines — Linux and Windows — whose product is **triage that ends in
+treatment**.
+
+Find it, judge it, fix it, and prove the fix works before anyone merges it.
 
 ## Why another scanner
 
@@ -43,7 +45,7 @@ work"** is the product, and everything in this repository is built to that:
 ## What it looks like
 
 ```
-$ scanctl score --bundle testdata/example-bundle.json
+$ medic triage --bundle testdata/example-bundle.json
 
 5 findings — 1 to act on now, 2 to schedule, 1 monitored, 1 suppressed
 
@@ -77,11 +79,19 @@ make demo          # both example bundles: a Linux workload, and a Windows estat
 make test
 ```
 
+In a cluster:
+
 ```
-scanctl score    --bundle FILE [--policy FILE] [--format text|sarif|json] [--fail-on act_now] [--fail-on-stale]
-scanctl explain  --bundle FILE [--about CVE-2021-44228] [--question "..."]
-scanctl feeds    --bundle FILE [--due]
-scanctl validate --bundle FILE
+kubectl apply -k deploy/                    # CRDs + operator, nothing privileged
+kubectl apply -f deploy/agent/              # runtime sensor, when you want correlation
+kubectl get scans                           # leads with act-now and coverage, not a total
+```
+
+```
+medic triage    --bundle FILE [--policy FILE] [--format text|sarif|json] [--fail-on act_now] [--fail-on-stale]
+medic explain  --bundle FILE [--about CVE-2021-44228] [--question "..."]
+medic feeds    --bundle FILE [--due]
+medic validate --bundle FILE
 ```
 
 Reports are shaped by what the scan found. A customer running nothing but
@@ -118,6 +128,7 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [running.md](docs/running.md) | Running it: Podman hosts, any Kubernetes distribution, CI, air-gapped |
 | [remediation.md](docs/remediation.md) | Fix plans: compatibility verdicts, consequences, and proving a fix before it merges |
 | [fix-verification.md](docs/fix-verification.md) | Building the fixed image with Podman and running it, so "upgrade to 2.17.1" becomes something you can merge |
+| [operator.md](docs/operator.md) | The Kubernetes operator: six kinds, RBAC, what is privileged and what is not |
 | [ui.md](docs/ui.md) | The interface: a fix queue, not a CVE list, plus management and compliance reporting |
 | [prioritization.md](docs/prioritization.md) | The scoring model, in full, with the rationale for each weight |
 | [consensus.md](docs/consensus.md) | Multi-engine agreement as a confidence signal, not a longer list |
@@ -140,5 +151,5 @@ distro advisories) are wrapped from mature projects rather than rebuilt; see
 
 ## License
 
-Apache-2.0. The scan engines, agent, SBOM/VEX handling and exports are intended
-to stay that way permanently — see [open-core.md](docs/open-core.md).
+Apache-2.0. The scan engines, agent, operator, SBOM/VEX handling and exports are
+intended to stay that way permanently — see [open-core.md](docs/open-core.md).
