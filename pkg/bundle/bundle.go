@@ -1,0 +1,56 @@
+// Package bundle is the interchange format between scan stages.
+//
+// Inventory, runtime observation and matching happen in different places and at
+// different cadences: an image is scanned once when it is pushed, an agent
+// reports continuously, and vulnerability data changes under both of them. A
+// bundle is the snapshot those three views are joined over, which also makes
+// the correlation and scoring stages testable without a cluster.
+package bundle
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/runtimeevent"
+)
+
+type Bundle struct {
+	Graph    asset.Graph          `json:"graph"`
+	Batches  []runtimeevent.Batch `json:"batches,omitempty"`
+	Findings []finding.Finding    `json:"findings,omitempty"`
+}
+
+// Load reads a bundle and validates the parts that correlation depends on.
+func Load(path string) (*Bundle, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return Read(f)
+}
+
+func Read(r io.Reader) (*Bundle, error) {
+	var b Bundle
+	dec := json.NewDecoder(r)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&b); err != nil {
+		return nil, fmt.Errorf("decode bundle: %w", err)
+	}
+	for i := range b.Batches {
+		if err := b.Batches[i].Validate(); err != nil {
+			return nil, fmt.Errorf("batch %d: %w", i, err)
+		}
+	}
+	return &b, nil
+}
+
+func (b *Bundle) Write(w io.Writer) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(b)
+}

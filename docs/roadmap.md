@@ -1,0 +1,64 @@
+# Roadmap
+
+Sequenced so that something is demoable at each stage and the risky part is not
+load-bearing until the boring part is proven.
+
+## Done — the correlation spine
+
+Implemented in this repository, with tests and runnable example bundles:
+
+- Unified asset model, including Windows servicing coordinates and drift origin
+  ([`pkg/asset`](../pkg/asset))
+- Agent → control plane event schema with backpressure and idempotency
+  ([`pkg/runtimeevent`](../pkg/runtimeevent))
+- Correlation engine: evidence attribution, ancestor propagation, coverage
+  honesty ([`pkg/correlate`](../pkg/correlate))
+- Prioritization engine with auditable scoring and VEX-backed suppression
+  ([`pkg/prioritize`](../pkg/prioritize))
+- Multi-engine consensus and disagreement adjudication
+  ([`pkg/consensus`](../pkg/consensus))
+- Assistant grounding, guardrails and read-only tool surface
+  ([`pkg/assistant`](../pkg/assistant))
+- SARIF, JSON and terminal reporting ([`pkg/report`](../pkg/report))
+- `scanctl` over a scan bundle ([`cmd/scanctl`](../cmd/scanctl))
+
+## Next — collection and matching (~6 weeks)
+
+Wrapped as libraries, not rebuilt:
+
+1. Image pull over OCI distribution + credential handling
+   (`~/.docker/config.json`, Podman's `auth.json`, cloud credential helpers,
+   OpenShift service-account pull secrets)
+2. Local store backends: `containers/storage` (Podman, CRI-O) and containerd's
+   content store, plus the Docker socket
+3. `syft` for SBOM, `grype` for matching, `grype-db`/`trivy-db` as the feed
+4. Red Hat CSAF and MSRC ingestion — the two feeds that do the most work
+5. KubeVirt containerDisk path (free: it is an OCI image)
+
+## Then — agent, learn mode first (~8 weeks)
+
+6. eBPF agent emitting the event schema, learn mode default, ceilings enforced
+7. OpenShift operator that ships and binds its own SCC
+8. ETW agent for Windows nodes
+9. VM snapshot path: CSI VolumeSnapshot → scanner Job → libguestfs; NTFS and
+   registry-hive reader for Windows guests
+
+## Then — the layer that makes it worth building (~4 weeks)
+
+10. Fleet-scale correlation and drift dashboards
+11. Exception workflow with expiry, wired to VEX documents
+12. Consensus benchmark published continuously as a public artifact
+
+## Deliberately out of scope for v1
+
+- Guest-level VM runtime detection (needs an in-guest agent)
+- Cloud posture management — a different product
+- Agentless cloud-account scanning
+
+## Known unknowns worth tracking
+
+- libguestfs in a pod without `/dev/kvm` is slow enough to change the design;
+  LVM, LUKS, btrfs and BitLocker guests each need explicit handling
+- Kernel/BTF skew across a real fleet is the main eBPF cost driver
+- Rootless Podman UID mapping and fuse-overlayfs path resolution
+- Windows base image servicing cadence vs. scan freshness expectations

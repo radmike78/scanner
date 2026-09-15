@@ -1,0 +1,453 @@
+{
+  "graph": {
+    "assets": [
+      {
+        "id": "container_image:sha256:9f2c1b0e",
+        "kind": "container_image",
+        "name": "quay.io/acme/payments@sha256:9f2c1b0e",
+        "source": {
+          "collector": "registry",
+          "reference": "quay.io/acme/payments:1.8.2",
+          "digest": "sha256:9f2c1b0e"
+        },
+        "platform": {
+          "os": "linux",
+          "architecture": "amd64",
+          "distro": "rhel",
+          "distro_version": "9.4"
+        },
+        "packages": [
+          {
+            "id": "img-openssl",
+            "name": "openssl-libs",
+            "version": "3.0.7-18.el9",
+            "type": "rpm",
+            "purl": "pkg:rpm/redhat/openssl-libs@3.0.7-18.el9",
+            "source_name": "openssl",
+            "source_version": "3.0.7-18.el9",
+            "origin": "image",
+            "locations": [
+              "/usr/lib64/libcrypto.so.3"
+            ]
+          },
+          {
+            "id": "img-glibc",
+            "name": "glibc",
+            "version": "2.34-60.el9",
+            "type": "rpm",
+            "purl": "pkg:rpm/redhat/glibc@2.34-60.el9",
+            "source_name": "glibc",
+            "origin": "image",
+            "locations": [
+              "/usr/lib64/libc.so.6"
+            ]
+          },
+          {
+            "id": "img-zlib",
+            "name": "zlib",
+            "version": "1.2.11-39.el9",
+            "type": "rpm",
+            "purl": "pkg:rpm/redhat/zlib@1.2.11-39.el9",
+            "source_name": "zlib",
+            "origin": "image",
+            "locations": [
+              "/usr/lib64/libz.so.1"
+            ]
+          },
+          {
+            "id": "img-log4j",
+            "name": "log4j-core",
+            "version": "2.14.1",
+            "type": "java",
+            "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
+            "origin": "image",
+            "locations": [
+              "/opt/app/lib/log4j-core-2.14.1.jar"
+            ]
+          },
+          {
+            "id": "img-java",
+            "name": "java-17-openjdk-headless",
+            "version": "17.0.10.0.7-2.el9",
+            "type": "rpm",
+            "purl": "pkg:rpm/redhat/java-17-openjdk-headless@17.0.10.0.7-2.el9",
+            "origin": "image",
+            "locations": [
+              "/usr/lib/jvm/java-17/bin/java"
+            ]
+          }
+        ],
+        "collected_at": "2026-09-01T09:00:00Z"
+      },
+      {
+        "id": "running_container:2f1c-payments-7d9",
+        "kind": "running_container",
+        "name": "payments-7d9f/payments",
+        "parents": [
+          "container_image:sha256:9f2c1b0e"
+        ],
+        "source": {
+          "collector": "proc_root",
+          "runtime": "crio",
+          "reference": "cri-o://2f1c8a",
+          "digest": ""
+        },
+        "platform": {
+          "os": "linux",
+          "architecture": "amd64",
+          "distro": "rhel",
+          "distro_version": "9.4",
+          "kernel_release": "5.14.0-427.el9.x86_64"
+        },
+        "workload": {
+          "cluster": "prod-east",
+          "namespace": "payments",
+          "kind": "Pod",
+          "name": "payments-7d9f-h2k4l",
+          "uid": "2f1c-payments-7d9",
+          "node": "worker-03",
+          "service_account": "payments",
+          "exposure": "internet"
+        },
+        "packages": [
+          {
+            "id": "rc-openssl",
+            "name": "openssl-libs",
+            "version": "3.0.7-18.el9",
+            "type": "rpm",
+            "purl": "pkg:rpm/redhat/openssl-libs@3.0.7-18.el9",
+            "origin": "image",
+            "locations": [
+              "/usr/lib64/libcrypto.so.3"
+            ]
+          },
+          {
+            "id": "rc-glibc",
+            "name": "glibc",
+            "version": "2.34-60.el9",
+            "type": "rpm",
+            "purl": "pkg:rpm/redhat/glibc@2.34-60.el9",
+            "origin": "image",
+            "locations": [
+              "/usr/lib64/libc.so.6"
+            ]
+          },
+          {
+            "id": "rc-zlib",
+            "name": "zlib",
+            "version": "1.2.11-39.el9",
+            "type": "rpm",
+            "purl": "pkg:rpm/redhat/zlib@1.2.11-39.el9",
+            "origin": "image",
+            "locations": [
+              "/usr/lib64/libz.so.1"
+            ]
+          },
+          {
+            "id": "rc-log4j",
+            "name": "log4j-core",
+            "version": "2.14.1",
+            "type": "java",
+            "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1",
+            "origin": "image",
+            "locations": [
+              "/opt/app/lib/log4j-core-2.14.1.jar"
+            ]
+          },
+          {
+            "id": "rc-java",
+            "name": "java-17-openjdk-headless",
+            "version": "17.0.10.0.7-2.el9",
+            "type": "rpm",
+            "purl": "pkg:rpm/redhat/java-17-openjdk-headless@17.0.10.0.7-2.el9",
+            "origin": "image",
+            "locations": [
+              "/usr/lib/jvm/java-17/bin/java"
+            ]
+          },
+          {
+            "id": "rc-requests",
+            "name": "requests",
+            "version": "2.19.1",
+            "type": "python",
+            "purl": "pkg:pypi/requests@2.19.1",
+            "origin": "drift",
+            "locations": [
+              "/usr/lib/python3.9/site-packages/requests/__init__.py"
+            ]
+          }
+        ],
+        "collected_at": "2026-09-03T09:00:00Z"
+      }
+    ]
+  },
+  "batches": [
+    {
+      "schema_version": "1.0",
+      "batch_id": "01J9QK7ZB4Q0",
+      "agent": {
+        "id": "agent-worker-03",
+        "node": "worker-03",
+        "cluster": "prod-east",
+        "version": "0.0.1-dev",
+        "mode": "enforce",
+        "kernel_release": "5.14.0-427.el9.x86_64",
+        "btf": true,
+        "probe_set": [
+          "sched_process_exec",
+          "security_file_open",
+          "inet_csk_listen_start",
+          "tcp_connect"
+        ],
+        "budget": {
+          "cpu_milli_limit": 200,
+          "cpu_milli_used": 61,
+          "memory_mb_limit": 256,
+          "memory_mb_used": 118,
+          "events_per_sec_limit": 20000
+        }
+      },
+      "sent_at": "2026-09-03T09:00:00Z",
+      "window_start": "2026-09-01T09:00:00Z",
+      "window_end": "2026-09-03T09:00:00Z",
+      "events": [
+        {
+          "id": "01J9QK7ZB4Q0E1",
+          "kind": "process_exec",
+          "wall_time": "2026-09-01T09:04:11Z",
+          "monotonic_ns": 421000000000,
+          "subject": {
+            "asset_id": "running_container:2f1c-payments-7d9",
+            "container_id": "cri-o://2f1c8a",
+            "pod_uid": "2f1c-payments-7d9",
+            "namespace": "payments",
+            "image_digest": "sha256:9f2c1b0e"
+          },
+          "process": {
+            "pid": 1,
+            "ppid": 0,
+            "comm": "java",
+            "exe": "/usr/lib/jvm/java-17/bin/java",
+            "uid": 1001,
+            "gid": 1001,
+            "cgroup_path": "/kubepods/burstable/pod2f1c/payments"
+          }
+        },
+        {
+          "id": "01J9QK7ZB4Q0E2",
+          "kind": "library_load",
+          "wall_time": "2026-09-01T09:04:12Z",
+          "monotonic_ns": 422000000000,
+          "subject": {
+            "asset_id": "running_container:2f1c-payments-7d9",
+            "pod_uid": "2f1c-payments-7d9",
+            "namespace": "payments"
+          },
+          "process": {
+            "pid": 1,
+            "comm": "java",
+            "exe": "/usr/lib/jvm/java-17/bin/java",
+            "uid": 1001,
+            "gid": 1001
+          },
+          "file": {
+            "path": "/opt/app/lib/log4j-core-2.14.1.jar",
+            "flags": "read"
+          }
+        },
+        {
+          "id": "01J9QK7ZB4Q0E3",
+          "kind": "socket_listen",
+          "wall_time": "2026-09-01T09:04:15Z",
+          "monotonic_ns": 425000000000,
+          "subject": {
+            "asset_id": "running_container:2f1c-payments-7d9",
+            "pod_uid": "2f1c-payments-7d9",
+            "namespace": "payments"
+          },
+          "process": {
+            "pid": 1,
+            "comm": "java",
+            "exe": "/usr/lib/jvm/java-17/bin/java",
+            "uid": 1001,
+            "gid": 1001
+          },
+          "socket": {
+            "protocol": "tcp",
+            "local_ip": "0.0.0.0",
+            "local_port": 8443
+          }
+        },
+        {
+          "id": "01J9QK7ZB4Q0E4",
+          "kind": "file_open",
+          "wall_time": "2026-09-02T02:10:44Z",
+          "monotonic_ns": 490000000000,
+          "subject": {
+            "asset_id": "running_container:2f1c-payments-7d9",
+            "pod_uid": "2f1c-payments-7d9",
+            "namespace": "payments"
+          },
+          "process": {
+            "pid": 884,
+            "ppid": 1,
+            "comm": "python3",
+            "exe": "/usr/bin/python3",
+            "uid": 1001,
+            "gid": 1001
+          },
+          "file": {
+            "path": "/usr/lib/python3.9/site-packages/requests/__init__.py",
+            "flags": "read"
+          }
+        },
+        {
+          "id": "01J9QK7ZB4Q0E5",
+          "kind": "file_open",
+          "wall_time": "2026-09-02T02:10:45Z",
+          "monotonic_ns": 490100000000,
+          "subject": {
+            "asset_id": "running_container:2f1c-payments-7d9",
+            "pod_uid": "2f1c-payments-7d9",
+            "namespace": "payments"
+          },
+          "process": {
+            "pid": 884,
+            "ppid": 1,
+            "comm": "python3",
+            "exe": "/usr/bin/python3",
+            "uid": 1001,
+            "gid": 1001
+          },
+          "file": {
+            "path": "/usr/lib64/libcrypto.so.3",
+            "flags": "read"
+          }
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "f1",
+      "category": "vulnerability",
+      "rule_id": "CVE-2021-44228",
+      "title": "Log4Shell: remote code execution in log4j-core",
+      "asset_id": "container_image:sha256:9f2c1b0e",
+      "package": {
+        "asset_id": "container_image:sha256:9f2c1b0e",
+        "package_id": "img-log4j",
+        "name": "log4j-core",
+        "version": "2.14.1",
+        "type": "java",
+        "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"
+      },
+      "severity": "critical",
+      "threat": {
+        "epss": 0.944,
+        "kev": true,
+        "cvss_base": 10.0
+      },
+      "fix_state": "fixed",
+      "fixed_version": "2.17.1",
+      "feed": "osv"
+    },
+    {
+      "id": "f2",
+      "category": "vulnerability",
+      "rule_id": "CVE-2024-2511",
+      "title": "Unbounded memory growth in TLS session handling",
+      "asset_id": "container_image:sha256:9f2c1b0e",
+      "package": {
+        "asset_id": "container_image:sha256:9f2c1b0e",
+        "package_id": "img-openssl",
+        "name": "openssl-libs",
+        "version": "3.0.7-18.el9",
+        "type": "rpm",
+        "purl": "pkg:rpm/redhat/openssl-libs@3.0.7-18.el9"
+      },
+      "severity": "medium",
+      "threat": {
+        "epss": 0.004,
+        "cvss_base": 5.9
+      },
+      "fix_state": "not_fixed",
+      "vex": {
+        "status": "not_affected",
+        "justification": "vulnerable_code_not_present",
+        "statement": "The affected code path is not compiled in Red Hat builds of openssl 3.0.7.",
+        "source": "https://access.redhat.com/security/data/csaf/v2/vex/2024/cve-2024-2511.json",
+        "issued_at": "2026-04-08T00:00:00Z"
+      },
+      "feed": "redhat-csaf"
+    },
+    {
+      "id": "f3",
+      "category": "vulnerability",
+      "rule_id": "CVE-2023-4911",
+      "title": "Buffer overflow in ld.so tunables handling",
+      "asset_id": "container_image:sha256:9f2c1b0e",
+      "package": {
+        "asset_id": "container_image:sha256:9f2c1b0e",
+        "package_id": "img-glibc",
+        "name": "glibc",
+        "version": "2.34-60.el9",
+        "type": "rpm",
+        "purl": "pkg:rpm/redhat/glibc@2.34-60.el9"
+      },
+      "severity": "high",
+      "threat": {
+        "epss": 0.21,
+        "kev": false,
+        "cvss_base": 7.8
+      },
+      "fix_state": "wont_fix",
+      "feed": "redhat-csaf"
+    },
+    {
+      "id": "f4",
+      "category": "vulnerability",
+      "rule_id": "CVE-2022-37434",
+      "title": "Heap buffer overflow in zlib inflate",
+      "asset_id": "container_image:sha256:9f2c1b0e",
+      "package": {
+        "asset_id": "container_image:sha256:9f2c1b0e",
+        "package_id": "img-zlib",
+        "name": "zlib",
+        "version": "1.2.11-39.el9",
+        "type": "rpm",
+        "purl": "pkg:rpm/redhat/zlib@1.2.11-39.el9"
+      },
+      "severity": "critical",
+      "threat": {
+        "epss": 0.012,
+        "cvss_base": 9.8
+      },
+      "fix_state": "unknown",
+      "feed": "nvd"
+    },
+    {
+      "id": "f5",
+      "category": "vulnerability",
+      "rule_id": "CVE-2018-18074",
+      "title": "requests sends Authorization header on redirect",
+      "asset_id": "running_container:2f1c-payments-7d9",
+      "package": {
+        "asset_id": "running_container:2f1c-payments-7d9",
+        "package_id": "rc-requests",
+        "name": "requests",
+        "version": "2.19.1",
+        "type": "python",
+        "purl": "pkg:pypi/requests@2.19.1"
+      },
+      "severity": "high",
+      "threat": {
+        "epss": 0.017,
+        "cvss_base": 8.1
+      },
+      "fix_state": "fixed",
+      "fixed_version": "2.20.0",
+      "feed": "osv"
+    }
+  ]
+}

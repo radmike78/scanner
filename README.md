@@ -1,1 +1,127 @@
 # scanner
+
+A vulnerability, configuration and runtime security scanner for containers and
+KubeVirt/OpenShift Virtualization VMs — Linux and Windows — whose product is
+**triage, not detection**.
+
+## Why another scanner
+
+Detection coverage is not the market's problem. Practitioner complaints about
+this category are almost entirely about triage and trust:
+
+- A scanner reports 847 findings, the team fixes 12, next week it reports 913.
+  People tune out, and a muted scanner is worse than none because it looks like
+  coverage.
+- Developers are asked to fix things that are not exploitable, with no clarity
+  on what "fixing" even means.
+- Backport blindness burns real engineering time — vendors have shipped version
+  bumps whose only purpose was to quiet a scanner that could not read a
+  backported fix.
+- CVSS-driven SLAs require chasing roughly half of all findings to catch a
+  minority of the ones actually exploited.
+- Runtime tools die of alert fatigue in about three months.
+
+So "we find more" is a losing pitch. **"We tell you what to ignore, and show our
+work"** is the product, and everything in this repository is built to that:
+
+1. **Static↔runtime correlation.** The CVE report knows which packages were
+   actually loaded, which binaries ran, and which sockets listened. "412 CVEs"
+   becomes "9 in code that runs, 2 reachable from a listening port."
+2. **One asset model.** Container image, running container, VM disk, running VM
+   and node all resolve to the same graph of asset → packages → findings →
+   runtime evidence. Existing tools bolt VM support onto container-shaped
+   schemas and it shows.
+3. **Prioritization that isn't CVSS.** EPSS, CISA KEV, observed reachability and
+   real network exposure, weighted — with every score carrying the arithmetic
+   that produced it.
+
+## What it looks like
+
+```
+$ scanctl score --bundle testdata/example-bundle.json
+
+5 findings — 1 to act on now, 2 to schedule, 1 monitored, 1 suppressed
+
+SCORE  ACTION    RULE            PACKAGE             REACHABILITY    ASSET
+92.5   act_now   CVE-2021-44228  log4j-core 2.14.1   loaded          container_image:sha256:9f2c1b0e
+62.8   monitor   CVE-2023-4911   glibc 2.34-60.el9   installed_only  container_image:sha256:9f2c1b0e
+61.2   schedule  CVE-2018-18074  requests 2.19.1     loaded          running_container:2f1c-payments-7d9
+49.3   schedule  CVE-2022-37434  zlib 1.2.11-39.el9  installed_only  container_image:sha256:9f2c1b0e
+
+[schedule] CVE-2018-18074 on requests 2.19.1 (61.2)
+  - EPSS 0.017 (1.7% chance of exploitation in 30 days)
+  - this package's code was loaded into a running process
+  - workload is reachable from outside the cluster
+  - CVSS base 8.1
+  - package is not in the image: it was added at runtime, so rebuilding the image will not remove it
+  → fix: upgrade to 2.20.0 in whatever installs it at runtime; a new image will not help
+
+Set aside (1):
+  CVE-2024-2511 on openssl-libs 3.0.7-18.el9 — vendor states not affected
+  (vulnerable_code_not_present) per https://access.redhat.com/.../cve-2024-2511.json
+```
+
+A CVSS 9.8 in zlib that nothing ever loaded ranks below a CVSS 8.1 in a package
+that was pip-installed at runtime into an internet-facing pod. That inversion is
+the whole point.
+
+## Try it
+
+```
+make demo          # both example bundles: a Linux workload, and a Windows estate
+make test
+```
+
+```
+scanctl score    --bundle FILE [--policy FILE] [--format text|sarif|json] [--fail-on act_now]
+scanctl explain  --bundle FILE [--about CVE-2021-44228] [--question "..."]
+scanctl validate --bundle FILE
+```
+
+## Scope
+
+| Target | Inventory | Runtime evidence |
+| --- | --- | --- |
+| Container images (Docker Hub, Quay, ECR/GCR/ACR, OpenShift internal) | OCI distribution pull, no daemon | n/a |
+| Local images | `containers/storage` (Podman, CRI-O) and containerd content store | n/a |
+| Running Linux containers | `/proc/<pid>/root` from a privileged DaemonSet — uniform across Docker, Podman, containerd, CRI-O | eBPF |
+| Running Windows containers | container layer directories on the node | ETW |
+| KubeVirt containerDisk VMs | qcow2 inside the OCI image; the existing image puller reaches it | hypervisor-level only |
+| KubeVirt PVC/DataVolume VMs (Linux) | CSI VolumeSnapshot → scanner Job → libguestfs | hypervisor-level only |
+| KubeVirt Windows VMs | offline registry hive + CBS servicing state | hypervisor-level only |
+
+Guest-level runtime detection for VMs needs an in-guest agent; the host sensor
+sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
+
+## Design documents
+
+| Document | What it covers |
+| --- | --- |
+| [architecture.md](docs/architecture.md) | The three engines, what gets wrapped vs. built, where the boundary with a control plane falls |
+| [asset-model.md](docs/asset-model.md) | The unified asset graph and why VM support is not an afterthought in it |
+| [event-schema.md](docs/event-schema.md) | Agent → control plane contract, backpressure, idempotency |
+| [agent.md](docs/agent.md) | eBPF and ETW sensors, learn mode, resource ceilings, kernel skew |
+| [windows.md](docs/windows.md) | Windows containers and Windows KubeVirt guests end to end |
+| [data-sources.md](docs/data-sources.md) | Vulnerability feeds, VEX, and the backport problem |
+| [prioritization.md](docs/prioritization.md) | The scoring model, in full, with the rationale for each weight |
+| [consensus.md](docs/consensus.md) | Multi-engine agreement as a confidence signal, not a longer list |
+| [assistant.md](docs/assistant.md) | The grounded chat assistant and its guardrails |
+| [open-core.md](docs/open-core.md) | What is Apache-2.0 and what a commercial layer would be |
+| [roadmap.md](docs/roadmap.md) | Sequencing, and what exists today |
+
+## Status
+
+Early. What is implemented here is the part the rest depends on and the part
+nobody else ships: the asset model, the agent event schema, the correlation
+engine, the prioritization engine, multi-engine consensus, the assistant
+grounding layer, and SARIF/JSON reporting — all with tests, over example
+bundles you can run.
+
+Collection (registry pulls, rootfs walks, libguestfs, registry hives) and
+matching (OSV, Red Hat CSAF, MSRC, distro advisories) are wrapped from mature
+projects rather than rebuilt; see [roadmap.md](docs/roadmap.md) for sequencing.
+
+## License
+
+Apache-2.0. The scan engines, agent, SBOM/VEX handling and exports are intended
+to stay that way permanently — see [open-core.md](docs/open-core.md).

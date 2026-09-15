@@ -1,0 +1,239 @@
+{
+  "graph": {
+    "assets": [
+      {
+        "id": "container_image:sha256:c41a77de",
+        "kind": "container_image",
+        "name": "mcr.microsoft.com/acme/billing@sha256:c41a77de",
+        "source": {
+          "collector": "registry",
+          "reference": "mcr.microsoft.com/acme/billing:2.3.0",
+          "digest": "sha256:c41a77de"
+        },
+        "platform": {
+          "os": "windows",
+          "architecture": "amd64",
+          "build": "10.0.20348",
+          "ubr": 2340,
+          "edition": "ServerCore",
+          "servicing_channel": "LTSC2022"
+        },
+        "packages": [
+          {
+            "id": "win-kb5034129",
+            "name": "Security Update for Windows Server 2022",
+            "version": "10.0.20348.2340",
+            "type": "windows-update",
+            "kb": "KB5034129",
+            "origin": "image",
+            "locations": [
+              "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\Packages"
+            ]
+          },
+          {
+            "id": "win-schannel",
+            "name": "Windows-Schannel",
+            "version": "10.0.20348.2031",
+            "type": "windows-component",
+            "origin": "image",
+            "locations": [
+              "C:\\Windows\\System32\\schannel.dll"
+            ]
+          },
+          {
+            "id": "win-aspnet",
+            "name": "Microsoft ASP.NET Core 8.0 Runtime",
+            "version": "8.0.1",
+            "type": "msi",
+            "purl": "pkg:nuget/Microsoft.AspNetCore.App.Runtime@8.0.1",
+            "origin": "image",
+            "locations": [
+              "C:\\Program Files\\dotnet\\shared\\Microsoft.AspNetCore.App\\8.0.1"
+            ]
+          }
+        ],
+        "collected_at": "2026-09-03T08:00:00Z"
+      },
+      {
+        "id": "running_container:win-billing-4c2",
+        "kind": "running_container",
+        "name": "billing-4c2/billing",
+        "parents": [
+          "container_image:sha256:c41a77de"
+        ],
+        "source": {
+          "collector": "windows_layer",
+          "runtime": "containerd",
+          "reference": "containerd://8ab3f1"
+        },
+        "platform": {
+          "os": "windows",
+          "architecture": "amd64",
+          "build": "10.0.20348",
+          "ubr": 2340
+        },
+        "workload": {
+          "cluster": "prod-east",
+          "namespace": "billing",
+          "kind": "Pod",
+          "name": "billing-4c2-wq8m2",
+          "uid": "win-billing-4c2",
+          "node": "win-worker-01",
+          "exposure": "cluster"
+        },
+        "collected_at": "2026-09-03T08:05:00Z",
+        "partial": true,
+        "gaps": [
+          "no ETW sensor deployed on win-worker-01: no runtime evidence for this workload"
+        ]
+      },
+      {
+        "id": "vm_disk:snapshot-win2022-fin01",
+        "kind": "vm_disk",
+        "name": "fin01 (Windows Server 2022, OpenShift Virtualization)",
+        "source": {
+          "collector": "registry_hive",
+          "runtime": "kubevirt",
+          "reference": "VolumeSnapshot/fin01-2026-09-03"
+        },
+        "platform": {
+          "os": "windows",
+          "architecture": "amd64",
+          "build": "10.0.20348",
+          "ubr": 1970,
+          "edition": "ServerDatacenter",
+          "servicing_channel": "LTSC2022"
+        },
+        "packages": [
+          {
+            "id": "vm-schannel",
+            "name": "Windows-Schannel",
+            "version": "10.0.20348.1970",
+            "type": "windows-component",
+            "origin": "guest",
+            "locations": [
+              "C:\\Windows\\System32\\schannel.dll"
+            ]
+          },
+          {
+            "id": "vm-kb5031364",
+            "name": "Cumulative Update for Windows Server 2022",
+            "version": "10.0.20348.1970",
+            "type": "windows-update",
+            "kb": "KB5031364",
+            "origin": "guest",
+            "superseded": true,
+            "locations": [
+              "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\Packages"
+            ]
+          }
+        ],
+        "collected_at": "2026-09-03T07:30:00Z"
+      },
+      {
+        "id": "running_vm:fin01",
+        "kind": "running_vm",
+        "name": "fin01",
+        "parents": [
+          "vm_disk:snapshot-win2022-fin01"
+        ],
+        "source": {
+          "collector": "guest_mount",
+          "runtime": "kubevirt",
+          "reference": "VirtualMachineInstance/fin01"
+        },
+        "platform": {
+          "os": "windows",
+          "build": "10.0.20348",
+          "ubr": 1970
+        },
+        "workload": {
+          "cluster": "prod-east",
+          "namespace": "finance",
+          "kind": "VirtualMachineInstance",
+          "name": "fin01",
+          "uid": "fin01",
+          "node": "worker-07",
+          "exposure": "internet"
+        },
+        "collected_at": "2026-09-03T07:30:00Z"
+      }
+    ]
+  },
+  "findings": [
+    {
+      "id": "w1",
+      "category": "vulnerability",
+      "rule_id": "CVE-2024-21320",
+      "title": "Windows Themes spoofing vulnerability",
+      "asset_id": "container_image:sha256:c41a77de",
+      "package": {
+        "asset_id": "container_image:sha256:c41a77de",
+        "package_id": "win-schannel",
+        "name": "Windows-Schannel",
+        "version": "10.0.20348.2031",
+        "type": "windows-component",
+        "purl": "pkg:generic/microsoft/windows-component@10.0.20348.2031"
+      },
+      "severity": "medium",
+      "threat": {
+        "epss": 0.008,
+        "cvss_base": 6.5
+      },
+      "fix_state": "fixed",
+      "fixed_version": "10.0.20348.2340",
+      "vex": {
+        "status": "fixed",
+        "statement": "Addressed by KB5034129, which is installed on this image.",
+        "source": "https://api.msrc.microsoft.com/cvrf/v3.0/document/2024-Jan"
+      },
+      "feed": "msrc"
+    },
+    {
+      "id": "w2",
+      "category": "vulnerability",
+      "rule_id": "CVE-2023-36802",
+      "title": "Microsoft Streaming Service Proxy elevation of privilege",
+      "asset_id": "vm_disk:snapshot-win2022-fin01",
+      "package": {
+        "asset_id": "vm_disk:snapshot-win2022-fin01",
+        "package_id": "vm-schannel",
+        "name": "Windows-Schannel",
+        "version": "10.0.20348.1970",
+        "type": "windows-component",
+        "purl": "pkg:generic/microsoft/windows-component@10.0.20348.1970"
+      },
+      "severity": "high",
+      "threat": {
+        "epss": 0.31,
+        "kev": true,
+        "cvss_base": 7.8
+      },
+      "fix_state": "fixed",
+      "fixed_version": "10.0.20348.2031",
+      "feed": "msrc"
+    },
+    {
+      "id": "w3",
+      "category": "vulnerability",
+      "rule_id": "CVE-2024-38063",
+      "title": "Windows TCP/IP remote code execution",
+      "asset_id": "container_image:sha256:c41a77de",
+      "package": {
+        "asset_id": "container_image:sha256:c41a77de",
+        "package_id": "win-kb5034129",
+        "name": "Security Update for Windows Server 2022",
+        "version": "10.0.20348.2340",
+        "type": "windows-update",
+        "purl": "pkg:generic/microsoft/windows-update@10.0.20348.2340"
+      },
+      "severity": "critical",
+      "threat": {
+        "epss": 0.09,
+        "cvss_base": 9.8
+      },
+      "fix_state": "unknown",
+      "feed": "nvd"
+    }
+  ]
+}

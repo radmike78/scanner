@@ -1,0 +1,309 @@
+// Package consensus reconciles findings from more than one matching engine.
+//
+// Running several scanners and showing the union of their results makes the
+// volume problem worse: it ships twenty percent more findings and calls it a
+// feature. Scanner disagreement is real and measured — independent comparisons
+// find Trivy and Grype produce non-equivalent CVE sets for the same image, each
+// catching things the other misses — but the useful product of that
+// disagreement is a confidence signal, not a second list.
+//
+// So agreement is the output here. Findings every engine reports are confident
+// and can be routed automatically. Findings one engine reports alone are
+// adjudicated: where the disagreement has a known cause (a CPE match on a
+// distro package the vendor has already stated is backport-patched, or one feed
+// simply getting the advisory first) the engine explains it and resolves it.
+// Only genuinely unexplained disagreements reach a human.
+package consensus
+
+import (
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/radmike78/scanner/pkg/finding"
+)
+
+// Tier is how much agreement a finding has.
+type Tier string
+
+const (
+	// TierConfirmed: every engine that scanned the asset reported it.
+	TierConfirmed Tier = "confirmed"
+	// TierMajority: more than one engine, but not all of them.
+	TierMajority Tier = "majority"
+	// TierContested: exactly one engine reported it and the disagreement is
+	// unexplained. This is the only tier that needs a human.
+	TierContested Tier = "contested"
+	// TierResolved: engines disagreed, but the cause is known and explained.
+	TierResolved Tier = "resolved"
+)
+
+// Report is the agreement record attached to a merged finding.
+type Report struct {
+	Tier         Tier     `json:"tier"`
+	Engines      []string `json:"engines"`
+	Missing      []string `json:"missing,omitempty"`
+	Adjudication []string `json:"adjudication,omitempty"`
+	// LagSuspected marks a disagreement the engine believes is feed timing
+	// rather than substance. Most gaps are timing, and showing humans a
+	// four-day database lag as a disagreement is exactly the noise this package
+	// exists to remove.
+	LagSuspected bool `json:"lag_suspected,omitempty"`
+}
+
+// EngineFinding is one engine's view of one issue.
+type EngineFinding struct {
+	Engine  string          `json:"engine"`
+	Finding finding.Finding `json:"finding"`
+	// FirstSeen is when this engine's feed first carried the advisory. Feed
+	// timestamps are what separate real disagreement from lag.
+	FirstSeen time.Time `json:"first_seen,omitempty"`
+}
+
+// EngineProfile describes what an engine's data can and cannot see. This is the
+// adjudication knowledge: wrapping other people's matchers means inheriting
+// their blind spots, and those blind spots are documented and stable.
+type EngineProfile struct {
+	Name string `json:"name"`
+	// ConsumesVendorVEX is true when the engine reads vendor VEX/CSAF and so
+	// will correctly stay silent on a backport-patched distro package.
+	ConsumesVendorVEX bool `json:"consumes_vendor_vex"`
+	// Ecosystems the engine covers well, by package type (rpm, deb, apk, npm,
+	// golang, python, java). An engine that does not cover an ecosystem is not
+	// disagreeing when it stays silent about it.
+	Ecosystems []string `json:"ecosystems,omitempty"`
+}
+
+func (p EngineProfile) covers(pkgType string) bool {
+	if len(p.Ecosystems) == 0 {
+		return true
+	}
+	for _, e := range p.Ecosystems {
+		if e == pkgType {
+			return true
+		}
+	}
+	return false
+}
+
+// LagWindow is how far apart two engines' feed timestamps may be before their
+// disagreement is treated as substantive rather than as one feed being late.
+const LagWindow = 7 * 24 * time.Hour
+
+// Merge reconciles per-engine findings into one list. Engines lists every
+// engine that ran, which is what makes silence meaningful: an engine that did
+// not run is not an engine that disagreed.
+func Merge(in []EngineFinding, engines []EngineProfile) []finding.Finding {
+	byKey := map[string][]EngineFinding{}
+	var order []string
+	for _, ef := range in {
+		k := ef.Finding.Key()
+		if _, ok := byKey[k]; !ok {
+			order = append(order, k)
+		}
+		byKey[k] = append(byKey[k], ef)
+	}
+
+	out := make([]finding.Finding, 0, len(order))
+	for _, k := range order {
+		group := byKey[k]
+		merged := merge(group)
+		merged.Consensus = adjudicate(group, engines, merged)
+		out = append(out, merged)
+	}
+	return out
+}
+
+// merge picks the most informative view of a finding. Vendor data wins over
+// CPE data, a known fix state wins over an unknown one, and threat intelligence
+// is unioned — engines differ in what they enrich with.
+func merge(group []EngineFinding) finding.Finding {
+	// The base record is the best-sourced one: a vendor advisory knows things a
+	// CPE match cannot. Everything else is unioned onto it, because engines
+	// enrich differently and dropping an engine's fix version or EPSS score
+	// would make the merged view worse than either input.
+	best := group[0].Finding
+	for _, ef := range group[1:] {
+		if rankFeed(ef.Finding.Feed) > rankFeed(best.Feed) {
+			best = ef.Finding
+		}
+	}
+	for _, ef := range group {
+		f := ef.Finding
+		if best.FixedVersion == "" && f.FixedVersion != "" {
+			best.FixedVersion = f.FixedVersion
+		}
+		if (best.FixState == "" || best.FixState == finding.FixStateUnknown) && f.FixState != "" {
+			best.FixState = f.FixState
+		}
+		if best.VEX == nil && f.VEX != nil {
+			best.VEX = f.VEX
+		}
+		if best.Title == "" {
+			best.Title = f.Title
+		}
+		if f.Threat.EPSS > best.Threat.EPSS {
+			best.Threat.EPSS = f.Threat.EPSS
+		}
+		if f.Threat.CVSSBase > best.Threat.CVSSBase {
+			best.Threat.CVSSBase = f.Threat.CVSSBase
+			best.Threat.CVSSVector = f.Threat.CVSSVector
+		}
+		best.Threat.KEV = best.Threat.KEV || f.Threat.KEV
+		if severityRank(f.Severity) > severityRank(best.Severity) {
+			best.Severity = f.Severity
+		}
+	}
+	return best
+}
+
+func adjudicate(group []EngineFinding, engines []EngineProfile, merged finding.Finding) *finding.Consensus {
+	found := map[string]EngineFinding{}
+	for _, ef := range group {
+		found[ef.Engine] = ef
+	}
+	var reported, missing []string
+	for _, e := range engines {
+		if _, ok := found[e.Name]; ok {
+			reported = append(reported, e.Name)
+			continue
+		}
+		// An engine that does not cover this ecosystem is not a dissenter.
+		if !e.covers(pkgType(merged)) {
+			continue
+		}
+		missing = append(missing, e.Name)
+	}
+	sort.Strings(reported)
+	sort.Strings(missing)
+
+	rep := &finding.Consensus{Engines: reported, Missing: missing}
+
+	switch {
+	case len(missing) == 0:
+		rep.Tier = string(TierConfirmed)
+		rep.Adjudication = []string{"every engine that covers this ecosystem reported it"}
+		return rep
+	case len(reported) > 1:
+		rep.Tier = string(TierMajority)
+	default:
+		rep.Tier = string(TierContested)
+	}
+
+	// Known cause 1: a CPE match on a distro package that the vendor has
+	// already answered. Engines that read vendor VEX stay silent here and they
+	// are right to; this is the backport false positive, not a missed finding.
+	if merged.Feed == "nvd" && isVendorManaged(pkgType(merged)) {
+		var vexAware []string
+		for _, name := range missing {
+			for _, e := range engines {
+				if e.Name == name && e.ConsumesVendorVEX {
+					vexAware = append(vexAware, name)
+				}
+			}
+		}
+		if len(vexAware) > 0 {
+			rep.Tier = string(TierResolved)
+			rep.Adjudication = append(rep.Adjudication,
+				"matched by NVD CPE data only; "+strings.Join(vexAware, ", ")+
+					" consume vendor advisories and stayed silent, which is the signature of a fix the vendor shipped without a version bump")
+			return rep
+		}
+	}
+
+	// Known cause 2: feed timing. If the engines that did report only picked
+	// the advisory up recently, the quiet engines are late, not disagreeing.
+	if newest, ok := newestFirstSeen(group); ok && time.Since(newest) < LagWindow {
+		rep.LagSuspected = true
+		rep.Adjudication = append(rep.Adjudication,
+			"advisory entered the reporting engine's feed within the last "+LagWindow.String()+
+				"; the quiet engines are most likely behind rather than in disagreement")
+		if rep.Tier == string(TierContested) {
+			rep.Tier = string(TierResolved)
+		}
+		return rep
+	}
+
+	// Known cause 3: the vendor already answered it directly.
+	if merged.VEX != nil && merged.VEX.Status == finding.VEXNotAffected {
+		rep.Tier = string(TierResolved)
+		rep.Adjudication = append(rep.Adjudication, "vendor VEX states not affected; the reporting engine is over-flagging")
+		return rep
+	}
+
+	rep.Adjudication = append(rep.Adjudication,
+		"reported by "+strings.Join(reported, ", ")+" but not by "+strings.Join(missing, ", ")+
+			"; no known cause for the disagreement, so this one needs a human")
+	return rep
+}
+
+func newestFirstSeen(group []EngineFinding) (time.Time, bool) {
+	var newest time.Time
+	for _, ef := range group {
+		if ef.FirstSeen.After(newest) {
+			newest = ef.FirstSeen
+		}
+	}
+	return newest, !newest.IsZero()
+}
+
+func pkgType(f finding.Finding) string {
+	if f.Package == nil {
+		return ""
+	}
+	if f.Package.Type != "" {
+		return f.Package.Type
+	}
+	if f.Package.PURL == "" {
+		return ""
+	}
+	s := strings.TrimPrefix(f.Package.PURL, "pkg:")
+	if i := strings.IndexByte(s, '/'); i > 0 {
+		return s[:i]
+	}
+	return s
+}
+
+// isVendorManaged reports whether a package type belongs to an OS vendor that
+// publishes its own advisories. NVD-only matches on these are the classic false
+// positive: Linux distros backport fixes without bumping versions, and Windows
+// cumulative updates supersede KBs without moving every file version.
+func isVendorManaged(t string) bool {
+	switch t {
+	case "rpm", "deb", "apk", "windows-update", "windows-component", "msi":
+		return true
+	}
+	return false
+}
+
+func rankFeed(f string) int {
+	switch f {
+	case "redhat-csaf", "msrc":
+		// Vendor-authored advisories outrank everything: they are the only
+		// sources that know their own backports and servicing state.
+		return 4
+	case "alpine-secdb", "debian-oval", "ubuntu-oval", "suse", "amazon-alas", "wolfi":
+		return 3
+	case "osv", "ghsa", "go-vulndb":
+		return 2
+	case "nvd":
+		return 1
+	}
+	return 0
+}
+
+func severityRank(s finding.Severity) int {
+	switch s {
+	case finding.SeverityCritical:
+		return 5
+	case finding.SeverityHigh:
+		return 4
+	case finding.SeverityMedium:
+		return 3
+	case finding.SeverityLow:
+		return 2
+	case finding.SeverityNone:
+		return 1
+	}
+	return 0
+}
