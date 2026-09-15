@@ -10,7 +10,7 @@ evidence. The incumbents monetize that layer, not the matcher.
 
 **Apache-2.0, permanently — roughly 85%:** the CLI, all three scan engines, SBOM
 output, VEX consumption, the correlation and prioritization engines, the eBPF
-and ETW agents, the KubeVirt and Windows scanners, the assistant grounding
+and ETW agents, the VM and Windows scanners, the assistant grounding
 layer, SARIF/CycloneDX/SPDX export. This is the distribution, the credibility
 with the practitioners whose complaints this is built around, and the only
 realistic path to getting installed. A security tool nobody can audit is a hard
@@ -54,12 +54,12 @@ Open core in security is crowded and slow to monetize, and plenty of good tools
 in this exact space became popular and never made a dollar.
 
 Red Hat ACS (StackRox) already owns the OpenShift niche: bundled with OpenShift
-Platform Plus, KubeVirt-aware, and free at the point of use for customers who
+Platform Plus, VM-aware, and free at the point of use for customers who
 already bought the platform. Displacing "already included" is much harder than
 displacing "expensive". The wedge is drift detection and runtime correlation,
 which ACS does not do well — lead with that, not with breadth.
 
 If the goal is revenue rather than adoption, the faster path is narrowing hard:
-KubeVirt VM scanning, Windows guests included, is a genuinely underserved niche
+VM scanning, Windows guests included, is a genuinely underserved niche
 where a focused commercial tool could charge from day one, precisely because
 Trivy and Grype barely touch it.

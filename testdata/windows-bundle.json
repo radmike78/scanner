@@ -90,7 +90,7 @@
       {
         "id": "vm_disk:snapshot-win2022-fin01",
         "kind": "vm_disk",
-        "name": "fin01 (Windows Server 2022, OpenShift Virtualization)",
+        "name": "fin01 (Windows Server 2022 guest)",
         "source": {
           "collector": "registry_hive",
           "runtime": "kubevirt",

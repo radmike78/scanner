@@ -1,4 +1,4 @@
-# Windows containers and Windows KubeVirt VMs
+# Windows containers and Windows VMs
 
 Windows is a first-class target, not a port. It roughly doubles the VM-side work
 because almost nothing transfers: no package database, no distro advisories, no
@@ -38,9 +38,11 @@ than derived later.
   tags. Remediation advice is "rebuild on a newer base tag", never "patch in
   place" — the reporter says exactly that for Windows servicing findings.
 
-## Windows KubeVirt / OpenShift Virtualization VMs
+## Windows VM guests
 
-Same three access paths as Linux guests, with a different reader at the end:
+Same three access paths as Linux guests, with a different reader at the end. The
+API object names below are KubeVirt's, which is the VM layer this integrates
+with on both upstream Kubernetes and its distributions:
 
 1. **containerDisk VMs** — the VHDX/qcow2 ships inside an OCI image. The
    existing image puller retrieves it; detect the layout and open the disk from

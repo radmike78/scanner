@@ -449,5 +449,35 @@
       "fixed_version": "2.20.0",
       "feed": "osv"
     }
-  ]
+  ],
+  "candidates": {
+    "container_image:sha256:9f2c1b0e|CVE-2021-44228|img-log4j": {
+      "version": "2.17.1",
+      "semver_delta": "minor",
+      "base_image": "",
+      "removed_symbols": [
+        "org.apache.logging.log4j.core.lookup.JndiLookup"
+      ],
+      "introduces_findings": 0
+    },
+    "container_image:sha256:9f2c1b0e|CVE-2022-37434|img-zlib": {
+      "version": "1.2.11-40.el9",
+      "same_source_stream": true,
+      "soname_known": true,
+      "soname_changed": false,
+      "base_image": "registry.access.redhat.com/ubi9:9.4-1123"
+    },
+    "running_container:2f1c-payments-7d9|CVE-2018-18074|rc-requests": {
+      "version": "2.32.3",
+      "semver_delta": "major",
+      "removed_symbols": [
+        "requests.packages.urllib3"
+      ],
+      "new_dependencies": [
+        "charset-normalizer",
+        "idna"
+      ],
+      "introduces_findings": 1
+    }
+  }
 }

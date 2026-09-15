@@ -10,6 +10,7 @@ import (
 	"github.com/radmike78/scanner/pkg/correlate"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/remediate"
 )
 
 // Summary is the headline. The number that matters is Act, not Total: a report
@@ -62,6 +63,13 @@ type Input struct {
 	Findings []finding.Finding
 	Coverage map[string]correlate.Coverage
 	Feeds    *feed.Report
+	// Plans are remediation options keyed by finding.Key(). A finding with a
+	// plan prints what to do, what it might break and how to prove it; a
+	// finding without one prints nothing rather than "upgrade to 1.2.3".
+	Plans map[string][]remediate.Option
+	// Estate shapes the wording. Absent, the report simply omits the inventory
+	// line rather than guessing at what was scanned.
+	Estate *Estate
 }
 
 // WriteText renders a terminal report: the headline, then the act-now findings
@@ -69,6 +77,9 @@ type Input struct {
 func WriteText(w io.Writer, in Input) error {
 	findings, cov := in.Findings, in.Coverage
 	s := Summarize(findings)
+	if in.Estate != nil {
+		fmt.Fprintf(w, "Scanned %s\n", in.Estate.Describe())
+	}
 	fmt.Fprintf(w, "%d findings — %d to act on now, %d to schedule, %d monitored, %d suppressed\n",
 		s.Total, s.Act, s.Schedule, s.Monitor, s.Suppressed)
 	if s.Unobserved > 0 {
@@ -117,6 +128,10 @@ func WriteText(w io.Writer, in Input) error {
 			for _, r := range f.Score.Reason {
 				fmt.Fprintf(w, "  - %s\n", r)
 			}
+			if plan := in.Plans[f.Key()]; len(plan) > 0 {
+				writePlan(w, plan)
+				continue
+			}
 			switch {
 			case f.FixedVersion != "" && isWindowsServicing(f):
 				fmt.Fprintf(w, "  → fix: apply the Microsoft update that brings this system to %s; on a container image that means rebuilding on a newer base tag, not patching in place\n", f.FixedVersion)
@@ -146,6 +161,38 @@ func WriteText(w io.Writer, in Input) error {
 		}
 	}
 	return nil
+}
+
+// writePlan renders the remediation options. The recommended one leads, with
+// its compatibility verdict and the evidence for it; alternatives follow as one
+// line each, because "upgrade or accept" is a false choice when removing an
+// unused package is also on the table.
+func writePlan(w io.Writer, plan []remediate.Option) {
+	for i, o := range plan {
+		if i == 0 {
+			fmt.Fprintf(w, "  → %s\n", o.Title)
+			fmt.Fprintf(w, "    compatibility: %s\n", o.Risk)
+			for _, r := range o.Reasons {
+				if r.Source != "" {
+					fmt.Fprintf(w, "      · %s (%s)\n", r.Detail, r.Source)
+					continue
+				}
+				fmt.Fprintf(w, "      · %s\n", r.Detail)
+			}
+			for _, c := range o.Consequences {
+				fmt.Fprintf(w, "      ! %s\n", c)
+			}
+			for _, s := range o.Verification {
+				mark := "manual"
+				if s.Automated {
+					mark = "automated"
+				}
+				fmt.Fprintf(w, "      %s: %s — %s\n", mark, s.Name, s.Detail)
+			}
+			continue
+		}
+		fmt.Fprintf(w, "    or: %s (%s)\n", o.Title, o.Risk)
+	}
 }
 
 // isWindowsServicing reports whether remediation is a Windows servicing action

@@ -38,7 +38,7 @@ const (
 	// on Windows Server hosts, and the event vocabulary differs enough that the
 	// control plane maps ETW events into this schema rather than the reverse.
 	SensorETW Sensor = "etw"
-	// SensorGuestAgent is an in-guest agent inside a KubeVirt VM. The
+	// SensorGuestAgent is an in-guest agent inside a VM guest. The
 	// host-level sensor sees qemu's syscalls, never the guest's, so guest-level
 	// runtime evidence requires this and nothing else will substitute.
 	SensorGuestAgent Sensor = "guest_agent"

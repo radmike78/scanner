@@ -16,6 +16,7 @@ import (
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/remediate"
 	"github.com/radmike78/scanner/pkg/runtimeevent"
 )
 
@@ -23,6 +24,10 @@ type Bundle struct {
 	Graph    asset.Graph          `json:"graph"`
 	Batches  []runtimeevent.Batch `json:"batches,omitempty"`
 	Findings []finding.Finding    `json:"findings,omitempty"`
+	// Candidates describes the proposed fixed version for a finding, keyed by
+	// finding.Key(). It is what turns "fixable in 3.0.7-19.el9" into a plan
+	// with a compatibility verdict — see pkg/remediate.
+	Candidates map[string]remediate.Candidate `json:"candidates,omitempty"`
 	// Feeds is the state of the vulnerability data this scan was matched
 	// against. It travels with the results so a report can state how current
 	// they are, and so a scan can be reproduced against the same snapshots.

@@ -26,7 +26,7 @@ const (
 	// KindVMDisk is a guest disk image: a KubeVirt containerDisk layer or a
 	// PVC/VolumeSnapshot mounted read-only.
 	KindVMDisk Kind = "vm_disk"
-	// KindRunningVM is a live KubeVirt VirtualMachineInstance. Inventory for it
+	// KindRunningVM is a live VirtualMachineInstance. Inventory for it
 	// always comes from a related KindVMDisk asset; runtime evidence for it is
 	// hypervisor-level only.
 	KindRunningVM Kind = "running_vm"

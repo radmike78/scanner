@@ -206,6 +206,30 @@
   .badge.win { background: var(--calm-soft); color: var(--calm); }
   .badge.cfg { background: var(--good-soft); color: var(--good); }
 
+  .compat {
+    display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline;
+    margin: 11px 0 0; padding: 8px 10px; border-radius: 2px;
+    background: var(--sunk); font-size: 13px; color: var(--ink-muted);
+  }
+  .compat b {
+    font-family: var(--cond); font-size: 11.5px; letter-spacing: .05em;
+    text-transform: uppercase; padding: 2px 7px; border-radius: 2px;
+  }
+  .compat b.mechanical { background: var(--good-soft); color: var(--good); }
+  .compat b.review { background: var(--warn-soft); color: var(--warn); }
+  .compat b.breaking { background: var(--critical-soft); color: var(--critical); }
+  .compat b.unknown { background: var(--calm-soft); color: var(--calm); }
+
+  .checks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; }
+  .checks li { display: grid; grid-template-columns: 74px 1fr; gap: 10px; align-items: baseline; }
+  .checks .how {
+    font-family: var(--cond); font-size: 10.5px; font-weight: 600; letter-spacing: .06em;
+    text-transform: uppercase; padding: 2px 6px; border-radius: 2px; text-align: center;
+  }
+  .checks .how.auto { background: var(--accent-soft); color: var(--accent); }
+  .checks .how.manual { background: var(--sunk); color: var(--ink-faint); }
+  .consequence { margin: 10px 0 0; padding: 9px 11px; border-left: 3px solid var(--warn); background: var(--warn-soft); color: var(--warn); font-size: 13.5px; border-radius: 0 2px 2px 0; }
+
   .fix-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
   .btn {
     font-family: var(--cond); font-weight: 600; font-size: 13.5px;
@@ -367,7 +391,7 @@
     <div class="scan-meta">
       <span><b>44</b> workloads</span>
       <span>·</span>
-      <span><b>7</b> KubeVirt VMs</span>
+      <span><b>7</b> VMs</span>
       <span>·</span>
       <span>scanned <b>12m</b> ago</span>
     </div>
@@ -419,6 +443,7 @@
             <span class="badge kev">Known exploited</span>
             <span class="badge net">Internet-facing</span>
           </div>
+          <p class="compat"><b class="review">Review</b> 2.14.1 → 2.17.1 removes <span class="mono">JndiLookup</span>; no symbol-level evidence for this workload, so the call sites need a look. No new findings, no new dependencies.</p>
           <div class="fix-actions">
             <button class="btn" type="button">Open pull request</button>
             <button class="btn ghost" type="button">View finding</button>
@@ -453,6 +478,7 @@
             <span class="badge kev">1 known exploited</span>
             <span class="badge net">1 internet-facing</span>
           </div>
+          <p class="compat"><b class="mechanical">Mechanical</b> every package in this bump is a backport inside its own upstream version with an unchanged soname — nothing linked against them needs rebuilding.</p>
           <div class="fix-actions">
             <button class="btn" type="button">Open pull request</button>
             <button class="btn ghost" type="button">List the 143</button>
@@ -484,6 +510,7 @@
             <span class="badge net">Internet-facing</span>
             <span class="badge win">Windows guest</span>
           </div>
+          <p class="compat"><b class="unknown">Unknown</b> Windows servicing carries no soname or version-delta signal, so compatibility cannot be judged from here. MSRC lists one known issue in this update, and it needs a reboot.</p>
           <div class="fix-actions">
             <button class="btn" type="button">Schedule maintenance window</button>
             <button class="btn ghost" type="button">View snapshot</button>
@@ -514,6 +541,7 @@
             <span class="badge drift">Added at runtime</span>
             <span class="badge net">Internet-facing</span>
           </div>
+          <p class="compat"><b class="breaking">Breaking</b> the fixed line is a major version: 2.19.1 → 2.32.3 drops <span class="mono">requests.packages.urllib3</span>, adds 2 dependencies and brings 1 new finding. Narrowing the ingress is cover while this is prepared, not the fix.</p>
           <div class="fix-actions">
             <button class="btn" type="button">Open pull request</button>
             <button class="btn ghost" type="button">See what else drifted</button>
@@ -705,9 +733,21 @@
         </div>
 
         <div class="panel">
-          <h3>Remediation</h3>
-          <p style="margin:0 0 8px;font-size:14px;">Upgrade to <span class="mono">2.17.1</span> and redeploy. The package comes from the image, so a rebuild carries the fix.</p>
-          <p class="cov-note" style="margin:0;">No vendor VEX statement exists for this pair, so nothing here is suppressed.</p>
+          <h3>The fix, and what it could break</h3>
+          <p style="margin:0 0 10px;font-size:14px;"><strong>Upgrade log4j-core 2.14.1 → 2.17.1</strong> and redeploy. The package comes from the image, so a rebuild carries the fix.</p>
+          <p class="compat" style="margin-top:0;"><b class="review">Review</b> minor release, but one symbol was removed.</p>
+          <ul class="checks" style="margin-top:12px;">
+            <li><span class="how manual">Why</span><span><span class="mono">JndiLookup</span> is removed in 2.17.1. We have no symbol-level evidence for this workload, so someone has to check whether anything calls it.</span></li>
+            <li><span class="how auto">Also</span><span>No new findings and no new transitive dependencies come with this version.</span></li>
+          </ul>
+          <h3 style="margin-top:18px;">Proving it before it merges</h3>
+          <ul class="checks">
+            <li><span class="how auto">Auto</span><span>Build the candidate image.</span></li>
+            <li><span class="how auto">Auto</span><span>Re-scan it: confirm CVE-2021-44228 is gone and report anything the upgrade introduced.</span></li>
+            <li><span class="how auto">Auto</span><span>Start it and compare against the 48h runtime baseline — same binaries executed, same libraries loaded, same socket on 8443.</span></li>
+            <li><span class="how manual">You</span><span>Run the payments test suite; interface changes are involved.</span></li>
+          </ul>
+          <p class="cov-note" style="margin-top:12px;">No vendor VEX statement exists for this pair, so nothing here is suppressed.</p>
         </div>
       </div>
     </div>
@@ -717,7 +757,7 @@
   <section id="panel-report" role="tabpanel" aria-labelledby="tab-report" hidden>
     <div class="report-head">
       <h2>Security posture — prod-east, September 2026</h2>
-      <p>Containers and OpenShift Virtualization VMs, Linux and Windows.</p>
+      <p>Containers and VMs, Linux and Windows.</p>
     </div>
 
     <div class="tiles">
@@ -827,7 +867,7 @@
           <span class="cov-name">Runtime coverage</span>
           <span class="cov-num">34 / 44 workloads</span>
           <span class="meter ok"><span style="width:78%"></span></span>
-          <span class="cov-note">10 workloads have no agent — 3 Windows nodes and 7 KubeVirt guests. Their findings are ranked without reachability, never demoted for looking idle.</span>
+          <span class="cov-note">10 workloads have no agent — 3 Windows nodes and 7 VM guests. Their findings are ranked without reachability, never demoted for looking idle.</span>
         </div>
         <div class="cov">
           <span class="cov-name">Vulnerability data freshness</span>
@@ -847,7 +887,7 @@
     <p class="colophon">The compliance edition of this report adds control mapping and per-control evidence, and keeps the accepted-risk table as an appendix. Both are generated from the same scan snapshot, so the numbers cannot drift apart.</p>
   </section>
 
-  <p class="colophon">Interface mockup for the scanner in this repository. Figures come from the sample scan bundles in <span class="mono">testdata/</span> — a Linux workload with an agent reporting, and a Windows estate with no sensor deployed — so they are illustrative, not a real environment.</p>
+  <p class="colophon">Interface mockup for the scanner in this repository. This estate has VMs and Windows hosts, so the interface shows them; on a host running nothing but Docker or Podman containers, the VM and Windows wording does not appear at all. Figures come from the sample scan bundles in <span class="mono">testdata/</span> — a Linux workload with an agent reporting, and a Windows estate with no sensor deployed — so they are illustrative, not a real environment.</p>
 </main>
 
 <script>

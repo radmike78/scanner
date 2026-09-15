@@ -36,6 +36,11 @@ Four counters sit above the queue, and "set aside" is always clickable:
 
 `6 to fix now · 18 scheduled · 74 monitored · 312 set aside`
 
+Each card carries its compatibility verdict inline — `Mechanical`, `Review`,
+`Breaking`, `Unknown` — with the one sentence that justifies it. That is the
+difference between "fixable in 2.17.1" and a change someone is willing to merge
+on a Friday. See [remediation.md](remediation.md).
+
 ## Screen 2 — Why this, and why not that
 
 Opening a finding shows the reasoning the engine already computed, in its own
@@ -71,6 +76,14 @@ snapshot IDs that make each result reproducible, and the exception ledger as an
 appendix. Exportable to PDF, generated on a schedule, and identical whether it
 is read in the browser or attached to an audit response.
 
+## The interface is shaped by the estate
+
+The scan decides what the interface talks about. A customer running only Docker
+or Podman containers never sees VM or Kubernetes wording; a Linux-only estate is
+never shown Windows servicing; a cluster with no VM CRDs gets no VM components
+installed and no VM columns. `report.Survey` computes this from the asset graph,
+and the wording follows it rather than the product's feature list.
+
 ## Design constraints
 
 - **No severity donut.** A pie chart of 847 findings by CVSS is the artifact of
@@ -80,6 +93,9 @@ is read in the browser or attached to an audit response.
 - **Every number is traceable to a record.** Clicking through to the finding, the
   evidence and the vendor document is always possible, because a number a
   platform team cannot audit is one they will stop trusting.
+- **No dead ends.** Every finding a human is shown carries something to do:
+  a fix with its risk, a smaller alternative, a mitigation, or an expiring
+  exception. "Fixable in 3.0.7-19.el9" is not an instruction.
 - **Coverage gaps are shown, not smoothed.** Unobserved assets and stale feeds
   appear next to the results they weaken.
 - **Readable on a phone and in a projector.** These screens get shown in

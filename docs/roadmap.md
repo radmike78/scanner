@@ -21,6 +21,10 @@ Implemented in this repository, with tests and runnable example bundles:
   ([`pkg/assistant`](../pkg/assistant))
 - Feed registry, per-source freshness model and update scheduling
   ([`pkg/feed`](../pkg/feed))
+- Remediation planning: compatibility verdicts with evidence, consequences,
+  alternatives and verification steps ([`pkg/remediate`](../pkg/remediate))
+- Estate-shaped reporting, so output never mentions what the customer does not
+  run ([`pkg/report`](../pkg/report))
 - SARIF, JSON and terminal reporting ([`pkg/report`](../pkg/report))
 - `scanctl` over a scan bundle ([`cmd/scanctl`](../cmd/scanctl))
 
@@ -38,7 +42,7 @@ Wrapped as libraries, not rebuilt:
 4. The updater daemon behind `pkg/feed`: incremental fetch, signed bundles,
    atomic swap and rollback, air-gapped export/import
 5. Red Hat CSAF and MSRC ingestion — the two feeds that do the most work
-6. KubeVirt containerDisk path (free: it is an OCI image)
+6. containerDisk path (free: it is an OCI image)
 
 ## Then — agent, learn mode first (~8 weeks)
 
@@ -47,6 +51,15 @@ Wrapped as libraries, not rebuilt:
 8. ETW agent for Windows nodes
 9. VM snapshot path: CSI VolumeSnapshot → scanner Job → libguestfs; NTFS and
    registry-hive reader for Windows guests
+
+## Then — remediation evidence (~4 weeks)
+
+Feeds the planner that already exists:
+
+- soname extraction and symbol diffing between installed and candidate versions
+- changelog, errata and MSRC known-issue ingestion
+- the sandboxed dry run: build the candidate, re-scan it, start it and compare
+  against the recorded runtime baseline
 
 ## Then — the layer that makes it worth building (~4 weeks)
 

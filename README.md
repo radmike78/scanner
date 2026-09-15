@@ -1,7 +1,7 @@
 # scanner
 
 A vulnerability, configuration and runtime security scanner for containers and
-KubeVirt/OpenShift Virtualization VMs — Linux and Windows — whose product is
+VMs running on Kubernetes — Linux and Windows — whose product is
 **triage, not detection**.
 
 ## Why another scanner
@@ -31,7 +31,12 @@ work"** is the product, and everything in this repository is built to that:
    and node all resolve to the same graph of asset → packages → findings →
    runtime evidence. Existing tools bolt VM support onto container-shaped
    schemas and it shows.
-3. **Prioritization that isn't CVSS.** EPSS, CISA KEV, observed reachability and
+3. **Fix plans, not fixed versions.** Every other scanner says "fixable in
+   3.0.7-19.el9" and stops. This one says what changed, whether anything you
+   run touches it, what the upgrade drags in with it, and how to prove the fix
+   before it merges — including comparing a candidate build against the
+   recorded runtime baseline. See [remediation.md](docs/remediation.md).
+4. **Prioritization that isn't CVSS.** EPSS, CISA KEV, observed reachability and
    real network exposure, weighted — with every score carrying the arithmetic
    that produced it.
 
@@ -79,6 +84,11 @@ scanctl feeds    --bundle FILE [--due]
 scanctl validate --bundle FILE
 ```
 
+Reports are shaped by what the scan found. A customer running nothing but Docker
+containers never sees the word "VM"; a Linux-only estate is never told about
+Windows servicing. VM components are not installed, and VM permissions are not
+requested, unless the cluster actually has VMs.
+
 ## Scope
 
 | Target | Inventory | Runtime evidence |
@@ -87,9 +97,9 @@ scanctl validate --bundle FILE
 | Local images | `containers/storage` (Podman, CRI-O) and containerd content store | n/a |
 | Running Linux containers | `/proc/<pid>/root` from a privileged DaemonSet — uniform across Docker, Podman, containerd, CRI-O | eBPF |
 | Running Windows containers | container layer directories on the node | ETW |
-| KubeVirt containerDisk VMs | qcow2 inside the OCI image; the existing image puller reaches it | hypervisor-level only |
-| KubeVirt PVC/DataVolume VMs (Linux) | CSI VolumeSnapshot → scanner Job → libguestfs | hypervisor-level only |
-| KubeVirt Windows VMs | offline registry hive + CBS servicing state | hypervisor-level only |
+| containerDisk VMs | qcow2 inside the OCI image; the existing image puller reaches it | hypervisor-level only |
+| PVC/DataVolume VMs (Linux) | CSI VolumeSnapshot → scanner Job → libguestfs | hypervisor-level only |
+| Windows VMs | offline registry hive + CBS servicing state | hypervisor-level only |
 
 Guest-level runtime detection for VMs needs an in-guest agent; the host sensor
 sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
@@ -102,9 +112,11 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [asset-model.md](docs/asset-model.md) | The unified asset graph and why VM support is not an afterthought in it |
 | [event-schema.md](docs/event-schema.md) | Agent → control plane contract, backpressure, idempotency |
 | [agent.md](docs/agent.md) | eBPF and ETW sensors, learn mode, resource ceilings, kernel skew |
-| [windows.md](docs/windows.md) | Windows containers and Windows KubeVirt guests end to end |
+| [windows.md](docs/windows.md) | Windows containers and Windows VM guests end to end |
 | [data-sources.md](docs/data-sources.md) | Vulnerability feeds, matching engines, VEX, and the backport problem |
 | [feeds.md](docs/feeds.md) | Keeping the data current: per-source cadence, staleness as a first-class state |
+| [running.md](docs/running.md) | Running it: Docker, Podman, any Kubernetes distribution, CI, air-gapped |
+| [remediation.md](docs/remediation.md) | Fix plans: compatibility verdicts, consequences, and proving a fix before it merges |
 | [ui.md](docs/ui.md) | The interface: a fix queue, not a CVE list, plus management and compliance reporting |
 | [prioritization.md](docs/prioritization.md) | The scoring model, in full, with the rationale for each weight |
 | [consensus.md](docs/consensus.md) | Multi-engine agreement as a confidence signal, not a longer list |

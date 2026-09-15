@@ -18,7 +18,9 @@ import (
 	"github.com/radmike78/scanner/pkg/bundle"
 	"github.com/radmike78/scanner/pkg/correlate"
 	"github.com/radmike78/scanner/pkg/feed"
+	"github.com/radmike78/scanner/pkg/finding"
 	"github.com/radmike78/scanner/pkg/prioritize"
+	"github.com/radmike78/scanner/pkg/remediate"
 	"github.com/radmike78/scanner/pkg/report"
 )
 
@@ -111,8 +113,11 @@ func score(args []string) error {
 
 	switch *format {
 	case "text":
+		estate := report.Survey(&b.Graph)
+		plans := buildPlans(b, scored, corr)
 		if err := report.WriteText(os.Stdout, report.Input{
 			Findings: scored, Coverage: corr.Coverage, Feeds: freshness,
+			Estate: &estate, Plans: plans,
 		}); err != nil {
 			return err
 		}
@@ -122,6 +127,7 @@ func score(args []string) error {
 		}
 	case "json":
 		if err := writeJSON(map[string]any{
+			"estate":    report.Survey(&b.Graph),
 			"summary":   report.Summarize(scored),
 			"coverage":  corr.Coverage,
 			"freshness": freshness,
@@ -212,6 +218,32 @@ func explain(args []string) error {
 // feeds reports how current the vulnerability data is. Staleness is a silent
 // failure otherwise: the scan runs, the report looks normal, and the advisory
 // that would have mattered simply is not in the database.
+// buildPlans turns each finding's candidate fix into remediation options,
+// reusing the runtime evidence that already drove its ranking: whether the code
+// loads at all, and for how long it was watched, are exactly the facts that
+// decide whether an upgrade is mechanical, reviewable or a gamble.
+func buildPlans(b *bundle.Bundle, scored []finding.Finding, corr *correlate.Result) map[string][]remediate.Option {
+	if len(b.Candidates) == 0 {
+		return nil
+	}
+	idx := b.Graph.ByID()
+	plans := map[string][]remediate.Option{}
+	for _, f := range scored {
+		c, ok := b.Candidates[f.Key()]
+		if !ok {
+			continue
+		}
+		cov := corr.Coverage[f.Asset]
+		usage := remediate.Usage{
+			Observed:    cov.Observed,
+			Loaded:      f.Reachability != finding.ReachabilityUnobserved && f.Reachability != finding.ReachabilityInstalled,
+			WindowHours: cov.Duration().Hours(),
+		}
+		plans[f.Key()] = remediate.Plan(f, idx[f.Asset], c, usage)
+	}
+	return plans
+}
+
 func feeds(args []string) error {
 	fs := flag.NewFlagSet("feeds", flag.ContinueOnError)
 	path := fs.String("bundle", "", "scan bundle whose feed state to read")

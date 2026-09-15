@@ -8,7 +8,7 @@ Every scannable thing resolves to the same `Asset` shape:
 | --- | --- | --- |
 | `container_image` | OCI image by digest | registry pull, local store |
 | `running_container` | live container | `/proc/<pid>/root` (Linux), layer dirs (Windows) |
-| `vm_disk` | KubeVirt containerDisk or PVC snapshot | libguestfs, registry hive |
+| `vm_disk` | containerDisk or PVC snapshot | libguestfs, registry hive |
 | `running_vm` | live VirtualMachineInstance | inherits inventory from its `vm_disk` |
 | `node` | cluster node filesystem | node filesystem walk |
 

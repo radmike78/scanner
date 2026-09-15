@@ -83,4 +83,4 @@ than to agree loudly ([consensus.md](consensus.md)):
 
 A local cached vulnerability database is a requirement, not an optimisation:
 air-gapped clusters are common in exactly the regulated environments that run
-OpenShift Virtualization, and scan latency in CI matters.
+virtual machines on Kubernetes, and scan latency in CI matters.
