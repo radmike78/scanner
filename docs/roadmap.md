@@ -34,6 +34,11 @@ Implemented in this repository, with tests and runnable example bundles:
   decisions that govern them ([`pkg/apis`](../pkg/apis), [`deploy/`](../deploy),
   [`pkg/operator`](../pkg/operator))
 
+- Ownership routing and SLAs, grouped by fix with keys stable across rescans
+  ([`pkg/owner`](../pkg/owner))
+- VEX emission grounded in observed runtime evidence
+  ([`pkg/vex`](../pkg/vex))
+
 ## Next — collection and matching (~6 weeks)
 
 Wrapped as libraries, not rebuilt:
@@ -74,6 +79,19 @@ Feeds the planner that already exists:
 10. Fleet-scale correlation and drift dashboards
 11. Exception workflow with expiry, wired to VEX documents
 12. Consensus benchmark published continuously as a public artifact
+
+## Added after surveying the market
+
+See [gaps.md](gaps.md) for the evidence behind each:
+
+- Admission webhook: refuse images whose latest scan carries act-now findings,
+  with unscanned treated as unknown rather than clean
+- Re-evaluate stored SBOMs when a feed changes, instead of rescanning on a cron
+- Inventory AI model artifacts and their format risk
+- Malware detection, and secret scanning with entropy and validators
+- Supply-chain hardening of this project itself: pin actions by digest, verify
+  engine binaries, sign releases
+- A size budget on `Scan` status so results never accumulate in etcd
 
 ## Deliberately out of scope for v1
 
