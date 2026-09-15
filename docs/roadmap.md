@@ -25,6 +25,8 @@ Implemented in this repository, with tests and runnable example bundles:
   alternatives and verification steps ([`pkg/remediate`](../pkg/remediate))
 - Estate-shaped reporting, so output never mentions what the customer does not
   run ([`pkg/report`](../pkg/report))
+- Fix verification: generate the Containerfile, build the candidate with Podman,
+  run it unprivileged, diagnose what broke ([`pkg/verify`](../pkg/verify))
 - SARIF, JSON and terminal reporting ([`pkg/report`](../pkg/report))
 - `scanctl` over a scan bundle ([`cmd/scanctl`](../cmd/scanctl))
 
@@ -36,7 +38,7 @@ Wrapped as libraries, not rebuilt:
    (`~/.docker/config.json`, Podman's `auth.json`, cloud credential helpers,
    OpenShift service-account pull secrets)
 2. Local store backends: `containers/storage` (Podman, CRI-O) and containerd's
-   content store, plus the Docker socket
+   content store. No Docker socket: Podman is the only engine this tool drives
 3. `syft` for SBOM; Grype, Trivy and Clair (`claircore`) as matching engines
    behind the consensus layer, with `grype-db`/`trivy-db` as feeds
 4. The updater daemon behind `pkg/feed`: incremental fetch, signed bundles,
@@ -58,8 +60,8 @@ Feeds the planner that already exists:
 
 - soname extraction and symbol diffing between installed and candidate versions
 - changelog, errata and MSRC known-issue ingestion
-- the sandboxed dry run: build the candidate, re-scan it, start it and compare
-  against the recorded runtime baseline
+- re-scanning the built candidate to report what the upgrade introduced
+  (the build, run and baseline comparison already exist in `pkg/verify`)
 
 ## Then — the layer that makes it worth building (~4 weeks)
 

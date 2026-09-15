@@ -75,6 +75,14 @@ can also contain:
 - **An expiring exception.** When nothing is fixable, an owner, a justification
   and an expiry date is an answer. Leaving it to be re-triaged every week is not.
 
+## Or just build it and see
+
+Any option the scanner can apply itself is marked testable, and
+`scanctl verify --finding CVE-…` builds the candidate image with Podman, runs it
+unprivileged and reports what happened — including what broke and why. That is
+the difference between telling someone a version number and handing them a
+Containerfile they can merge. See [fix-verification.md](fix-verification.md).
+
 ## Proving it before a human merges
 
 Every plan ends with verification steps, marked automated or manual:

@@ -84,7 +84,7 @@ scanctl feeds    --bundle FILE [--due]
 scanctl validate --bundle FILE
 ```
 
-Reports are shaped by what the scan found. A customer running nothing but Docker
+Reports are shaped by what the scan found. A customer running nothing but
 containers never sees the word "VM"; a Linux-only estate is never told about
 Windows servicing. VM components are not installed, and VM permissions are not
 requested, unless the cluster actually has VMs.
@@ -115,8 +115,9 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [windows.md](docs/windows.md) | Windows containers and Windows VM guests end to end |
 | [data-sources.md](docs/data-sources.md) | Vulnerability feeds, matching engines, VEX, and the backport problem |
 | [feeds.md](docs/feeds.md) | Keeping the data current: per-source cadence, staleness as a first-class state |
-| [running.md](docs/running.md) | Running it: Docker, Podman, any Kubernetes distribution, CI, air-gapped |
+| [running.md](docs/running.md) | Running it: Podman hosts, any Kubernetes distribution, CI, air-gapped |
 | [remediation.md](docs/remediation.md) | Fix plans: compatibility verdicts, consequences, and proving a fix before it merges |
+| [fix-verification.md](docs/fix-verification.md) | Building the fixed image with Podman and running it, so "upgrade to 2.17.1" becomes something you can merge |
 | [ui.md](docs/ui.md) | The interface: a fix queue, not a CVE list, plus management and compliance reporting |
 | [prioritization.md](docs/prioritization.md) | The scoring model, in full, with the rationale for each weight |
 | [consensus.md](docs/consensus.md) | Multi-engine agreement as a confidence signal, not a longer list |

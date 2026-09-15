@@ -8,11 +8,17 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
+
+	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/verify"
 
 	"github.com/radmike78/scanner/pkg/assistant"
 	"github.com/radmike78/scanner/pkg/bundle"
@@ -41,6 +47,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "score":
 		return score(args[1:])
+	case "verify":
+		return verifyFix(args[1:])
 	case "feeds":
 		return feeds(args[1:])
 	case "explain":
@@ -63,6 +71,7 @@ func usage() {
 	fmt.Fprint(os.Stderr, `scanctl — correlate and prioritize scan results
 
   scanctl score    --bundle FILE [--policy FILE] [--format text|sarif|json]
+  scanctl verify   --bundle FILE --finding ID [--smoke-test CMD] [--network] [--dry-run]
   scanctl feeds    --bundle FILE [--due]
   scanctl explain  --bundle FILE [--about TEXT] [--question TEXT] [--include-suppressed]
   scanctl validate --bundle FILE
@@ -213,6 +222,247 @@ func explain(args []string) error {
 		"tools":         assistant.Tools(),
 		"context":       pack,
 	})
+}
+
+// verifyFix builds the fixed image and runs it, which is the difference between
+// telling someone a version number and giving them something they can merge.
+// Podman only: no daemon, no socket, rootless, and identical on a laptop and in
+// an unprivileged CI pod.
+func verifyFix(args []string) error {
+	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
+	path := fs.String("bundle", "", "scan bundle to read")
+	target := fs.String("finding", "", "finding id, key or CVE to test the fix for")
+	smoke := fs.String("smoke-test", "", "command to run inside the candidate, e.g. \"/usr/local/bin/selftest\"")
+	network := fs.Bool("network", false, "give the candidate a network namespace (off by default)")
+	dryRun := fs.Bool("dry-run", false, "print the Containerfile and the podman commands without running anything")
+	grace := fs.Duration("startup-grace", 15*time.Second, "how long the entrypoint must stay up to count as started")
+	workDir := fs.String("work-dir", "", "where to write the Containerfile (default: ./.scanner/fix-<finding>)")
+	srcFile := fs.String("containerfile", "", "the application's own Containerfile, required to test a base image swap")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *path == "" || *target == "" {
+		return fmt.Errorf("--bundle and --finding are required")
+	}
+
+	b, err := bundle.Load(*path)
+	if err != nil {
+		return err
+	}
+	corr := correlate.Correlate(&b.Graph, b.Batches)
+	scored := prioritize.Apply(corr.Apply(b.Findings), &b.Graph, prioritize.DefaultPolicy())
+
+	f, ok := findTarget(scored, *target)
+	if !ok {
+		return fmt.Errorf("no finding matching %q in this bundle", *target)
+	}
+	cand, ok := b.Candidates[f.Key()]
+	if !ok {
+		return fmt.Errorf("%s has no candidate fix recorded, so there is nothing to build", f.RuleID)
+	}
+	a := b.Graph.ByID()[f.Asset]
+	var source string
+	if *srcFile != "" {
+		raw, err := os.ReadFile(*srcFile)
+		if err != nil {
+			return err
+		}
+		source = string(raw)
+	}
+	spec, err := specFor(f, a, cand, &b.Graph, corr, source)
+	if err != nil {
+		return err
+	}
+	spec.Network = *network
+	spec.StartupGrace = *grace
+	if *smoke != "" {
+		spec.SmokeTest = strings.Fields(*smoke)
+	}
+	if err := spec.Normalize(); err != nil {
+		return err
+	}
+
+	dir := *workDir
+	if dir == "" {
+		dir = filepath.Join(".scanner", "fix-"+sanitize(f.RuleID))
+	}
+
+	if *dryRun {
+		fmt.Printf("# %s\n\n%s\n", filepath.Join(dir, "Containerfile"), spec.Containerfile())
+		fmt.Printf("podman build --pull=newer --file %s --tag %s %s\n", filepath.Join(dir, "Containerfile"), spec.Tag(), dir)
+		fmt.Printf("podman run --detach --name scanner-fixtest %s %s\n",
+			"--cap-drop=ALL --security-opt=no-new-privileges --read-only --network=none", spec.Tag())
+		return nil
+	}
+
+	res, err := verify.Run(context.Background(), spec, verify.Podman{}, dir)
+	if err != nil {
+		return err
+	}
+	if err := verify.WriteText(os.Stdout, res); err != nil {
+		return err
+	}
+	switch res.Verdict {
+	case verify.VerdictIncompatible, verify.VerdictFailed:
+		return fmt.Errorf("the candidate did not work")
+	}
+	return nil
+}
+
+// specFor turns a finding and its candidate into a buildable plan. The runtime
+// baseline comes along: the candidate is compared against how the workload
+// actually behaves, not against an assumption about how it should.
+func specFor(f finding.Finding, a *asset.Asset, c remediate.Candidate, g *asset.Graph, corr *correlate.Result, source string) (verify.Spec, error) {
+	if a == nil {
+		return verify.Spec{}, fmt.Errorf("finding %s has no asset in this bundle", f.RuleID)
+	}
+	if a.Platform.IsWindows() {
+		return verify.Spec{}, fmt.Errorf("%s is a Windows asset: servicing updates are applied to a base image or a guest, not built in a container", a.ID)
+	}
+	base := a.Source.Digest
+	if base == "" {
+		base = a.Source.Reference
+	}
+	if base == "" {
+		return verify.Spec{}, fmt.Errorf("%s records no image reference to build from", a.ID)
+	}
+	if !strings.Contains(base, "/") && a.Source.Reference != "" {
+		base = a.Source.Reference
+	}
+
+	spec := verify.Spec{FindingID: f.RuleID, BaseImage: base, User: a.User, SourceContainerfile: source}
+	switch {
+	// A base image swap is only tested as such when the application's own
+	// Containerfile is available to rebuild from. Otherwise the honest test is
+	// the package upgrade applied to the image that exists: same package, same
+	// version, same application, without pretending to rebuild something we
+	// cannot see.
+	case c.BaseImage != "" && source != "":
+		spec.Changes = append(spec.Changes, verify.Change{Kind: verify.ChangeBaseImage, NewBaseImage: c.BaseImage})
+	case f.Package != nil && c.Version != "":
+		m, err := managerFor(f.Package.Type)
+		if err != nil {
+			return verify.Spec{}, err
+		}
+		spec.Changes = append(spec.Changes, verify.Change{
+			Kind: verify.ChangePackage, Manager: m,
+			Package: f.Package.Name, From: f.Package.Version, To: c.Version,
+		})
+	case c.BaseImage != "":
+		return verify.Spec{}, fmt.Errorf("%s is fixed by rebuilding on %s: pass --containerfile so the application is rebuilt on the new base, "+
+			"or record a fixed package version to test in place", f.RuleID, c.BaseImage)
+	default:
+		return verify.Spec{}, fmt.Errorf("%s has no fixed version or base image to build", f.RuleID)
+	}
+
+	// The baseline is what the agent saw on the asset being replaced.
+	if b := baselineFor(f.Asset, g, corr); b != nil {
+		spec.Baseline = b
+	}
+	return spec, nil
+}
+
+// baselineFor collects the recorded behaviour of an asset and everything
+// running from it, which is what the candidate gets compared against.
+func baselineFor(assetID string, g *asset.Graph, corr *correlate.Result) *verify.Baseline {
+	ids := []string{assetID}
+	for _, d := range g.Descendants(assetID) {
+		ids = append(ids, d.ID)
+	}
+	var out verify.Baseline
+	var found bool
+	for _, id := range ids {
+		cov, ok := corr.Coverage[id]
+		if !ok || !cov.Observed {
+			continue
+		}
+		found = true
+		if h := cov.Duration().Hours(); h > out.WindowHours {
+			out.WindowHours = h
+		}
+		a := g.ByID()[id]
+		if a == nil {
+			continue
+		}
+		for _, p := range a.Packages {
+			for _, ev := range corr.Evidence[id+"|"+p.ID] {
+				switch ev.Kind {
+				case finding.EvidenceExecuted:
+					out.Executables = appendUnique(out.Executables, ev.Path)
+				case finding.EvidenceLoaded, finding.EvidenceOpened:
+					out.Libraries = appendUnique(out.Libraries, ev.Path)
+				case finding.EvidenceListening:
+					if ev.Port != 0 && !containsInt(out.ListenPorts, ev.Port) {
+						out.ListenPorts = append(out.ListenPorts, ev.Port)
+					}
+				}
+			}
+		}
+	}
+	if !found {
+		return nil
+	}
+	return &out
+}
+
+func managerFor(pkgType string) (verify.Manager, error) {
+	switch pkgType {
+	case "rpm":
+		return verify.ManagerDNF, nil
+	case "deb":
+		return verify.ManagerAPT, nil
+	case "apk":
+		return verify.ManagerAPK, nil
+	case "python", "pypi":
+		return verify.ManagerPip, nil
+	case "npm":
+		return verify.ManagerNPM, nil
+	case "gem":
+		return verify.ManagerGem, nil
+	}
+	return "", fmt.Errorf("no package manager can apply a %q upgrade inside an image: this fix needs a rebuild of the application instead", pkgType)
+}
+
+func findTarget(fs []finding.Finding, target string) (finding.Finding, bool) {
+	for _, f := range fs {
+		if f.ID == target || f.Key() == target || strings.EqualFold(f.RuleID, target) {
+			return f, true
+		}
+	}
+	return finding.Finding{}, false
+}
+
+func appendUnique(in []string, s string) []string {
+	if s == "" {
+		return in
+	}
+	for _, x := range in {
+		if x == s {
+			return in
+		}
+	}
+	return append(in, s)
+}
+
+func containsInt(in []int, n int) bool {
+	for _, x := range in {
+		if x == n {
+			return true
+		}
+	}
+	return false
+}
+
+func sanitize(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '.' {
+			b.WriteRune(r)
+			continue
+		}
+		b.WriteRune('-')
+	}
+	return strings.Trim(b.String(), "-")
 }
 
 // feeds reports how current the vulnerability data is. Staleness is a silent

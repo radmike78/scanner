@@ -36,6 +36,14 @@ Four counters sit above the queue, and "set aside" is always clickable:
 
 `6 to fix now · 18 scheduled · 74 monitored · 312 set aside`
 
+Every card where the scanner can apply the fix itself carries a **Test this fix**
+button. Pressing it writes a Containerfile, builds the candidate with Podman,
+runs it unprivileged and reports back — pass, pass-with-warnings, incompatible,
+failed, or inconclusive when the test itself could not complete. Where the fix
+cannot be exercised that way (a Windows guest update, for instance) the card
+says why instead of offering a button that would fail. See
+[fix-verification.md](fix-verification.md).
+
 Each card carries its compatibility verdict inline — `Mechanical`, `Review`,
 `Breaking`, `Unknown` — with the one sentence that justifies it. That is the
 difference between "fixable in 2.17.1" and a change someone is willing to merge
@@ -78,8 +86,8 @@ is read in the browser or attached to an audit response.
 
 ## The interface is shaped by the estate
 
-The scan decides what the interface talks about. A customer running only Docker
-or Podman containers never sees VM or Kubernetes wording; a Linux-only estate is
+The scan decides what the interface talks about. A customer running only
+containers on a single host never sees VM or Kubernetes wording; a Linux-only estate is
 never shown Windows servicing; a cluster with no VM CRDs gets no VM components
 installed and no VM columns. `report.Survey` computes this from the asset graph,
 and the wording follows it rather than the product's feature list.

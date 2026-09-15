@@ -102,6 +102,10 @@ type Option struct {
 	// a developer would rather know before merging than after.
 	Consequences []string `json:"consequences,omitempty"`
 	Verification []Step   `json:"verification,omitempty"`
+	// Testable marks an option the scanner can build and exercise itself:
+	// it can write the Containerfile, build the candidate with Podman, run it
+	// unprivileged and report what happened. See pkg/verify.
+	Testable bool `json:"testable,omitempty"`
 	// Recommended marks the option the tool would take. Exactly one option is
 	// recommended, and never silently: its reasons say why.
 	Recommended bool `json:"recommended,omitempty"`
@@ -230,7 +234,42 @@ func upgradeOption(f finding.Finding, a *asset.Asset, c Candidate, u Usage) Opti
 	}
 
 	opt.Verification = verification(opt.Kind, opt.Risk, u)
+	opt.Testable = testable(opt.Kind, f, a, c)
 	return opt
+}
+
+// testable reports whether this option can be built and exercised
+// automatically. The test is a container build, so it needs a container image
+// to start from and a change a package manager can apply — a Windows guest
+// update or a Java fat-jar coordinate cannot be exercised this way, and saying
+// so is better than offering a button that fails.
+func testable(k Kind, f finding.Finding, a *asset.Asset, c Candidate) bool {
+	if c.Version == "" && c.BaseImage == "" {
+		return false
+	}
+	switch k {
+	case KindBaseImage, KindPackageUpgrade, KindRuntimeDependency:
+	default:
+		return false
+	}
+	if a != nil {
+		if a.Platform.IsWindows() {
+			return false
+		}
+		switch a.Kind {
+		case asset.KindContainerImage, asset.KindRunningContainer:
+		default:
+			return false
+		}
+	}
+	if f.Package == nil {
+		return false
+	}
+	switch f.Package.Type {
+	case "rpm", "deb", "apk", "python", "pypi", "npm", "gem":
+		return true
+	}
+	return c.BaseImage != ""
 }
 
 // assess is the compatibility verdict. Order matters: the strongest evidence is

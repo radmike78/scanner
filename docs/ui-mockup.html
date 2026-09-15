@@ -445,7 +445,8 @@
           </div>
           <p class="compat"><b class="review">Review</b> 2.14.1 → 2.17.1 removes <span class="mono">JndiLookup</span>; no symbol-level evidence for this workload, so the call sites need a look. No new findings, no new dependencies.</p>
           <div class="fix-actions">
-            <button class="btn" type="button">Open pull request</button>
+            <button class="btn" type="button">Test this fix</button>
+            <button class="btn ghost" type="button">Open pull request</button>
             <button class="btn ghost" type="button">View finding</button>
           </div>
           <details class="why">
@@ -480,7 +481,8 @@
           </div>
           <p class="compat"><b class="mechanical">Mechanical</b> every package in this bump is a backport inside its own upstream version with an unchanged soname — nothing linked against them needs rebuilding.</p>
           <div class="fix-actions">
-            <button class="btn" type="button">Open pull request</button>
+            <button class="btn" type="button">Test this fix</button>
+            <button class="btn ghost" type="button">Open pull request</button>
             <button class="btn ghost" type="button">List the 143</button>
           </div>
           <details class="why">
@@ -514,6 +516,7 @@
           <div class="fix-actions">
             <button class="btn" type="button">Schedule maintenance window</button>
             <button class="btn ghost" type="button">View snapshot</button>
+            <span class="owner">no build test: a guest update is applied to the VM, not built in a container</span>
           </div>
           <details class="why">
             <summary>What we can and cannot see here</summary>
@@ -543,7 +546,8 @@
           </div>
           <p class="compat"><b class="breaking">Breaking</b> the fixed line is a major version: 2.19.1 → 2.32.3 drops <span class="mono">requests.packages.urllib3</span>, adds 2 dependencies and brings 1 new finding. Narrowing the ingress is cover while this is prepared, not the fix.</p>
           <div class="fix-actions">
-            <button class="btn" type="button">Open pull request</button>
+            <button class="btn" type="button">Test this fix</button>
+            <button class="btn ghost" type="button">Open pull request</button>
             <button class="btn ghost" type="button">See what else drifted</button>
           </div>
           <details class="why">
@@ -748,6 +752,23 @@
             <li><span class="how manual">You</span><span>Run the payments test suite; interface changes are involved.</span></li>
           </ul>
           <p class="cov-note" style="margin-top:12px;">No vendor VEX statement exists for this pair, so nothing here is suppressed.</p>
+        </div>
+
+        <div class="panel">
+          <h3>Fix test — run 14 minutes ago</h3>
+          <p class="compat" style="margin-top:0;"><b class="mechanical">Pass</b> built, carries 2.17.1, started clean, smoke test passed.</p>
+          <ul class="checks" style="margin-top:12px;">
+            <li><span class="how auto">ok</span><span>Containerfile written to <span class="mono">.scanner/fix-cve-2021-44228/</span></span></li>
+            <li><span class="how auto">ok</span><span>Built with Podman as <span class="mono">localhost/scanner-fixtest:cve-2021-44228</span></span></li>
+            <li><span class="how auto">ok</span><span>Confirmed <span class="mono">log4j-core</span> is <span class="mono">2.17.1</span> inside the image</span></li>
+            <li><span class="how auto">ok</span><span>Ran unprivileged — all capabilities dropped, read-only root, no network — and stayed up for 15s</span></li>
+            <li><span class="how auto">ok</span><span>Smoke test <span class="mono">/usr/local/bin/selftest</span> exited 0</span></li>
+            <li><span class="how auto">ok</span><span>Behaved like the 48h baseline: same binaries, same libraries, still listening on 8443</span></li>
+          </ul>
+          <div class="fix-actions">
+            <button class="btn" type="button">Open pull request from this Containerfile</button>
+            <button class="btn ghost" type="button">View full log</button>
+          </div>
         </div>
       </div>
     </div>

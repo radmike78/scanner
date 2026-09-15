@@ -79,6 +79,11 @@ type Asset struct {
 
 	Packages []Package `json:"packages,omitempty"`
 
+	// User is the UID or username the image runs as. It matters for fix
+	// testing: a candidate exercised as root hides exactly the permission
+	// failures that show up in production.
+	User string `json:"user,omitempty"`
+
 	// Partial is set when inventory is known to be incomplete (an unreadable
 	// LUKS volume, a scan that hit its deadline). Suppression decisions must
 	// never be made from partial inventory.

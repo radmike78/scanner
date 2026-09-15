@@ -77,7 +77,8 @@
             ]
           }
         ],
-        "collected_at": "2026-09-01T09:00:00Z"
+        "collected_at": "2026-09-01T09:00:00Z",
+        "user": "1001"
       },
       {
         "id": "running_container:2f1c-payments-7d9",
@@ -177,7 +178,8 @@
             ]
           }
         ],
-        "collected_at": "2026-09-03T09:00:00Z"
+        "collected_at": "2026-09-03T09:00:00Z",
+        "user": "1001"
       }
     ]
   },

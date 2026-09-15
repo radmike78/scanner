@@ -8,60 +8,54 @@ Everything here describes the target design; what exists today is
 [`cmd/scanctl`](../cmd/scanctl) over a scan bundle. See
 [roadmap.md](roadmap.md).
 
-## Plain Docker
+## A single container host (Podman)
 
-Scanning an image needs no daemon at all — images are pulled over the OCI
-distribution spec, using the credentials already in `~/.docker/config.json`:
+Podman is the only container engine this tool drives. No daemon, no socket, it
+runs rootless, and a command that works on a laptop works unchanged inside an
+unprivileged CI pod. Containers *run by* Docker, containerd or CRI-O are still
+scanned — through `/proc`, which needs none of their tooling.
+
+Scanning an image needs no engine at all: images are pulled over the OCI
+distribution spec, using the credentials already in
+`$XDG_RUNTIME_DIR/containers/auth.json` or `~/.docker/config.json`.
 
 ```
 scanctl scan image quay.io/acme/payments:1.8.2 --format sarif > results.sarif
 ```
 
-A locally built image that was never pushed is read from the daemon instead:
+Local images come straight from `containers/storage`, which `scanctl` reads
+directly:
 
 ```
-scanctl scan image --local payments:dev
+scanctl scan image --local localhost/payments:dev
 ```
 
-Running containers are scanned through `/proc/<pid>/root`, which needs host PID
-access. From the host binary:
+An image that exists only in a Docker daemon's storage is the one gap this
+choice creates: push it, or `docker save` it and scan the tarball. The tool does
+not talk to a Docker socket.
+
+Running containers are scanned through `/proc/<pid>/root`, whatever started
+them:
 
 ```
 sudo scanctl scan running --all
 ```
 
-or as a container:
+The runtime agent starts in learn mode — two weeks of baselining before it
+routes a single alert:
 
 ```
-docker run --rm --pid=host --privileged \
-  -v /var/run/docker.sock:/var/run/docker.sock:ro \
-  ghcr.io/acme/scanner:latest scan running --all
-```
-
-The runtime agent on a Docker host is the same container with `agent`, and it
-starts in learn mode — two weeks of baselining before it routes a single alert:
-
-```
-docker run -d --name scanner-agent --pid=host --cgroupns=host --privileged \
+podman run -d --name scanner-agent --pid=host --cgroupns=host --privileged \
   -v /sys/kernel/debug:/sys/kernel/debug:ro \
   ghcr.io/acme/scanner:latest agent --mode learn
 ```
 
-## Podman
+### Rootless Podman
 
-Rootful Podman works exactly as Docker above, minus the socket: local images
-come straight from `containers/storage`, which `scanctl` reads directly.
-
-```
-scanctl scan image --local localhost/payments:dev
-scanctl scan running --all        # as root
-```
-
-Rootless needs two adjustments. Run as the owning user so that the storage and
-`$XDG_RUNTIME_DIR/containers/auth.json` credentials resolve, and expect UID
+Run as the owning user so storage and `auth.json` resolve, and expect UID
 mapping: paths inside the container are remapped through a user namespace, and
-`fuse-overlayfs` layers are not where a rootful lookup would expect them.
-`scanctl` handles the mapping, but it must be told which user:
+`fuse-overlayfs` layers are not where a rootful lookup expects them. `scanctl`
+handles the mapping but has to be told whose containers to look at:
 
 ```
 scanctl scan running --all --rootless-user alice
@@ -69,12 +63,24 @@ scanctl scan running --all --rootless-user alice
 
 The eBPF agent still needs root on the host, whatever the containers do.
 
-For periodic scans, a systemd timer is simpler than a scheduler:
+For periodic scans, a systemd timer beats a scheduler:
 
 ```
 # /etc/systemd/system/scanner.service   (Type=oneshot)
 ExecStart=/usr/local/bin/scanctl scan running --all --format sarif --output /var/log/scanner/latest.sarif
 ```
+
+### Testing a fix on the same host
+
+```
+scanctl verify --bundle scan.json --finding CVE-2022-37434 \
+  --smoke-test /usr/local/bin/selftest
+```
+
+That writes a Containerfile, builds the candidate with Podman, runs it
+unprivileged and reports what happened. Add `--dry-run` to see the Containerfile
+and the exact podman commands without running anything. See
+[fix-verification.md](fix-verification.md).
 
 ## Kubernetes, any distribution
 
