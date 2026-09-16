@@ -6,6 +6,56 @@ twelve, the number goes up next week, and by month three nobody opens it. The
 screen has to answer "what do I do today", and the finding list has to be
 somewhere else, reachable, for the two people who genuinely need it.
 
+There is one thing ahead of the queue, and only one: the small set of findings
+that have a deadline rather than a rank.
+
+A rendered mockup of all four screens is in
+[ui-mockup.html](ui-mockup.html).
+
+## Screen 0 — The fast lane
+
+Source: [`pkg/urgent`](../pkg/urgent). `krino urgent --bundle FILE`.
+
+Everything in the fix queue is ranked. The handful of things being exploited
+right now on something you actually run are not ranked — they are **on a clock**,
+and mixing the two loses them. So the lane is its own screen, it opens first,
+and each entry shows the time left rather than a score:
+
+```
+4 things are being exploited on something you run.
+
+ 18h40m   CVE-2023-4863 — libwebp 1.2.0 in checkout        checkout-team
+ OVERDUE  · Listed in CISA KEV, and an agent saw this code running.
+          · Internet-facing, so the window is the short one.
+          due 2026-09-15T22:00Z — internet-facing: 24h from first sighting
+          Acknowledged by r.patel 19 hours ago. Taking an entry stops it
+          being a surprise. It does not stop the clock.
+
+  2h05m   CVE-2024-21412 — Windows guest fin01                 win-infra
+ LEFT     due 2026-09-16T18:00Z — CISA KEV date, sooner than our 24 hours
+ · CISA   No sensor inside this guest, so reachability is unobserved. That
+          is not an exemption.
+```
+
+What the screen has to get right:
+
+- **The clock, not the score, is the number.** A countdown is a different kind
+  of object from a rank, and it should look like one.
+- **Say which clock applied.** "Internet-facing: 24h from first sighting" or
+  "CISA KEV remediation due date" — an argument about the deadline should be
+  about policy, not about arithmetic.
+- **Three ways out, and silence is not one.** Fixed, mitigated while the fix is
+  prepared, or accepted by a named person with an expiry. The buttons are those
+  three. A window that simply closes is a breach, shown as one, with the name of
+  whoever owns it.
+- **Offer the containment.** Inside 24 hours the honest answer is often "we
+  cannot ship the fix, but we can remove the reachable path", so each entry
+  carries that — framed as cover, with the clock still running underneath.
+- **Show the capacity.** The lane is capped, and past the cap it says so and
+  keeps every entry. A fast lane that hides its overflow has become the backlog.
+- **An empty lane reads as empty**, not as a blank screen: "nothing is both
+  known-exploited and reachable" is the good day, and it should look like one.
+
 ## Screen 1 — This week's fixes
 
 Findings are not the unit of work. **Remediations are.** Hundreds of findings
@@ -49,6 +99,38 @@ Each card carries its compatibility verdict inline — `Mechanical`, `Review`,
 difference between "fixable in 2.17.1" and a change someone is willing to merge
 on a Friday. See [remediation.md](remediation.md).
 
+### What the data changed
+
+Source: [`pkg/reeval`](../pkg/reeval). `krino reeval --store DIR`.
+
+The queue is re-matched when the advisory data moves, not on a schedule, so the
+screen can answer the question a nightly rescan cannot: *what is different, and
+was it us or the world?* It sits above the queue, collapsed by default:
+
+```
+What the data changed, 12 minutes ago       4 findings moved · no image re-pulled
+
+  NOW EXPLOITED  CVE-2023-4863 · libwebp 1.2.0 · checkout — added to CISA KEV.
+                 Already here and ranked monitor; it just opened a 24h clock.
+  ESCALATED      CVE-2024-23897 · EPSS 0.31 → 0.87
+  FIX AVAILABLE  CVE-2024-28085 · util-linux — no fix → 2.38.1-5+deb12u1
+  RESOLVED       CVE-2024-6387 · openssh — advisory narrowed, no longer covers
+                 this build. Reported rather than silently dropped.
+
+  13 stored inventories re-matched; 31 skipped because a Debian change cannot
+  reach an Alpine or Windows image. Nothing was pulled from a registry.
+```
+
+Three things this has to say and most change feeds do not:
+
+- **`now exploited` is a change even when the finding is identical.** It is the
+  most important row on the screen and a diff on finding identity misses it.
+- **What was skipped, and why.** Showing the gating is what makes "we re-match
+  hourly" credible rather than a claim.
+- **Whether the pass was complete.** A feed that could not be refreshed makes
+  the answer partial, and a quiet result from data we do not have is not a quiet
+  result.
+
 ## Screen 2 — Why this, and why not that
 
 Opening a finding shows the reasoning the engine already computed, in its own
@@ -70,12 +152,23 @@ One page, no CVE table:
 - **Posture over time.** Act-now count and median time-to-fix, by month. Trend,
   not a snapshot — the only honest way to show whether anything is improving.
 - **Exposure.** How many internet-facing workloads carry an act-now finding.
+- **Are we keeping pace.** Findings resolved divided by findings created.
+  Above 1.0 the backlog drains; below it, debt accumulates at a speed somebody
+  else sets. Silencing is counted separately and said to be counted separately —
+  folding suppressions into "resolved" is the easiest way to make this number
+  flatter than the truth.
+- **How the fast lane closed.** Fixed, mitigated, accepted, breached, with the
+  median time in the lane. This is the real service level, and a programme can
+  absorb routine findings while failing here — the aggregate hides it.
 - **Exceptions.** Accepted risks with justification and expiry date, and how
-  many expired without review. Exceptions that never expire are how teams lie to
-  themselves.
+  many expired without review. An expired acceptance is shown as a breach, not
+  as an acceptance in need of paperwork. Exceptions that never expire are how
+  teams lie to themselves.
 - **Coverage and trust.** Agent coverage, the share of assets with no runtime
-  observation, and vulnerability data freshness. A report whose underlying data
-  was nine days stale says so on its face.
+  observation, vulnerability data freshness, and how much of the estate has been
+  re-matched against the data as it stands now rather than as it stood at the
+  last scheduled scan. A report whose underlying data was nine days stale says so
+  on its face.
 
 ## Screen 4 — Compliance report
 
@@ -108,6 +201,9 @@ and the wording follows it rather than the product's feature list.
   appear next to the results they weaken.
 - **Readable on a phone and in a projector.** These screens get shown in
   stand-ups and steering meetings.
+- **A deadline is not a rank.** Anything with a clock is shown as a clock, on
+  its own surface. The moment the fast lane is sorted in with everything else it
+  stops being fast.
 
 A clickable mockup of screens 1, 2 and 3 lives in
 [`ui-mockup.html`](ui-mockup.html) and is published at

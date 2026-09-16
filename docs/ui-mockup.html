@@ -321,7 +321,7 @@
     margin: 0 0 4px; letter-spacing: -.01em; text-wrap: balance;
   }
   .report-head p { margin: 0; color: var(--ink-muted); }
-  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
   .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 3px; padding: 16px 16px 14px; }
   .tile-num {
     font-family: var(--cond); font-weight: 700; font-size: 34px; line-height: 1;
@@ -370,12 +370,93 @@
     font-size: 12.5px; color: var(--ink-faint); max-width: 70ch;
   }
 
+
+  /* ---------- fast lane ---------- */
+  .lane {
+    display: grid; grid-template-columns: 104px 1fr; gap: 0 18px;
+    background: var(--surface); border: 1px solid var(--line);
+    border-left: 3px solid var(--line-strong);
+    border-radius: 3px; box-shadow: var(--shadow); padding: 16px 18px 16px 15px;
+  }
+  .lane.is-running { border-left-color: var(--critical); }
+  .lane.is-breach { border-left-color: var(--critical); background: var(--critical-soft); }
+  .lane.is-held { border-left-color: var(--good); }
+
+  .clock { display: flex; flex-direction: column; gap: 2px; padding-top: 2px; }
+  .clock-num {
+    font-family: var(--mono); font-size: 20px; font-weight: 600; line-height: 1.1;
+    font-variant-numeric: tabular-nums; letter-spacing: -.02em; color: var(--ink);
+  }
+  .lane.is-running .clock-num, .lane.is-breach .clock-num { color: var(--critical); }
+  .lane.is-held .clock-num { font-size: 15px; color: var(--good); }
+  .clock-state {
+    font-family: var(--cond); font-size: 10.5px; font-weight: 600;
+    letter-spacing: .07em; text-transform: uppercase; color: var(--ink-faint);
+  }
+  .lane.is-breach .clock-state { color: var(--critical); }
+
+  .reasons { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--ink-muted); }
+  .reasons li { display: grid; grid-template-columns: 12px 1fr; gap: 8px; }
+  .reasons li::before { content: "·"; color: var(--ink-faint); }
+  .due { margin: 10px 0 0; font-size: 13px; color: var(--ink-faint); font-family: var(--mono); }
+  .interim {
+    margin: 11px 0 0; padding: 9px 11px; border-left: 3px solid var(--accent);
+    background: var(--accent-soft); color: var(--accent); font-size: 13.5px; border-radius: 0 2px 2px 0;
+  }
+  .ack { margin: 11px 0 0; padding: 9px 11px; background: var(--sunk); color: var(--ink-muted); font-size: 13.5px; border-radius: 2px; }
+  .ack b { color: var(--ink); }
+  .lane-outs {
+    margin-top: 22px; padding: 14px 16px; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 3px; font-size: 13.5px; color: var(--ink-muted);
+  }
+  .lane-outs b { color: var(--ink); }
+
+  /* ---------- what the data changed ---------- */
+  .moved { background: var(--surface); border: 1px solid var(--line); border-radius: 3px; margin-bottom: 26px; }
+  .moved > summary {
+    cursor: pointer; padding: 13px 18px; list-style: none;
+    display: flex; gap: 10px 14px; align-items: baseline; flex-wrap: wrap;
+    font-family: var(--cond); font-weight: 600; font-size: 15px;
+  }
+  .moved > summary::-webkit-details-marker { display: none; }
+  .moved > summary::after { content: "▸"; color: var(--accent); margin-left: auto; }
+  .moved[open] > summary::after { content: "▾"; }
+  .moved > summary small { font-family: var(--sans); font-weight: 400; font-size: 13px; color: var(--ink-muted); }
+  .moved > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .moved-body { border-top: 1px solid var(--line); padding: 14px 18px 16px; }
+  .changes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 11px; }
+  .changes li { display: grid; grid-template-columns: 128px 1fr; gap: 12px; align-items: baseline; font-size: 13.5px; }
+  .ckind {
+    font-family: var(--cond); font-size: 10.5px; font-weight: 600; letter-spacing: .06em;
+    text-transform: uppercase; padding: 3px 7px; border-radius: 2px; text-align: center;
+  }
+  .ckind.exploited { background: var(--critical-soft); color: var(--critical); }
+  .ckind.escalated { background: var(--warn-soft); color: var(--warn); }
+  .ckind.fix { background: var(--good-soft); color: var(--good); }
+  .ckind.gone { background: var(--aside-soft); color: var(--aside); }
+  .changes .what { color: var(--ink-muted); }
+  .changes .what b { color: var(--ink); font-weight: 600; }
+  .gating { margin: 14px 0 0; font-size: 13px; color: var(--ink-faint); }
+
+  /* ---------- absorption ---------- */
+  .ratio { display: flex; flex-wrap: wrap; gap: 18px 28px; align-items: baseline; }
+  .ratio-num {
+    font-family: var(--cond); font-weight: 700; font-size: 44px; line-height: 1;
+    font-variant-numeric: tabular-nums; letter-spacing: -.02em; color: var(--good);
+  }
+  .ratio-body { flex: 1 1 320px; font-size: 13.5px; color: var(--ink-muted); }
+  .ratio-body p { margin: 0 0 8px; }
+  .ratio-body p:last-child { margin-bottom: 0; }
+
   @media (max-width: 860px) {
     .detail-grid { grid-template-columns: 1fr; }
     .tiles { grid-template-columns: repeat(2, 1fr); }
   }
   @media (max-width: 460px) {
-    .fix { grid-template-columns: 1fr; gap: 6px; }
+    .fix, .lane { grid-template-columns: 1fr; gap: 6px; }
+    .clock { flex-direction: row; align-items: baseline; gap: 8px; }
+    .changes li { grid-template-columns: 1fr; gap: 3px; }
+    .ckind { justify-self: start; }
     .rank { font-size: 14px; }
     .tiles { grid-template-columns: 1fr; }
     .evidence li { grid-template-columns: 1fr; gap: 2px; }
@@ -393,11 +474,12 @@
       <span>·</span>
       <span><b>7</b> VMs</span>
       <span>·</span>
-      <span>scanned <b>12m</b> ago</span>
+      <span>re-matched <b>12m</b> ago</span>
     </div>
   </div>
   <nav class="tabs" role="tablist" aria-label="Views">
-    <button class="tab" id="tab-queue" role="tab" aria-selected="true" aria-controls="panel-queue">Fix queue</button>
+    <button class="tab" id="tab-lane" role="tab" aria-selected="true" aria-controls="panel-lane">Fast lane</button>
+    <button class="tab" id="tab-queue" role="tab" aria-selected="false" aria-controls="panel-queue">Fix queue</button>
     <button class="tab" id="tab-detail" role="tab" aria-selected="false" aria-controls="panel-detail">Finding</button>
     <button class="tab" id="tab-report" role="tab" aria-selected="false" aria-controls="panel-report">Executive report</button>
   </nav>
@@ -414,10 +496,128 @@
       <span class="trust-key">Data</span>
       <span class="trust-val">Red Hat CSAF <b>12m</b> · OSV <b>40m</b> · MSRC <b>4h</b> · NVD <b>9d</b> — past its 7-day budget</span>
     </div>
+    <div class="trust-item">
+      <span class="trust-key">Last re-match</span>
+      <span class="trust-val"><b>12m</b> ago, because the KEV catalogue moved — not on a schedule. Nothing was re-pulled; the stored inventories were re-matched against the new data.</span>
+    </div>
   </div>
 
+  <!-- ===================== FAST LANE ===================== -->
+  <section id="panel-lane" role="tabpanel" aria-labelledby="tab-lane">
+    <h1 class="lede"><em>4 things</em> are being exploited on something you run.</h1>
+    <p class="sub">Separate from the queue because these have a deadline rather than a rank: 24 hours internet-facing, 72 inside, or CISA&#8217;s own date where it falls sooner. Getting in takes reported exploitation, or a high predicted probability on something reachable from outside. Everything else is in the fix queue.</p>
+
+    <div class="counters">
+      <span class="counter is-act"><b>2</b> clocks running</span>
+      <span class="counter is-act"><b>1</b> past its window</span>
+      <span class="counter"><b>1</b> mitigated</span>
+      <span class="counter"><b>4 of 10</b> lane capacity</span>
+    </div>
+
+    <div class="queue">
+
+      <article class="lane is-breach">
+        <div class="clock">
+          <span class="clock-num">18h40m</span>
+          <span class="clock-state">overdue</span>
+        </div>
+        <div>
+          <div class="fix-head">
+            <h2 class="fix-title"><code>CVE-2023-4863</code> — libwebp 1.2.0 in checkout</h2>
+            <span class="owner">checkout-team</span>
+          </div>
+          <ul class="reasons">
+            <li>Listed in CISA KEV, and an agent saw this code running.</li>
+            <li>Internet-facing, so the window is the short one.</li>
+          </ul>
+          <p class="due">due 2026-09-15T22:00Z — internet-facing: 24h from first sighting</p>
+          <p class="ack">Acknowledged by <b>r.patel</b> 19 hours ago — &#8220;picking this up after the release.&#8221; Taking an entry stops it being a surprise. It does not stop the clock, so this is a breach, and it is reported with the name of whoever owns it.</p>
+          <div class="fix-actions">
+            <button class="btn" type="button">Test the fix</button>
+            <button class="btn ghost" type="button">Withdraw the ingress instead</button>
+            <button class="btn ghost" type="button">Accept, with a name and an expiry</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="lane is-running">
+        <div class="clock">
+          <span class="clock-num">6h12m</span>
+          <span class="clock-state">left</span>
+        </div>
+        <div>
+          <div class="fix-head">
+            <h2 class="fix-title"><code>CVE-2021-44228</code> — log4j-core 2.14.1 in payments</h2>
+            <span class="owner">payments-team</span>
+          </div>
+          <ul class="reasons">
+            <li>Listed in CISA KEV, and an agent saw this code running.</li>
+            <li>Internet-facing, so the window is the short one.</li>
+          </ul>
+          <p class="due">due 2026-09-16T22:00Z — internet-facing: 24h from first sighting</p>
+          <p class="interim">If the fix cannot land in time: narrow the ingress so <span class="mono">payments.apps.prod-east</span> is not reachable from outside while the upgrade is prepared. That is cover, not a fix, and the clock keeps running underneath it.</p>
+          <div class="fix-actions">
+            <button class="btn" type="button">Test the fix</button>
+            <button class="btn ghost" type="button">Open pull request</button>
+            <button class="btn ghost" type="button">View finding</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="lane is-running">
+        <div class="clock">
+          <span class="clock-num">2h05m</span>
+          <span class="clock-state">left · CISA</span>
+        </div>
+        <div>
+          <div class="fix-head">
+            <h2 class="fix-title"><code>CVE-2024-21412</code> — Windows guest <span class="mono">fin01</span></h2>
+            <span class="owner">win-infra</span>
+          </div>
+          <ul class="reasons">
+            <li>Listed in CISA KEV: exploitation is being reported, not predicted.</li>
+            <li>Internet-facing, so the window is the short one.</li>
+          </ul>
+          <p class="due">due 2026-09-16T18:00Z — CISA KEV remediation due date, which falls sooner than our 24 hours</p>
+          <p class="ack">No sensor inside this guest, so reachability is <b>unobserved</b>. That is not an exemption: the only way out of this lane is positive evidence the code is never touched, and nobody looking is not the same as nothing running.</p>
+          <div class="fix-actions">
+            <button class="btn" type="button">Schedule maintenance window</button>
+            <button class="btn ghost" type="button">Apply KB5034129</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="lane is-held">
+        <div class="clock">
+          <span class="clock-num">mitigated</span>
+          <span class="clock-state">clock stopped</span>
+        </div>
+        <div>
+          <div class="fix-head">
+            <h2 class="fix-title"><code>CVE-2024-23897</code> — jenkins-core 2.441 in build</h2>
+            <span class="owner">platform-eng</span>
+          </div>
+          <ul class="reasons">
+            <li>EPSS 0.87 on a workload reachable from outside the cluster. Not in KEV — predicted, not reported.</li>
+          </ul>
+          <p class="due">was due 2026-09-15T14:00Z — closed 3h inside the window</p>
+          <p class="ack">Mitigated by <b>a.okafor</b> — ingress withdrawn, workload now cluster-internal only. The upgrade is in review as <span class="mono">#418</span>; this leaves the fast lane and keeps its place in the fix queue.</p>
+          <div class="fix-actions">
+            <button class="btn ghost" type="button">View the change that closed it</button>
+          </div>
+        </div>
+      </article>
+
+    </div>
+
+    <p class="lane-outs">
+      A clock ends in one of three states and never in silence: <b>fixed</b>, <b>mitigated</b> while the fix is prepared, or <b>accepted</b> by a named person with an expiry. Anything else is a breach. An acceptance that runs out stops protecting anything and becomes a breach that still names who signed it.<br><br>
+      The lane is capped at <b>10</b> on purpose. Past that it says so and keeps every entry rather than trimming — a fast lane that quietly drops its overflow is just the backlog with louder wording, and a lane that size means either the thresholds are wrong or the estate is.
+    </p>
+  </section>
+
   <!-- ===================== FIX QUEUE ===================== -->
-  <section id="panel-queue" role="tabpanel" aria-labelledby="tab-queue">
+  <section id="panel-queue" role="tabpanel" aria-labelledby="tab-queue" hidden>
     <h1 class="lede"><em>6 fixes</em> clear 312 findings across 24 workloads.</h1>
     <p class="sub">Ranked by exploitation likelihood and what the agents actually saw running. Grouped by the change you make, not by the CVE — one base image bump closes 143 of these at once.</p>
 
@@ -427,6 +627,34 @@
       <span class="counter"><b>74</b> monitored</span>
       <span class="counter"><b>312</b> set aside</span>
     </div>
+
+    <details class="moved" open>
+      <summary>
+        What the data changed, 12 minutes ago
+        <small>4 findings moved · no image was re-pulled</small>
+      </summary>
+      <div class="moved-body">
+        <ul class="changes">
+          <li>
+            <span class="ckind exploited">now exploited</span>
+            <span class="what"><b>CVE-2023-4863</b> · libwebp 1.2.0 · checkout — added to CISA KEV. The finding was already here and ranked <span class="mono">monitor</span>; exploitation of it is now being reported rather than predicted, and it opened a 24-hour clock.</span>
+          </li>
+          <li>
+            <span class="ckind escalated">escalated</span>
+            <span class="what"><b>CVE-2024-23897</b> · jenkins-core 2.441 · build — EPSS 0.31 → 0.87. Moves under 0.2 are daily model noise and are not shown.</span>
+          </li>
+          <li>
+            <span class="ckind fix">fix available</span>
+            <span class="what"><b>CVE-2024-28085</b> · util-linux 2.38.1-5+b1 — no fix → <span class="mono">2.38.1-5+deb12u1</span>. There was nothing to do about this yesterday and there is today.</span>
+          </li>
+          <li>
+            <span class="ckind gone">resolved</span>
+            <span class="what"><b>CVE-2024-6387</b> · openssh 9.2p1 · notify — the advisory was narrowed and no longer covers this build. Reported rather than silently dropped.</span>
+          </li>
+        </ul>
+        <p class="gating">The Debian advisory archive and the KEV catalogue both moved. 13 stored inventories were re-matched against them; 31 were skipped because a Debian change cannot reach an Alpine or Windows image. Nothing was pulled from a registry, which is why this runs hourly instead of nightly — and why these four are attributable to the data moving rather than to somebody pushing an image.</p>
+      </div>
+    </details>
 
     <div class="queue">
 
@@ -694,7 +922,7 @@
           <span class="meter"><span style="width:100%"></span></span>
         </div>
 
-        <p class="override">Override applied: in CISA KEV and not proven unused, so this is act-now regardless of score.</p>
+        <p class="override">Override applied: in CISA KEV and not proven unused, so this is act-now regardless of score. It is also in the fast lane, due <span class="mono">2026-09-16T22:00Z</span> — <b>6h 12m</b> left.</p>
       </div>
 
       <div style="display:flex;flex-direction:column;gap:12px;">
@@ -802,6 +1030,60 @@
         <div class="tile-label">Workloads with runtime coverage</div>
         <div class="tile-delta">↑ from 61% in July</div>
       </div>
+      <div class="tile">
+        <div class="tile-num good">1.3<span style="font-size:18px;">×</span></div>
+        <div class="tile-label">Absorption rate — findings resolved per finding created</div>
+        <div class="tile-delta">↑ from 0.7× in April</div>
+      </div>
+      <div class="tile">
+        <div class="tile-num crit">1</div>
+        <div class="tile-label">Fast-lane entries that passed their window unanswered</div>
+        <div class="tile-delta">of 23 this month</div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>Are we keeping pace</h3>
+      <div class="chart-wrap">
+        <div class="ratio">
+          <span class="ratio-num">1.3×</span>
+          <div class="ratio-body">
+            <p><b>412 findings resolved against 317 created</b> over the last 30 days. Above 1.0 the backlog drains; below it, debt accumulates at a speed somebody else sets, and nothing done inside the queue changes that.</p>
+            <p><b>Silencing is counted separately.</b> A further 84 findings left the active set because a vendor published a VEX statement. Folding those into &#8220;resolved&#8221; is the easiest way to make this number flatter than the truth, so they are not in it.</p>
+            <p>The fast lane is tracked on its own, below. A programme can absorb routine findings while falling behind on the ones that matter, and one aggregate hides it.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>How the fast lane closed, last 30 days</h3>
+      <div class="ledger-body" style="background:var(--surface);border:1px solid var(--line);border-radius:3px;">
+        <table>
+          <thead>
+            <tr><th>Outcome</th><th>Count</th><th>What it means</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="id">Fixed inside the window</td><td class="id">17</td>
+              <td class="reason">The upgrade shipped before the clock ran out</td>
+            </tr>
+            <tr>
+              <td class="id">Mitigated</td><td class="id">4</td>
+              <td class="reason">Exposure removed while the fix was prepared — a legitimate way to finish, not a deferral</td>
+            </tr>
+            <tr>
+              <td class="id">Accepted</td><td class="id">1</td>
+              <td class="reason">Carried deliberately, by a named person, with an expiry</td>
+            </tr>
+            <tr>
+              <td class="id">Breached</td><td class="id">1</td>
+              <td class="reason">The window closed with none of the above. Currently open: <span class="mono">CVE-2023-4863</span>, checkout-team</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="cov-note" style="margin:10px 0 0;">Median time in the lane: <b>9h 40m</b>. The lane held a median of 3 entries against a cap of 10 and was never oversubscribed — if it had been, every entry would still be listed and the report would say so, because a fast lane that hides its overflow has become the backlog.</p>
     </div>
 
     <div class="section">
@@ -845,7 +1127,7 @@
     </div>
 
     <div class="section">
-      <h3>Accepted risk</h3>
+      <h3>Risk carried deliberately</h3>
       <div class="ledger-body" style="background:var(--surface);border:1px solid var(--line);border-radius:3px;">
         <table>
           <thead>
@@ -871,10 +1153,16 @@
               <td><span class="status due">Review due</span></td>
             </tr>
             <tr>
+              <td class="id">CVE-2024-23897</td>
+              <td class="reason">Mitigated: ingress withdrawn, workload now cluster-internal. Upgrade in review as #418</td>
+              <td>platform-eng</td><td class="id">n/a</td>
+              <td><span class="status ok">Mitigated</span></td>
+            </tr>
+            <tr>
               <td class="id">CVE-2022-40897</td>
               <td class="reason">Accepted pending base image migration</td>
               <td>ledger-team</td><td class="id">2026-08-15</td>
-              <td><span class="status late">Expired, unreviewed</span></td>
+              <td><span class="status late">Expired — counts as breached</span></td>
             </tr>
           </tbody>
         </table>
@@ -894,31 +1182,36 @@
           <span class="cov-name">Vulnerability data freshness</span>
           <span class="cov-num">15 / 16 sources fresh</span>
           <span class="meter warn"><span style="width:94%"></span></span>
-          <span class="cov-note">NVD is 9 days old, past its 7-day budget. It is a fallback source here, so the effect is limited to unconfirmed CPE matches — which are demoted anyway.</span>
+          <span class="cov-note">NVD is 9 days old, past its 7-day budget. It is a fallback source here, so the effect is limited to unconfirmed CPE matches — which are demoted anyway. A source is only as fresh as its stalest ecosystem, so these are folded to the worst rather than averaged.</span>
+        </div>
+        <div class="cov">
+          <span class="cov-name">Results re-matched against current data</span>
+          <span class="cov-num">44 / 44 inventories</span>
+          <span class="meter ok"><span style="width:100%"></span></span>
+          <span class="cov-note">Every result here was matched against the advisory data as it stands now, not as it stood at the last scheduled scan. Re-matching runs when the data changes — content, not a download — so the gap between an advisory being published and this report reflecting it is under an hour rather than a night. When a source cannot be refreshed, the pass is reported as partial: a quiet result from data we do not have is not a quiet result.</span>
         </div>
       </div>
     </div>
 
     <p class="provenance">
-      Scan snapshot <b>2026-09-15T11:48Z</b> · policy <b>default@v3</b> ·
-      feeds: redhat-csaf@2026-09-15T11:36 · osv@2026-09-15T11:08 · msrc@2026-09-15T07:50 · nvd@2026-09-06T02:14<br>
-      Reproduce: <b>krino triage --bundle prod-east-2026-09-15.json --policy default-v3.json</b>
+      Inventories collected <b>2026-09-15T11:48Z</b> · re-matched <b>2026-09-16T11:36Z</b> · policy <b>default@v3</b><br>
+      advisory snapshots: osv/Debian@sha256:58eabc6e · redhat-csaf@sha256:c1f4a902 · msrc@sha256:7b30ee14 · nvd@sha256:0ad9c4f1 · cisa-kev@sha256:e22b7708<br>
+      Reproduce: <b>krino reeval --store ./prod-east --dry-run</b> · <b>krino urgent --bundle prod-east-2026-09-16.json --ledger answers.json</b>
     </p>
 
     <p class="colophon">The compliance edition of this report adds control mapping and per-control evidence, and keeps the accepted-risk table as an appendix. Both are generated from the same scan snapshot, so the numbers cannot drift apart.</p>
   </section>
 
-  <p class="colophon">Interface mockup for Krino, the scanner in this repository. This estate has VMs and Windows hosts, so the interface shows them; on a host running nothing but Docker or Podman containers, the VM and Windows wording does not appear at all. Figures come from the sample scan bundles in <span class="mono">testdata/</span> — a Linux workload with an agent reporting, and a Windows estate with no sensor deployed — so they are illustrative, not a real environment.</p>
+  <p class="colophon">Interface mockup for Krino, the scanner in this repository. The fast lane is empty most days, and reads as empty rather than as a blank screen — an estate with nothing both known-exploited and reachable says so. This estate has VMs and Windows hosts, so the interface shows them; on a host running nothing but Docker or Podman containers, the VM and Windows wording does not appear at all. Figures come from the sample scan bundles in <span class="mono">testdata/</span> — a Linux workload with an agent reporting, and a Windows estate with no sensor deployed — so they are illustrative, not a real environment.</p>
 </main>
 
 <script>
   (function () {
     var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
-    var panels = {
-      'tab-queue': document.getElementById('panel-queue'),
-      'tab-detail': document.getElementById('panel-detail'),
-      'tab-report': document.getElementById('panel-report')
-    };
+    var panels = {};
+    tabs.forEach(function (t) {
+      panels[t.id] = document.getElementById(t.getAttribute('aria-controls'));
+    });
 
     function select(id) {
       tabs.forEach(function (t) {
@@ -941,13 +1234,13 @@
       });
     });
 
-    // "View finding" on the top card jumps to the detail view.
-    var viewFinding = document.querySelector('#panel-queue .btn.ghost');
-    if (viewFinding) {
-      viewFinding.addEventListener('click', function () {
+    // "View finding" jumps to the detail view, from either surface.
+    Array.prototype.forEach.call(document.querySelectorAll('.btn'), function (b) {
+      if (b.textContent.trim() !== 'View finding') return;
+      b.addEventListener('click', function () {
         select('tab-detail');
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
-    }
+    });
   })();
 </script>
