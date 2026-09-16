@@ -29,6 +29,7 @@ import (
 	"github.com/radmike78/scanner/pkg/correlate"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/github"
 	"github.com/radmike78/scanner/pkg/match"
 	"github.com/radmike78/scanner/pkg/prioritize"
 	"github.com/radmike78/scanner/pkg/rebase"
@@ -87,7 +88,8 @@ func usage() {
 	fmt.Fprint(os.Stderr, `krino — correlate and prioritize scan results
 
   krino scan      IMAGE [--platform linux/amd64] [--db DIR] [--offline] [--format text|json|sarif] [--output FILE]
-  krino autofix   IMAGE --candidate IMAGE --containerfile PATH [--write DIR] [--no-proof]
+  krino autofix   IMAGE --candidate IMAGE --containerfile PATH
+                  [--write DIR | --github owner/repo [--dry-run]] [--no-proof]
   krino rebase    IMAGE --candidate IMAGE [--list-tags] [flags as for scan]
   krino absorb    BUNDLE BUNDLE [BUNDLE...]
   krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json]
@@ -263,6 +265,12 @@ func autofixCmd(args []string) error {
 	epssSrc := fs.String("epss", threat.EPSSURL, "EPSS scores: a URL or a local file, empty to skip")
 	authFile := fs.String("auth-file", "", "Docker config.json or Podman auth.json")
 	pullSecret := fs.String("pull-secret", "", "Kubernetes image pull secret")
+	ghRepo := fs.String("github", "", "open a pull request against this repository, as owner/name")
+	ghBase := fs.String("base-branch", "", "branch to open the pull request against (default: the repository's default branch)")
+	ghTokenFile := fs.String("github-token-file", "", "file holding the GitHub token (default: $GITHUB_TOKEN or $GH_TOKEN)")
+	ghAPI := fs.String("github-api", "", "GitHub API base URL, for GitHub Enterprise")
+	ghDraft := fs.Bool("draft", false, "open the pull request as a draft")
+	dryRun := fs.Bool("dry-run", false, "with --github, print what would be opened and stop")
 
 	ref, rest := splitPositional(args)
 	if err := fs.Parse(rest); err != nil {
@@ -270,6 +278,9 @@ func autofixCmd(args []string) error {
 	}
 	if ref == "" || *candidate == "" {
 		return fmt.Errorf("usage: krino autofix IMAGE --candidate IMAGE --containerfile PATH")
+	}
+	if *cfPath == "" {
+		return fmt.Errorf("--containerfile is required: rebasing means editing the file that names the base image")
 	}
 	ctx := context.Background()
 
@@ -323,7 +334,36 @@ func autofixCmd(args []string) error {
 	if len(feeds) > 0 {
 		in.FeedSnapshot = feeds[0].Snapshot
 	}
-	if *cfPath != "" {
+	// With --github the Containerfile is read from the repository rather than
+	// from this machine, so the change is computed against what is actually
+	// there — and the blob sha makes the later commit conditional on it.
+	var ghClient *github.Client
+	var ghTarget github.Repo
+	var expectedSHA string
+	if *ghRepo != "" {
+		ghTarget, err = github.ParseRepo(*ghRepo)
+		if err != nil {
+			return err
+		}
+		token := ""
+		if *ghTokenFile != "" {
+			raw, err := os.ReadFile(*ghTokenFile)
+			if err != nil {
+				return err
+			}
+			token = strings.TrimSpace(string(raw))
+		}
+		if ghClient, err = github.New(token, *ghAPI); err != nil {
+			return err
+		}
+		file, err := ghClient.GetFile(ctx, ghTarget, *cfPath, *ghBase)
+		if err != nil {
+			return err
+		}
+		in.SourceContainerfile = file.Contents
+		expectedSHA = file.SHA
+		fmt.Fprintf(os.Stderr, "read %s from %s (%s)\n", *cfPath, ghTarget, file.SHA[:min(8, len(file.SHA))])
+	} else {
 		raw, err := os.ReadFile(*cfPath)
 		if err != nil {
 			return err
@@ -382,6 +422,46 @@ func autofixCmd(args []string) error {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "4/4 propose")
+
+	if ghClient != nil {
+		labels := []string{"krino/autofix"}
+		if proposal.Unproven {
+			labels = append(labels, "krino/unproven")
+		}
+		req := github.OpenRequest{
+			Repo:          ghTarget,
+			Branch:        proposal.Branch,
+			BaseBranch:    *ghBase,
+			Path:          proposal.Path,
+			Contents:      proposal.Contents,
+			CommitMessage: proposal.CommitMessage,
+			ExpectedSHA:   expectedSHA,
+			Title:         proposal.Title,
+			Body:          proposal.Body,
+			Labels:        labels,
+			Draft:         *ghDraft,
+		}
+		if *dryRun {
+			fmt.Printf("would open a pull request against %s\n", ghTarget)
+			fmt.Printf("  branch:  %s → %s\n", req.Branch, orDefault(*ghBase, "the default branch"))
+			fmt.Printf("  file:    %s (replacing blob %s)\n", req.Path, expectedSHA)
+			fmt.Printf("  title:   %s\n", req.Title)
+			fmt.Printf("  labels:  %s\n\n%s\n", strings.Join(labels, ", "), req.Body)
+			return nil
+		}
+		res, err := ghClient.Open(ctx, req)
+		if err != nil {
+			return err
+		}
+		if res.Created {
+			fmt.Printf("opened %s\n", res.URL)
+		} else {
+			fmt.Printf("%s — %s\n", res.URL, res.Note)
+		}
+		fmt.Printf("  rollback: %s@%s\n", proposal.Rollback.PreviousRef, proposal.Rollback.PreviousDigest)
+		fmt.Println("  nothing was merged, and nothing will be: review and merge it yourself")
+		return nil
+	}
 
 	if *writeDir == "" {
 		fmt.Printf("%s\n\n%s\n", proposal.Title, proposal.Body)
@@ -765,6 +845,20 @@ func scan(args []string) error {
 }
 
 // splitPositional pulls the first bare argument out of a flag list.
+func orDefault(v, fallback string) string {
+	if v != "" {
+		return v
+	}
+	return fallback
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
 func splitPositional(args []string) (string, []string) {
 	var positional string
 	var rest []string

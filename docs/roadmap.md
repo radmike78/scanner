@@ -55,6 +55,8 @@ Implemented in this repository, with tests and runnable example bundles:
   inventories ([`pkg/rebase`](../pkg/rebase))
 - The automated rebuild loop: quantify, prove, propose, with gates that fail
   closed and a pinned rollback ([`pkg/autofix`](../pkg/autofix))
+- Opening the pull request: conditional commits, idempotent runs, and no ability
+  to merge or approve ([`pkg/github`](../pkg/github))
 
 ## Next — the rest of collection and matching
 

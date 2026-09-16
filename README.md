@@ -38,7 +38,8 @@ work"** is the product, and everything in this repository is built to that:
 3. **A closed loop.** `krino autofix` quantifies what a rebuild clears, builds
    and runs the candidate to prove it still works, and hands back a reviewable
    pull request with the evidence and a pinned rollback — the automated rebuild
-   that replaces a ticket, with gates that fail closed.
+   that replaces a ticket, with gates that fail closed. It cannot merge or
+   approve its own changes, by construction.
 4. **Fix plans, not fixed versions.** Every other scanner says "fixable in
    3.0.7-19.el9" and stops. This one says what changed, whether anything you
    run touches it, what the upgrade drags in with it, and how to prove the fix

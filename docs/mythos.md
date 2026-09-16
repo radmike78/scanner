@@ -96,6 +96,33 @@ unread findings wearing a different hat. So:
 - Proposals are rate-limited per run. A reviewer who receives thirty
   machine-written pull requests reads none of them.
 
+### Opening the pull request — [`pkg/github`](../pkg/github)
+
+```
+krino autofix app:1.4 --candidate app:1.5 --containerfile Containerfile \
+  --github acme/payments --dry-run
+```
+
+With `--github` the Containerfile is read **from the repository** rather than
+from the machine running the scan, and the commit is conditioned on the blob SHA
+that was read. If somebody edited that file while the scan was running, the
+write fails and says so rather than silently reverting their work.
+
+Opening is idempotent: a second run finds the existing pull request and reports
+it instead of filing a duplicate. Unproven proposals are labelled
+`krino/unproven` as well as `krino/autofix`, so the distinction survives into a
+reviewer's filters rather than living only in the first line of the description.
+
+What it deliberately cannot do: **merge, approve, force-push, or write to a
+branch it did not create.** A tool that can merge its own changes is a tool
+nobody can safely give a token to, and there is a test asserting no such call is
+ever made. `--dry-run` prints the whole plan — branch, file, blob, labels, body
+— and stops. GitHub Enterprise works through `--github-api`.
+
+Permission failures name the permission: a 403 says the token needs
+`contents:write` and `pull_requests:write` and that the branch must not be
+protected against it, rather than relaying "Resource not accessible".
+
 **The new base is pinned by digest**, not by tag. A tag that moves underneath a
 reviewed change turns it into an unreviewed one. The rollback section names the
 exact previous digest, because reverting should redeploy a known artifact rather
