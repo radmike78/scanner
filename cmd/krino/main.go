@@ -37,6 +37,7 @@ import (
 	"github.com/radmike78/scanner/pkg/remediate"
 	"github.com/radmike78/scanner/pkg/report"
 	"github.com/radmike78/scanner/pkg/threat"
+	"github.com/radmike78/scanner/pkg/urgent"
 )
 
 var version = "0.0.1-dev"
@@ -62,6 +63,8 @@ func run(args []string) error {
 		return rebaseCmd(args[1:])
 	case "absorb":
 		return absorbCmd(args[1:])
+	case "urgent":
+		return urgentCmd(args[1:])
 	case "triage":
 		return triage(args[1:])
 	case "verify":
@@ -92,6 +95,7 @@ func usage() {
                   [--write DIR | --github owner/repo [--dry-run]] [--no-proof]
   krino rebase    IMAGE --candidate IMAGE [--list-tags] [flags as for scan]
   krino absorb    BUNDLE BUNDLE [BUNDLE...]
+  krino urgent    --bundle FILE [--ledger FILE] [--now RFC3339] [--fail-on-breach] [--format text|json]
   krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json]
   krino verify   --bundle FILE --finding ID [--smoke-test CMD] [--network] [--dry-run]
   krino feeds    --bundle FILE [--due]
@@ -666,6 +670,114 @@ func absorbCmd(args []string) error {
 		fmt.Println("work from findings to changes, and removing components rather than patching them.")
 	}
 	return nil
+}
+
+// urgentCmd is the fast lane. It is a separate command from triage on purpose:
+// the ordinary queue answers "what should we work on", and this answers "what
+// is already being exploited on something we run", which is a different
+// question with a different clock and, usually, a different person.
+func urgentCmd(args []string) error {
+	fs := flag.NewFlagSet("urgent", flag.ContinueOnError)
+	path := fs.String("bundle", "", "scan bundle to read")
+	ledgerPath := fs.String("ledger", "", "acknowledgements JSON: who took each entry, and how it was closed")
+	nowStr := fs.String("now", "", "evaluate the clocks at this RFC3339 time instead of now")
+	format := fs.String("format", "text", "text or json")
+	failOnBreach := fs.Bool("fail-on-breach", false, "exit non-zero when any entry passed its window unanswered")
+	internet := fs.Duration("internet-window", urgent.DefaultPolicy().InternetWindow, "how long an internet-facing entry has")
+	internal := fs.Duration("internal-window", urgent.DefaultPolicy().InternalWindow, "how long everything else has")
+	epss := fs.Float64("epss-threshold", urgent.DefaultPolicy().EPSSThreshold, "EPSS at which an internet-facing finding joins the lane without being in KEV")
+	maxLane := fs.Int("max-lane", urgent.DefaultPolicy().MaxLaneSize, "the size beyond which the lane stops being a fast lane and is reported as oversubscribed")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *path == "" {
+		return fmt.Errorf("--bundle is required")
+	}
+
+	at := time.Now().UTC()
+	if *nowStr != "" {
+		t, err := time.Parse(time.RFC3339, *nowStr)
+		if err != nil {
+			return fmt.Errorf("--now: %w", err)
+		}
+		at = t
+	}
+
+	ledger := urgent.Ledger{}
+	if *ledgerPath != "" {
+		f, err := os.Open(*ledgerPath)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		if ledger, err = urgent.LoadLedger(f); err != nil {
+			return fmt.Errorf("%s: %w", *ledgerPath, err)
+		}
+	}
+
+	b, err := bundle.Load(*path)
+	if err != nil {
+		return err
+	}
+
+	corr := correlate.Correlate(&b.Graph, b.Batches)
+	scored := prioritize.Apply(corr.Apply(b.Findings), &b.Graph, prioritize.DefaultPolicy())
+
+	policy := urgent.Policy{
+		InternetWindow:  *internet,
+		InternalWindow:  *internal,
+		EPSSThreshold:   *epss,
+		HonorKEVDueDate: true,
+		MaxLaneSize:     *maxLane,
+	}
+	lane := urgent.Select(scored, &b.Graph, ledger, policy, at)
+
+	switch *format {
+	case "json":
+		if err := writeJSON(lane); err != nil {
+			return err
+		}
+	case "text":
+		fmt.Println(lane.Summary())
+		if len(lane.Entries) > 0 {
+			fmt.Println()
+			for _, e := range lane.Entries {
+				fmt.Print(e.Describe(at))
+				fmt.Println()
+			}
+			// The lane is only honest if an operator can see how the exploited
+			// set was chosen, so say what is not in it and why.
+			fmt.Printf("%d of %d findings are in the fast lane. The rest are in the ordinary queue:\n", len(lane.Entries), len(scored))
+			fmt.Println("  run `krino triage` for those. Entering this lane takes reported exploitation,")
+			fmt.Println("  or a high predicted probability on something reachable from outside.")
+		}
+		if breached := lane.Breached(); len(breached) > 0 {
+			fmt.Printf("\n%d entr%s passed the window with nobody answering:\n", len(breached), pluralY(len(breached)))
+			for _, e := range breached {
+				owner := orDefault(e.Owner, "nobody named")
+				fmt.Printf("  %s on %s — overdue since %s, owned by %s\n",
+					e.Finding.RuleID, e.Finding.Asset, e.DueAt.UTC().Format(time.RFC3339), owner)
+			}
+			fmt.Println("A breach is not a state to sit in. Fix it, remove the exposure, or accept it")
+			fmt.Println("in the ledger with a name and an expiry — those are the three ways out.")
+		}
+	default:
+		return fmt.Errorf("unknown format %q", *format)
+	}
+
+	if *failOnBreach {
+		if breached := lane.Breached(); len(breached) > 0 {
+			return fmt.Errorf("%d fast-lane entr%s past the window unanswered", len(breached), pluralY(len(breached)))
+		}
+	}
+	return nil
+}
+
+func pluralY(n int) string {
+	if n == 1 {
+		return "y"
+	}
+	return "ies"
 }
 
 // scan is the whole pipeline against a real image: pull it over the OCI

@@ -128,19 +128,77 @@ reviewed change turns it into an unreviewed one. The rollback section names the
 exact previous digest, because reverting should redeploy a known artifact rather
 than rebuild and hope.
 
+### The fast lane — [`pkg/urgent`](../pkg/urgent)
+
+```
+krino urgent --bundle scan.json --ledger answers.json --fail-on-breach
+```
+
+Absorption rate and automated rebuilds raise average throughput. Neither helps
+with the case that actually hurts: something in CISA's Known Exploited
+Vulnerabilities catalogue, running on a workload with an ingress in front of it.
+That does not belong in a queue ordered by score. It belongs in its own lane
+with its own clock.
+
+**Entry is narrow on purpose.** A fast lane only works if it is small — the
+moment everything is urgent, nothing is, and the lane becomes a second backlog
+with better wording. Two ways in:
+
+- **Reported exploitation.** A KEV entry enters the lane. The one exemption is
+  positive evidence that the code is never touched: an agent watched the asset
+  and never saw the package's files. An *unobserved* asset does not qualify,
+  because nobody looked, and nobody looking is not the same as nothing running.
+- **Predicted exploitation on something reachable.** EPSS at or above 0.5 **and**
+  internet-facing. Either half alone stays in the ordinary queue.
+
+A finding a VEX document already suppressed does not reappear here. The lane is
+not the place to relitigate a vendor's "not affected".
+
+**The clock is 24 hours internet-facing, 72 hours otherwise**, and CISA's own
+remediation due date wins where it falls sooner — an external obligation is not
+something local policy gets to relax. A later CISA date does not extend the
+local window.
+
+The clock starts at first sighting, then at the scan that found it, and only
+falls through to the current time when neither is recorded. That ordering is
+load-bearing: if the clock started when you ran the command, every deadline
+would reset each time you looked, and a lane that cannot be breached has no
+deadlines at all.
+
+Exposure is inherited the way the asset model already inherits it. A finding on
+an image sitting in a registry is clocked against the most exposed thing
+deployed from that image, and the containment advice names *that* workload.
+
+**The clock ends in one of three states and never in silence** — fixed,
+mitigated, or accepted by a named person with an expiry. Acknowledgement is not
+one of them: taking an entry stops it being a surprise, it does not stop the
+clock. An acceptance that has run out stops protecting anything and becomes a
+breach that still names whoever signed it. The ledger refuses an unsigned
+decision and refuses an acceptance with no expiry, because that is a silence
+with paperwork attached.
+
+Where the fix cannot land inside the window — which is the common case, honestly
+— each entry carries the containment available immediately: narrow the ingress,
+or drop the host privilege that turns exploitation into node access.
+
+**An oversubscribed lane is reported, never trimmed.** Past ten entries the lane
+says so and keeps all of them, because hiding the overflow is exactly how a fast
+lane silently becomes the backlog it was meant to bypass. A lane that size means
+either the thresholds are wrong or the estate is, and both are worth knowing.
+
+`--fail-on-breach` exits non-zero, so the lane can be a gate rather than a
+report.
+
 ## What is left, in order
 
-1. **The 24-hour lane.** KEV entries and internet-facing workloads need their
-   own path with its own clock, separate from the ordinary queue. The data is
-   there (`pkg/threat`, exposure in the asset model); the escalation is not.
-2. **Re-evaluate on feed change, not on a cron.** Store SBOMs by layer digest
+1. **Re-evaluate on feed change, not on a cron.** Store SBOMs by layer digest
    and re-match when advisories move. At a 20-hour exploit window, a nightly
    rescan is a 12-hour average delay you chose.
-3. **Surface reduction as a first-class recommendation.** "Nothing loaded this
+2. **Surface reduction as a first-class recommendation.** "Nothing loaded this
    in 30 days — delete it" is the only fix with compounding returns, and the
    runtime evidence to justify it already exists. `pkg/remediate` offers it per
    finding; it should be a campaign across an estate.
-4. **Containment signals.** Exposure and privilege data should feed segmentation
+3. **Containment signals.** Exposure and privilege data should feed segmentation
    decisions. Containment is not this product, but this product holds the
    inputs, and CSA is explicit that containment matters *more* as discovery
    accelerates, not less.
