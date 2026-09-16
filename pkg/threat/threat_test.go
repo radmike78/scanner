@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/radmike78/scanner/pkg/finding"
 )
@@ -94,5 +95,73 @@ func TestOneSourceFailingDoesNotLoseTheOther(t *testing.T) {
 	}
 	if len(in.Loaded) != 1 || len(in.Missing) != 1 {
 		t.Fatalf("loaded=%v missing=%v", in.Loaded, in.Missing)
+	}
+}
+
+func TestKEVSnapshotMovesOnlyWhenTheCatalogueDoes(t *testing.T) {
+	at := time.Date(2026, 9, 16, 12, 0, 0, 0, time.UTC)
+	base := &Intel{KEV: map[string]KEVEntry{
+		"CVE-2021-44228": {CVE: "CVE-2021-44228", Name: "Log4Shell"},
+	}}
+	first := base.States(at)
+	if len(first) != 1 || first[0].SourceID != "cisa-kev" {
+		t.Fatalf("states = %+v", first)
+	}
+
+	// A reworded description is not news.
+	reworded := &Intel{KEV: map[string]KEVEntry{
+		"CVE-2021-44228": {CVE: "CVE-2021-44228", Name: "Apache Log4j2 RCE", Ransomware: "Known"},
+	}}
+	if got := reworded.States(at)[0].Snapshot; got != first[0].Snapshot {
+		t.Fatalf("snapshot moved on a reworded entry: %q → %q", first[0].Snapshot, got)
+	}
+
+	// An addition is.
+	added := &Intel{KEV: map[string]KEVEntry{
+		"CVE-2021-44228": {CVE: "CVE-2021-44228"},
+		"CVE-2026-0001":  {CVE: "CVE-2026-0001"},
+	}}
+	if got := added.States(at)[0].Snapshot; got == first[0].Snapshot {
+		t.Fatalf("snapshot did not move on a new catalogue entry")
+	}
+}
+
+// EPSS rescores every CVE daily. Treating every third-decimal wobble as news
+// is how a change feed becomes unreadable.
+func TestEPSSSnapshotIgnoresNoiseAndCatchesRealMoves(t *testing.T) {
+	at := time.Date(2026, 9, 16, 12, 0, 0, 0, time.UTC)
+	base := &Intel{EPSS: map[string]float64{"CVE-2026-1": 0.412}}
+	first := base.States(at)[0].Snapshot
+
+	noise := &Intel{EPSS: map[string]float64{"CVE-2026-1": 0.418}}
+	if got := noise.States(at)[0].Snapshot; got != first {
+		t.Fatalf("snapshot moved on a 0.006 rescore")
+	}
+
+	real := &Intel{EPSS: map[string]float64{"CVE-2026-1": 0.870}}
+	if got := real.States(at)[0].Snapshot; got == first {
+		t.Fatalf("snapshot did not move on a 0.46 jump")
+	}
+}
+
+// A source nobody asked for is not a gap; one that was asked for and failed is.
+func TestStatesReportAFailedSourceAndStaySilentAboutAnUnrequestedOne(t *testing.T) {
+	at := time.Date(2026, 9, 16, 12, 0, 0, 0, time.UTC)
+
+	skipped := &Intel{KEV: map[string]KEVEntry{}, EPSS: map[string]float64{}}
+	if got := skipped.States(at); len(got) != 0 {
+		t.Fatalf("states = %+v, want nothing for sources that were never requested", got)
+	}
+
+	failed := &Intel{
+		KEV: map[string]KEVEntry{}, EPSS: map[string]float64{},
+		Missing: []string{"CISA KEV (https://example.test): 503"},
+	}
+	got := failed.States(at)
+	if len(got) != 1 || got[0].SourceID != "cisa-kev" || got[0].ConsecutiveFailures != 1 {
+		t.Fatalf("states = %+v, want the KEV failure reported", got)
+	}
+	if got[0].Snapshot != "" {
+		t.Fatalf("a source that failed to load has no snapshot to offer")
 	}
 }

@@ -12,9 +12,18 @@ import (
 // meaningful alongside the data it was matched against.
 type State struct {
 	SourceID string `json:"source_id"`
+	// Scope names the sub-feed within a source: one OSV ecosystem archive, one
+	// distro's OVAL. A source is only as fresh as its least fresh scope, and
+	// folding them into one state is how an Alpine sync failure hides behind a
+	// healthy Debian one.
+	Scope string `json:"scope,omitempty"`
 	// Snapshot identifies the exact data used, so a scan can be reproduced and
 	// so "why did this appear today" can be answered with a feed diff rather
 	// than a shrug.
+	//
+	// It is a digest of the content, not a timestamp. Re-downloading an
+	// unchanged archive must not look like the data moving, or every poll
+	// triggers a re-evaluation and the whole point is lost.
 	Snapshot    string    `json:"snapshot,omitempty"`
 	LastSuccess time.Time `json:"last_success,omitempty"`
 	LastAttempt time.Time `json:"last_attempt,omitempty"`
@@ -67,11 +76,13 @@ type Report struct {
 }
 
 // Assess evaluates every source against its own budget.
+//
+// Where a source reports several scopes, they are folded to the least healthy
+// one: a source is exactly as current as its stalest part, and the alternative —
+// taking whichever scope happened to be last in the slice — quietly reports a
+// failed Alpine sync as fresh because Debian succeeded afterwards.
 func Assess(sources []Source, states []State, now time.Time) Report {
-	byID := make(map[string]State, len(states))
-	for _, s := range states {
-		byID[s.SourceID] = s
-	}
+	byID := fold(states)
 	rep := Report{At: now}
 	for _, src := range sources {
 		st := byID[src.ID]
@@ -85,6 +96,60 @@ func Assess(sources []Source, states []State, now time.Time) Report {
 		return a.Source.ID < b.Source.ID
 	})
 	return rep
+}
+
+// fold reduces per-scope states to one per source, taking the least healthy.
+func fold(states []State) map[string]State {
+	byID := make(map[string]State, len(states))
+	for _, s := range states {
+		prev, ok := byID[s.SourceID]
+		if !ok {
+			byID[s.SourceID] = s
+			continue
+		}
+		byID[s.SourceID] = worse(prev, s)
+	}
+	return byID
+}
+
+// worse picks the less healthy of two states for the same source. A scope that
+// never synced beats a stale one, a stale one beats a fresh one, and failures
+// are carried forward rather than averaged away.
+func worse(a, b State) State {
+	out := a
+	switch {
+	case a.LastSuccess.IsZero():
+		out = a
+	case b.LastSuccess.IsZero():
+		out = b
+	case b.LastSuccess.Before(a.LastSuccess):
+		out = b
+	}
+	// The source is due as soon as any scope of it is, so the earliest attempt
+	// — including a scope never attempted at all — decides.
+	switch {
+	case a.LastAttempt.IsZero() || b.LastAttempt.IsZero():
+		out.LastAttempt = time.Time{}
+	case b.LastAttempt.Before(out.LastAttempt):
+		out.LastAttempt = b.LastAttempt
+	case a.LastAttempt.Before(out.LastAttempt):
+		out.LastAttempt = a.LastAttempt
+	}
+	// The failure count is the union of the problems, not the winner's own.
+	if n := a.ConsecutiveFailures + b.ConsecutiveFailures; n > out.ConsecutiveFailures {
+		out.ConsecutiveFailures = n
+	}
+	if out.LastError == "" {
+		if a.LastError != "" {
+			out.LastError = a.LastError
+		} else {
+			out.LastError = b.LastError
+		}
+	}
+	// The scope is no longer a single one, so naming one of them would be a
+	// lie. Assess reports on the source.
+	out.Scope = ""
+	return out
 }
 
 func assess(src Source, st State, now time.Time) Assessment {
@@ -168,10 +233,7 @@ func rank(s Status) int {
 // Failed sources back off exponentially so that a source that is down does not
 // become a tight retry loop against someone else's infrastructure.
 func Due(sources []Source, states []State, now time.Time) []Source {
-	byID := make(map[string]State, len(states))
-	for _, s := range states {
-		byID[s.SourceID] = s
-	}
+	byID := fold(states)
 	type due struct {
 		src     Source
 		overdue time.Duration

@@ -33,6 +33,7 @@ import (
 	"github.com/radmike78/scanner/pkg/match"
 	"github.com/radmike78/scanner/pkg/prioritize"
 	"github.com/radmike78/scanner/pkg/rebase"
+	"github.com/radmike78/scanner/pkg/reeval"
 	"github.com/radmike78/scanner/pkg/registry"
 	"github.com/radmike78/scanner/pkg/remediate"
 	"github.com/radmike78/scanner/pkg/report"
@@ -65,6 +66,8 @@ func run(args []string) error {
 		return absorbCmd(args[1:])
 	case "urgent":
 		return urgentCmd(args[1:])
+	case "reeval":
+		return reevalCmd(args[1:])
 	case "triage":
 		return triage(args[1:])
 	case "verify":
@@ -96,6 +99,7 @@ func usage() {
   krino rebase    IMAGE --candidate IMAGE [--list-tags] [flags as for scan]
   krino absorb    BUNDLE BUNDLE [BUNDLE...]
   krino urgent    --bundle FILE [--ledger FILE] [--now RFC3339] [--fail-on-breach] [--format text|json]
+  krino reeval    --store DIR [--db DIR] [--offline] [--fail-on-urgent] [--format text|json]
   krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json]
   krino verify   --bundle FILE --finding ID [--smoke-test CMD] [--network] [--dry-run]
   krino feeds    --bundle FILE [--due]
@@ -301,7 +305,7 @@ func autofixCmd(args []string) error {
 		ecos := match.EcosystemsFor(a)
 		var feeds []feed.State
 		if !*offline && len(ecos) > 0 {
-			if feeds, err = match.Fetch(ctx, *dbDir, ecos, 24*time.Hour); err != nil {
+			if feeds, err = match.Fetch(ctx, *dbDir, ecos, 24*time.Hour, nil); err != nil {
 				return nil, nil, nil, err
 			}
 		}
@@ -548,7 +552,7 @@ func rebaseCmd(args []string) error {
 		}
 		ecos := match.EcosystemsFor(a)
 		if !*offline && len(ecos) > 0 {
-			if _, err := match.Fetch(ctx, *dbDir, ecos, *maxAge); err != nil {
+			if _, err := match.Fetch(ctx, *dbDir, ecos, *maxAge, nil); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -780,6 +784,152 @@ func pluralY(n int) string {
 	return "ies"
 }
 
+// reevalCmd re-matches stored inventories against the current advisory data.
+//
+// It is the counterpart to the nightly rescan, and the difference is what it
+// does not do: no registry pull, no layer flattening, no package parsing. An
+// image's inventory does not change between pushes; the advisory data changes
+// constantly. So this holds the first constant and re-runs only what actually
+// moved — which is cheap enough to run every hour, which is the only way a
+// 20-hour exploit window is survivable.
+func reevalCmd(args []string) error {
+	fs := flag.NewFlagSet("reeval", flag.ContinueOnError)
+	storeDir := fs.String("store", "", "directory of recorded inventories, written by krino scan --store")
+	dbDir := fs.String("db", defaultDBDir(), "directory holding the advisory archives")
+	offline := fs.Bool("offline", false, "use only the archives already in --db; never reach the network for advisory data")
+	maxAge := fs.Duration("max-db-age", time.Hour, "re-download an advisory archive older than this")
+	kevSrc := fs.String("kev", threat.KEVURL, "CISA KEV catalogue: a URL or a local file, empty to skip")
+	epssSrc := fs.String("epss", threat.EPSSURL, "EPSS scores: a URL or a local file, empty to skip")
+	format := fs.String("format", "text", "text or json")
+	dryRun := fs.Bool("dry-run", false, "report what changed without updating the stored results")
+	failOnUrgent := fs.Bool("fail-on-urgent", false, "exit non-zero when something became known-exploited or sharply more likely to be")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *storeDir == "" {
+		return fmt.Errorf("--store is required: point it at the directory krino scan --store wrote to")
+	}
+
+	st, err := reeval.NewFileStore(*storeDir)
+	if err != nil {
+		return err
+	}
+	records, err := st.List()
+	if err != nil {
+		return err
+	}
+	if len(records) == 0 {
+		return fmt.Errorf("%s holds no inventories: run krino scan --store %s IMAGE first", *storeDir, *storeDir)
+	}
+
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	// Every ecosystem the estate needs, fetched once and matched against every
+	// inventory that speaks it.
+	var ecos []match.Ecosystem
+	seen := map[match.Ecosystem]bool{}
+	for _, r := range records {
+		for _, e := range match.EcosystemsFor(&r.Asset) {
+			if !seen[e] {
+				seen[e] = true
+				ecos = append(ecos, e)
+			}
+		}
+	}
+
+	// The prior state is the estate's own, so "changed" means changed since
+	// these results were produced rather than since some other clock.
+	prior := reeval.Latest(records)
+	var feeds []feed.State
+	if !*offline && len(ecos) > 0 {
+		if feeds, err = match.Fetch(ctx, *dbDir, ecos, *maxAge, prior); err != nil {
+			return err
+		}
+	} else {
+		feeds = prior
+	}
+
+	db, err := match.Load(*dbDir, ecos)
+	if err != nil {
+		return err
+	}
+	if db.Count == 0 {
+		return fmt.Errorf("no advisory data for %v in %s: run without --offline, or point --db at a directory holding the archives", ecos, *dbDir)
+	}
+	// What the findings are matched against is the parsed advisory set, not
+	// whichever archive happened to be downloaded.
+	feeds = match.Reconcile(feeds, db, prior, now)
+
+	intel := threat.Load(ctx, *kevSrc, *epssSrc)
+	fmt.Fprintf(os.Stderr, "%s\n", intel.Summary())
+	feeds = append(feeds, intel.States(now)...)
+
+	policy := prioritize.DefaultPolicy()
+	rematch := func(a *asset.Asset) ([]finding.Finding, error) {
+		g := asset.Graph{Assets: []asset.Asset{*a}}
+		corr := correlate.Correlate(&g, nil)
+		return prioritize.Apply(corr.Apply(intel.Apply(db.Match(a))), &g, policy), nil
+	}
+
+	res := reeval.Run(records, feeds, rematch, now)
+
+	if !*dryRun {
+		if err := reeval.Save(st, records); err != nil {
+			return err
+		}
+	}
+
+	switch *format {
+	case "json":
+		if err := writeJSON(res); err != nil {
+			return err
+		}
+	case "text":
+		// An asset ID is a digest; a person reading a change report wants the
+		// reference they pushed.
+		name := map[string]string{}
+		for _, r := range records {
+			name[r.Asset.ID] = orDefault(r.Asset.Source.Reference, r.Asset.ID)
+		}
+		label := func(id string) string { return orDefault(name[id], id) }
+
+		fmt.Println(res.Summary())
+		if len(res.Changes) > 0 {
+			fmt.Println()
+			for _, c := range res.Changes {
+				mark := " "
+				if c.Urgent() {
+					mark = "!"
+				}
+				fmt.Printf("%s %-16s %-14s %s\n", mark, c.Kind, c.RuleID, label(c.Asset))
+				fmt.Printf("    %s — %s\n", orDefault(c.Package, "no package"), c.Why)
+				if c.Before != "" || c.After != "" {
+					fmt.Printf("    %s → %s\n", orDefault(c.Before, "—"), orDefault(c.After, "—"))
+				}
+			}
+		}
+		for _, line := range res.Incomplete {
+			fmt.Printf("\nincomplete: %s\n", line)
+		}
+		for id, msg := range res.Errors {
+			fmt.Printf("\ncould not re-match %s: %s (its previous results are unchanged)\n", label(id), msg)
+		}
+		if *dryRun && len(res.Changes) > 0 {
+			fmt.Println("\n--dry-run: the stored results still describe the previous advisory data.")
+		}
+	default:
+		return fmt.Errorf("unknown format %q", *format)
+	}
+
+	if *failOnUrgent {
+		if urgent := res.Urgent(); len(urgent) > 0 {
+			return fmt.Errorf("%d finding(s) became known-exploited or sharply more likely to be", len(urgent))
+		}
+	}
+	return nil
+}
+
 // scan is the whole pipeline against a real image: pull it over the OCI
 // distribution spec, read its package databases, match them against advisory
 // data, then correlate, score and report. No daemon and no local container
@@ -793,6 +943,7 @@ func scan(args []string) error {
 	maxAge := fs.Duration("max-db-age", 24*time.Hour, "re-download an advisory archive older than this")
 	format := fs.String("format", "text", "text, sarif or json")
 	output := fs.String("output", "", "also write the full scan bundle here, for later triage, verify or explain")
+	store := fs.String("store", "", "record this inventory here so krino reeval can re-match it when the advisory data moves")
 	policyPath := fs.String("policy", "", "prioritization policy JSON (defaults built in)")
 	failOn := fs.String("fail-on", "", "exit non-zero when any finding lands in this action bucket (act_now, schedule)")
 	username := fs.String("username", "", "registry username")
@@ -859,10 +1010,26 @@ func scan(args []string) error {
 		fmt.Fprintf(os.Stderr, "  gap: %s\n", gap)
 	}
 
+	// When there is a store, the feed state it already holds is the baseline:
+	// it is what makes this scan's snapshots comparable with the ones a later
+	// krino reeval will see, rather than every scan looking like a first sync.
+	var prior []feed.State
+	var recorder *reeval.FileStore
+	if *store != "" {
+		if recorder, err = reeval.NewFileStore(*store); err != nil {
+			return err
+		}
+		existing, err := recorder.List()
+		if err != nil {
+			return err
+		}
+		prior = reeval.Latest(existing)
+	}
+
 	ecos := match.EcosystemsFor(a)
 	var feeds []feed.State
 	if !*offline && len(ecos) > 0 {
-		feeds, err = match.Fetch(ctx, *dbDir, ecos, *maxAge)
+		feeds, err = match.Fetch(ctx, *dbDir, ecos, *maxAge, prior)
 		if err != nil {
 			return err
 		}
@@ -875,6 +1042,7 @@ func scan(args []string) error {
 		return fmt.Errorf("no advisory data for %v in %s: run without --offline, or point --db at a directory holding the archives",
 			ecos, *dbDir)
 	}
+	feeds = match.Reconcile(feeds, db, prior, time.Now().UTC())
 	fmt.Fprintf(os.Stderr, "matched against %d advisor(ies) across %v\n\n", db.Count, db.Loaded)
 
 	graph := asset.Graph{Assets: []asset.Asset{*a}}
@@ -897,6 +1065,21 @@ func scan(args []string) error {
 	// unobserved — which the report says plainly rather than treating as safe.
 	corr := correlate.Correlate(&graph, nil)
 	scored := prioritize.Apply(corr.Apply(intel.Apply(db.Match(a))), &graph, policy)
+
+	// Record the inventory for re-evaluation. This is the cheap half of the
+	// scan — the package list — and it is the half that does not change until
+	// somebody pushes a new image. Keeping it means the next advisory update
+	// costs a re-match rather than another pull.
+	if recorder != nil {
+		if err := recorder.Put(&reeval.Record{
+			Asset: *a, Findings: scored,
+			Feeds:     append(append([]feed.State{}, feeds...), intel.States(time.Now().UTC())...),
+			MatchedAt: time.Now().UTC(), StoredAt: a.CollectedAt,
+		}); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "inventory recorded in %s for re-evaluation\n\n", *store)
+	}
 
 	b := &bundle.Bundle{Graph: graph, Findings: scored, Feeds: feeds}
 	if *output != "" {

@@ -3,6 +3,7 @@ package match
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -84,42 +85,119 @@ func EcosystemsFor(a *asset.Asset) []Ecosystem {
 // Fetch downloads the archives for the given ecosystems into cacheDir, and
 // returns the feed state so a scan can report how current its data was. An
 // archive that is already present and younger than maxAge is not re-fetched.
-func Fetch(ctx context.Context, cacheDir string, ecos []Ecosystem, maxAge time.Duration) ([]feed.State, error) {
+//
+// prior is the state from the last run, which is what makes "the data moved"
+// distinguishable from "we downloaded it again". Snapshots are digests of the
+// archive content, so LastChange advances only when the bytes differ; without
+// that, every poll looks like a change and re-evaluation degenerates into the
+// rescan it was meant to replace. Pass nil on a first run.
+func Fetch(ctx context.Context, cacheDir string, ecos []Ecosystem, maxAge time.Duration, prior []feed.State) ([]feed.State, error) {
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		return nil, err
 	}
+	was := map[string]feed.State{}
+	for _, s := range prior {
+		if s.SourceID == "osv" {
+			was[s.Scope] = s
+		}
+	}
+
 	var states []feed.State
 	for _, eco := range ecos {
 		path := archivePath(cacheDir, eco)
-		state := feed.State{SourceID: "osv"}
+		before := was[string(eco)]
+		state := feed.State{SourceID: "osv", Scope: string(eco)}
 
 		if fi, err := os.Stat(path); err == nil && time.Since(fi.ModTime()) < maxAge {
-			state.LastSuccess = fi.ModTime()
-			state.LastAttempt = fi.ModTime()
-			state.Snapshot = fmt.Sprintf("%s@%s", eco, fi.ModTime().UTC().Format(time.RFC3339))
-			states = append(states, state)
-			continue
+			// Still within the re-download window. The copy on disk is the copy
+			// we used, so it counts as a successful check of that content.
+			state.LastSuccess = fi.ModTime().UTC()
+			state.LastAttempt = state.LastSuccess
+		} else {
+			state.LastAttempt = time.Now().UTC()
+			if err := download(ctx, archiveURL(eco), path); err != nil {
+				state.ConsecutiveFailures = before.ConsecutiveFailures + 1
+				state.LastError = err.Error()
+				// A failed refresh does not erase the copy we still have, and
+				// saying otherwise would turn a stale answer into a missing one.
+				state.LastSuccess = before.LastSuccess
+				state.Snapshot = before.Snapshot
+				state.LastChange = before.LastChange
+				states = append(states, state)
+				// One unavailable ecosystem is a gap in this scan, not a reason
+				// to abandon the others — but it is reported, never swallowed.
+				continue
+			}
+			state.LastSuccess = state.LastAttempt
 		}
 
-		state.LastAttempt = time.Now().UTC()
-		if err := download(ctx, archiveURL(eco), path); err != nil {
-			state.ConsecutiveFailures = 1
+		digest, err := digestOf(path)
+		if err != nil {
+			state.ConsecutiveFailures = before.ConsecutiveFailures + 1
 			state.LastError = err.Error()
+			state.LastSuccess = before.LastSuccess
+			state.Snapshot = before.Snapshot
+			state.LastChange = before.LastChange
 			states = append(states, state)
-			// One unavailable ecosystem is a gap in this scan, not a reason to
-			// abandon the others — but it is reported, never swallowed.
 			continue
 		}
-		state.LastSuccess = state.LastAttempt
-		state.LastChange = state.LastAttempt
-		state.Snapshot = fmt.Sprintf("%s@%s", eco, state.LastAttempt.Format(time.RFC3339))
+		state.Snapshot = digest
+
+		switch {
+		case before.Snapshot == "":
+			// First sight of this archive. Everything in it is new to us, which
+			// is not the same as new to the world — callers distinguish them.
+			state.LastChange = state.LastSuccess
+		case before.Snapshot == digest:
+			state.LastChange = before.LastChange
+		default:
+			state.LastChange = state.LastSuccess
+		}
 		states = append(states, state)
 	}
 	return states, nil
 }
 
+// digestOf is the content identity of an archive. The result is cached in a
+// sidecar keyed to the file's size and modification time, because hashing a
+// few hundred megabytes on every scan to learn that nothing changed is its own
+// kind of waste.
+func digestOf(path string) (string, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	stamp := fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
+	sidecar := path + ".digest"
+
+	if raw, err := os.ReadFile(sidecar); err == nil {
+		if cached, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), stamp+" "); ok {
+			return cached, nil
+		}
+	}
+
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	digest := fmt.Sprintf("sha256:%x", h.Sum(nil))
+	// A failed sidecar write costs a rehash next time and nothing else.
+	_ = os.WriteFile(sidecar, []byte(stamp+" "+digest+"\n"), 0o644)
+	return digest, nil
+}
+
+// baseURL is a variable so tests can point the fetcher at a local server. The
+// download and digest paths are where "the data moved" is decided, and testing
+// that against the real archive host would make the test a network check.
+var baseURL = OSVBaseURL
+
 func archiveURL(eco Ecosystem) string {
-	return fmt.Sprintf("%s/%s/all.zip", OSVBaseURL, strings.ReplaceAll(string(eco), " ", "%20"))
+	return fmt.Sprintf("%s/%s/all.zip", baseURL, strings.ReplaceAll(string(eco), " ", "%20"))
 }
 
 func archivePath(dir string, eco Ecosystem) string {
@@ -161,6 +239,15 @@ type DB struct {
 	byPackage map[string][]Entry
 	Count     int
 	Loaded    []Ecosystem
+	// Content is the digest of the advisories actually parsed, per ecosystem.
+	//
+	// This is a different question from the digest of the archive. OSV
+	// regenerates the zip on a schedule, so its bytes change whether or not any
+	// advisory did; trusting that as a change signal would re-match the whole
+	// estate every hour to discover nothing moved, which is the scheduled
+	// rescan this is meant to replace. Digesting the records instead answers
+	// the question that matters: did the advisories change?
+	Content map[Ecosystem]string
 }
 
 // Entry is the part of an OSV record this matcher uses.
@@ -197,7 +284,7 @@ type Entry struct {
 
 // Load reads the archives in cacheDir into an index.
 func Load(cacheDir string, ecos []Ecosystem) (*DB, error) {
-	db := &DB{byPackage: map[string][]Entry{}}
+	db := &DB{byPackage: map[string][]Entry{}, Content: map[Ecosystem]string{}}
 	for _, eco := range ecos {
 		zr, err := zip.OpenReader(archivePath(cacheDir, eco))
 		if err != nil {
@@ -206,6 +293,7 @@ func Load(cacheDir string, ecos []Ecosystem) (*DB, error) {
 			}
 			return nil, err
 		}
+		var stamps []string
 		err = func() error {
 			defer zr.Close()
 			for _, f := range zr.File {
@@ -226,6 +314,10 @@ func Load(cacheDir string, ecos []Ecosystem) (*DB, error) {
 					key := indexKey(aff.Package.Ecosystem, aff.Package.Name)
 					db.byPackage[key] = append(db.byPackage[key], e)
 				}
+				// The record's own modified timestamp is what OSV moves when an
+				// advisory is edited, so identity plus modified is the whole
+				// content signal without re-hashing every advisory body.
+				stamps = append(stamps, e.ID+"@"+e.Modified)
 				db.Count++
 			}
 			return nil
@@ -233,9 +325,59 @@ func Load(cacheDir string, ecos []Ecosystem) (*DB, error) {
 		if err != nil {
 			return nil, err
 		}
+		// Sorted, because zip iteration order is not a property of the data.
+		sort.Strings(stamps)
+		h := sha256.New()
+		for _, st := range stamps {
+			fmt.Fprintln(h, st)
+		}
+		db.Content[eco] = fmt.Sprintf("sha256:%x", h.Sum(nil))
 		db.Loaded = append(db.Loaded, eco)
 	}
 	return db, nil
+}
+
+// Reconcile replaces the archive-level snapshot in fetched state with the
+// digest of the advisories actually parsed, and recomputes LastChange against
+// the caller's previous state.
+//
+// Fetch can only see the bytes it downloaded, and OSV regenerates its archives
+// whether or not anything inside them changed. Recording that as the snapshot
+// would make every poll look like a data change. What the findings were
+// matched against is the parsed record set, so that is what gets recorded.
+//
+// State for a scope that failed to refresh is passed through untouched: it has
+// nothing parsed to describe, and overwriting its snapshot would erase the
+// record of which copy the stale answers came from.
+func Reconcile(fetched []feed.State, db *DB, prior []feed.State, now time.Time) []feed.State {
+	if db == nil {
+		return fetched
+	}
+	was := map[string]feed.State{}
+	for _, s := range prior {
+		was[s.SourceID+"/"+s.Scope] = s
+	}
+
+	out := make([]feed.State, 0, len(fetched))
+	for _, s := range fetched {
+		content, ok := db.Content[Ecosystem(s.Scope)]
+		if s.SourceID != "osv" || !ok || s.ConsecutiveFailures > 0 {
+			out = append(out, s)
+			continue
+		}
+		before := was[s.SourceID+"/"+s.Scope]
+		s.Snapshot = content
+		switch {
+		case before.Snapshot == "":
+			s.LastChange = now
+		case before.Snapshot == content:
+			s.LastChange = before.LastChange
+		default:
+			s.LastChange = now
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // indexKey normalises the ecosystem to its base name, because OSV qualifies it

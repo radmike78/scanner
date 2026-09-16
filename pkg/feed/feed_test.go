@@ -141,3 +141,47 @@ func TestThreatFeedsAreNotAdvisoryFeeds(t *testing.T) {
 		}
 	}
 }
+
+// A source with several scopes is exactly as current as its stalest one.
+// Folding on "last state in the slice wins" is how a failed Alpine sync hides
+// behind a Debian one that happened to be appended afterwards.
+func TestOneFailingScopeIsNotHiddenByAHealthySibling(t *testing.T) {
+	osv := Source{ID: "osv", Name: "OSV", Kind: KindAdvisory, Cadence: time.Hour, MaxStaleness: 24 * time.Hour}
+
+	states := []State{
+		{SourceID: "osv", Scope: "Alpine", LastAttempt: now, ConsecutiveFailures: 3, LastError: "503 from the archive host"},
+		{SourceID: "osv", Scope: "Debian", Snapshot: "sha256:aa", LastSuccess: now, LastAttempt: now},
+	}
+	rep := Assess([]Source{osv}, states, now)
+	got := rep.Assessments[0]
+	if got.Status != StatusNever {
+		t.Fatalf("status = %q, want never_synced — Alpine has no copy at all", got.Status)
+	}
+	if !strings.Contains(got.Message, "503") {
+		t.Fatalf("message should carry the failure: %q", got.Message)
+	}
+}
+
+func TestStalestScopeSetsTheAge(t *testing.T) {
+	osv := Source{ID: "osv", Name: "OSV", Kind: KindAdvisory, Cadence: time.Hour, MaxStaleness: 24 * time.Hour}
+	states := []State{
+		{SourceID: "osv", Scope: "Debian", LastSuccess: now.Add(-40 * time.Hour), LastAttempt: now.Add(-40 * time.Hour)},
+		{SourceID: "osv", Scope: "npm", LastSuccess: now, LastAttempt: now},
+	}
+	rep := Assess([]Source{osv}, states, now)
+	if rep.Assessments[0].Status != StatusStale {
+		t.Fatalf("status = %q, want stale — the Debian copy is 40h old", rep.Assessments[0].Status)
+	}
+}
+
+// A source is due as soon as any of its scopes is.
+func TestASourceIsDueWhenOneScopeIs(t *testing.T) {
+	osv := Source{ID: "osv", Name: "OSV", Cadence: time.Hour}
+	states := []State{
+		{SourceID: "osv", Scope: "Debian", LastSuccess: now.Add(-3 * time.Hour), LastAttempt: now.Add(-3 * time.Hour)},
+		{SourceID: "osv", Scope: "npm", LastSuccess: now, LastAttempt: now},
+	}
+	if due := Due([]Source{osv}, states, now); len(due) != 1 {
+		t.Fatalf("Due() = %d sources, want the Debian scope to make osv due", len(due))
+	}
+}

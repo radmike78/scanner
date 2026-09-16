@@ -189,16 +189,92 @@ either the thresholds are wrong or the estate is, and both are worth knowing.
 `--fail-on-breach` exits non-zero, so the lane can be a gate rather than a
 report.
 
+### Re-evaluating on feed change — [`pkg/reeval`](../pkg/reeval)
+
+```
+krino scan app:1.4 --store ./inventories      # record the inventory once
+krino reeval --store ./inventories            # re-match it whenever the data moves
+```
+
+The nightly rescan is a habit from a world where advisories arrived weekly. At a
+20-hour exploit window it is a 12-hour average delay you chose — and it spends
+that delay doing the expensive half of the work, pulling images that have not
+changed, to answer a question only the cheap half can answer.
+
+An image's package list does not change between pushes. The advisory data
+changes constantly. So the inventory is stored once and re-matched when the data
+underneath it moves. A pass costs a match, not a pull, which is what makes
+hourly affordable.
+
+**A change is a change in content, not a download.** OSV regenerates its
+archives on a schedule, so the zip's bytes differ whether or not any advisory
+did. Trigger on that and every poll is a "change", which is the scheduled rescan
+wearing a new hat. So the snapshot recorded against a result is a digest of the
+advisories actually parsed — identity and modified date — and the archive digest
+only decides whether the download was worth re-parsing. On the real feed, a
+forced re-download of the Debian archive now reports *no advisory data changed*.
+
+**Only what the change can reach is re-matched.** A move names an ecosystem, and
+an inventory is re-matched only if it contains that ecosystem: a Debian archive
+moving cannot change the answer for an Alpine image. KEV and EPSS name no
+ecosystem, because they speak about every finding, so they reach everything. The
+counts are in the summary, so an operator can see the gating working rather than
+take it on faith.
+
+**The comparison is per inventory, against the snapshot that inventory was
+matched against** — not one estate-wide "before". Records are scanned at
+different times and sit on different copies of the data. A single estate-wide
+baseline taken from the most recent scan would leave the records scanned longest
+ago — the ones most likely to be wrong — unevaluated. An inventory that records
+no data source at all is always re-matched, because "matched against
+we-do-not-know-what" is not a current answer.
+
+**The same inventory in, so any difference is the data's doing.** A finding that
+appears because somebody pushed a new image is a different event with a
+different owner; conflating the two is how a change report becomes noise.
+
+Changes are typed, because they go to different people:
+
+| Kind | What it means |
+| --- | --- |
+| `now_exploited` | A KEV addition. **The finding list is byte-identical and the world is not** — diffing on identity alone misses this entirely, which is the single most important case in the package. |
+| `escalated` | EPSS rose by 0.2 or more. Smaller moves are daily model noise, and forwarding noise is how a change feed gets filtered into a folder nobody opens. |
+| `appeared` | Not reported by the previous data. Urgent only if it is already in KEV. |
+| `fix_available` | There was nothing to do about this and now there is. |
+| `fix_changed` | The target version moved, so any open proposal is aiming at the wrong one. |
+| `severity_changed`, `vex_changed` | Re-rated, or a vendor statement arrived. |
+| `resolved` | Withdrawn, corrected or narrowed — reported, never silently dropped. |
+
+**A failed re-match keeps the previous answer.** Overwriting real findings with
+an empty result reads as "everything was fixed", which is the worst thing this
+could say. The failure is reported and the stored results are left alone. Same
+rule one level up: while a feed scope could not be refreshed, the pass says it is
+partial, because a quiet result there is data we do not have rather than data
+that says nothing. A scope that was used before and was not checked this time is
+reported as failed too — "we stopped fetching it" and "it stopped mattering"
+look identical in the data and only one of them is safe.
+
+A **first sync is labelled separately from a change**, so the day the tool is
+installed does not look like a wave of fresh advisories. New to us is not new to
+the world.
+
+The store is a directory of JSON, one file per asset: inspectable, diffable,
+backed up by whatever already backs up the volume, and one fewer service to run
+for a feature whose entire value is being cheap enough to run often. A record
+that will not parse is a fatal error rather than a skip — an asset that has
+quietly stopped being evaluated is the worst failure this package can have.
+
+`--fail-on-urgent` exits non-zero when something became known-exploited or
+sharply more likely to be. `--dry-run` reports without advancing the stored
+state.
+
 ## What is left, in order
 
-1. **Re-evaluate on feed change, not on a cron.** Store SBOMs by layer digest
-   and re-match when advisories move. At a 20-hour exploit window, a nightly
-   rescan is a 12-hour average delay you chose.
-2. **Surface reduction as a first-class recommendation.** "Nothing loaded this
+1. **Surface reduction as a first-class recommendation.** "Nothing loaded this
    in 30 days — delete it" is the only fix with compounding returns, and the
    runtime evidence to justify it already exists. `pkg/remediate` offers it per
    finding; it should be a campaign across an estate.
-3. **Containment signals.** Exposure and privilege data should feed segmentation
+2. **Containment signals.** Exposure and privilege data should feed segmentation
    decisions. Containment is not this product, but this product holds the
    inputs, and CSA is explicit that containment matters *more* as discovery
    accelerates, not less.

@@ -16,18 +16,25 @@ package threat
 import (
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
 )
+
+// State is feed.State, aliased so callers of this package do not need to import
+// the feed package just to read what it reports about its own sources.
+type State = feed.State
 
 const (
 	// KEVURL is CISA's catalogue of vulnerabilities known to be exploited.
@@ -203,4 +210,70 @@ func (in *Intel) Summary() string {
 		line += "; unavailable: " + strings.Join(in.Missing, ", ")
 	}
 	return line
+}
+
+// States describes the loaded exploitation data as feed state, so a change in
+// it can be detected the same way a change in advisory data is.
+//
+// The snapshots are digests of the content that matters, which is not the same
+// as a digest of the file. For KEV that is the set of catalogue entries: an
+// addition is the event worth waking somebody for, and a reworded description
+// is not. For EPSS it is the scores rounded to the step at which a move is
+// worth reporting — the model rescores every CVE daily, and treating every
+// third-decimal wobble as news is how a change feed becomes unreadable.
+func (in *Intel) States(now time.Time) []State {
+	var out []State
+
+	if len(in.KEV) > 0 {
+		cves := make([]string, 0, len(in.KEV))
+		for cve := range in.KEV {
+			cves = append(cves, cve)
+		}
+		sort.Strings(cves)
+		h := sha256.New()
+		for _, cve := range cves {
+			fmt.Fprintf(h, "%s\n", cve)
+		}
+		out = append(out, State{
+			SourceID: "cisa-kev", Snapshot: fmt.Sprintf("sha256:%x", h.Sum(nil)),
+			LastSuccess: now, LastAttempt: now, Records: len(cves),
+		})
+	} else if in.wanted("CISA KEV") {
+		out = append(out, State{SourceID: "cisa-kev", LastAttempt: now,
+			ConsecutiveFailures: 1, LastError: strings.Join(in.Missing, "; ")})
+	}
+
+	if len(in.EPSS) > 0 {
+		cves := make([]string, 0, len(in.EPSS))
+		for cve := range in.EPSS {
+			cves = append(cves, cve)
+		}
+		sort.Strings(cves)
+		h := sha256.New()
+		for _, cve := range cves {
+			fmt.Fprintf(h, "%s=%.0f\n", cve, in.EPSS[cve]/EPSSStep)
+		}
+		out = append(out, State{
+			SourceID: "epss", Snapshot: fmt.Sprintf("sha256:%x", h.Sum(nil)),
+			LastSuccess: now, LastAttempt: now, Records: len(cves),
+		})
+	} else if in.wanted("EPSS") {
+		out = append(out, State{SourceID: "epss", LastAttempt: now,
+			ConsecutiveFailures: 1, LastError: strings.Join(in.Missing, "; ")})
+	}
+	return out
+}
+
+// EPSSStep is the granularity at which an EPSS change counts as a change.
+const EPSSStep = 0.05
+
+// wanted reports whether a source was asked for and failed, as opposed to
+// simply not requested. A source nobody asked for is not a gap.
+func (in *Intel) wanted(name string) bool {
+	for _, m := range in.Missing {
+		if strings.HasPrefix(m, name) {
+			return true
+		}
+	}
+	return false
 }

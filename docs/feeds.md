@@ -1,7 +1,7 @@
 # Keeping the data current
 
 Source: [`pkg/feed`](../pkg/feed). `krino feeds --bundle FILE`,
-`krino feeds --due`, `krino triage --fail-on-stale`.
+`krino feeds --due`, `krino triage --fail-on-stale`, `krino reeval --store DIR`.
 
 Stale vulnerability data fails silently. The scan runs, the report looks
 completely normal, and the advisory that would have mattered simply is not in
@@ -71,6 +71,24 @@ snapshot identifier. Three things fall out of that:
 3. "Why did this appear today?" is answerable as a feed diff rather than a
    shrug, which is also what supplies `FirstSeen` to the consensus engine's
    feed-lag adjudication ([consensus.md](consensus.md)).
+
+### A snapshot is content, not a timestamp
+
+The snapshot recorded against a result is a digest of the advisories that were
+parsed — each record's ID and modified date — not of the archive that carried
+them or the moment it was downloaded. OSV regenerates its archives on a
+schedule, so their bytes differ whether or not any advisory changed; a timestamp
+or an archive digest would make every poll look like new data. That distinction
+is what lets [`pkg/reeval`](../pkg/reeval) re-match on change instead of on a
+cron — see [mythos.md](mythos.md).
+
+### A source is as fresh as its stalest scope
+
+Sources that publish per-ecosystem carry a `Scope` alongside the source ID, and
+freshness folds them to the least healthy one. Taking whichever scope happened
+to be last in the list would report a failed Alpine sync as fresh because the
+Debian archive succeeded after it, and a source is due for a check as soon as
+any one of its scopes is.
 
 ## What this does not do yet
 
