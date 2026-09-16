@@ -67,24 +67,53 @@ cleared for one act-now finding introduced is not progress. Package moves are
 listed because that is what a reviewer needs to decide whether the application
 will still run — and `krino verify` then proves it will.
 
+### The loop — [`pkg/autofix`](../pkg/autofix)
+
+```
+krino autofix app:1.4 --candidate app:1.5 --containerfile Containerfile --write ./proposal
+```
+
+Quantify what the rebuild clears, build and run the candidate to prove it still
+works, and produce a reviewable change with the evidence attached: the rebased
+Containerfile, a commit message, and a pull request body carrying the cleared
+and introduced findings, the package moves, the verification steps, and the
+rollback path. It writes files; it never merges anything.
+
+**The gates fail closed**, because the failure mode of automated remediation is
+not that it does nothing — it is that it floods reviewers with unverified
+changes, and a queue of unproven pull requests is the same problem as a queue of
+unread findings wearing a different hat. So:
+
+- A candidate that was not built and run produces no proposal. `--no-proof` is
+  available and legitimate — a laptop with no container engine, an air-gapped
+  build host — but the resulting proposal **leads with a warning that nothing
+  was demonstrated**, and the commit message says so too.
+- A verification that could not complete is reported as *untested rather than
+  broken*, and blocks. Conflating "we could not reach the registry" with "this
+  upgrade breaks your app" is how a tool teaches people to ignore it.
+- A rebuild that clears less than it introduces, or that makes the urgent lane
+  worse, is refused.
+- Proposals are rate-limited per run. A reviewer who receives thirty
+  machine-written pull requests reads none of them.
+
+**The new base is pinned by digest**, not by tag. A tag that moves underneath a
+reviewed change turns it into an unreviewed one. The rollback section names the
+exact previous digest, because reverting should redeploy a known artifact rather
+than rebuild and hope.
+
 ## What is left, in order
 
-1. **Close the loop end to end.** Detect base drift → `rebase` to quantify →
-   `verify` to prove → open the pull request → report rollback readiness. Every
-   piece exists; nothing joins them yet. This is the single highest-value
-   remaining build, and it is what "automated rebuild instead of a ticket"
-   actually means.
-2. **The 24-hour lane.** KEV entries and internet-facing workloads need their
+1. **The 24-hour lane.** KEV entries and internet-facing workloads need their
    own path with its own clock, separate from the ordinary queue. The data is
    there (`pkg/threat`, exposure in the asset model); the escalation is not.
-3. **Re-evaluate on feed change, not on a cron.** Store SBOMs by layer digest
+2. **Re-evaluate on feed change, not on a cron.** Store SBOMs by layer digest
    and re-match when advisories move. At a 20-hour exploit window, a nightly
    rescan is a 12-hour average delay you chose.
-4. **Surface reduction as a first-class recommendation.** "Nothing loaded this
+3. **Surface reduction as a first-class recommendation.** "Nothing loaded this
    in 30 days — delete it" is the only fix with compounding returns, and the
    runtime evidence to justify it already exists. `pkg/remediate` offers it per
    finding; it should be a campaign across an estate.
-5. **Containment signals.** Exposure and privilege data should feed segmentation
+4. **Containment signals.** Exposure and privilege data should feed segmentation
    decisions. Containment is not this product, but this product holds the
    inputs, and CSA is explicit that containment matters *more* as discovery
    accelerates, not less.

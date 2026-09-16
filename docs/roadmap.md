@@ -53,6 +53,8 @@ Implemented in this repository, with tests and runnable example bundles:
   ([`pkg/absorb`](../pkg/absorb))
 - Rebuild impact: what a rebase clears and introduces, measured from two real
   inventories ([`pkg/rebase`](../pkg/rebase))
+- The automated rebuild loop: quantify, prove, propose, with gates that fail
+  closed and a pinned rollback ([`pkg/autofix`](../pkg/autofix))
 
 ## Next — the rest of collection and matching
 

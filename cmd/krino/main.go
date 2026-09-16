@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/autofix"
 	"github.com/radmike78/scanner/pkg/verify"
 
 	"github.com/radmike78/scanner/pkg/absorb"
@@ -54,6 +55,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "scan":
 		return scan(args[1:])
+	case "autofix":
+		return autofixCmd(args[1:])
 	case "rebase":
 		return rebaseCmd(args[1:])
 	case "absorb":
@@ -84,6 +87,7 @@ func usage() {
 	fmt.Fprint(os.Stderr, `krino — correlate and prioritize scan results
 
   krino scan      IMAGE [--platform linux/amd64] [--db DIR] [--offline] [--format text|json|sarif] [--output FILE]
+  krino autofix   IMAGE --candidate IMAGE --containerfile PATH [--write DIR] [--no-proof]
   krino rebase    IMAGE --candidate IMAGE [--list-tags] [flags as for scan]
   krino absorb    BUNDLE BUNDLE [BUNDLE...]
   krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json]
@@ -238,6 +242,173 @@ func explain(args []string) error {
 		"tools":         assistant.Tools(),
 		"context":       pack,
 	})
+}
+
+// autofixCmd is the loop: quantify what a rebuild clears, prove the result
+// still runs, and produce a reviewable change with the evidence attached. It
+// writes a branch when asked and never merges anything.
+func autofixCmd(args []string) error {
+	fs := flag.NewFlagSet("autofix", flag.ContinueOnError)
+	candidate := fs.String("candidate", "", "the newer base or rebuilt image to move to")
+	cfPath := fs.String("containerfile", "", "the application's own Containerfile — the file whose FROM line changes")
+	writeDir := fs.String("write", "", "write the proposed Containerfile, commit message and pull request body into this directory")
+	noProof := fs.Bool("no-proof", false, "propose without building and running the candidate; the proposal is marked unproven")
+	smoke := fs.String("smoke-test", "", "command to run inside the candidate during verification")
+	requireClean := fs.Bool("require-clean-verify", false, "refuse to propose unless verification passed with no warnings")
+	requireBaseline := fs.Bool("require-baseline", false, "refuse to propose when there was no runtime baseline to compare against")
+	platform := fs.String("platform", "linux/amd64", "platform to select from a multi-architecture image")
+	dbDir := fs.String("db", defaultDBDir(), "directory holding the advisory archives")
+	offline := fs.Bool("offline", false, "use only the archives already in --db")
+	kevSrc := fs.String("kev", threat.KEVURL, "CISA KEV catalogue: a URL or a local file, empty to skip")
+	epssSrc := fs.String("epss", threat.EPSSURL, "EPSS scores: a URL or a local file, empty to skip")
+	authFile := fs.String("auth-file", "", "Docker config.json or Podman auth.json")
+	pullSecret := fs.String("pull-secret", "", "Kubernetes image pull secret")
+
+	ref, rest := splitPositional(args)
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if ref == "" || *candidate == "" {
+		return fmt.Errorf("usage: krino autofix IMAGE --candidate IMAGE --containerfile PATH")
+	}
+	ctx := context.Background()
+
+	keychain, _, err := registry.Auth{AuthFile: *authFile, PullSecret: *pullSecret}.Keychain()
+	if err != nil {
+		return err
+	}
+
+	scanOne := func(ref string) (*asset.Asset, []finding.Finding, []feed.State, error) {
+		a, err := collect.Image(ctx, ref, collect.Options{Platform: *platform, Keychain: keychain})
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		ecos := match.EcosystemsFor(a)
+		var feeds []feed.State
+		if !*offline && len(ecos) > 0 {
+			if feeds, err = match.Fetch(ctx, *dbDir, ecos, 24*time.Hour); err != nil {
+				return nil, nil, nil, err
+			}
+		}
+		db, err := match.Load(*dbDir, ecos)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		graph := asset.Graph{Assets: []asset.Asset{*a}}
+		corr := correlate.Correlate(&graph, nil)
+		intel := threat.Load(ctx, *kevSrc, *epssSrc)
+		scored := prioritize.Apply(corr.Apply(intel.Apply(db.Match(a))), &graph, prioritize.DefaultPolicy())
+		fmt.Fprintf(os.Stderr, "scanned %s: %d package(s), %d finding(s)\n", ref, len(a.Packages), len(scored))
+		return a, scored, feeds, nil
+	}
+
+	fmt.Fprintln(os.Stderr, "1/4 quantify — scanning both images")
+	current, currentFindings, feeds, err := scanOne(ref)
+	if err != nil {
+		return err
+	}
+	cand, candFindings, _, err := scanOne(*candidate)
+	if err != nil {
+		return err
+	}
+
+	in := autofix.Input{
+		Current:           current,
+		CurrentFindings:   currentFindings,
+		Candidate:         cand,
+		CandidateFindings: candFindings,
+		ContainerfilePath: *cfPath,
+		ScanSnapshot:      time.Now().UTC().Format(time.RFC3339),
+	}
+	if len(feeds) > 0 {
+		in.FeedSnapshot = feeds[0].Snapshot
+	}
+	if *cfPath != "" {
+		raw, err := os.ReadFile(*cfPath)
+		if err != nil {
+			return err
+		}
+		in.SourceContainerfile = string(raw)
+	}
+
+	gate := autofix.DefaultGate()
+	gate.RequireProof = !*noProof
+	gate.AllowWarnings = !*requireClean
+	gate.RequireBaseline = *requireBaseline
+
+	if !*noProof {
+		fmt.Fprintln(os.Stderr, "2/4 prove — building and running the candidate")
+		spec := verify.Spec{
+			FindingID: "rebase-" + sanitize(cand.Source.Reference),
+			BaseImage: ref,
+			User:      current.User,
+			Changes: []verify.Change{{
+				Kind:         verify.ChangeBaseImage,
+				NewBaseImage: cand.Source.Reference,
+			}},
+			SourceContainerfile: in.SourceContainerfile,
+		}
+		if *smoke != "" {
+			spec.SmokeTest = strings.Fields(*smoke)
+		}
+		if err := spec.Normalize(); err != nil {
+			fmt.Fprintf(os.Stderr, "  cannot build a candidate: %v\n", err)
+		} else {
+			res, err := verify.Run(ctx, spec, verify.Podman{}, filepath.Join(".krino", "autofix"))
+			if err != nil {
+				return err
+			}
+			in.Verification = res
+			fmt.Fprintf(os.Stderr, "  %s — %s\n", res.Verdict, res.Headline)
+		}
+	} else {
+		fmt.Fprintln(os.Stderr, "2/4 prove — skipped by --no-proof; the proposal will be marked unproven")
+	}
+
+	fmt.Fprintln(os.Stderr, "3/4 decide")
+	decision := autofix.Evaluate(in, gate)
+	fmt.Fprintf(os.Stderr, "  %s\n", decision.Summary())
+
+	if !decision.Proceed {
+		fmt.Fprintln(os.Stderr, "\n4/4 propose — refused")
+		for _, b := range decision.Blockers {
+			fmt.Fprintf(os.Stderr, "  · %s\n", b)
+		}
+		return fmt.Errorf("no change proposed")
+	}
+
+	proposal, err := autofix.Propose(in, decision, time.Now())
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "4/4 propose")
+
+	if *writeDir == "" {
+		fmt.Printf("%s\n\n%s\n", proposal.Title, proposal.Body)
+		return nil
+	}
+	if err := os.MkdirAll(*writeDir, 0o755); err != nil {
+		return err
+	}
+	files := map[string]string{
+		"Containerfile":   proposal.Contents,
+		"COMMIT_MSG.txt":  proposal.CommitMessage,
+		"PULL_REQUEST.md": proposal.Body,
+		"BRANCH.txt":      proposal.Branch + "\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(*writeDir, name), []byte(body), 0o644); err != nil {
+			return err
+		}
+	}
+	fmt.Printf("proposal written to %s\n", *writeDir)
+	fmt.Printf("  branch:        %s\n", proposal.Branch)
+	fmt.Printf("  title:         %s\n", proposal.Title)
+	fmt.Printf("  rollback:      %s@%s\n", proposal.Rollback.PreviousRef, proposal.Rollback.PreviousDigest)
+	fmt.Printf("\nReview %s, then:\n", filepath.Join(*writeDir, "Containerfile"))
+	fmt.Printf("  cp %s %s\n", filepath.Join(*writeDir, "Containerfile"), proposal.Path)
+	fmt.Printf("  git checkout -b %s && git commit -F %s\n", proposal.Branch, filepath.Join(*writeDir, "COMMIT_MSG.txt"))
+	return nil
 }
 
 // rebaseCmd answers the question a rebuild is actually asking: if this image

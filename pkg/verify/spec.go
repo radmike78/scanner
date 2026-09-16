@@ -287,6 +287,13 @@ func versionCheck(c Change) []string {
 	return nil
 }
 
+// RebaseContainerfile swaps the base image in an application's own
+// Containerfile, leaving every other instruction alone. It is exported because
+// the automated rebuild flow produces the same edit as a reviewable patch.
+func RebaseContainerfile(containerfile, newBase string) string {
+	return replaceFirstFrom(containerfile, newBase)
+}
+
 // replaceFirstFrom swaps the base image in the application's own Containerfile,
 // leaving every other line alone. Multi-stage builds keep their later stages:
 // only the first FROM is the base under test.

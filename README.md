@@ -35,12 +35,16 @@ work"** is the product, and everything in this repository is built to that:
    and node all resolve to the same graph of asset → packages → findings →
    runtime evidence. Existing tools bolt VM support onto container-shaped
    schemas and it shows.
-3. **Fix plans, not fixed versions.** Every other scanner says "fixable in
+3. **A closed loop.** `krino autofix` quantifies what a rebuild clears, builds
+   and runs the candidate to prove it still works, and hands back a reviewable
+   pull request with the evidence and a pinned rollback — the automated rebuild
+   that replaces a ticket, with gates that fail closed.
+4. **Fix plans, not fixed versions.** Every other scanner says "fixable in
    3.0.7-19.el9" and stops. This one says what changed, whether anything you
    run touches it, what the upgrade drags in with it, and how to prove the fix
    before it merges — including comparing a candidate build against the
    recorded runtime baseline. See [remediation.md](docs/remediation.md).
-4. **Prioritization that isn't CVSS.** EPSS, CISA KEV, observed reachability and
+5. **Prioritization that isn't CVSS.** EPSS, CISA KEV, observed reachability and
    real network exposure, weighted — with every score carrying the arithmetic
    that produced it.
 
