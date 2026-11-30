@@ -8,8 +8,10 @@ build:
 test:
 	go test ./...
 
+# lint fails when any file needs gofmt. The previous recipe piped into
+# `(! read)`, which errors under /bin/sh and therefore always passed.
 lint:
-	gofmt -l . | tee /dev/stderr | (! read)
+	@test -z "$$(gofmt -l .)" || { echo "these files need gofmt -w:"; gofmt -l .; exit 1; }
 	go vet ./...
 
 fmt:

@@ -1,0 +1,22 @@
+# GRANT, one namespace at a time: let Krino read pull secrets in NAMESPACE.
+#
+# Copy this per namespace, replace NAMESPACE, and apply:
+#
+#   sed 's/NAMESPACE/payments/' deploy/grants/pull-secrets/rolebinding.example.yaml | kubectl apply -f -
+#
+# Revoke by deleting the RoleBinding. A ClusterRoleBinding would grant this in
+# every namespace at once, including ones created later; that is possible, but
+# it is a broader decision than scanning, and is deliberately not provided.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: krino-pull-secrets
+  namespace: NAMESPACE
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: krino-pull-secrets
+subjects:
+  - kind: ServiceAccount
+    name: krino-operator
+    namespace: krino-system

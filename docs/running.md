@@ -4,9 +4,15 @@ One static binary, `krino`, plus an optional agent and control plane. Nothing
 below assumes a particular Kubernetes distribution, and nothing VM-related is
 installed or mentioned unless VMs are actually found.
 
-Everything here describes the target design; what exists today is
-[`cmd/krino`](../cmd/krino) over a scan bundle. See
-[roadmap.md](roadmap.md).
+**What works today:** `krino scan IMAGE` against any OCI registry (public or
+private), `triage`, `verify`, `rebase`, `autofix`, `urgent`, `reeval`,
+`absorb`, `feeds`, `explain` and `validate`. Build it with `go build
+./cmd/krino`; no binaries are published yet.
+
+**Not built yet**, and marked as such below: scanning local images from
+`containers/storage`, scanning running containers, the runtime agent, the
+Kubernetes install, and VM scanning. See [roadmap.md](roadmap.md) and
+[deploy/README.md](../deploy/README.md).
 
 ## A single container host (Podman)
 
@@ -22,34 +28,47 @@ registries also take `--pull-secret`, `--auth-file`, `--username`/`--password-st
 or `--token`; see [scanning.md](scanning.md#private-registries).
 
 ```
-krino scan image quay.io/acme/payments:1.8.2 --format sarif > results.sarif
+krino scan quay.io/acme/payments:1.8.2 --format sarif > results.sarif
 ```
 
-Local images come straight from `containers/storage`, which `krino` reads
-directly:
+In CI, gate on it. `--fail-on act_now` fails the job when anything needs action
+now, and also when part of the image could not be inventoried (an rpm database
+today, an unverified pull) — an image that was not fully scanned has not
+passed. `--allow-gaps` accepts that deliberately.
 
 ```
-krino scan image --local localhost/payments:dev
+krino scan quay.io/acme/payments:1.8.2 --fail-on act_now
+```
+
+*Not built yet:* local images straight from `containers/storage`:
+
+```
+krino scan --local localhost/payments:dev
 ```
 
 An image that exists only in a Docker daemon's storage is the one gap this
 choice creates: push it, or `docker save` it and scan the tarball. The tool does
 not talk to a Docker socket.
 
-Running containers are scanned through `/proc/<pid>/root`, whatever started
-them:
+*Not built yet:* running containers, through `/proc/<pid>/root`, whatever
+started them:
 
 ```
 sudo krino scan running --all
 ```
 
-The runtime agent starts in learn mode — two weeks of baselining before it
-routes a single alert:
+*Not built yet:* the runtime agent, which starts in learn mode — two weeks of
+baselining before it routes a single alert. Running it is a decision for
+whoever administers the host: it needs the host PID namespace and three kernel
+capabilities. It does not need `--privileged`, and the design does not ask for
+it:
 
 ```
-podman run -d --name krino-agent --pid=host --cgroupns=host --privileged \
-  -v /sys/kernel/debug:/sys/kernel/debug:ro \
-  ghcr.io/acme/krino:latest agent --mode learn
+podman run -d --name krino-agent --pid=host --cgroupns=host \
+  --cap-drop=ALL --cap-add=BPF --cap-add=PERFMON --cap-add=SYS_RESOURCE \
+  --security-opt=no-new-privileges --read-only \
+  -v /proc:/host/proc:ro -v /sys/kernel/debug:/sys/kernel/debug:ro \
+  ghcr.io/radmike78/krino:0.0.1-dev agent --mode learn
 ```
 
 ### Rootless Podman
@@ -80,37 +99,54 @@ krino verify --bundle scan.json --finding CVE-2022-37434 \
 ```
 
 That writes a Containerfile, builds the candidate with Podman, runs it
-unprivileged and reports what happened. Add `--dry-run` to see the Containerfile
+unprivileged and reports what happened.
+
+It runs under **rootless Podman only**, and refuses otherwise. The build
+executes the image under test, so its root has to be your own unprivileged
+user, not root on the machine. If rootful Podman is a deliberate choice on a
+build host, an administrator passes `--allow-rootful-podman`. Every package
+name, version and user taken from the image is checked against its format
+before it reaches the Containerfile, so an image cannot smuggle commands into
+its own fix test. Add `--dry-run` to see the Containerfile
 and the exact podman commands without running anything. See
 [fix-verification.md](fix-verification.md).
 
 ## Kubernetes, any distribution
 
+*Not installable yet* — the operator's control loops are not implemented and no
+image or chart is published. [`deploy/`](../deploy) holds the manifests, so the
+access below can be reviewed now. The default install grants no escalated
+privilege; everything stronger is a separate grant an administrator applies.
+
 ```
-helm install scanner oci://ghcr.io/acme/charts/scanner -n scanner --create-namespace
+kubectl apply -k deploy/
 ```
 
-That installs three things, and only the first is mandatory:
+The design installs three things, and only the first is part of the default:
 
 1. **A scan Job** (and a CronJob for rescans) that inventories images from the
    cluster's workloads, using each workload's own `imagePullSecrets` so private
    registries work without a second credential store.
-2. **The agent DaemonSet**, if you want runtime correlation. It needs
-   `hostPID: true`, `CAP_BPF` and `CAP_PERFMON` (on kernels before 5.8,
-   `CAP_SYS_ADMIN`), and a read-only mount of `/sys/kernel/debug` where BTF is
-   unavailable. It ships with CPU and memory ceilings set, and enforces them
-   itself.
+2. **The agent DaemonSet**, only if an administrator applies
+   `deploy/grants/agent-linux`. It runs in its own `krino-agent` namespace and
+   needs `hostPID: true`, `CAP_BPF`, `CAP_PERFMON` and `CAP_SYS_RESOURCE`, and
+   a read-only mount of `/sys/kernel/debug` where BTF is unavailable. Kernels
+   before 5.8 need `CAP_SYS_ADMIN`, which Krino never adds for you. It ships
+   with CPU and memory ceilings set, and enforces them itself.
 3. **The control plane**, if you want history, dashboards and fleet-scale
    correlation. Everything else works without it.
 
 RBAC is read-only and deliberately narrow: `get`/`list`/`watch` on pods, nodes,
-services, ingresses and the workload controllers, plus `get` on the
-`imagePullSecrets` those workloads name. It never needs cluster-wide secret
-access, and a chart that asks for it should be rejected.
+services, ingresses and the workload controllers, with Jobs created only in
+Krino's own namespace. **No secret access by default.** To scan private images,
+an administrator binds `deploy/grants/pull-secrets` into the namespaces they
+choose, which allows `get` (not `list`) on secrets there. There is deliberately
+no cluster-wide binding, and a chart that asks for one should be rejected.
 
-Windows nodes get their own DaemonSet — a HostProcess container with
-`nodeSelector: kubernetes.io/os: windows`, running the ETW sensor, since there
-is no eBPF on Windows hosts:
+Windows nodes get their own DaemonSet, only if an administrator applies
+`deploy/grants/agent-windows` — a HostProcess container with `nodeSelector:
+kubernetes.io/os: windows`, running the ETW sensor, since there is no eBPF on
+Windows hosts. This is the strongest grant Krino can be given:
 
 ```yaml
 securityContext:
@@ -124,11 +160,17 @@ evidence, and the reports say so rather than treating them as quiet.
 
 ### OpenShift
 
-The privileged DaemonSet needs a SecurityContextConstraint. **The operator ships
-and binds its own**, scoped to its ServiceAccount — you should not have to run
-`oc adm policy add-scc-to-user privileged`, and a tool that asks you to is one
-your platform team is right to refuse. Images in the internal registry are read
-with the scanner's ServiceAccount token, no extra pull secret needed.
+The agent DaemonSet needs a SecurityContextConstraint. It is in
+`deploy/grants/openshift-scc`, scoped to the agent's ServiceAccount and
+narrower than the built-in `privileged` SCC, and **an administrator applies
+it** — Krino holds no permission over SCCs and cannot grant itself one. You
+should not have to run `oc adm policy add-scc-to-user privileged`, and a tool
+that asks you to is one your platform team is right to refuse.
+
+Images in the internal registry are pulled with the scanner's ServiceAccount
+token, which works only in namespaces where an administrator has granted that
+account the `system:image-puller` role. Same rule: a grant, per namespace,
+never assumed.
 
 ### VMs
 
@@ -147,16 +189,22 @@ enough to change your scheduling.
 ## CI
 
 ```yaml
-- run: krino scan image $IMAGE --format sarif --output results.sarif --fail-on act_now
+- run: krino scan "$IMAGE" --format sarif --fail-on act_now > results.sarif
 - uses: github/codeql-action/upload-sarif@v3
+  if: always()   # upload the results even when the gate failed the job
   with: { sarif_file: results.sarif }
 ```
 
+SARIF goes to standard output; `--output` writes the full scan bundle instead,
+for `triage`, `verify` or `explain` later. The gate also fails when part of the
+image could not be inventoried, unless you pass `--allow-gaps`.
+
 `--fail-on act_now` fails the build only on findings that survived
 prioritization — reachable, exploitable, exposed — rather than on a severity
-count, which is what makes a gate people keep rather than disable. Add
-`--fail-on-stale` to refuse to pass a build whose vulnerability data was too old
-to be meaningful.
+count, which is what makes a gate people keep rather than disable. To refuse a
+build whose vulnerability data was too old to be meaningful, save the bundle
+with `--output scan.json` and gate on `krino triage --bundle scan.json
+--fail-on-stale` (the freshness check lives in `triage`, not `scan`).
 
 ## Air-gapped
 

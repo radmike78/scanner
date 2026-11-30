@@ -19,13 +19,16 @@ spec:
         app.kubernetes.io/component: operator
     spec:
       serviceAccountName: krino-operator
+      automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: operator
-          image: ghcr.io/acme/krino:latest
+          # Set by the images block in deploy/kustomization.yaml, so the
+          # registry, tag and digest are declared in exactly one place.
+          image: krino
           args: [operator, --leader-elect]
           securityContext:
             allowPrivilegeEscalation: false

@@ -1,12 +1,19 @@
 # Windows nodes have no eBPF, so the sensor is an ETW HostProcess container.
-# It is separate and opt-in because HostProcess containers are forbidden in some
-# clusters, and a Windows estate with no sensor is reported as unobserved rather
-# than treated as quiet.
+#
+# This is the strongest grant Krino can be given: a HostProcess container runs
+# directly on the node as NT AUTHORITY\SYSTEM. It is never installed by
+# default, is separate from the Linux agent, and needs an administrator to
+# apply it deliberately:
+#
+#   kubectl apply -k deploy/grants/agent-windows
+#
+# Without it, a Windows estate is reported as unobserved rather than treated
+# as quiet.
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   name: krino-agent-windows
-  namespace: krino-system
+  namespace: krino-agent
   labels:
     app.kubernetes.io/name: krino
     app.kubernetes.io/component: agent-windows
@@ -21,7 +28,8 @@ spec:
         app.kubernetes.io/name: krino
         app.kubernetes.io/component: agent-windows
     spec:
-      serviceAccountName: krino-agent
+      serviceAccountName: krino-agent-windows
+      automountServiceAccountToken: false
       nodeSelector:
         kubernetes.io/os: windows
       securityContext:
@@ -31,7 +39,7 @@ spec:
       hostNetwork: true
       containers:
         - name: agent
-          image: ghcr.io/acme/krino:windows
+          image: krino-windows   # set by this directory's kustomization.yaml
           args: [agent, --mode, learn, --sensor, etw]
           resources:
             limits: {cpu: 200m, memory: 512Mi}

@@ -96,16 +96,16 @@ make demo          # both example bundles: a Linux workload, and a Windows estat
 make test
 ```
 
-In a cluster:
+In a cluster: **not yet.** The operator's control loops and the runtime agent
+are not implemented, and no image is published. [`deploy/`](deploy) holds the
+manifests they will ship as, so the access Krino asks for can be reviewed
+before there is anything to install. The rule those manifests follow: the
+default install grants no escalated privilege, and anything stronger — the
+runtime agent, an OpenShift SCC, reading pull secrets — is a separate grant an
+administrator applies on purpose. See [deploy/README.md](deploy/README.md).
 
 ```
-kubectl apply -k deploy/                    # CRDs + operator, nothing privileged
-kubectl apply -f deploy/agent/              # runtime sensor, when you want correlation
-kubectl get scans                           # leads with act-now and coverage, not a total
-```
-
-```
-krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json] [--fail-on act_now] [--fail-on-stale]
+krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json] [--fail-on act_now] [--allow-gaps] [--fail-on-stale]
 krino urgent   --bundle FILE [--ledger FILE] [--now RFC3339] [--fail-on-breach]
 krino reeval   --store DIR [--db DIR] [--offline] [--dry-run] [--fail-on-urgent]
 krino explain  --bundle FILE [--about CVE-2021-44228] [--question "..."]

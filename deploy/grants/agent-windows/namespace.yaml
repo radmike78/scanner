@@ -1,0 +1,12 @@
+# The agent's own namespace. It is labelled privileged because the agent needs
+# host access that the restricted level forbids — which is exactly why it is
+# not krino-system, and why it exists only when an administrator creates it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: krino-agent
+  labels:
+    app.kubernetes.io/name: krino
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/audit: privileged
+    pod-security.kubernetes.io/warn: privileged

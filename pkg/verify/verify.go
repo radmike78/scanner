@@ -103,6 +103,29 @@ func Run(ctx context.Context, s Spec, r Runner, workDir string) (*Result, error)
 	}
 	res.step("Check podman", "", true, 0, "")
 
+	// Rootless, unless an administrator has said otherwise. This asks podman
+	// itself rather than checking our own user ID, because podman can be
+	// pointed at a rootful service from an unprivileged shell.
+	if !s.AllowRootful {
+		info, err := r.Run(ctx, Command{
+			Name: "podman", Args: []string{"info", "--format", "{{.Host.Security.Rootless}}"},
+			Timeout: 30 * time.Second,
+		})
+		rootless := err == nil && info.ExitCode == 0 && strings.TrimSpace(info.Stdout) == "true"
+		if !rootless {
+			detail := "podman is running rootful"
+			if err != nil || info.ExitCode != 0 {
+				detail = "could not confirm that podman is rootless"
+			}
+			res.step("Check podman is rootless", detail, false, info.ExitCode, info.Combined())
+			res.finish(VerdictInconclusive, detail+": the build runs the image under test, and with rootful podman "+
+				"its root is root on this machine. Run as an unprivileged user, or have an administrator "+
+				"pass --allow-rootful-podman if that is a deliberate choice")
+			return res, nil
+		}
+		res.step("Check podman is rootless", "", true, 0, "")
+	}
+
 	// Build.
 	build, err := r.Run(ctx, Command{
 		Name:    "podman",

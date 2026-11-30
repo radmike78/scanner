@@ -1,11 +1,19 @@
-# The runtime sensor. This is the one privileged component, and it is opt-in:
-# everything else works without it, with reports saying plainly that
+# The runtime sensor: the one component that needs host access. It is never
+# installed by default. An administrator applies this directory deliberately:
+#
+#   kubectl apply -k deploy/grants/agent-linux
+#
+# Everything else works without it, with reports saying plainly that
 # reachability is unknown rather than pretending the code is unused.
+#
+# What it is granted: the host PID namespace, read-only mounts of /proc and
+# /sys/kernel/debug, and CAP_BPF, CAP_PERFMON and CAP_SYS_RESOURCE. Not
+# privileged mode, and not CAP_SYS_ADMIN.
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   name: krino-agent
-  namespace: krino-system
+  namespace: krino-agent
   labels:
     app.kubernetes.io/name: krino
     app.kubernetes.io/component: agent
@@ -21,6 +29,7 @@ spec:
         app.kubernetes.io/component: agent
     spec:
       serviceAccountName: krino-agent
+      automountServiceAccountToken: false
       hostPID: true            # to reach /proc/<pid>/root for live container inventory
       nodeSelector:
         kubernetes.io/os: linux
@@ -28,7 +37,7 @@ spec:
         - operator: Exists     # a node the agent cannot schedule on is a blind spot
       containers:
         - name: agent
-          image: ghcr.io/acme/krino:latest
+          image: krino   # set by this directory's kustomization.yaml
           args: [agent, --mode, learn]   # learn mode is the default; see docs/agent.md
           securityContext:
             privileged: false
@@ -36,8 +45,10 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
-              # CAP_BPF and CAP_PERFMON are enough on 5.8+. Older kernels need
-              # CAP_SYS_ADMIN, which the operator adds only where it must.
+              # CAP_BPF and CAP_PERFMON are enough on kernels 5.8 and later.
+              # Older kernels need CAP_SYS_ADMIN instead. Krino never adds
+              # it: an administrator who wants the agent on such nodes edits
+              # this list themselves, and owns that decision.
               add: [BPF, PERFMON, SYS_RESOURCE]
           resources:
             # The ceiling is real: the agent enforces it on itself and reports

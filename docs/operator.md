@@ -3,10 +3,16 @@
 API: [`pkg/apis/krino/v1alpha1`](../pkg/apis/krino/v1alpha1) · manifests:
 [`deploy/`](../deploy) · decisions: [`pkg/operator`](../pkg/operator)
 
+> **Not installable yet.** The control loops are not implemented and no image is
+> published. The manifests define the access the operator will run with.
+
 ```
-kubectl apply -k deploy/                    # CRDs + operator, nothing privileged
-kubectl apply -f deploy/agent/              # runtime sensor, when you want correlation
-kubectl apply -f deploy/openshift/scc.yaml  # OpenShift only; the operator binds its own SCC
+kubectl apply -k deploy/                                 # default: nothing privileged
+# Each of these is a separate decision for an administrator:
+kubectl apply -k deploy/grants/agent-linux               # runtime sensor (host PID, eBPF caps)
+oc apply -f deploy/grants/openshift-scc/scc.yaml         # OpenShift: the SCC that sensor needs
+kubectl apply -k deploy/grants/agent-windows             # Windows sensor (SYSTEM on Windows nodes)
+# private images: bind deploy/grants/pull-secrets per namespace
 ```
 
 ## Six kinds, one per thing an operator does
@@ -64,24 +70,38 @@ internal CA is configured once on the `Scan` and mounted the same way.
 ## RBAC, and what it deliberately does not ask for
 
 Read-only across pods, nodes, services, ingresses, routes and the workload
-controllers; create and delete Jobs in its own namespace; full access only to
-its own CRDs. **No cluster-wide secret access** — the operator reads only the
-`imagePullSecrets` that the workloads being scanned already name, through a
-narrow Role bound per namespace.
+controllers; create and delete Jobs **only in its own namespace** (Job
+creation anywhere else would let it run as any ServiceAccount there); full
+access only to its own CRDs. Scan Jobs run as a ServiceAccount with no
+permissions and no API token.
 
-On OpenShift the operator ships and binds its own SecurityContextConstraint,
-scoped to the agent's ServiceAccount. Nobody should have to run
-`oc adm policy add-scc-to-user privileged` to install a security tool; a tool
-that asks for that is one a platform team is right to refuse.
+**No secret access by default.** Reading the pull secrets of private images is a
+grant an administrator binds per namespace, from `deploy/grants/pull-secrets`.
+There is deliberately no cluster-wide version.
+
+**The operator cannot grant itself anything.** It holds no permission over
+roles, bindings or SecurityContextConstraints. On OpenShift, the SCC the agent
+needs is in `deploy/grants/openshift-scc`, scoped to the agent's
+ServiceAccount and narrower than the built-in `privileged` SCC — and an
+administrator applies it, not Krino. `deploy/privileges_test.go` fails the
+build if the default install ever gains a cluster-wide write, secret access,
+RBAC or SCC permissions, or a privileged pod.
 
 ## What is privileged, and what is not
 
-Only the runtime sensor. The operator, the scan Jobs and the fix tests all run
-unprivileged — the namespace is labelled `pod-security.kubernetes.io/enforce:
-restricted`. The Linux agent needs `hostPID` and `CAP_BPF`/`CAP_PERFMON`
-(`CAP_SYS_ADMIN` only on kernels before 5.8); the Windows agent is a separate,
-opt-in HostProcess DaemonSet, because some clusters forbid those and a Windows
-estate without a sensor is reported as unobserved rather than treated as quiet.
+Only the runtime sensor, and only when an administrator installs it. The
+operator, the scan Jobs and the fix tests all run unprivileged in
+`krino-system`, which enforces `pod-security.kubernetes.io/enforce:
+restricted` — a privileged pod there is rejected, not admitted. The agent lives
+in its own `krino-agent` namespace, which exists only if an administrator
+applies an agent grant.
+
+The Linux agent needs `hostPID` and `CAP_BPF`/`CAP_PERFMON`. Kernels before 5.8
+need `CAP_SYS_ADMIN` instead; Krino never adds it — an administrator who wants
+the agent on such nodes edits the grant and owns that decision. The Windows
+agent is a separate grant again: a HostProcess container is `NT
+AUTHORITY\SYSTEM` on the node, and a Windows estate without a sensor is
+reported as unobserved rather than treated as quiet.
 
 Everything works without the agent. You lose reachability, and the reports say
 so plainly instead of pretending the code is unused.

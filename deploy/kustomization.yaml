@@ -1,9 +1,17 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# The base install: CRDs, the operator, and nothing privileged. Add the agent
-# overlay when you want runtime correlation, and the openshift overlay on
-# OpenShift.
+# The base install: Krino's CRDs, the operator, and nothing privileged.
+#
+# NOT INSTALLABLE YET. The operator's control loops are not implemented and no
+# image is published, so the operator pod will not start. These manifests are
+# here to define — and let a platform team review — the access Krino will run
+# with. See deploy/README.md.
+#
+# What this base grants is listed in operator/rbac.yaml: read-only inventory
+# across the cluster, and Jobs only inside krino-system. Nothing that can read
+# a secret, run privileged, or grant access is included. Those are in
+# deploy/grants/, and each one is a separate decision for an administrator.
 resources:
   - operator/namespace.yaml
   - operator/rbac.yaml
@@ -14,3 +22,12 @@ resources:
   - crds/krino.dev_agents.yaml
   - crds/krino.dev_fixtests.yaml
   - crds/krino.dev_exceptions.yaml
+
+# The image comes from a namespace this project owns. Pin it by digest once a
+# signed release exists, replacing newTag with:
+#   digest: sha256:<the release digest>
+# A tag can be moved underneath you; a digest cannot.
+images:
+  - name: krino
+    newName: ghcr.io/radmike78/krino
+    newTag: 0.0.1-dev

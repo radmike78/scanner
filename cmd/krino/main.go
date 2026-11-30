@@ -1,10 +1,10 @@
-// Command krino runs the correlation and prioritization stages over a scan
-// bundle. It is the demoable slice of the pipeline: inventory and runtime
-// events in, a ranked and justified finding list out.
+// Command krino scans container images, ranks what it finds, and tests the
+// fix: it pulls an image over the OCI distribution spec, inventories its
+// packages, matches them against advisory data, and can build and run a
+// candidate with the fix applied to show whether the upgrade still works.
 //
-// Collection (registry pulls, /proc rootfs walks, libguestfs mounts) and
-// matching (OSV, Red Hat CSAF, distro advisories) are separate commands that do
-// not exist yet; see docs/roadmap.md. They produce the bundle this consumes.
+// Running-container, VM and runtime-agent collection are designed but not
+// built yet; see docs/roadmap.md.
 package main
 
 import (
@@ -91,7 +91,7 @@ func run(args []string) error {
 }
 
 func usage() {
-	fmt.Fprint(os.Stderr, `krino — correlate and prioritize scan results
+	fmt.Fprint(os.Stderr, `krino — scan container images, rank what matters, and test the fix
 
   krino scan      IMAGE [--platform linux/amd64] [--db DIR] [--offline] [--format text|json|sarif] [--output FILE]
   krino autofix   IMAGE --candidate IMAGE --containerfile PATH
@@ -100,8 +100,8 @@ func usage() {
   krino absorb    BUNDLE BUNDLE [BUNDLE...]
   krino urgent    --bundle FILE [--ledger FILE] [--now RFC3339] [--fail-on-breach] [--format text|json]
   krino reeval    --store DIR [--db DIR] [--offline] [--fail-on-urgent] [--format text|json]
-  krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json]
-  krino verify   --bundle FILE --finding ID [--smoke-test CMD] [--network] [--dry-run]
+  krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json] [--fail-on act_now|schedule] [--allow-gaps]
+  krino verify   --bundle FILE --finding ID [--smoke-test CMD] [--network] [--dry-run] [--allow-rootful-podman]
   krino feeds    --bundle FILE [--due]
   krino explain  --bundle FILE [--about TEXT] [--question TEXT] [--include-suppressed]
   krino validate --bundle FILE
@@ -115,6 +115,7 @@ func triage(args []string) error {
 	policyPath := fs.String("policy", "", "prioritization policy JSON (defaults built in)")
 	format := fs.String("format", "text", "text, sarif or json")
 	failOn := fs.String("fail-on", "", "exit non-zero when any finding lands in this action bucket (act_now, schedule)")
+	allowGaps := fs.Bool("allow-gaps", false, "let --fail-on pass even when part of the inventory could not be read (an rpm database, an unverified pull). Off by default: an image that was not fully scanned has not passed")
 	failStale := fs.Bool("fail-on-stale", false, "exit non-zero when the vulnerability data is past its staleness budget")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -184,6 +185,11 @@ func triage(args []string) error {
 		}
 		if blocking := freshness.Blocking(); len(blocking) > 0 {
 			return fmt.Errorf("%s", freshness.Summary())
+		}
+	}
+	if *failOn != "" && !*allowGaps {
+		if err := gapGate(b.Graph.Assets); err != nil {
+			return err
 		}
 	}
 	if *failOn != "" {
@@ -263,6 +269,7 @@ func autofixCmd(args []string) error {
 	cfPath := fs.String("containerfile", "", "the application's own Containerfile — the file whose FROM line changes")
 	writeDir := fs.String("write", "", "write the proposed Containerfile, commit message and pull request body into this directory")
 	noProof := fs.Bool("no-proof", false, "propose without building and running the candidate; the proposal is marked unproven")
+	allowRootful := fs.Bool("allow-rootful-podman", false, "build under rootful podman. Off by default: the build runs the image under test, and with rootful podman its root is root on this machine — an administrator's decision, not a default")
 	smoke := fs.String("smoke-test", "", "command to run inside the candidate during verification")
 	requireClean := fs.Bool("require-clean-verify", false, "refuse to propose unless verification passed with no warnings")
 	requireBaseline := fs.Bool("require-baseline", false, "refuse to propose when there was no runtime baseline to compare against")
@@ -395,6 +402,7 @@ func autofixCmd(args []string) error {
 				NewBaseImage: cand.Source.Reference,
 			}},
 			SourceContainerfile: in.SourceContainerfile,
+			AllowRootful:        *allowRootful,
 		}
 		if *smoke != "" {
 			spec.SmokeTest = strings.Fields(*smoke)
@@ -946,6 +954,7 @@ func scan(args []string) error {
 	store := fs.String("store", "", "record this inventory here so krino reeval can re-match it when the advisory data moves")
 	policyPath := fs.String("policy", "", "prioritization policy JSON (defaults built in)")
 	failOn := fs.String("fail-on", "", "exit non-zero when any finding lands in this action bucket (act_now, schedule)")
+	allowGaps := fs.Bool("allow-gaps", false, "let --fail-on pass even when part of the inventory could not be read (an rpm database, an unverified pull). Off by default: an image that was not fully scanned has not passed")
 	username := fs.String("username", "", "registry username")
 	password := fs.String("password", "", "registry password or token (prefer --password-stdin)")
 	passwordStdin := fs.Bool("password-stdin", false, "read the registry password from stdin, so it never reaches the process list")
@@ -1121,6 +1130,11 @@ func scan(args []string) error {
 		return fmt.Errorf("unknown format %q", *format)
 	}
 
+	if *failOn != "" && !*allowGaps {
+		if err := gapGate(graph.Assets); err != nil {
+			return err
+		}
+	}
 	if *failOn != "" {
 		s := report.Summarize(scored)
 		switch *failOn {
@@ -1137,6 +1151,29 @@ func scan(args []string) error {
 		}
 	}
 	return nil
+}
+
+// gapGate fails a CI gate when any asset's inventory is incomplete.
+//
+// Without it, an image whose package database could not be read reports no
+// findings, and "no findings" passes every threshold — so the image Krino
+// could not scan is the one most likely to sail through. A gate is a claim
+// that something was checked; a gap means it was not.
+func gapGate(assets []asset.Asset) error {
+	var lines []string
+	for _, a := range assets {
+		for _, g := range a.Gaps {
+			lines = append(lines, fmt.Sprintf("  %s: %s", a.ID, g))
+		}
+		if a.Partial && len(a.Gaps) == 0 {
+			lines = append(lines, fmt.Sprintf("  %s: inventory is marked partial", a.ID))
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return fmt.Errorf("not passing the gate: part of the inventory could not be read, so a clean result here would be unverified\n%s\n"+
+		"pass --allow-gaps to accept this deliberately", strings.Join(lines, "\n"))
 }
 
 // splitPositional pulls the first bare argument out of a flag list.
@@ -1187,6 +1224,7 @@ func verifyFix(args []string) error {
 	target := fs.String("finding", "", "finding id, key or CVE to test the fix for")
 	smoke := fs.String("smoke-test", "", "command to run inside the candidate, e.g. \"/usr/local/bin/selftest\"")
 	network := fs.Bool("network", false, "give the candidate a network namespace (off by default)")
+	allowRootful := fs.Bool("allow-rootful-podman", false, "build under rootful podman. Off by default: the build runs the image under test, and with rootful podman its root is root on this machine — an administrator's decision, not a default")
 	dryRun := fs.Bool("dry-run", false, "print the Containerfile and the podman commands without running anything")
 	grace := fs.Duration("startup-grace", 15*time.Second, "how long the entrypoint must stay up to count as started")
 	workDir := fs.String("work-dir", "", "where to write the Containerfile (default: ./.krino/fix-<finding>)")
@@ -1227,6 +1265,7 @@ func verifyFix(args []string) error {
 		return err
 	}
 	spec.Network = *network
+	spec.AllowRootful = *allowRootful
 	spec.StartupGrace = *grace
 	if *smoke != "" {
 		spec.SmokeTest = strings.Fields(*smoke)

@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# GRANT: SYSTEM on every Windows node, for the ETW runtime agent.
+# Apply only on purpose:  kubectl apply -k deploy/grants/agent-windows
+# Revoke:                 kubectl delete -k deploy/grants/agent-windows
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - daemonset.yaml
+
+images:
+  - name: krino-windows
+    newName: ghcr.io/radmike78/krino
+    newTag: 0.0.1-dev-windows

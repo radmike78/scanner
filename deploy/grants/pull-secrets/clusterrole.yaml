@@ -1,0 +1,17 @@
+# GRANT: read image pull secrets, so private images can be scanned.
+#
+# This ClusterRole grants nothing by itself. It is a definition an
+# administrator binds into the specific namespaces whose private images Krino
+# should scan — see rolebinding.example.yaml. Krino holds no permission to
+# create bindings, so it cannot extend this to other namespaces on its own.
+#
+# It allows get, not list: Krino can read a pull secret a workload names, but
+# cannot enumerate the secrets in a namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: krino-pull-secrets
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]

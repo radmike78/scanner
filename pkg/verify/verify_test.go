@@ -38,7 +38,7 @@ func (f *fake) called(substr string) bool {
 func spec() Spec {
 	return Spec{
 		FindingID: "CVE-2024-2511",
-		BaseImage: "quay.io/acme/payments@sha256:9f2c1b0e",
+		BaseImage: "quay.io/acme/payments@sha256:9f2c1b0e7a43d5c8b61e2f904a7d3c58e1b6f02a9c4d7e815f3a6b2c09d4e7f1",
 		User:      "1001",
 		Changes: []Change{{
 			Kind: ChangePackage, Manager: ManagerMicroDNF,
@@ -52,6 +52,7 @@ func spec() Spec {
 func healthy() map[string]Output {
 	return map[string]Output{
 		"podman --version": {Stdout: "podman version 5.2.2"},
+		"podman info":      {Stdout: "true\n"},
 		"podman build":     {Stdout: "COMMIT"},
 		"podman run":       {Stdout: "3.0.7-19.el9"},
 		"podman inspect":   {Stdout: "true 0"},
@@ -63,7 +64,7 @@ func healthy() map[string]Output {
 func TestContainerfilePinsTheVersionAndDoesNotLeaveTheImageAsRoot(t *testing.T) {
 	sp := spec()
 	cf := sp.Containerfile()
-	if !strings.Contains(cf, "microdnf upgrade -y openssl-libs-3.0.7-19.el9") {
+	if !strings.Contains(cf, "microdnf upgrade -y 'openssl-libs-3.0.7-19.el9'") {
 		t.Fatalf("containerfile does not pin the fixed version:\n%s", cf)
 	}
 	if !strings.Contains(cf, "microdnf clean all") {

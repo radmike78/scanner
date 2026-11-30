@@ -1,42 +1,59 @@
+# What the base install grants, in full. Nothing here lets Krino read a secret,
+# run a pod outside its own namespace, or grant itself anything more.
+#
+# Cluster-wide, the operator can only *read* the inventory a scanner needs:
+# what is running, where, and how it is exposed. Everything it creates lives in
+# krino-system. Anything stronger — pull-secret access, the runtime agent, an
+# OpenShift SCC — is in deploy/grants/, and only an administrator applying one
+# of those deliberately can give it.
+#
+# The operator holds no RBAC permissions at all: it cannot create roles,
+# bindings or SCCs, so it cannot widen its own access even if it wanted to.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: krino-operator
   namespace: krino-system
 ---
-# Read-only, and deliberately narrow. Krino never needs cluster-wide secret
-# access: it reads only the imagePullSecrets that the workloads it is scanning
-# already name. A security tool that asks for every secret in the cluster is one
-# a platform team is right to refuse.
+# Scan Jobs run as this account, which has no permissions and no API token.
+# A Job pulls an image and reads its layers; it has no reason to talk to the
+# Kubernetes API at all.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: krino-scan
+  namespace: krino-system
+automountServiceAccountToken: false
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: krino-operator
 rules:
+  # Read-only inventory. No secrets, no configmaps outside krino-system, and
+  # no create, update or delete on anything that is not Krino's own.
   - apiGroups: [""]
     resources: [pods, nodes, services, namespaces, serviceaccounts]
     verbs: [get, list, watch]
   - apiGroups: ["apps"]
     resources: [deployments, daemonsets, statefulsets, replicasets]
     verbs: [get, list, watch]
-  - apiGroups: ["batch"]
-    resources: [jobs]
-    verbs: [get, list, watch, create, delete]
   - apiGroups: ["networking.k8s.io"]
     resources: [ingresses]
     verbs: [get, list, watch]
   - apiGroups: ["route.openshift.io"]
     resources: [routes]
     verbs: [get, list, watch]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: [customresourcedefinitions]
+    verbs: [get, list, watch]   # to discover whether this cluster runs VMs at all
+  # Krino's own resources.
   - apiGroups: ["krino.dev"]
     resources: [scans, scanschedules, policies, agents, fixtests, exceptions]
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: ["krino.dev"]
     resources: [scans/status, scanschedules/status, agents/status, fixtests/status, exceptions/status]
     verbs: [get, update, patch]
-  - apiGroups: ["apiextensions.k8s.io"]
-    resources: [customresourcedefinitions]
-    verbs: [get, list, watch]   # to discover whether this cluster runs VMs at all
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -51,23 +68,20 @@ subjects:
     name: krino-operator
     namespace: krino-system
 ---
-# Pull secrets are read per-namespace, and only the ones a scanned workload
-# names. This Role is bound by the operator into each namespace it scans.
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: krino-pull-secrets
-rules:
-  - apiGroups: [""]
-    resources: [secrets]
-    verbs: [get]
----
+# Everything the operator creates, it creates here. Creating Jobs is the same
+# as creating pods, and a pod can run as any ServiceAccount and mount any
+# secret in its namespace — so this is a Role in krino-system, never a
+# ClusterRole. Granting Job creation cluster-wide would let the operator act
+# as anything in any namespace.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: krino-operator-leader-election
+  name: krino-operator
   namespace: krino-system
 rules:
+  - apiGroups: ["batch"]
+    resources: [jobs]
+    verbs: [get, list, watch, create, delete]
   - apiGroups: ["coordination.k8s.io"]
     resources: [leases]
     verbs: [get, list, watch, create, update, patch]
@@ -81,12 +95,12 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: krino-operator-leader-election
+  name: krino-operator
   namespace: krino-system
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: krino-operator-leader-election
+  name: krino-operator
 subjects:
   - kind: ServiceAccount
     name: krino-operator

@@ -1,0 +1,35 @@
+# GRANT (OpenShift only): the SecurityContextConstraints the Linux agent needs.
+#
+# Krino does not apply or bind this itself, and holds no permission to. An
+# administrator reviews it and applies it:
+#
+#   oc apply -f deploy/grants/openshift-scc/scc.yaml
+#
+# It is scoped to the agent's own ServiceAccount and allows exactly what the
+# agent's DaemonSet asks for: the host PID namespace, hostPath volumes, and
+# CAP_BPF, CAP_PERFMON and CAP_SYS_RESOURCE. Not privileged containers, not
+# host networking, not privilege escalation. It is narrower than the built-in
+# "privileged" SCC, which is the one a tool should never ask you to grant.
+apiVersion: security.openshift.io/v1
+kind: SecurityContextConstraints
+metadata:
+  name: krino-agent
+allowHostDirVolumePlugin: true
+allowHostIPC: false
+allowHostNetwork: false
+allowHostPID: true
+allowHostPorts: false
+allowPrivilegeEscalation: false
+allowPrivilegedContainer: false
+allowedCapabilities: [BPF, PERFMON, SYS_RESOURCE]
+defaultAddCapabilities: []
+requiredDropCapabilities: [ALL]
+readOnlyRootFilesystem: true
+runAsUser:
+  type: RunAsAny
+seLinuxContext:
+  type: MustRunAs
+seccompProfiles: [runtime/default]
+volumes: [configMap, downwardAPI, emptyDir, hostPath, projected, secret]
+users:
+  - system:serviceaccount:krino-agent:krino-agent

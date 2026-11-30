@@ -4,6 +4,11 @@ metadata:
   name: krino-system
   labels:
     app.kubernetes.io/name: krino
-    # The operator and its scan Jobs run unprivileged; only the runtime sensor
-    # DaemonSet needs more, and it says so for itself.
+    # Everything in the base install runs unprivileged, and the cluster
+    # enforces it: a privileged pod placed here is rejected, not admitted.
+    # The runtime agent is the one component that needs more, and it lives in
+    # its own namespace, created only when an administrator applies
+    # deploy/grants/agent-linux.
     pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

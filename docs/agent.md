@@ -45,9 +45,12 @@ CO-RE/BTF availability on older hosts, and the fact that you cannot meaningfully
 test any of it without a VM matrix. `AgentInfo` reports BTF availability and the
 probe set that actually attached, so a fleet's skew is visible continuously.
 
-On OpenShift, the privileged DaemonSet needs a custom SecurityContextConstraint.
-**The operator ships and binds that SCC itself.** Telling a platform team to run
-`oc adm policy add-scc-to-user privileged` is how a tool fails review.
+On OpenShift, the DaemonSet needs a custom SecurityContextConstraint. It is in
+`deploy/grants/openshift-scc`, scoped to the agent's ServiceAccount and narrower
+than the built-in `privileged` SCC, and **an administrator applies it** — Krino
+holds no permission to create or bind SCCs, so it cannot grant itself one.
+Telling a platform team to run `oc adm policy add-scc-to-user privileged` is how
+a tool fails review; quietly granting itself the equivalent is worse.
 
 ## Windows: ETW
 

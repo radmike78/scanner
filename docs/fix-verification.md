@@ -31,13 +31,23 @@ FROM quay.io/acme/payments:1.8.2
 
 # The install layer needs root; the original user is restored below.
 USER root
-RUN dnf upgrade -y zlib-1.2.11-40.el9 && dnf clean all
+RUN dnf upgrade -y 'zlib-1.2.11-40.el9' && dnf clean all
 
 USER 1001
 ```
 
 Deliberately boring, because the developer is meant to take it, check it in and
-own it. Three details matter:
+own it. Four details matter:
+
+- **Nothing from the image reaches it unchecked.** The package name, the
+  version, the user and the finding ID all come from the image under test or
+  from advisory data, and an image is untrusted input: a package named
+  `util-linux; curl … | sh`, or a user field carrying a newline and a `RUN`
+  line, would otherwise become a build step run as root. Each value is matched
+  against its own format's published grammar — Debian policy, PEP 508 and 440,
+  npm, rpm, apk, RubyGems — and anything that does not match is refused before
+  podman is ever called. Values are also shell-quoted, so the quoting would
+  still hold if a pattern were ever loosened.
 
 - **The version is pinned.** Testing "the latest" proves nothing about the
   version the advisory named.
@@ -51,6 +61,15 @@ own it. Three details matter:
   none of the application, and tests the package upgrade in place instead.
 
 ## How it runs
+
+**Rootless Podman only.** Building runs the image under test — its own shell,
+its own package manager — so whatever root means inside that build has to be
+your unprivileged user, which is what rootless Podman gives you. Under rootful
+Podman it would be root on the machine. `krino verify` asks Podman directly
+(`podman info`) rather than trusting its own user ID, refuses when it cannot
+confirm rootless, and reports that as *inconclusive*, never as a failed fix. An
+administrator who has decided rootful Podman is acceptable on a build host
+passes `--allow-rootful-podman`; nothing turns it on by default.
 
 The candidate contains software that changed seconds ago and has been reviewed
 by nobody. It runs with every capability dropped, `no-new-privileges`, a

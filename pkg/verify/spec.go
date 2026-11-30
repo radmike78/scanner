@@ -96,6 +96,14 @@ type Spec struct {
 	// Network enables a network namespace. Off by default: most smoke tests do
 	// not need it, and an untrusted candidate should not reach the network.
 	Network bool `json:"network,omitempty"`
+
+	// AllowRootful lets the build run under rootful podman. Off by default:
+	// the build executes the image under test, and under rootless podman the
+	// root inside that build is the invoking user's own unprivileged account.
+	// Under rootful podman it is root on the machine, separated from it only
+	// by namespaces. That is a privilege an administrator grants on purpose,
+	// never one this tool takes because it happened to be available.
+	AllowRootful bool `json:"allow_rootful,omitempty"`
 	// Timeout bounds the whole run.
 	Timeout time.Duration `json:"timeout,omitempty"`
 
@@ -136,6 +144,16 @@ func (s *Spec) Normalize() error {
 	if s.BaseImage == "" {
 		return fmt.Errorf("base image is required")
 	}
+	if err := ValidateImageRef(s.BaseImage); err != nil {
+		return fmt.Errorf("base image: %w", err)
+	}
+	if s.User != "" {
+		// Read from the image's own config, so it is untrusted: a newline in
+		// it would otherwise start a new Containerfile instruction.
+		if err := ValidateUser(s.User); err != nil {
+			return err
+		}
+	}
 	if len(s.Changes) == 0 {
 		return fmt.Errorf("no changes to test")
 	}
@@ -144,6 +162,9 @@ func (s *Spec) Normalize() error {
 		case ChangeBaseImage:
 			if c.NewBaseImage == "" {
 				return fmt.Errorf("change %d: new base image is required", i)
+			}
+			if err := ValidateImageRef(c.NewBaseImage); err != nil {
+				return fmt.Errorf("change %d: new base image: %w", i, err)
 			}
 			if s.SourceContainerfile == "" {
 				return fmt.Errorf("change %d: testing a base image swap needs the application's own Containerfile — "+
@@ -155,7 +176,10 @@ func (s *Spec) Normalize() error {
 				return fmt.Errorf("change %d: package and target version are required", i)
 			}
 			if c.Manager == "" {
-				return fmt.Errorf("change %d: package manager is required for %s", i, c.Package)
+				return fmt.Errorf("change %d: package manager is required for %s", i, quoteForError(c.Package))
+			}
+			if err := ValidatePackage(c.Manager, c.Package, c.To); err != nil {
+				return fmt.Errorf("change %d: %w", i, err)
 			}
 		default:
 			return fmt.Errorf("change %d: unknown kind %q", i, c.Kind)
@@ -172,6 +196,9 @@ func (s *Spec) Normalize() error {
 	}
 	if s.FindingID == "" {
 		s.FindingID = "unnamed"
+	}
+	if err := ValidateFindingID(s.FindingID); err != nil {
+		return err
 	}
 	return nil
 }
@@ -246,24 +273,33 @@ func (s *Spec) Containerfile() string {
 // installCommand is the package manager invocation for one change. Each one
 // pins the exact version and cleans its cache, so the candidate differs from
 // the original in the package under test and as little else as possible.
+//
+// Normalize has already refused anything malformed. The values are quoted here
+// as well, so this function is safe on its own and never depends on a caller
+// having remembered to validate first.
 func installCommand(c Change) string {
+	if err := ValidatePackage(c.Manager, c.Package, c.To); err != nil {
+		// Unreachable through Run, which validates first. Rendering a step
+		// that fails loudly is the safe answer for any other caller.
+		return "echo " + shellQuote("refused by krino: "+err.Error()) + " && false"
+	}
 	switch c.Manager {
 	case ManagerDNF, ManagerYUM, ManagerMicroDNF:
 		bin := string(c.Manager)
-		return fmt.Sprintf("%s upgrade -y %s-%s && %s clean all", bin, c.Package, c.To, bin)
+		return fmt.Sprintf("%s upgrade -y %s && %s clean all", bin, shellQuote(c.Package+"-"+c.To), bin)
 	case ManagerAPK:
-		return fmt.Sprintf("apk add --no-cache %s=%s", c.Package, c.To)
+		return fmt.Sprintf("apk add --no-cache %s", shellQuote(c.Package+"="+c.To))
 	case ManagerAPT:
-		return fmt.Sprintf("apt-get update && apt-get install -y --no-install-recommends %s=%s && rm -rf /var/lib/apt/lists/*",
-			c.Package, c.To)
+		return fmt.Sprintf("apt-get update && apt-get install -y --no-install-recommends %s && rm -rf /var/lib/apt/lists/*",
+			shellQuote(c.Package+"="+c.To))
 	case ManagerPip:
-		return fmt.Sprintf("pip install --no-cache-dir --upgrade '%s==%s'", c.Package, c.To)
+		return fmt.Sprintf("pip install --no-cache-dir --upgrade %s", shellQuote(c.Package+"=="+c.To))
 	case ManagerNPM:
-		return fmt.Sprintf("npm install --omit=dev %s@%s", c.Package, c.To)
+		return fmt.Sprintf("npm install --omit=dev %s", shellQuote(c.Package+"@"+c.To))
 	case ManagerGem:
-		return fmt.Sprintf("gem install %s -v %s", c.Package, c.To)
+		return fmt.Sprintf("gem install %s -v %s", shellQuote(c.Package), shellQuote(c.To))
 	}
-	return fmt.Sprintf("echo 'unsupported package manager %q' && false", c.Manager)
+	return "echo " + shellQuote("unsupported package manager") + " && false"
 }
 
 // versionCheck is the command that proves the package actually changed inside
