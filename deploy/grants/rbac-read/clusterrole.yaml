@@ -1,0 +1,24 @@
+# GRANT: read RBAC, so Krino can say what an exploited container could do next.
+#
+# A flaw in a pod whose service account can read every Secret, or create
+# pods, is a different emergency from the same flaw in a pod whose account
+# can do nothing. Answering that needs the cluster's roles and bindings.
+#
+# This is read-only, and it reads permissions, not secrets: it cannot read a
+# Secret, change a role or bind one. It does reveal who can do what in the
+# cluster, which is why it is a grant and not part of the base install.
+#
+# Without it, the same answer is available offline: an administrator exports
+#   kubectl get roles,rolebindings,clusterroles,clusterrolebindings -A -o json > rbac.json
+# and passes it to `krino plan --k8s rbac.json`.
+#
+# Apply:   kubectl apply -f deploy/grants/rbac-read/
+# Revoke:  kubectl delete -f deploy/grants/rbac-read/
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: krino-rbac-read
+rules:
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: [roles, rolebindings, clusterroles, clusterrolebindings]
+    verbs: [get, list, watch]

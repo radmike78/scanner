@@ -16,6 +16,7 @@
 package consensus
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -86,19 +87,19 @@ func DefaultEngines() []EngineProfile {
 		{
 			Name:              "grype",
 			ConsumesVendorVEX: true,
-			Ecosystems:        []string{"rpm", "deb", "apk", "npm", "pypi", "golang", "maven", "nuget", "gem"},
+			Ecosystems:        []string{"rpm", "deb", "apk", "npm", "pypi", "python", "golang", "maven", "java", "nuget", "gem"},
 			Notes:             "package-name and CPE matching over grype-db; broad ecosystem coverage, historically inclusive on distro packages",
 		},
 		{
 			Name:              "trivy",
 			ConsumesVendorVEX: true,
-			Ecosystems:        []string{"rpm", "deb", "apk", "npm", "pypi", "golang", "maven", "nuget", "gem", "composer"},
+			Ecosystems:        []string{"rpm", "deb", "apk", "npm", "pypi", "python", "golang", "maven", "java", "nuget", "gem", "composer"},
 			Notes:             "trivy-db with vendor advisory precedence; its inclusive default over-flags exactly the backport cases vendor VEX resolves",
 		},
 		{
 			Name:              "clair",
 			ConsumesVendorVEX: true,
-			Ecosystems:        []string{"rpm", "deb", "apk", "npm", "pypi", "golang", "maven", "nuget", "gem"},
+			Ecosystems:        []string{"rpm", "deb", "apk", "npm", "pypi", "python", "golang", "maven", "java", "nuget", "gem"},
 			Notes: "claircore libindex/libvuln; matches RHEL through repository-to-CPE mapping rather than package names, " +
 				"so it disagrees with the others for structural reasons rather than feed-timing ones — which is what makes it worth running on OpenShift",
 		},
@@ -111,7 +112,7 @@ func DefaultEngines() []EngineProfile {
 		{
 			Name:              "osv-scanner",
 			ConsumesVendorVEX: false,
-			Ecosystems:        []string{"npm", "pypi", "golang", "maven", "nuget", "gem", "composer", "crates"},
+			Ecosystems:        []string{"npm", "pypi", "python", "golang", "maven", "java", "nuget", "gem", "composer", "crates"},
 			Notes:             "straight OSV.dev matching; useful as an independent read on language ecosystems",
 		},
 	}
@@ -196,6 +197,45 @@ func merge(group []EngineFinding) finding.Finding {
 		if severityRank(f.Severity) > severityRank(best.Severity) {
 			best.Severity = f.Severity
 		}
+		// What one engine learned about the flaw is true whichever engine's
+		// record is the base: the weakness, the vulnerable functions, CISA's
+		// assessment, whether the code is in the program, runtime evidence.
+		for _, w := range f.Weaknesses {
+			best.Weaknesses = appendUnique(best.Weaknesses, w)
+		}
+		for _, u := range f.Threat.ExploitRefs {
+			best.Threat.ExploitRefs = appendUnique(best.Threat.ExploitRefs, u)
+		}
+		if len(best.Symbols) == 0 {
+			best.Symbols = f.Symbols
+		}
+		if best.Code == nil {
+			best.Code = f.Code
+		}
+		if best.Threat.CISA == nil {
+			best.Threat.CISA = f.Threat.CISA
+		}
+		if best.Threat.CVSSv4Vector == "" {
+			best.Threat.CVSSv4Vector = f.Threat.CVSSv4Vector
+		}
+		if best.Threat.KEVDueAt.IsZero() {
+			best.Threat.KEVDueAt = f.Threat.KEVDueAt
+		}
+		if best.Reachability == "" || best.Reachability == finding.ReachabilityUnobserved {
+			if f.Reachability != "" {
+				best.Reachability = f.Reachability
+				best.Evidence = f.Evidence
+			}
+		}
+		if best.Category == "" || f.Category == finding.CategorySupplyChain {
+			best.Category = f.Category
+		}
+		if best.Description == "" {
+			best.Description = f.Description
+		}
+		if best.FirstSeen.IsZero() || (!f.FirstSeen.IsZero() && f.FirstSeen.Before(best.FirstSeen)) {
+			best.FirstSeen = f.FirstSeen
+		}
 	}
 	return best
 }
@@ -222,10 +262,39 @@ func adjudicate(group []EngineFinding, engines []EngineProfile, merged finding.F
 
 	rep := &finding.Consensus{Engines: reported, Missing: missing}
 
+	// Engines that agree a flaw exists often disagree about the fix. Each
+	// engine's answer is kept, and the one the plan uses is named with its
+	// source, because "upgrade to X" from three tools with three different
+	// X is the confusion this package exists to end.
+	fixes := map[string]string{}
+	distinct := map[string]bool{}
+	for _, ef := range group {
+		fixes[ef.Engine] = ef.Finding.FixedVersion
+		distinct[ef.Finding.FixedVersion] = true
+	}
+	rep.Fixes = fixes
+	if len(distinct) > 1 {
+		var parts []string
+		for _, name := range reported {
+			v := fixes[name]
+			if v == "" {
+				v = "no fix"
+			}
+			parts = append(parts, name+": "+v)
+		}
+		using := merged.FixedVersion
+		if using == "" {
+			using = "no fix"
+		}
+		rep.Adjudication = append(rep.Adjudication, fmt.Sprintf(
+			"engines disagree on the fix (%s); the plan uses %s, from the %s record, which is the source closest to the package's maintainer",
+			strings.Join(parts, "; "), using, orFeed(merged.Feed)))
+	}
+
 	switch {
 	case len(missing) == 0:
 		rep.Tier = string(TierConfirmed)
-		rep.Adjudication = []string{"every engine that covers this ecosystem reported it"}
+		rep.Adjudication = append([]string{"every engine that covers this ecosystem reported it"}, rep.Adjudication...)
 		return rep
 	case len(reported) > 1:
 		rep.Tier = string(TierMajority)
@@ -278,6 +347,22 @@ func adjudicate(group []EngineFinding, engines []EngineProfile, merged finding.F
 		"reported by "+strings.Join(reported, ", ")+" but not by "+strings.Join(missing, ", ")+
 			"; no known cause for the disagreement, so this one needs a human")
 	return rep
+}
+
+func orFeed(f string) string {
+	if f == "" {
+		return "best-sourced"
+	}
+	return f
+}
+
+func appendUnique(in []string, s string) []string {
+	for _, x := range in {
+		if x == s {
+			return in
+		}
+	}
+	return append(in, s)
 }
 
 func newestFirstSeen(group []EngineFinding) (time.Time, bool) {

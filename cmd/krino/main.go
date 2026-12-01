@@ -27,11 +27,15 @@ import (
 	"github.com/radmike78/scanner/pkg/bundle"
 	"github.com/radmike78/scanner/pkg/collect"
 	"github.com/radmike78/scanner/pkg/correlate"
+	"github.com/radmike78/scanner/pkg/cverecord"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
 	"github.com/radmike78/scanner/pkg/github"
+	"github.com/radmike78/scanner/pkg/lifecycle"
 	"github.com/radmike78/scanner/pkg/match"
 	"github.com/radmike78/scanner/pkg/prioritize"
+	"github.com/radmike78/scanner/pkg/provenance"
+	"github.com/radmike78/scanner/pkg/reach"
 	"github.com/radmike78/scanner/pkg/rebase"
 	"github.com/radmike78/scanner/pkg/reeval"
 	"github.com/radmike78/scanner/pkg/registry"
@@ -64,6 +68,12 @@ func run(args []string) error {
 		return rebaseCmd(args[1:])
 	case "absorb":
 		return absorbCmd(args[1:])
+	case "plan":
+		return planCmd(args[1:])
+	case "brief":
+		return briefCmd(args[1:])
+	case "provenance":
+		return provenanceCmd(args[1:])
 	case "urgent":
 		return urgentCmd(args[1:])
 	case "reeval":
@@ -98,6 +108,10 @@ func usage() {
                   [--write DIR | --github owner/repo [--dry-run]] [--no-proof]
   krino rebase    IMAGE --candidate IMAGE [--list-tags] [flags as for scan]
   krino absorb    BUNDLE BUNDLE [BUNDLE...]
+  krino plan      --bundle FILE [--format text|markdown|json] [--mission low|medium|high] [--vex FILE --vex-author NAME]
+                  [--import REPORT]... [--k8s FILE]... [--owners FILE] [--ledger FILE] [--fail-on act|attend|track*]
+  krino brief     --bundle FILE --finding ID [--k8s FILE]... [--format text|json]
+  krino provenance IMAGE [--signed-by REGEX --signed-by-issuer URL | --signing-key FILE]
   krino urgent    --bundle FILE [--ledger FILE] [--now RFC3339] [--fail-on-breach] [--format text|json]
   krino reeval    --store DIR [--db DIR] [--offline] [--fail-on-urgent] [--format text|json]
   krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json] [--fail-on act_now|schedule] [--allow-gaps]
@@ -966,6 +980,11 @@ func scan(args []string) error {
 	skipTLS := fs.Bool("insecure-skip-tls-verify", false, "do not verify the registry certificate; the scan records that its inventory is unverified")
 	kevSrc := fs.String("kev", threat.KEVURL, "CISA KEV catalogue: a URL or a local file, empty to skip")
 	epssSrc := fs.String("epss", threat.EPSSURL, "EPSS scores: a URL or a local file, empty to skip")
+	checkProvenance := fs.Bool("provenance", true, "look for signatures, provenance attestations and SBOMs in the registry (skipped with --offline)")
+	signedBy := fs.String("signed-by", "", "expected keyless signer identity (regular expression), to verify the signature with cosign")
+	signedByIssuer := fs.String("signed-by-issuer", "", "OIDC issuer of the expected signer, e.g. https://token.actions.githubusercontent.com")
+	signingKey := fs.String("signing-key", "", "public key the image should be signed with, to verify with cosign")
+	cveRecords := fs.Bool("cve-records", true, "read each CVE's record for CISA's SSVC assessment, weakness type and attack vector (cached in --db; with --offline, cache only)")
 	// The image reference is accepted before or after the flags: Go's flag
 	// package stops at the first non-flag argument, and "scan IMAGE --output x"
 	// is how everyone actually types it.
@@ -1074,10 +1093,71 @@ func scan(args []string) error {
 	// KEV catalogue that failed to load is visible as failed, not absent.
 	feeds = append(feeds, intel.States(time.Now().UTC())...)
 
+	matched := intel.Apply(db.Match(a))
+
+	// Supply chain: who built and signed this image, and whether what it is
+	// built on still gets security fixes.
+	if *checkProvenance && !*offline {
+		prov, err := provenance.Check(ctx, ref, a.Source.Digest, provenance.Options{
+			Registry: provenance.Remote{Ctx: ctx, Keychain: keychain},
+			Policy:   provenance.Policy{Identity: *signedBy, Issuer: *signedByIssuer, Key: *signingKey},
+		})
+		if err != nil {
+			a.Gaps = append(a.Gaps, "provenance could not be checked: "+err.Error())
+		} else {
+			a.Provenance = prov
+			fmt.Fprintf(os.Stderr, "provenance: %d signature(s), %d attestation(s), SBOM %v; %s\n",
+				len(prov.Signatures), len(prov.Attestations), prov.SBOM, prov.Detail)
+		}
+	}
+	life, lifeGaps := lifecycle.Check(ctx, a, lifecycle.Options{CacheDir: *dbDir, Offline: *offline})
+	a.Lifecycle = life
+	a.Gaps = append(a.Gaps, lifeGaps...)
+	for _, l := range life {
+		fmt.Fprintf(os.Stderr, "lifecycle: %s\n", l.Detail)
+	}
+	// The graph holds a copy of the asset taken before these checks ran;
+	// refresh it so the bundle carries what they found.
+	graph.Assets[0] = *a
+
+	// The CVE record says what kind of flaw it is, what an attack needs,
+	// and — from CISA — whether it is exploited, automatable and how much
+	// control it gives. That is what the plan of attack is built from.
+	if *cveRecords {
+		res := cverecord.Enrich(ctx, matched, cverecord.Options{CacheDir: *dbDir, Offline: *offline})
+		matched = cverecord.Apply(matched, res.Records)
+		feeds = append(feeds, res.State)
+		fmt.Fprintf(os.Stderr, "CVE records: %d read", len(res.Records))
+		if len(res.Gaps) > 0 {
+			fmt.Fprintf(os.Stderr, ", %d could not be read (first: %s)", len(res.Gaps), res.Gaps[0])
+		}
+		fmt.Fprintln(os.Stderr)
+	}
+
+	// For compiled Go programs, check whether the vulnerable functions are in
+	// the program at all. The function tables are only in memory now; the
+	// verdicts are what the bundle keeps.
+	matched = reach.Check(a, matched)
+	if len(a.Binaries) > 0 {
+		present, absent := 0, 0
+		for _, f := range matched {
+			if f.Code == nil {
+				continue
+			}
+			switch f.Code.Verdict {
+			case finding.CodePresent:
+				present++
+			case finding.CodeAbsent:
+				absent++
+			}
+		}
+		fmt.Fprintf(os.Stderr, "Go programs: %d read; vulnerable code present for %d finding(s), absent for %d\n\n", len(a.Binaries), present, absent)
+	}
+
 	// No agent has reported on a freshly pulled image, so every finding is
 	// unobserved — which the report says plainly rather than treating as safe.
 	corr := correlate.Correlate(&graph, nil)
-	scored := prioritize.Apply(corr.Apply(intel.Apply(db.Match(a))), &graph, policy)
+	scored := prioritize.Apply(corr.Apply(matched), &graph, policy)
 
 	// Record the inventory for re-evaluation. This is the cheap half of the
 	// scan — the package list — and it is the half that does not change until
@@ -1280,7 +1360,7 @@ func verifyFix(args []string) error {
 
 	dir := *workDir
 	if dir == "" {
-		dir = filepath.Join(".scanner", "fix-"+sanitize(f.RuleID))
+		dir = filepath.Join(".krino", "fix-"+sanitize(f.RuleID))
 	}
 
 	if *dryRun {
@@ -1294,6 +1374,13 @@ func verifyFix(args []string) error {
 	res, err := verify.Run(context.Background(), spec, verify.Podman{}, dir)
 	if err != nil {
 		return err
+	}
+	// The result is kept beside the Containerfile it judged, so krino plan
+	// can say which fixes have been tested and how they did.
+	if raw, err := json.MarshalIndent(res, "", "  "); err == nil {
+		if err := os.WriteFile(filepath.Join(dir, "result.json"), raw, 0o644); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: could not save the result for krino plan: %v\n", err)
+		}
 	}
 	if err := verify.WriteText(os.Stdout, res); err != nil {
 		return err

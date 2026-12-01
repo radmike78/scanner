@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/radmike78/scanner/pkg/correlate"
@@ -171,7 +172,18 @@ func statement(f finding.Finding, cov correlate.Coverage, opt Options) (Statemen
 		Timestamp:     opt.Now,
 	}
 
-	// 1. The vendor already answered. Pass it through as a reference; never
+	// 1a. Krino's own analysis, with the evidence it rests on: the program's
+	// function table, or the fact that a container never runs kernel code.
+	// These are claims Krino makes and can defend, so they are stated as
+	// its own, with the evidence quoted.
+	if f.VEX != nil && f.VEX.Status == finding.VEXNotAffected && strings.HasPrefix(f.VEX.Source, "krino") {
+		st.Status = StatusNotAffected
+		st.Justification = Justification(or(f.VEX.Justification, string(JustVulnerableCodeNotPresent)))
+		st.ImpactStatement = strings.TrimSuffix(f.VEX.Statement, ".") + ". Established by " + f.VEX.Source + "."
+		return st, true
+	}
+
+	// 1b. The vendor already answered. Pass it through as a reference; never
 	// relabel someone else's analysis as our own.
 	if f.VEX != nil && f.VEX.Status == finding.VEXNotAffected {
 		st.Status = StatusNotAffected

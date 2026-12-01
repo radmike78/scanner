@@ -99,6 +99,35 @@ type Threat struct {
 	// CVSSBase is recorded for reporting and for impact weighting only.
 	CVSSBase   float64 `json:"cvss_base,omitempty"`
 	CVSSVector string  `json:"cvss_vector,omitempty"`
+	// CVSSv4Vector is kept beside the v3 vector rather than instead of it:
+	// v4 carries exploit maturity and automatability, which v3 cannot say,
+	// and the plan reads attack conditions from whichever vector exists.
+	CVSSv4Vector string `json:"cvss_v4_vector,omitempty"`
+
+	// ExploitRefs are public references the advisory data itself tags as an
+	// exploit or proof of concept. A URL that merely mentions the CVE is not
+	// one; only references their publisher labelled count.
+	ExploitRefs []string `json:"exploit_refs,omitempty"`
+
+	// CISA is CISA's own SSVC assessment of this CVE, published in the CVE
+	// record (the "vulnrichment" ADP container). It is the authoritative
+	// answer to three of the four SSVC questions when it exists, and is kept
+	// with its timestamp because exploitation status goes stale.
+	CISA *SSVCAssessment `json:"cisa_ssvc,omitempty"`
+}
+
+// SSVCAssessment is one publisher's answer to the SSVC decision points that
+// do not depend on who is deploying the software.
+type SSVCAssessment struct {
+	// Exploitation is none, poc or active.
+	Exploitation string `json:"exploitation,omitempty"`
+	// Automatable is yes or no: can an attacker script steps one to four of
+	// the kill chain (reconnaissance to exploitation) for this flaw.
+	Automatable string `json:"automatable,omitempty"`
+	// TechnicalImpact is partial or total control of the affected component.
+	TechnicalImpact string    `json:"technical_impact,omitempty"`
+	Assessor        string    `json:"assessor,omitempty"`
+	AssessedAt      time.Time `json:"assessed_at,omitempty"`
 }
 
 // EvidenceKind is how a component was observed at runtime.
@@ -171,6 +200,17 @@ type Finding struct {
 	Severity Severity `json:"severity"`
 	Threat   Threat   `json:"threat,omitempty"`
 
+	// Weaknesses are the CWE identifiers the advisory or the CVE record
+	// assigns (CWE-787, CWE-79). They are what turns "a flaw in libxml2" into
+	// "an out-of-bounds write", and from there into what an attacker gets.
+	Weaknesses []string `json:"weaknesses,omitempty"`
+
+	// Symbols are the functions the advisory names as vulnerable, as
+	// package-qualified names (golang.org/x/net/html.Parse). Where they are
+	// known, whether a binary contains them is a reachability question that
+	// can be answered without running anything.
+	Symbols []string `json:"symbols,omitempty"`
+
 	FixState     FixState `json:"fix_state,omitempty"`
 	FixedVersion string   `json:"fixed_version,omitempty"`
 	VEX          *VEX     `json:"vex,omitempty"`
@@ -187,6 +227,11 @@ type Finding struct {
 	// in the image behind it. Drift findings have no image-rebuild remediation,
 	// which changes the advice as well as the ranking.
 	Drift bool `json:"drift,omitempty"`
+
+	// Code is what reading the compiled program says about the vulnerable
+	// functions: whether the linker kept them. It is static evidence, weaker
+	// than an agent watching the code run and stronger than a version match.
+	Code *CodePresence `json:"code,omitempty"`
 
 	// Consensus records which matching engines reported this finding and how
 	// any disagreement between them was adjudicated.
@@ -231,6 +276,29 @@ type Score struct {
 	SuppressedBy string `json:"suppressed_by,omitempty"`
 }
 
+// CodeVerdict is the static answer to "is the vulnerable code in there".
+type CodeVerdict string
+
+const (
+	// CodePresent: at least one named vulnerable function is in a binary.
+	CodePresent CodeVerdict = "present"
+	// CodeAbsent: every binary carrying the module was read, and none
+	// contains any vulnerable function. The Go linker removes functions
+	// nothing can call, so absent means unreachable, not merely unused.
+	CodeAbsent CodeVerdict = "absent"
+	// CodeUnknown: the question could not be answered (no symbol list in the
+	// advisory, an unreadable function table). Never treated as absent.
+	CodeUnknown CodeVerdict = "unknown"
+)
+
+// CodePresence is the evidence behind a CodeVerdict.
+type CodePresence struct {
+	Verdict  CodeVerdict `json:"verdict"`
+	Binaries []string    `json:"binaries,omitempty"`
+	Found    []string    `json:"found,omitempty"`
+	Detail   string      `json:"detail"`
+}
+
 // Consensus is the multi-engine agreement record. Tier values are defined by
 // the consensus package; the type lives here so a finding can carry its own
 // confidence without importing the reconciler.
@@ -240,6 +308,8 @@ type Consensus struct {
 	Missing      []string `json:"missing,omitempty"`
 	Adjudication []string `json:"adjudication,omitempty"`
 	LagSuspected bool     `json:"lag_suspected,omitempty"`
+	// Fixes is each engine's fixed version, empty for "no fix known".
+	Fixes map[string]string `json:"fixes,omitempty"`
 }
 
 // NeedsAdjudication reports whether engines disagreed for a reason the tool

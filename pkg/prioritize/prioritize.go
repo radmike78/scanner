@@ -215,6 +215,14 @@ func suppress(f finding.Finding, p Policy) (finding.Score, bool) {
 		if src == "" {
 			src = "vendor VEX"
 		}
+		if strings.HasPrefix(src, "krino") {
+			// Krino's own analysis is not a vendor statement and is never
+			// presented as one: the reason names it and quotes its evidence.
+			return finding.Score{
+				Value: 0, Action: finding.ActionSuppress, SuppressedBy: "krino/not_affected",
+				Reason: []string{fmt.Sprintf("not affected (%s): %s, per %s", or(f.VEX.Justification, "no justification code"), f.VEX.Statement, src)},
+			}, true
+		}
 		return finding.Score{
 			Value:        0,
 			Action:       finding.ActionSuppress,

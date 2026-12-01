@@ -165,6 +165,12 @@ func DefaultSources() []Source {
 			Notes: "a KEV addition promotes findings to act_now immediately, so lag here directly delays response",
 		},
 		{
+			ID: "cve-records", Name: "CVE records with CISA vulnrichment (SSVC, CWE, CVSS)", Kind: KindThreat, Authority: AuthorityGovernment,
+			URL:     "https://cveawg.mitre.org/api/cve/",
+			Cadence: day, MaxStaleness: 7 * day,
+			Notes: "CISA's SSVC assessment per CVE: exploitation, automatable, technical impact; read per CVE and cached, so a stale cache means stale exploitation status",
+		},
+		{
 			ID: "ossf-malicious", Name: "OSSF malicious packages", Kind: KindSupplyChain, Authority: AuthorityCommunity,
 			Cadence: 30 * time.Minute, MaxStaleness: 12 * hour,
 			Notes: "the useful response window for a malicious package is hours; this is the one feed where daily is already too slow",

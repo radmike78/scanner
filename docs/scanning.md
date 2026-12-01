@@ -102,24 +102,29 @@ version carrying the fix has already answered the question.
 
 ## Worked example
 
-Scanning two builds of the same image shows the machinery doing its job:
+Scanning two builds of the same image shows the machinery doing its job
+(vulnerability data as of 1 December 2026):
 
 ```
 $ krino scan mcr.microsoft.com/dotnet/runtime-deps:8.0.0-bookworm-slim
-pulled … in 2.6s: 92 package(s)
-matched against 66727 advisories across [Debian]
-87 findings — 0 to act on now, 61 to schedule, 26 monitored
+pulled … in 3.6s: 92 package(s)
+111 findings — 1 to act on now, 41 to schedule, 69 monitored, 0 suppressed
 
 $ krino scan mcr.microsoft.com/dotnet/runtime-deps:8.0-bookworm-slim
-pulled … in 2.9s: 92 package(s)
-36 findings — 0 to act on now, 23 to schedule, 13 monitored
+pulled … in 3.1s: 92 package(s)
+36 findings — 0 to act on now, 7 to schedule, 29 monitored, 0 suppressed
 ```
 
-The older build carries 87 findings, two of them with a version to upgrade to;
-the current build carries 36 and nothing fixable, because everything with a fix
-has already been applied and what remains is unfixed or unassessed upstream.
-That is the honest shape of a well-maintained image, and a scanner that
-reported differently would be wrong.
+The older build carries 111 findings, 75 of them with a fixed version in
+Debian 12. The current build carries 36 and nothing fixable: every fix Debian
+has published is already in it, and what remains is unfixed or unassessed
+upstream. That is the honest shape of a well-maintained image.
+
+An earlier version of this page said only two of the older build's findings had
+a fix. That was a bug: when a Debian advisory listed the affected versions
+explicitly, the matcher read the list and skipped the fixed version in the same
+record. It is fixed, and `TestAListedVersionStillGetsTheFixFromTheRange` keeps
+it fixed.
 
 ## Known limits
 
@@ -127,10 +132,13 @@ reported differently would be wrong.
   reported as a *gap* — "its OS packages are missing from the inventory, and
   that is a gap rather than a clean result" — rather than returning an empty,
   reassuring list. This is the next thing to build.
-- **One engine.** Only OSV is wired up, so `pkg/consensus` has nothing to
-  reconcile yet. Grype and Trivy come next; Clair after.
-- **No Go binary or Java archive inventory** yet, so a distroless image built
-  from static binaries scans as empty — and says so.
+- **One matcher of Krino's own.** Only OSV is wired up as a matcher. Trivy,
+  Grype and SARIF reports can be reconciled with it through
+  `krino plan --import`; see [plan-of-attack.md](plan-of-attack.md).
+- **Go programs are inventoried; Java archives are not** yet. A distroless
+  image built from Go programs scans fully, including whether each vulnerable
+  function is compiled in. One built from Java archives scans as empty, and
+  says so.
 - **Distro advisory feeds** (Red Hat CSAF, Alpine secdb, Ubuntu OVAL) are not
   wired in, so OSV's distro coverage is doing all the work; the CSAF ingestion
   that solves backport blindness properly is still ahead.

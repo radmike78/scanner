@@ -1,0 +1,73 @@
+package reach
+
+import (
+	"testing"
+
+	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/finding"
+)
+
+func fixture(fns map[string]bool) (*asset.Asset, finding.Finding) {
+	a := &asset.Asset{
+		ID: "img",
+		Packages: []asset.Package{{ID: "golang:golang.org/x/net:0.20.0", Name: "golang.org/x/net", Version: "0.20.0",
+			Type: "golang", Locations: []string{"/app"}}},
+		Binaries: []asset.Binary{{Path: "/app", Language: "go", FunctionCount: len(fns), Functions: fns}},
+	}
+	f := finding.Finding{RuleID: "CVE-1", Asset: "img",
+		Package: &finding.PackageRef{PackageID: "golang:golang.org/x/net:0.20.0", Name: "golang.org/x/net", Type: "golang"},
+		Symbols: []string{"golang.org/x/net/html.Parse", "golang.org/x/net/html.(*Tokenizer).Next"}}
+	return a, f
+}
+
+func TestAbsentFunctionsProduceAJustifiedNotAffected(t *testing.T) {
+	a, f := fixture(map[string]bool{"main.main": true, "golang.org/x/net/http2.(*Framer).ReadFrame": true})
+	got := Check(a, []finding.Finding{f})[0]
+	if got.Code == nil || got.Code.Verdict != finding.CodeAbsent {
+		t.Fatalf("code = %+v", got.Code)
+	}
+	if got.VEX == nil || got.VEX.Status != finding.VEXNotAffected || got.VEX.Justification != "vulnerable_code_not_present" || got.VEX.Statement == "" {
+		t.Errorf("vex = %+v: absent must come with a justification and a statement", got.VEX)
+	}
+}
+
+func TestPresentFunctionsAreReportedInEveryReceiverForm(t *testing.T) {
+	for name, fns := range map[string]map[string]bool{
+		"plain function":       {"golang.org/x/net/html.Parse": true},
+		"pointer method":       {"golang.org/x/net/html.(*Tokenizer).Next": true},
+		"value method":         {"golang.org/x/net/html.Tokenizer.Next": true},
+		"generic instantiated": {"golang.org/x/net/html.Parse[...]": true},
+	} {
+		a, f := fixture(fns)
+		got := Check(a, []finding.Finding{f})[0]
+		if got.Code == nil || got.Code.Verdict != finding.CodePresent || got.VEX != nil {
+			t.Errorf("%s: code = %+v vex = %+v", name, got.Code, got.VEX)
+		}
+	}
+}
+
+func TestAnUnreadableTableIsUnknownNeverAbsent(t *testing.T) {
+	a, f := fixture(nil)
+	got := Check(a, []finding.Finding{f})[0]
+	if got.Code.Verdict != finding.CodeUnknown || got.VEX != nil {
+		t.Errorf("code = %+v vex = %+v", got.Code, got.VEX)
+	}
+}
+
+func TestNoSymbolListIsUnknown(t *testing.T) {
+	a, f := fixture(map[string]bool{"main.main": true})
+	f.Symbols = nil
+	got := Check(a, []finding.Finding{f})[0]
+	if got.Code.Verdict != finding.CodeUnknown || got.VEX != nil {
+		t.Errorf("code = %+v", got.Code)
+	}
+}
+
+func TestAnExistingVEXStatementIsNeverOverwritten(t *testing.T) {
+	a, f := fixture(map[string]bool{"main.main": true})
+	f.VEX = &finding.VEX{Status: finding.VEXAffected, Source: "vendor"}
+	got := Check(a, []finding.Finding{f})[0]
+	if got.VEX.Source != "vendor" {
+		t.Errorf("vex overwritten: %+v", got.VEX)
+	}
+}

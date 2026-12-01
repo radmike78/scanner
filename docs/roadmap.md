@@ -58,19 +58,33 @@ Implemented in this repository, with tests and runnable example bundles:
 - Opening the pull request: conditional commits, idempotent runs, and no ability
   to merge or approve ([`pkg/github`](../pkg/github))
 
+- The plan of attack: findings grouped into actions, ordered by CISA's SSVC
+  decision and exploitability here, with deadlines, owners and VEX output
+  ([`pkg/plan`](../pkg/plan), [`pkg/ssvc`](../pkg/ssvc), [`pkg/brief`](../pkg/brief);
+  see [plan-of-attack.md](plan-of-attack.md))
+- CVE records with CISA's vulnrichment assessments, CWE and CVSS v4
+  ([`pkg/cverecord`](../pkg/cverecord))
+- Go program inventory and static code presence, including inlined functions
+  ([`pkg/collect`](../pkg/collect), [`pkg/reach`](../pkg/reach))
+- Cluster context from exported objects: exposure, hardening, Secrets and
+  service-account blast radius ([`pkg/kube`](../pkg/kube))
+- Trivy, Grype and SARIF reports reconciled through the consensus layer
+  ([`pkg/ingest`](../pkg/ingest))
+- Signatures, provenance attestations and SBOM discovery; OS and toolchain
+  support status ([`pkg/provenance`](../pkg/provenance), [`pkg/lifecycle`](../pkg/lifecycle))
+
 ## Next — the rest of collection and matching
 
 Wrapped as libraries, not rebuilt:
 
 1. rpm inventory, so Red Hat, Fedora and SUSE images stop being reported as a
    gap — the single biggest hole in the collector today
-2. Go binary build info and Java archive coordinates, so distroless and JVM
-   images are not scanned as empty
+2. Java archive coordinates, so JVM images are not scanned as empty (Go
+   programs are done)
 3. Local store backends: `containers/storage` (Podman, CRI-O) and containerd's
    content store. No Docker socket: Podman is the only engine this tool drives
-4. `syft` for SBOM; Grype, Trivy and Clair (`claircore`) as further matching
-   engines behind the consensus layer, which currently has one engine and so
-   nothing to reconcile
+4. `syft` for SBOM; Clair (`claircore`) as a further matching engine. Trivy and
+   Grype reports can already be reconciled with `krino plan --import`
 4. The updater daemon behind `pkg/feed`: incremental fetch, signed bundles,
    atomic swap and rollback, air-gapped export/import
 5. Red Hat CSAF and MSRC ingestion — the two feeds that do the most work
@@ -108,6 +122,10 @@ See [gaps.md](gaps.md) for the evidence behind each:
 - Admission webhook: refuse images whose latest scan carries act-now findings,
   with unscanned treated as unknown rather than clean
 - Re-evaluate stored SBOMs when a feed changes, instead of rescanning on a cron
+- Static reachability for languages beyond Go (Java, Python, JavaScript call
+  graphs), and runtime confirmation from the agent
+- Admission policy from the plan: refuse images with Act decisions, unverified
+  signatures or unsupported platforms
 - Inventory AI model artifacts and their format risk
 - Malware detection, and secret scanning with entropy and validators
 - Supply-chain hardening of this project itself: pin actions by digest, verify

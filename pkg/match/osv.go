@@ -38,6 +38,10 @@ const (
 	EcoRocky  Ecosystem = "Rocky Linux"
 	EcoAlma   Ecosystem = "AlmaLinux"
 	EcoRedHat Ecosystem = "Red Hat"
+	// EcoGo covers Go modules and the Go standard library. Its records name
+	// the vulnerable functions, which is what lets a Go binary be checked for
+	// whether it contains the flaw at all, not only the module.
+	EcoGo Ecosystem = "Go"
 )
 
 // EcosystemsFor returns the archives needed to match an asset's inventory,
@@ -68,6 +72,8 @@ func EcosystemsFor(a *asset.Asset) []Ecosystem {
 			add(EcoPyPI)
 		case "java":
 			add(EcoMaven)
+		case "golang":
+			add(EcoGo)
 		case "rpm":
 			switch a.Platform.Distro {
 			case "rocky":
@@ -279,6 +285,10 @@ type Entry struct {
 		DatabaseSpecific  json.RawMessage `json:"database_specific"`
 		EcosystemSpecific json.RawMessage `json:"ecosystem_specific"`
 	} `json:"affected"`
+	References []struct {
+		Type string `json:"type"`
+		URL  string `json:"url"`
+	} `json:"references"`
 	DatabaseSpecific json.RawMessage `json:"database_specific"`
 }
 
@@ -423,6 +433,8 @@ func osvEcosystem(p asset.Package, a *asset.Asset) string {
 		return "PyPI"
 	case "java":
 		return "Maven"
+	case "golang":
+		return "Go"
 	case "rpm":
 		return "Red Hat"
 	}
@@ -467,6 +479,7 @@ func evaluate(e Entry, p asset.Package, a *asset.Asset, eco, release string) (fi
 		}
 		f := build(e, p, a, fixedIn)
 		applyUrgency(&f, aff.EcosystemSpecific)
+		f.Symbols = symbols(aff.EcosystemSpecific)
 		return f, true
 	}
 	return finding.Finding{}, false
@@ -483,18 +496,20 @@ func inRange(ranges []struct {
 		LastAffected string `json:"last_affected"`
 	} `json:"events"`
 }, versions []string, p asset.Package) (bool, string) {
+	listed := false
 	for _, v := range versions {
 		if v == p.Version {
-			return true, ""
+			listed = true
+			break
 		}
 	}
 
+	fixedAbove := "" // the lowest fixed version above the installed one, from any range
 	for _, r := range ranges {
 		if strings.EqualFold(r.Type, "GIT") {
 			continue // commit ranges say nothing about a packaged version
 		}
 		var open bool
-		var fixedIn string
 		for _, ev := range r.Events {
 			switch {
 			case ev.Introduced != "":
@@ -502,13 +517,16 @@ func inRange(ranges []struct {
 					open = true
 				}
 			case ev.Fixed != "":
+				if Compare(p.Type, p.Version, ev.Fixed) < 0 &&
+					(fixedAbove == "" || Compare(p.Type, ev.Fixed, fixedAbove) < 0) {
+					fixedAbove = ev.Fixed
+				}
 				if open && Compare(p.Type, p.Version, ev.Fixed) < 0 {
 					return true, ev.Fixed
 				}
 				if open && Compare(p.Type, p.Version, ev.Fixed) >= 0 {
 					open = false
 				}
-				fixedIn = ev.Fixed
 			case ev.LastAffected != "":
 				if open && Compare(p.Type, p.Version, ev.LastAffected) <= 0 {
 					return true, ""
@@ -521,7 +539,14 @@ func inRange(ranges []struct {
 			// upgrade to.
 			return true, ""
 		}
-		_ = fixedIn
+	}
+
+	// An explicit version list is authoritative for "affected", but it says
+	// nothing about the fix — that is in the ranges of the same record. Reading
+	// only the list reported every listed version as having no fix, which on
+	// Debian is most of them, so a fixed CVE read as "wait for upstream".
+	if listed {
+		return true, fixedAbove
 	}
 	return false, ""
 }
@@ -604,7 +629,132 @@ func build(e Entry, p asset.Package, a *asset.Asset, fixedIn string) finding.Fin
 		f.FixState = finding.FixStateNotFixed
 	}
 	f.Severity, f.Threat.CVSSBase, f.Threat.CVSSVector = severity(e)
+	f.Threat.CVSSv4Vector = vectorV4(e)
+	f.Weaknesses = weaknesses(e.DatabaseSpecific)
+	f.Threat.ExploitRefs = exploitRefs(e)
+	if IsMalicious(e.ID) {
+		// A malicious-package record is not a flaw in good software: the
+		// package itself is the attack. There is no version to upgrade to and
+		// no exploitability question to ask, so it is reported as a supply
+		// chain finding at the top of the scale.
+		f.Category = finding.CategorySupplyChain
+		f.RuleID = e.ID
+		f.Severity = finding.SeverityCritical
+		f.FixState = finding.FixStateWontFix
+		f.FixedVersion = ""
+		f.Description = "This package version is recorded as malicious: it was published to attack whoever installs it. " +
+			"Remove it and treat anything that ran it as compromised."
+	}
 	return f
+}
+
+// IsMalicious reports whether an OSV id is a malicious-package record. The
+// OpenSSF malicious-packages project publishes these into the npm and PyPI
+// archives under the MAL- prefix.
+func IsMalicious(id string) bool { return strings.HasPrefix(id, "MAL-") }
+
+// vectorV4 returns the CVSS v4 vector when the record carries one.
+func vectorV4(e Entry) string {
+	for _, s := range e.Severity {
+		if strings.EqualFold(s.Type, "CVSS_V4") {
+			return s.Score
+		}
+	}
+	return ""
+}
+
+// weaknesses reads the CWE identifiers GitHub's advisory database attaches to
+// its records (database_specific.cwe_ids).
+func weaknesses(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var spec struct {
+		CWEIDs []string `json:"cwe_ids"`
+	}
+	if json.Unmarshal(raw, &spec) != nil {
+		return nil
+	}
+	var out []string
+	for _, c := range spec.CWEIDs {
+		if c = strings.ToUpper(strings.TrimSpace(c)); strings.HasPrefix(c, "CWE-") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// exploitHosts are sites whose pages exist to publish working exploits.
+// A link there is a proof of concept by construction.
+var exploitHosts = []string{"exploit-db.com", "www.exploit-db.com", "packetstormsecurity.com", "packetstorm.news"}
+
+// exploitRefs keeps the references that are exploits by their publisher's
+// own label (OSV type EVIDENCE) or by where they live. Anything vaguer, such
+// as a blog post that mentions a proof of concept, is not counted: "public
+// exploit exists" is a claim that moves a deadline, so it needs a source.
+func exploitRefs(e Entry) []string {
+	var out []string
+	for _, r := range e.References {
+		if strings.EqualFold(r.Type, "EVIDENCE") || IsExploitHost(r.URL) {
+			out = append(out, r.URL)
+		}
+	}
+	return out
+}
+
+// IsExploitHost reports whether a URL is on a site that publishes exploits.
+func IsExploitHost(raw string) bool {
+	host := raw
+	if i := strings.Index(host, "://"); i >= 0 {
+		host = host[i+3:]
+	}
+	if i := strings.IndexAny(host, "/?#"); i >= 0 {
+		host = host[:i]
+	}
+	host = strings.ToLower(host)
+	for _, h := range exploitHosts {
+		if host == h {
+			return true
+		}
+	}
+	return false
+}
+
+// symbols reads the vulnerable functions a Go advisory names, as fully
+// qualified names: "golang.org/x/net/html.Parse",
+// "golang.org/x/net/html.(*Tokenizer).Next" for a method. The pointer form is
+// used for methods because that is how the Go linker names them in a binary's
+// function table, and either receiver form can appear there.
+func symbols(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var spec struct {
+		Imports []struct {
+			Path    string   `json:"path"`
+			Symbols []string `json:"symbols"`
+		} `json:"imports"`
+	}
+	if json.Unmarshal(raw, &spec) != nil {
+		return nil
+	}
+	var out []string
+	for _, imp := range spec.Imports {
+		for _, sym := range imp.Symbols {
+			out = append(out, QualifySymbol(imp.Path, sym))
+		}
+	}
+	return out
+}
+
+// QualifySymbol turns an OSV (path, symbol) pair into the name the linker
+// gives it: a function stays path.F, a method T.M becomes path.(*T).M. The
+// value-receiver form path.T.M is matched separately by the caller.
+func QualifySymbol(path, sym string) string {
+	if t, m, ok := strings.Cut(sym, "."); ok {
+		return path + ".(*" + t + ")." + m
+	}
+	return path + "." + sym
 }
 
 // cveEmbedded matches ids like DEBIAN-CVE-2016-2781 or UBUNTU-CVE-2024-1234,

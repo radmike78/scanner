@@ -20,13 +20,18 @@ attackers are actually doing, and it sorts them into four piles:
 | **monitor** | Low risk today | Nothing yet; Krino will tell you if that changes |
 | **suppressed** | The vendor says it does not apply, with a document to prove it | Nothing; the reason is recorded |
 
+Then it turns them into a **plan of attack**: a short list of changes, in
+order, each with a deadline and an owner. For every one it answers the
+questions a scanner leaves open: is anyone exploiting this, can it be exploited
+*here*, and what would an attacker get if it were.
+
 For each fix, Krino can build a copy of your image with the fix applied, run
 it in a sealed sandbox, and tell you whether your application still works.
 Then it can open a pull request with that evidence attached.
 
 A typical routine:
 
-1. **Every build:** scan in CI and fail the build if anything needs action now.
+1. **Every build:** scan in CI, run `plan`, and fail the build if anything is rated Act.
 2. **Every day:** check the fast lane — the few problems with a deadline.
 3. **Before you take a fix:** test it with `verify`.
 4. **When a new base image comes out:** compare with `rebase`, then let `autofix` propose the change.
@@ -38,9 +43,10 @@ A typical routine:
 **You need:**
 
 - **Go 1.27 or later**, to build Krino. No binaries are published yet.
-- **Network access** to your image registry and to the vulnerability data
-  host, `osv-vulnerabilities.storage.googleapis.com`. Offline use is covered
-  below.
+- **Network access** to your image registry and to the data hosts:
+  `osv-vulnerabilities.storage.googleapis.com` (vulnerability data),
+  `cveawg.mitre.org` (CVE records with CISA's assessments) and
+  `endoflife.date` (support dates). Offline use is covered below.
 - **Podman, running rootless**, but only for testing fixes (`verify` and
   `autofix`). Scanning needs no container engine at all.
 
@@ -57,6 +63,13 @@ krino version
 - Operating system packages on **Debian, Ubuntu and Alpine** images
 - **npm** packages, from lockfiles
 - **Python** packages
+- **Go programs**: the modules and Go version they were built with, and the
+  functions they contain, which is how Krino tells whether a Go flaw's
+  vulnerable code is in the program at all
+
+It also notes what would help an attacker who got in: whether the image runs
+as root, ships a shell, a package manager or download tools, or has setuid
+programs. And it looks in the registry for signatures and provenance.
 
 It cannot yet read **rpm** packages, which means Red Hat, UBI, Rocky and Alma
 images. When it meets one, it says so instead of reporting the image as
@@ -117,7 +130,151 @@ fully checked**.
 | `--format json` | Other tools and scripts |
 | `--format sarif` | GitHub code scanning and other SARIF viewers |
 
-## 2. Private registries
+## 2. Get a plan of attack
+
+```
+krino plan --bundle app.json
+```
+
+The plan turns findings into **actions**: one change that closes many
+findings. Ninety vulnerabilities in one image are usually a handful of
+changes. A typical plan:
+
+```
+$ krino plan --bundle runtime-deps.json --owner-default team-payments
+PLAN OF ATTACK  mcr.microsoft.com/dotnet/runtime-deps:8.0.0-bookworm-slim
+111 findings → 5 action(s) · 0 not exploitable here · 0 suppressed
+The first 3 action(s) close 76% of what is left · 4 Track*, 1 Track · 0 overdue
+
+ 1  TRACK*  due 2027-01-15 22:40 UTC (in 44d)   Rebuild on a patched debian 12 base image (current point release 12.15): updates 11 packages
+    closes 75 (1 Track*, 74 Track) · owner team-payments (guessed from default) · change risk low · fix test: not tested yet
+    Why this rank      CVE-2025-15467 has a public exploit; it is a memory corruption; one change closes 75 findings
+    Exploited?         A public exploit exists; no confirmed attacks; EPSS gives a 75% chance of exploitation attempts in the next 30 days
+    Exploitable here?  Possible: not confirmed either way (vulnerable code, attack path, user action unknown)
+    If exploited       An attacker could corrupt the program's memory, which can crash it and often lets an attacker
+                       run their own code, as root (the image sets no user, so it runs as root). Here that is worse
+                       because the program runs as root, …; a shell (/usr/bin/bash) is there to run further
+                       commands; a package manager (apt) can install attack tools.
+```
+
+This is a real run, on Microsoft's public .NET image from November 2023. Of its
+111 findings, 75 have a fix published in Debian, and one rebuild takes them
+all. The other 36 have no fix published yet. 22 of those need nothing today, so
+the plan puts them on one watch item instead of 22 tickets. The remaining 14
+sit in three packages the plan says to remove if the application does not need
+them, or contain if it does.
+
+### How actions are ordered
+
+Each action gets a decision from **CISA's SSVC** model, the one US federal
+agencies use:
+
+| Decision | What CISA says to do | Default deadline |
+|---|---|---|
+| **Act** | Remediate as soon as possible | 72 hours (24 if internet-facing) |
+| **Attend** | Sooner than standard timelines | 14 days |
+| **Track\*** | Standard timelines, and watch closely | 45 days |
+| **Track** | Standard timelines | 90 days |
+
+The decision comes from four questions: is it being exploited, can the attack
+be automated, how much control does it give, and how much does the system
+matter. Krino answers the first three from CISA's own published assessment
+where one exists, and says when it had to infer or assume. Only you can answer
+the fourth: label workloads `krino.dev/mission=low|medium|high`, or pass
+`--mission`. Until you do, the plan says it assumed medium.
+
+### Read one finding in full
+
+```
+krino brief --bundle app.json --finding CVE-2025-15467
+```
+
+A brief answers four questions, each with its evidence:
+
+- **What kind of flaw?** For example "memory corruption (from CWE-787)", and
+  what the attack needs.
+- **Is anyone exploiting it?** From CISA's catalogue of exploited flaws, CISA's
+  assessment and published exploits, with each source listed.
+- **Can it be exploited here?** A list of checks (✓ met, ✗ not met, ? unknown),
+  then a verdict: yes, likely, possible, unlikely or no.
+- **What happens if it is?** What the flaw gives an attacker, then what this
+  deployment adds, such as running as root, a shell, or a service account that
+  can read Secrets, and what limits it.
+
+### Findings that do not apply here
+
+Some findings are listed under **NOT EXPLOITABLE HERE** with a reason instead
+of becoming actions:
+
+- **The vulnerable function is not in the program.** For Go programs Krino
+  reads the program's function names. The Go linker removes code nothing can
+  call, so if the vulnerable function is not there, the flaw cannot be reached.
+- **The package is kernel code in a container image.** Containers use the
+  host's kernel, so these are the node's to fix.
+
+Publish these, and every other finding, as a VEX document:
+
+```
+krino plan --bundle app.json --vex app.vex.json --vex-author "Example Corp"
+```
+
+### Add where it runs
+
+Exposure and blast radius come from the cluster. Ask an administrator to
+export the objects, then pass them in:
+
+```
+kubectl get pods,deployments,services,ingresses,serviceaccounts -A -o json > workloads.json
+kubectl get roles,rolebindings,clusterroles,clusterrolebindings -A -o json > rbac.json
+krino plan --bundle app.json --k8s workloads.json --k8s rbac.json
+```
+
+The plan then knows which workloads run the image, whether they are reachable
+from the internet, which Secrets they can read, and what their service account
+could do to the rest of the cluster. Krino needs no cluster access for this.
+
+### Compare with other scanners
+
+If your organization also runs Trivy or Grype, pass their reports in:
+
+```
+krino plan --bundle app.json --import trivy.json --import grype.json
+```
+
+The plan says where the scanners agree, explains each difference it can (for
+example, a match on NVD data only, or a package one tool read and another did
+not), and names a single fix where they suggested different ones.
+
+### Check where an image came from
+
+The scan looks for signatures, provenance and SBOMs. To check who signed an
+image, for example a new base image before you move to it:
+
+```
+krino provenance registry.example.com/base:1.2 \
+  --signed-by 'https://github.com/example/base/.*' \
+  --signed-by-issuer https://token.actions.githubusercontent.com
+```
+
+A signature is reported as verified only when you name the signer and `cosign`
+is installed. The plan also says whether the OS release, and the Go version
+that built each program, still get security fixes.
+
+### Gate a pipeline on the plan
+
+| Flag | Fails when |
+|---|---|
+| `--fail-on act` | An action is rated Act (or `attend`, `track*` for stricter gates), or a malicious package is found |
+| `--fail-on-overdue` | An action is past its deadline |
+| `--fail-on-unsupported` | The OS release or a toolchain no longer gets security fixes |
+| `--fail-on-unsigned` | The image's signature was not verified |
+
+`--format markdown` writes the plan for a ticket or pull request.
+
+How the plan reaches each answer, and the research behind it, is in
+[plan-of-attack.md](plan-of-attack.md).
+
+## 3. Private registries
 
 Krino uses the first credentials it finds, in this order, and prints the
 order it tried:
@@ -142,7 +299,7 @@ echo "$REGISTRY_TOKEN" | krino scan registry.example.com/team/app:1.4 \
 - Credentials are never logged, never written into the report and never
   stored in a bundle.
 
-## 3. Gate your CI pipeline
+## 4. Gate your CI pipeline
 
 ```
 krino scan "$IMAGE" --fail-on act_now --format sarif > results.sarif
@@ -177,7 +334,7 @@ krino triage --bundle app.json --fail-on-stale
 `krino feeds --bundle app.json` shows how old each data source behind a
 bundle is.
 
-## 4. Work the fast lane
+## 5. Work the fast lane
 
 The fast lane is the short list of problems that have a **deadline** rather
 than a rank. Check it every day:
@@ -262,7 +419,7 @@ krino urgent --bundle app.json --ledger answers.json --fail-on-breach
 no answer, so it can drive an alert. Krino refuses a ledger entry with no name,
 and an acceptance with no expiry date.
 
-## 5. Test a fix before you take it
+## 6. Test a fix before you take it
 
 ```
 krino verify --bundle app.json --finding CVE-2024-28085
@@ -306,7 +463,7 @@ Krino also refuses to build when a package name or version in the image
 contains characters its format does not allow. That means the image's own
 data is malformed or hostile. Treat that image as suspect.
 
-## 6. Move to a new base image
+## 7. Move to a new base image
 
 When a newer base image is published, find out what it changes before you
 switch:
@@ -359,7 +516,7 @@ overrides that, and the pull request then leads with a warning that nothing
 was tested. `--require-clean-verify` goes the other way: it refuses unless the
 test passed with no warnings.
 
-## 7. Keep results current without rescanning
+## 8. Keep results current without rescanning
 
 An image's contents do not change until someone pushes a new one. The
 vulnerability data changes constantly. So instead of rescanning every night,
@@ -397,7 +554,7 @@ or much more likely to be, which makes it easy to alert on from cron:
 
 `--dry-run` reports changes without updating the stored results.
 
-## 8. Check you are keeping pace
+## 9. Check you are keeping pace
 
 Save a bundle on a regular schedule, then compare them:
 
@@ -410,7 +567,7 @@ backlog is shrinking; below 1.0 it is growing, and Krino says how soon it will
 double at that rate. Problems that disappeared because a vendor said they do
 not apply are counted separately, so silencing never looks like fixing.
 
-## 9. Ask an AI assistant about your results
+## 10. Ask an AI assistant about your results
 
 ```
 krino explain --bundle app.json --question "What should I fix first, and why?"
@@ -421,7 +578,7 @@ with instructions that keep it to the facts in your results. Krino sends
 nothing anywhere itself: give the output to whichever assistant your
 organization allows. Use `--about CVE-2021-44228` to focus on one problem.
 
-## 10. Working offline
+## 11. Working offline
 
 Download the vulnerability archives on a connected machine, carry them in, and
 point Krino at them:
@@ -443,7 +600,7 @@ krino scan registry.internal/team/app:1.4 --db ./osv --offline \
 - An `--offline` scan cannot tell how old its data is, so
   `triage --fail-on-stale` cannot check it.
 
-## 11. When something goes wrong
+## 12. When something goes wrong
 
 | You see | What it means | What to do |
 |---|---|---|
@@ -456,9 +613,9 @@ krino scan registry.internal/team/app:1.4 --db ./osv --offline \
 | *contains characters its format does not allow* | The image's package data is malformed or hostile | Treat the image as suspect; Krino will not build from it |
 | *accepts the risk with no expiry* | A ledger acceptance has no `until` | Add an expiry date |
 | *records no vulnerability-data state* | The bundle came from an `--offline` scan | Freshness cannot be checked for it |
-| An authentication error from the registry | Credentials missing or wrong | See section 2; the first line of output lists what Krino tried |
+| An authentication error from the registry | Credentials missing or wrong | See section 3; the first line of output lists what Krino tried |
 
-## 12. Not available yet
+## 13. Not available yet
 
 These are designed but not built. Do not look for them yet:
 
@@ -476,7 +633,10 @@ See [roadmap.md](roadmap.md).
 
 | Command | Use it to | Common options |
 |---|---|---|
-| `krino scan IMAGE` | Check an image | `--output FILE`, `--fail-on act_now`, `--format`, `--store DIR`, `--allow-gaps` |
+| `krino scan IMAGE` | Check an image | `--output FILE`, `--fail-on act_now`, `--format`, `--store DIR`, `--allow-gaps`, `--signed-by` |
+| `krino plan --bundle FILE` | Get the plan of attack | `--mission`, `--k8s FILE`, `--import REPORT`, `--vex FILE`, `--format markdown`, `--fail-on act` |
+| `krino brief --bundle FILE --finding ID` | Understand one finding in full | `--k8s FILE`, `--format json` |
+| `krino provenance IMAGE` | Check an image's signatures and provenance | `--signed-by`, `--signed-by-issuer`, `--signing-key` |
 | `krino triage --bundle FILE` | Re-read a saved result, or gate on it | `--fail-on`, `--fail-on-stale`, `--format`, `--allow-gaps` |
 | `krino urgent --bundle FILE` | See the fast lane | `--ledger FILE`, `--fail-on-breach`, `--format json` |
 | `krino verify --bundle FILE --finding ID` | Test one fix | `--dry-run`, `--smoke-test`, `--containerfile`, `--network` |

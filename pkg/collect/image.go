@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"sort"
 	"strings"
 	"time"
 
@@ -118,6 +119,8 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 		},
 		User:        cfg.Config.User,
 		CollectedAt: time.Now().UTC(),
+		Config:      imageConfig(cfg),
+		Labels:      cfg.Config.Labels,
 	}
 
 	if opt.SkipTLSVerify {
@@ -126,12 +129,21 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 			"the registry's identity was not established, so treat this inventory as unverified")
 	}
 
-	files, err := flatten(layers, opt.MaxLayerBytes)
+	v, err := walk(layers, opt.MaxLayerBytes)
 	if err != nil {
 		return nil, err
 	}
-	if err := inventory(a, files); err != nil {
+	if err := inventory(a, v.files); err != nil {
 		return nil, err
+	}
+	a.Facts = v.facts()
+	goPkgs, bins := v.goInventory()
+	a.Packages = append(a.Packages, goPkgs...)
+	a.Binaries = bins
+	for _, b := range bins {
+		if b.FunctionCount == 0 {
+			a.Gaps = append(a.Gaps, "the function table of "+b.Path+" could not be read: whether it contains a vulnerable function cannot be checked, so its Go findings stay unconfirmed")
+		}
 	}
 	if len(a.Packages) == 0 {
 		a.Partial = true
@@ -139,6 +151,22 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 			"or built by a package manager this collector does not read yet (rpm is not implemented)")
 	}
 	return a, nil
+}
+
+// imageConfig keeps the parts of the image configuration that bear on how it
+// can be attacked. Environment variables are deliberately not copied: they are
+// where images carry credentials, and a scan report is not a place to put them.
+func imageConfig(cfg *v1.ConfigFile) *asset.ImageConfig {
+	c := &asset.ImageConfig{
+		Entrypoint: cfg.Config.Entrypoint,
+		Cmd:        cfg.Config.Cmd,
+		WorkingDir: cfg.Config.WorkingDir,
+	}
+	for p := range cfg.Config.ExposedPorts {
+		c.ExposedPorts = append(c.ExposedPorts, p)
+	}
+	sort.Strings(c.ExposedPorts)
+	return c
 }
 
 // transport builds the HTTP transport, honouring an internal certificate
@@ -212,8 +240,17 @@ func interesting(p string) bool {
 // applied in order; a later layer replaces an earlier file, and a whiteout
 // marker removes it, exactly as the runtime would see it.
 func flatten(layers []v1.Layer, maxBytes int64) (map[string][]byte, error) {
-	files := map[string][]byte{}
-	deleted := map[string]bool{}
+	v, err := walk(layers, maxBytes)
+	if err != nil {
+		return nil, err
+	}
+	return v.files, nil
+}
+
+// walk is flatten plus what the walk notices on the way past: tools in bin
+// directories, setuid files, file capabilities, and Go programs.
+func walk(layers []v1.Layer, maxBytes int64) (*view, error) {
+	v := newView()
 
 	for _, layer := range layers {
 		rc, err := layer.Uncompressed()
@@ -237,36 +274,55 @@ func flatten(layers []v1.Layer, maxBytes int64) (map[string][]byte, error) {
 				// Whiteouts: .wh..wh..opq clears a directory, .wh.<name>
 				// deletes one entry.
 				if base == ".wh..wh..opq" {
-					dir := path.Dir(clean)
-					for f := range files {
-						if strings.HasPrefix(f, dir+"/") {
-							delete(files, f)
-						}
-					}
+					v.clear(path.Dir(clean))
 					continue
 				}
 				if strings.HasPrefix(base, ".wh.") {
-					target := path.Join(path.Dir(clean), strings.TrimPrefix(base, ".wh."))
-					delete(files, target)
-					deleted[target] = true
+					v.remove(path.Join(path.Dir(clean), strings.TrimPrefix(base, ".wh.")))
 					continue
 				}
-				if hdr.Typeflag != tar.TypeReg || !interesting(clean) {
+				// Any new entry at a path replaces whatever a lower layer had
+				// there, whatever kind of entry either one is.
+				v.remove(clean)
+
+				if hdr.Typeflag == tar.TypeReg || hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
+					if kind := toolKind(clean); kind != "" {
+						v.tools[clean] = kind
+					}
+				}
+				if hdr.Typeflag != tar.TypeReg {
 					continue
 				}
-				buf, err := io.ReadAll(io.LimitReader(tr, maxBytes))
-				if err != nil {
-					return err
+				if hdr.Mode&0o6000 != 0 && hdr.Mode&0o111 != 0 {
+					v.setuid[clean] = true
 				}
-				files[clean] = buf
-				delete(deleted, clean)
+				if _, ok := hdr.PAXRecords["SCHILY.xattr.security.capability"]; ok {
+					v.caps[clean] = true
+				}
+				if interesting(clean) {
+					buf, err := io.ReadAll(io.LimitReader(tr, maxBytes))
+					if err != nil {
+						return err
+					}
+					v.files[clean] = buf
+					continue
+				}
+				if hdr.Mode&0o111 != 0 {
+					gb, ok, err := maybeGoBinary(tr, hdr.Size)
+					if err != nil {
+						return err
+					}
+					if ok {
+						v.binaries[clean] = gb
+					}
+				}
 			}
 		}()
 		if err != nil {
 			return nil, err
 		}
 	}
-	return files, nil
+	return v, nil
 }
 
 // inventory runs each parser over the files that were found.

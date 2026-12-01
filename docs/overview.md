@@ -16,18 +16,21 @@ your app.
 So teams either ignore the list, or spend weeks working through it in the
 wrong order.
 
-Think of a car dashboard with 87 warning lights on. You don't need someone to
-tell you all 87 are on. You need someone to tell you which two to deal with
-today, then to test-drive the car after the repair.
+Think of a car dashboard with a hundred warning lights on. You don't need
+someone to tell you they are all on. You need someone to tell you which two to
+deal with today, why, and what happens if you don't, then to test-drive the
+car after the repair.
 
 ## What Krino does
 
 1. **It looks.** Krino reads everything inside your app's package — the
    software it is built from — and checks each piece against public lists of
    known security flaws.
-2. **It sorts.** It puts the few problems that matter first: the ones
-   attackers are actually using right now, and the ones on things reachable
-   from the internet. Those get a deadline. Everything else waits its turn.
+2. **It makes a plan.** It turns a long list of problems into a short list of
+   jobs, in order. One job often fixes dozens of problems at once. For each
+   job it says whether attackers are using the problem, whether they could
+   use it against *your* app, and what they would get if they did. The urgent
+   ones get a deadline.
 3. **It tests the fix.** It builds a copy of your app with the fix applied,
    runs it in a sealed box, and tells you whether your app still works.
 
@@ -36,12 +39,12 @@ results attached.
 
 ## A real example
 
-We scanned a widely used public image from Microsoft:
+We scanned an older version of a widely used public image from Microsoft:
 
-- **87** security problems found
-- **2** of them can be fixed today
-- **51** go away by moving to the newer version of the image
-- **0** new problems that move introduces
+- **111** security problems found
+- **75** of them can be fixed today, all with **one** rebuild
+- **0** new problems that rebuild introduces
+- **5** jobs in the plan, instead of 111 tickets
 
 ## Who it's for
 
@@ -56,13 +59,14 @@ We scanned a widely used public image from Microsoft:
 - **Take access nobody gave it.** Anything sensitive needs an administrator's
   say-so.
 - **Pretend.** If it couldn't check something, it says so instead of calling
-  it safe.
+  it safe. When it has to assume something, it tells you what it assumed.
 
 ## Where it is today
 
 **Works today:** checking the software inside an app's package (its
-container image), sorting the problems, testing fixes, and preparing the
-change for review.
+container image), making the plan, checking where the image came from,
+comparing results with other scanners, testing fixes, and preparing the change
+for review.
 
 **Coming next:** watching apps while they run, checking virtual machines and
 more kinds of software, and a web dashboard.

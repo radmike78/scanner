@@ -25,6 +25,7 @@ image.
 | `kubectl apply -k deploy/` | Default | **Read-only** inventory across the cluster: pods, nodes, services, namespaces, ServiceAccounts, workloads, ingresses, routes, CRDs. Full control of Krino's own `krino.dev` resources. Jobs, leases, events and configmaps **only inside `krino-system`**, which enforces the `restricted` Pod Security level. No secrets. No privileged pods. |
 | `grants/pull-secrets/` | Administrator, **per namespace** | `get` (not `list`) on secrets in the namespaces you bind it to, so private images there can be scanned. There is no cluster-wide binding on purpose. |
 | `kubectl apply -k deploy/grants/agent-linux` | Administrator | The Linux runtime agent in its own `krino-agent` namespace: host PID namespace, read-only `/proc` and `/sys/kernel/debug`, `CAP_BPF`, `CAP_PERFMON`, `CAP_SYS_RESOURCE`. Not privileged mode, not `CAP_SYS_ADMIN`. |
+| `kubectl apply -f deploy/grants/rbac-read/` | Administrator | Read-only `get`, `list`, `watch` on roles, role bindings, cluster roles and cluster role bindings, so the plan can say what an exploited container's service account could do next. It reads permissions, never Secrets. The same answer is available with no grant at all: export the objects with `kubectl` and pass them to `krino plan --k8s`. |
 | `oc apply -f deploy/grants/openshift-scc/scc.yaml` | Administrator, OpenShift only | A SecurityContextConstraints allowing exactly the agent's DaemonSet, scoped to its ServiceAccount. Narrower than the built-in `privileged` SCC. |
 | `kubectl apply -k deploy/grants/agent-windows` | Administrator | The Windows ETW agent as a HostProcess container — **`NT AUTHORITY\SYSTEM` on every Windows node**. The strongest grant here; separate from the Linux agent so it can be declined on its own. |
 
@@ -35,7 +36,8 @@ result.
 
 ## Revoking
 
-Delete what you applied: `kubectl delete -k deploy/grants/agent-linux`, or
+Delete what you applied: `kubectl delete -k deploy/grants/agent-linux`,
+`kubectl delete -f deploy/grants/rbac-read/`, or
 delete the `krino-pull-secrets` RoleBinding in a namespace. Nothing in the
 base install depends on a grant being present.
 

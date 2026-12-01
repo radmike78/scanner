@@ -84,6 +84,26 @@ type Asset struct {
 	// failures that show up in production.
 	User string `json:"user,omitempty"`
 
+	// Config is what the image says about how it runs: the ports it
+	// declares, the command it starts. It is evidence for whether a network
+	// attack has anything to talk to.
+	Config *ImageConfig `json:"config,omitempty"`
+	// Facts are properties of the filesystem that change what an attacker can
+	// do once in: a shell to run commands with, a package manager to install
+	// tools with, setuid programs to climb with.
+	Facts *Facts `json:"facts,omitempty"`
+	// Binaries are the compiled programs whose build information could be
+	// read. Today that is Go binaries, which record their modules and keep a
+	// function table the linker has already pruned.
+	Binaries []Binary `json:"binaries,omitempty"`
+
+	// Provenance is what the registry holds about who built and signed the
+	// image: signatures, provenance attestations, SBOMs.
+	Provenance *Provenance `json:"provenance,omitempty"`
+	// Lifecycle is the support status of the platforms the image is built
+	// on: its OS release, the toolchains that built its programs.
+	Lifecycle []Lifecycle `json:"lifecycle,omitempty"`
+
 	// Partial is set when inventory is known to be incomplete (an unreadable
 	// LUKS volume, a scan that hit its deadline). Suppression decisions must
 	// never be made from partial inventory.
@@ -92,6 +112,83 @@ type Asset struct {
 
 	CollectedAt time.Time         `json:"collected_at"`
 	Labels      map[string]string `json:"labels,omitempty"`
+}
+
+// ImageConfig is the runtime configuration an image declares.
+type ImageConfig struct {
+	// ExposedPorts are the ports the image declares ("8080/tcp"). Declaring a
+	// port is not proof something listens on it, and not declaring one is not
+	// proof nothing does; it is the image author's statement of intent.
+	ExposedPorts []string `json:"exposed_ports,omitempty"`
+	Entrypoint   []string `json:"entrypoint,omitempty"`
+	Cmd          []string `json:"cmd,omitempty"`
+	WorkingDir   string   `json:"working_dir,omitempty"`
+}
+
+// Facts are post-exploitation properties of a filesystem.
+type Facts struct {
+	// Shells are command interpreters present (/bin/sh, /bin/bash, busybox).
+	Shells []string `json:"shells,omitempty"`
+	// PackageManagers can install further tools (apt-get, apk, dnf, pip, npm).
+	PackageManagers []string `json:"package_managers,omitempty"`
+	// NetworkTools can fetch payloads or move data out (curl, wget, nc).
+	NetworkTools []string `json:"network_tools,omitempty"`
+	// Setuid are files with the setuid or setgid bit, the classic route from
+	// a foothold to root inside the container.
+	Setuid []string `json:"setuid,omitempty"`
+	// FileCapabilities are files carrying Linux file capabilities, which
+	// grant privileges without setuid.
+	FileCapabilities []string `json:"file_capabilities,omitempty"`
+	// Checked is the set of directories looked in, so "no shell" means "no
+	// shell in these places" rather than an overclaim.
+	Checked []string `json:"checked,omitempty"`
+}
+
+// Binary is one compiled program with readable build information.
+type Binary struct {
+	Path      string `json:"path"`
+	Language  string `json:"language"` // go
+	Toolchain string `json:"toolchain,omitempty"`
+	Main      string `json:"main,omitempty"`
+	// FunctionCount is how many functions the program contains. Zero means the
+	// function table could not be read, in which case nothing can be said
+	// about which vulnerable functions it holds.
+	FunctionCount int `json:"function_count,omitempty"`
+	// Functions is the program's function table. It is used during the scan
+	// and not written to the bundle: the verdict it produces travels instead.
+	Functions map[string]bool `json:"-"`
+}
+
+// Provenance records supply-chain evidence found for an image.
+type Provenance struct {
+	// Signatures are where signatures were found (a cosign tag, an OCI
+	// referrer). Found is not the same as verified.
+	Signatures []string `json:"signatures,omitempty"`
+	// Attestations are in-toto predicate types attached to the image, such
+	// as SLSA provenance or an SPDX SBOM.
+	Attestations []string `json:"attestations,omitempty"`
+	SBOM         bool     `json:"sbom,omitempty"`
+	// Verified is "verified", "failed", or "not_verified" with Detail
+	// explaining why (no identity policy given, no verifier installed).
+	Verified string `json:"verified"`
+	Detail   string `json:"detail"`
+	// Checked lists what was looked at, so "none found" has a scope.
+	Checked []string `json:"checked,omitempty"`
+}
+
+// Lifecycle is one platform's support status.
+type Lifecycle struct {
+	Product string `json:"product"`
+	Cycle   string `json:"cycle"`
+	// Supported is false once security support has ended.
+	Supported bool `json:"supported"`
+	// SecurityUntil is when regular security support ends; EOL when all
+	// support ends. Empty when the source gives none.
+	SecurityUntil string `json:"security_until,omitempty"`
+	EOL           string `json:"eol,omitempty"`
+	Latest        string `json:"latest,omitempty"`
+	Detail        string `json:"detail"`
+	Source        string `json:"source"`
 }
 
 // Source records how the asset was reached.
@@ -158,6 +255,50 @@ type Workload struct {
 	Privileged  bool `json:"privileged,omitempty"`
 	HostPID     bool `json:"host_pid,omitempty"`
 	HostNetwork bool `json:"host_network,omitempty"`
+
+	// RunAsRoot is true when the pod spec does not prevent the container
+	// from running as UID 0 and the image's user is root.
+	RunAsRoot bool `json:"run_as_root,omitempty"`
+	// RunAsUser is the UID the pod spec sets, empty when it leaves the
+	// image's user in force.
+	RunAsUser string `json:"run_as_user,omitempty"`
+	// RunAsNonRoot is set when the pod spec requires a non-root user.
+	RunAsNonRoot bool `json:"run_as_non_root,omitempty"`
+	// HostPath lists node directories mounted into the container.
+	HostPath []string `json:"host_path,omitempty"`
+	// AddedCapabilities are Linux capabilities added beyond the runtime
+	// default (NET_ADMIN, SYS_ADMIN, ...).
+	AddedCapabilities []string `json:"added_capabilities,omitempty"`
+	// Secrets are the Secret objects mounted or injected into the container.
+	// Names only: Krino never reads a Secret's contents.
+	Secrets []string `json:"secrets,omitempty"`
+	// Identity is what the workload can do in the cluster with its service
+	// account token. It is the bridge from "code ran in a container" to
+	// "the attacker now controls part of the cluster".
+	Identity *Identity `json:"identity,omitempty"`
+}
+
+// Identity is a workload's effective cluster permissions.
+type Identity struct {
+	ServiceAccount string `json:"service_account"`
+	// TokenMounted is whether the token is mounted into the container at
+	// all. Permissions a container cannot present are not its permissions.
+	TokenMounted bool    `json:"token_mounted"`
+	Grants       []Grant `json:"grants,omitempty"`
+	// Risks are the grants that matter to an attacker, stated plainly.
+	Risks []string `json:"risks,omitempty"`
+	// Known is false when no RBAC data was supplied, which is different
+	// from a service account with no permissions.
+	Known bool `json:"known"`
+}
+
+// Grant is one RBAC rule in effect for an identity.
+type Grant struct {
+	// Namespace is empty for cluster-wide grants.
+	Namespace string   `json:"namespace,omitempty"`
+	Verbs     []string `json:"verbs"`
+	Resources []string `json:"resources"`
+	Via       string   `json:"via"` // "ClusterRoleBinding/x -> ClusterRole/y"
 }
 
 // Exposure is network reachability, coarsest useful granularity.

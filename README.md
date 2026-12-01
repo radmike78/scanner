@@ -52,6 +52,14 @@ work"** is the product, and everything in this repository is built to that:
 5. **Prioritization that isn't CVSS.** EPSS, CISA KEV, observed reachability and
    real network exposure, weighted — with every score carrying the arithmetic
    that produced it.
+6. **A plan of attack, not a list.** `krino plan` turns findings into a short,
+   ordered list of changes, decided with CISA's SSVC model. For each one it
+   says whether the flaw is exploited anywhere, whether it can be exploited
+   *here* (for Go programs, whether the vulnerable function is even compiled
+   in), and what an attacker would get in this deployment, down to what the
+   pod's service account could do next. It reconciles other scanners' reports,
+   checks signatures and provenance, and publishes VEX. See
+   [plan-of-attack.md](docs/plan-of-attack.md).
 
 ## What it looks like
 
@@ -88,12 +96,15 @@ the whole point.
 Against a real image, right now:
 
 ```
-krino scan mcr.microsoft.com/dotnet/runtime-deps:8.0-bookworm-slim
+krino scan mcr.microsoft.com/dotnet/runtime-deps:8.0.0-bookworm-slim --output scan.json
+krino plan --bundle scan.json
 ```
 
 That pulls the image over the OCI distribution spec, reads its package
-databases, downloads the advisory archives it needs, and reports. See
-[scanning.md](docs/scanning.md).
+databases and Go programs, downloads the advisory data and CVE records it
+needs, and turns what it found into a plan: for this image, 111 findings
+become 5 actions, and one rebuild closes 75 of them. See
+[scanning.md](docs/scanning.md) and [plan-of-attack.md](docs/plan-of-attack.md).
 
 ```
 make demo          # both example bundles: a Linux workload, and a Windows estate
@@ -109,6 +120,9 @@ runtime agent, an OpenShift SCC, reading pull secrets — is a separate grant an
 administrator applies on purpose. See [deploy/README.md](deploy/README.md).
 
 ```
+krino plan      --bundle FILE [--format text|markdown|json] [--k8s FILE] [--import REPORT] [--vex FILE --vex-author NAME] [--fail-on act]
+krino brief     --bundle FILE --finding CVE-2025-15467
+krino provenance IMAGE [--signed-by REGEX --signed-by-issuer URL]
 krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json] [--fail-on act_now] [--allow-gaps] [--fail-on-stale]
 krino urgent   --bundle FILE [--ledger FILE] [--now RFC3339] [--fail-on-breach]
 krino reeval   --store DIR [--db DIR] [--offline] [--dry-run] [--fail-on-urgent]
@@ -142,6 +156,7 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | Document | What it covers |
 | --- | --- |
 | [guide.md](docs/guide.md) | **The user guide:** what to run, when, and how to read the results |
+| [plan-of-attack.md](docs/plan-of-attack.md) | **The plan of attack:** what to fix first, whether it is exploitable here, what happens if it is, and the research behind it |
 | [architecture.md](docs/architecture.md) | The three engines, what gets wrapped vs. built, where the boundary with a control plane falls |
 | [asset-model.md](docs/asset-model.md) | The unified asset graph and why VM support is not an afterthought in it |
 | [event-schema.md](docs/event-schema.md) | Agent → control plane contract, backpressure, idempotency |
@@ -172,9 +187,10 @@ grounding layer, and SARIF/JSON reporting — all with tests, over example
 bundles you can run.
 
 `krino scan` works end to end today for Debian, Ubuntu and Alpine images, plus
-npm and Python packages inside them, matched against OSV and enriched with KEV
-and EPSS. rpm inventory, the remaining matching engines and the distro CSAF
-feeds are the next pieces; see [scanning.md](docs/scanning.md) for exactly what
+npm and Python packages and Go programs inside them, matched against OSV and
+enriched with KEV, EPSS and CVE records carrying CISA's SSVC assessments.
+`krino plan` turns the result into a plan of attack. rpm inventory, Java
+archives and the distro CSAF feeds are the next pieces; see [scanning.md](docs/scanning.md) for exactly what
 is and is not implemented, and [roadmap.md](docs/roadmap.md) for sequencing.
 
 ## License
