@@ -489,3 +489,21 @@ func TestHumanReadsLikeADeadline(t *testing.T) {
 		}
 	}
 }
+
+// Recording a decision needs the entry's key, so every entry carries it, in
+// both the text and the JSON a person would copy it from.
+func TestEveryEntryCarriesItsLedgerKey(t *testing.T) {
+	f := vuln("CVE-2026-70", func(f *finding.Finding) { f.Threat.KEV = true })
+	lane := Select([]finding.Finding{f}, estate(workload(asset.ExposureInternet)), nil, DefaultPolicy(), now)
+	e := lane.Entries[0]
+	if e.Key != f.Key() {
+		t.Fatalf("key = %q, want %q", e.Key, f.Key())
+	}
+	if !strings.Contains(e.Describe(now), "ledger key: "+f.Key()) {
+		t.Fatalf("Describe() does not print the ledger key:\n%s", e.Describe(now))
+	}
+	ledger := Ledger{e.Key: {Key: e.Key, State: StateMitigated, By: "sam", At: now}}
+	if got := Select([]finding.Finding{f}, estate(workload(asset.ExposureInternet)), ledger, DefaultPolicy(), now).Entries[0].State; got != StateMitigated {
+		t.Fatalf("a ledger entry using the printed key did not apply: state %q", got)
+	}
+}

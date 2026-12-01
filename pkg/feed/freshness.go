@@ -98,6 +98,28 @@ func Assess(sources []Source, states []State, now time.Time) Report {
 	return rep
 }
 
+// Recorded narrows a source list to the sources a set of states reports on.
+//
+// A scan bundle records the data that scan actually depended on, including a
+// source it tried and failed to fetch. Judging freshness against every source
+// Krino knows about instead would report each source this build does not use
+// as "never synced", and a freshness gate built on that could never pass. A
+// source that was deliberately skipped is not recorded and is not judged; one
+// that failed is recorded with its error, and still blocks.
+func Recorded(sources []Source, states []State) []Source {
+	seen := make(map[string]bool, len(states))
+	for _, s := range states {
+		seen[s.SourceID] = true
+	}
+	var out []Source
+	for _, src := range sources {
+		if seen[src.ID] {
+			out = append(out, src)
+		}
+	}
+	return out
+}
+
 // fold reduces per-scope states to one per source, taking the least healthy.
 func fold(states []State) map[string]State {
 	byID := make(map[string]State, len(states))

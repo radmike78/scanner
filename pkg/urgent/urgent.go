@@ -170,6 +170,10 @@ func LoadLedger(r io.Reader) (Ledger, error) {
 
 // Entry is one finding in the lane, with its clock.
 type Entry struct {
+	// Key is what a ledger entry names to answer this one: fixed, mitigated
+	// or accepted. It is printed with every entry, because a decision that
+	// needs its key reconstructed by hand is a decision nobody records.
+	Key      string          `json:"key"`
 	Finding  finding.Finding `json:"finding"`
 	Owner    string          `json:"owner,omitempty"`
 	Triggers []Trigger       `json:"triggers"`
@@ -229,6 +233,7 @@ func Select(findings []finding.Finding, g *asset.Graph, ledger Ledger, p Policy,
 		}
 
 		e := Entry{
+			Key:      f.Key(),
 			Finding:  f,
 			Triggers: triggers,
 			Reasons:  reasons,
@@ -525,6 +530,7 @@ func (e Entry) Describe(now time.Time) string {
 		fmt.Fprintf(&b, "    · %s\n", r)
 	}
 	fmt.Fprintf(&b, "    due %s (%s)\n", e.DueAt.UTC().Format(time.RFC3339), e.DueReason)
+	fmt.Fprintf(&b, "    ledger key: %s\n", e.Key)
 	if e.Fix != "" {
 		fmt.Fprintf(&b, "    fix: upgrade to %s\n", e.Fix)
 	}

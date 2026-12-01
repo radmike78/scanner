@@ -8,6 +8,10 @@ treatment**.
 
 Find it, judge it, fix it, and prove the fix works before anyone merges it.
 
+**Using Krino?** Start with the [user guide](docs/guide.md): what to run, when,
+and how to read the results. The rest of this page and the design documents
+explain how it works and why.
+
 ## Why another scanner
 
 Detection coverage is not the market's problem. Practitioner complaints about
@@ -137,6 +141,7 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 
 | Document | What it covers |
 | --- | --- |
+| [guide.md](docs/guide.md) | **The user guide:** what to run, when, and how to read the results |
 | [architecture.md](docs/architecture.md) | The three engines, what gets wrapped vs. built, where the boundary with a control plane falls |
 | [asset-model.md](docs/asset-model.md) | The unified asset graph and why VM support is not an afterthought in it |
 | [event-schema.md](docs/event-schema.md) | Agent → control plane contract, backpressure, idempotency |

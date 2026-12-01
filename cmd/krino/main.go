@@ -147,7 +147,7 @@ func triage(args []string) error {
 	// the second when we only know the first would cry wolf on every scan.
 	var freshness *feed.Report
 	if len(b.Feeds) > 0 {
-		r := feed.Assess(feed.DefaultSources(), b.Feeds, time.Now())
+		r := feed.Assess(feed.Recorded(feed.DefaultSources(), b.Feeds), b.Feeds, time.Now())
 		freshness = &r
 	}
 
@@ -1069,6 +1069,10 @@ func scan(args []string) error {
 	// Exploitation data ranks what was found; it never finds anything.
 	intel := threat.Load(ctx, *kevSrc, *epssSrc)
 	fmt.Fprintf(os.Stderr, "%s\n\n", intel.Summary())
+	// Record the exploitation data used, next to the advisory data, so the
+	// bundle's freshness covers everything this result depended on — and a
+	// KEV catalogue that failed to load is visible as failed, not absent.
+	feeds = append(feeds, intel.States(time.Now().UTC())...)
 
 	// No agent has reported on a freshly pulled image, so every finding is
 	// unobserved — which the report says plainly rather than treating as safe.
@@ -1082,7 +1086,7 @@ func scan(args []string) error {
 	if recorder != nil {
 		if err := recorder.Put(&reeval.Record{
 			Asset: *a, Findings: scored,
-			Feeds:     append(append([]feed.State{}, feeds...), intel.States(time.Now().UTC())...),
+			Feeds:     feeds,
 			MatchedAt: time.Now().UTC(), StoredAt: a.CollectedAt,
 		}); err != nil {
 			return err
@@ -1493,15 +1497,21 @@ func feeds(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	var states []feed.State
-	if *path != "" {
-		b, err := bundle.Load(*path)
-		if err != nil {
-			return err
-		}
-		states = b.Feeds
+	// Freshness is a property of the data a scan used, so it is read from a
+	// bundle: without one there is nothing to judge, and reporting every
+	// source as never synced would be noise rather than an answer.
+	if *path == "" {
+		return fmt.Errorf("--bundle is required: freshness is read from the data a scan recorded")
 	}
-	sources := feed.DefaultSources()
+	b, err := bundle.Load(*path)
+	if err != nil {
+		return err
+	}
+	states := b.Feeds
+	if len(states) == 0 {
+		return fmt.Errorf("%s records no vulnerability-data state, so its freshness cannot be judged (an --offline scan records none)", *path)
+	}
+	sources := feed.Recorded(feed.DefaultSources(), states)
 	now := time.Now()
 
 	if *due {

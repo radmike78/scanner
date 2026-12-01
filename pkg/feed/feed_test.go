@@ -185,3 +185,15 @@ func TestASourceIsDueWhenOneScopeIs(t *testing.T) {
 		t.Fatalf("Due() = %d sources, want the Debian scope to make osv due", len(due))
 	}
 }
+
+// A source this build never uses is not "never synced": it is not part of the
+// result at all, and judging it would make every freshness gate fail.
+func TestOnlySourcesAScanRecordedAreJudged(t *testing.T) {
+	got := Recorded(DefaultSources(), []State{{SourceID: "osv", Scope: "Debian"}, {SourceID: "cisa-kev"}})
+	if len(got) != 2 || got[0].ID != "osv" && got[1].ID != "osv" {
+		t.Fatalf("Recorded() = %+v, want osv and cisa-kev only", got)
+	}
+	if len(Recorded(DefaultSources(), nil)) != 0 {
+		t.Fatalf("no recorded state means nothing to judge")
+	}
+}
