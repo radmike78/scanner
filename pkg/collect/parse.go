@@ -49,6 +49,7 @@ func dpkgStatus(r io.Reader) ([]asset.Package, error) {
 			Origin:  asset.OriginImage,
 		}
 		p.SourceName, p.SourceVersion = splitSource(fields["Source"], p.Name, p.Version)
+		p.Essential = strings.EqualFold(fields["Essential"], "yes") || strings.EqualFold(fields["Priority"], "required")
 		p.PURL = fmt.Sprintf("pkg:deb/%s@%s", p.Name, p.Version)
 		p.ID = p.Type + ":" + p.Name + ":" + p.Version
 		out = append(out, p)

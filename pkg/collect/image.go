@@ -123,6 +123,12 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 		Labels:      cfg.Config.Labels,
 	}
 
+	// Record the index the platform image came from, if the tag names one.
+	// A failure here costs only that cross-reference, never the scan.
+	if desc, err := remote.Get(parsed, remote.WithContext(ctx), remote.WithAuthFromKeychain(keychain), remote.WithTransport(rt)); err == nil && desc.MediaType.IsIndex() {
+		a.Source.IndexDigest = desc.Digest.String()
+	}
+
 	if opt.SkipTLSVerify {
 		a.Partial = true
 		a.Gaps = append(a.Gaps, "this image was pulled with certificate verification disabled: "+

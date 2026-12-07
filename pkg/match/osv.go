@@ -254,12 +254,17 @@ type DB struct {
 	// rescan this is meant to replace. Digesting the records instead answers
 	// the question that matters: did the advisories change?
 	Content map[Ecosystem]string
+	// bundles maps a distro advisory id (DSA-5611-1) to the CVEs it covers.
+	bundles map[string][]string
 }
 
 // Entry is the part of an OSV record this matcher uses.
 type Entry struct {
-	ID       string   `json:"id"`
-	Aliases  []string `json:"aliases"`
+	ID      string   `json:"id"`
+	Aliases []string `json:"aliases"`
+	// Upstream lists the records a distro advisory bundles: a Debian DSA
+	// names the CVEs it fixes here.
+	Upstream []string `json:"upstream"`
 	Summary  string   `json:"summary"`
 	Details  string   `json:"details"`
 	Modified string   `json:"modified"`
@@ -324,6 +329,7 @@ func Load(cacheDir string, ecos []Ecosystem) (*DB, error) {
 					key := indexKey(aff.Package.Ecosystem, aff.Package.Name)
 					db.byPackage[key] = append(db.byPackage[key], e)
 				}
+				db.noteBundle(e)
 				// The record's own modified timestamp is what OSV moves when an
 				// advisory is edited, so identity plus modified is the whole
 				// content signal without re-hashing every advisory body.
@@ -345,6 +351,36 @@ func Load(cacheDir string, ecos []Ecosystem) (*DB, error) {
 		db.Loaded = append(db.Loaded, eco)
 	}
 	return db, nil
+}
+
+// noteBundle records which CVEs a distro advisory covers.
+func (db *DB) noteBundle(e Entry) {
+	if !isBundle(e.ID) {
+		return
+	}
+	var cves []string
+	for _, u := range append(append([]string{}, e.Upstream...), e.Aliases...) {
+		if strings.HasPrefix(u, "CVE-") {
+			cves = append(cves, u)
+		}
+	}
+	if len(cves) == 0 {
+		return
+	}
+	if db.bundles == nil {
+		db.bundles = map[string][]string{}
+	}
+	db.bundles[e.ID] = cves
+}
+
+// isBundle reports whether an id is a distro advisory that groups CVEs.
+func isBundle(id string) bool {
+	for _, p := range []string{"DSA-", "DLA-", "DTSA-", "USN-"} {
+		if strings.HasPrefix(id, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // Reconcile replaces the archive-level snapshot in fetched state with the
@@ -408,14 +444,63 @@ func (db *DB) Match(a *asset.Asset) []finding.Finding {
 		if eco == "" {
 			continue
 		}
-		for _, e := range db.byPackage[indexKey(eco, p.Name)] {
-			if f, ok := evaluate(e, p, a, eco, release); ok {
+		// Distro advisories are written against the source package, not the
+		// binary package installed from it: Debian's glibc advisory covers
+		// libc6 and libc-bin, its openssl advisory covers libssl3. Looking
+		// them up by binary name finds only the packages whose names happen
+		// to match their source, and silently misses the rest. The range is
+		// compared with the source version for the same reason (a binNMU
+		// rebuild adds +b1 to the binary version only). The finding is still
+		// reported against the installed package, because that is what is in
+		// the image.
+		name, cmp := p.Name, p
+		if distroType(p.Type) && p.SourceName != "" {
+			name = p.SourceName
+			if p.SourceVersion != "" {
+				cmp.Version = p.SourceVersion
+			}
+		}
+		for _, e := range db.byPackage[indexKey(eco, name)] {
+			if f, ok := evaluate(e, p, cmp, name, a, eco, release); ok {
 				out = append(out, f)
 			}
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
-	return dedupe(out)
+	return dropBundles(dedupe(out), db)
+}
+
+// dropBundles removes distro advisories (Debian DSA and DLA records) whose
+// every CVE is already reported against the same package.
+//
+// Debian publishes each flaw twice: once per CVE, and again inside the
+// security advisory that shipped the fix for several of them. Reporting both
+// counts one flaw two or three times. The per-CVE record is kept, because it
+// is what KEV, EPSS and the CVE record speak about; the bundle is kept only
+// when it covers something no per-CVE record did.
+func dropBundles(in []finding.Finding, db *DB) []finding.Finding {
+	have := map[string]bool{}
+	for _, f := range in {
+		if strings.HasPrefix(f.RuleID, "CVE-") && f.Package != nil {
+			have[f.Package.PackageID+"|"+f.RuleID] = true
+		}
+	}
+	out := in[:0]
+	for _, f := range in {
+		if f.Package != nil && db.bundles[f.ID] != nil {
+			covered := true
+			for _, c := range db.bundles[f.ID] {
+				if strings.HasPrefix(c, "CVE-") && !have[f.Package.PackageID+"|"+c] {
+					covered = false
+				}
+			}
+			if covered {
+				continue
+			}
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 func osvEcosystem(p asset.Package, a *asset.Asset) string {
@@ -457,9 +542,16 @@ func releaseOf(a *asset.Asset) string {
 	return a.Platform.DistroVersion
 }
 
-func evaluate(e Entry, p asset.Package, a *asset.Asset, eco, release string) (finding.Finding, bool) {
+// distroType reports whether advisories for this package type are keyed by
+// source package.
+func distroType(t string) bool { return t == "deb" || t == "apk" || t == "rpm" }
+
+// evaluate checks one advisory against one package. p is the installed
+// package; cmp carries the version to compare, and name the name the
+// advisory is filed under, which for distro packages is the source's.
+func evaluate(e Entry, p, cmp asset.Package, name string, a *asset.Asset, eco, release string) (finding.Finding, bool) {
 	for _, aff := range e.Affected {
-		if !strings.EqualFold(aff.Package.Name, p.Name) {
+		if !strings.EqualFold(aff.Package.Name, name) {
 			continue
 		}
 		base, rel, _ := strings.Cut(aff.Package.Ecosystem, ":")
@@ -473,7 +565,7 @@ func evaluate(e Entry, p asset.Package, a *asset.Asset, eco, release string) (fi
 			continue
 		}
 
-		affected, fixedIn := inRange(aff.Ranges, aff.Versions, p)
+		affected, fixedIn := inRange(aff.Ranges, aff.Versions, cmp)
 		if !affected {
 			continue
 		}

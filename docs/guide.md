@@ -49,6 +49,8 @@ A typical routine:
   `endoflife.date` (support dates). Offline use is covered below.
 - **Podman, running rootless**, but only for testing fixes (`verify` and
   `autofix`). Scanning needs no container engine at all.
+- **Optional:** `cosign` (Sigstore), to verify image signatures; Trivy or
+  Grype, if you want their results compared with Krino's.
 
 **Build it** from a checkout of the repository:
 
@@ -143,26 +145,30 @@ changes. A typical plan:
 ```
 $ krino plan --bundle runtime-deps.json --owner-default team-payments
 PLAN OF ATTACK  mcr.microsoft.com/dotnet/runtime-deps:8.0.0-bookworm-slim
-111 findings → 5 action(s) · 0 not exploitable here · 0 suppressed
-The first 3 action(s) close 76% of what is left · 4 Track*, 1 Track · 0 overdue
+494 findings → 6 action(s) · 0 not exploitable here · 0 suppressed
+The first 3 action(s) close 61% of what is left · 5 Track*, 1 Track · 0 overdue
 
- 1  TRACK*  due 2027-01-15 22:40 UTC (in 44d)   Rebuild on a patched debian 12 base image (current point release 12.15): updates 11 packages
-    closes 75 (1 Track*, 74 Track) · owner team-payments (guessed from default) · change risk low · fix test: not tested yet
-    Why this rank      CVE-2025-15467 has a public exploit; it is a memory corruption; one change closes 75 findings
+ 1  TRACK*  due 2027-01-21 17:58 UTC (in 44d)   Rebuild on a patched debian 12 base image (current point release 12.15): updates 24 packages
+    closes 239 (8 Track*, 231 Track) · owner team-payments (guessed from default) · change risk low · fix test: not tested yet
+    Why this rank      CVE-2025-15467 has a public exploit; it is a memory corruption; one change closes 239 findings
     Exploited?         A public exploit exists; no confirmed attacks; EPSS gives a 75% chance of exploitation attempts in the next 30 days
     Exploitable here?  Possible: not confirmed either way (vulnerable code, attack path, user action unknown)
     If exploited       An attacker could corrupt the program's memory, which can crash it and often lets an attacker
                        run their own code, as root (the image sets no user, so it runs as root). Here that is worse
                        because the program runs as root, …; a shell (/usr/bin/bash) is there to run further
                        commands; a package manager (apt) can install attack tools.
+
+ 2  TRACK*  due 2027-01-21 17:58 UTC (in 44d)   No fix yet for glibc: part of the base system, so it cannot be removed; contain it and watch for a fix
+ …
+ 6  TRACK   review by 2027-03-07 17:58 UTC (in 89d)   Watch 23 unfixed package(s): no fix is published and nothing here needs work yet; …
 ```
 
-This is a real run, on Microsoft's public .NET image from November 2023. Of its
-111 findings, 75 have a fix published in Debian, and one rebuild takes them
-all. The other 36 have no fix published yet. 22 of those need nothing today, so
-the plan puts them on one watch item instead of 22 tickets. The remaining 14
-sit in three packages the plan says to remove if the application does not need
-them, or contain if it does.
+This is a real run, on Microsoft's public .NET image from November 2023, with
+vulnerability data as of 7 December 2026. Of its 494 findings, 239 have a fix
+published in Debian, and one rebuild takes them all. Of the 255 with no fix
+yet, 175 need nothing today and sit on one watch item instead of 175 tickets.
+The other 80 are in four packages the plan says to contain and watch; all four
+are part of the base system, so the plan does not suggest removing them.
 
 ### How actions are ordered
 

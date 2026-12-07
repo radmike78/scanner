@@ -103,28 +103,54 @@ version carrying the fix has already answered the question.
 ## Worked example
 
 Scanning two builds of the same image shows the machinery doing its job
-(vulnerability data as of 1 December 2026):
+(vulnerability data as of 7 December 2026):
 
 ```
 $ krino scan mcr.microsoft.com/dotnet/runtime-deps:8.0.0-bookworm-slim
-pulled … in 3.6s: 92 package(s)
-111 findings — 1 to act on now, 41 to schedule, 69 monitored, 0 suppressed
+494 findings — 8 to act on now, 162 to schedule, 324 monitored, 0 suppressed
 
 $ krino scan mcr.microsoft.com/dotnet/runtime-deps:8.0-bookworm-slim
-pulled … in 3.1s: 92 package(s)
-36 findings — 0 to act on now, 7 to schedule, 29 monitored, 0 suppressed
+266 findings — 0 to act on now, 51 to schedule, 215 monitored, 0 suppressed
 ```
 
-The older build carries 111 findings, 75 of them with a fixed version in
-Debian 12. The current build carries 36 and nothing fixable: every fix Debian
-has published is already in it, and what remains is unfixed or unassessed
-upstream. That is the honest shape of a well-maintained image.
+The older build carries 494 findings, 239 of them with a fixed version in
+Debian 12. The current build carries 266, of which 11 have a fix Debian
+published after that build was made; the rest are unfixed or unassessed
+upstream. Moving from the old build to the current one clears 228 findings and
+introduces none (`krino rebase`).
 
-An earlier version of this page said only two of the older build's findings had
-a fix. That was a bug: when a Debian advisory listed the affected versions
-explicitly, the matcher read the list and skipped the fixed version in the same
-record. It is fixed, and `TestAListedVersionStillGetsTheFixFromTheRange` keeps
-it fixed.
+### Checked against Trivy and Grype
+
+The same old build, scanned the same day by Trivy 0.76.2 and Grype 0.122.0 and
+reconciled with `krino plan --import`:
+
+| | Krino | Grype | Trivy |
+|---|---|---|---|
+| Findings reported | 494 | 467 | 490 |
+
+467 findings were reported by all three. The 16 that only the other tools
+reported are all Debian `TEMP-` placeholders, issues the Debian tracker holds
+before a CVE exists, which Krino's advisory data does not carry. The 20 only
+Krino reported are issues Debian has not assessed yet or rates unimportant; the
+plan names that as the likely cause and leaves them for a person to confirm.
+The three tools named the same fixed version for every finding they shared.
+
+### Bugs this comparison found
+
+Earlier versions of this page reported far fewer findings, and fewer of them
+fixable. Three matcher bugs were behind that, each found by checking Krino's
+output against reality, and each now held by a test:
+
+- When a Debian advisory listed affected versions explicitly, the matcher
+  skipped the fixed version in the same record, so most fixable findings read
+  as unfixed (`TestAListedVersionStillGetsTheFixFromTheRange`).
+- Debian files advisories under the source package (`glibc`), but the matcher
+  looked them up by the installed package's name (`libc6`). Every package whose
+  name differs from its source was missed: on this image all of glibc, gnutls,
+  perl and systemd (`TestDistroAdvisoriesAreFoundThroughTheSourcePackage`).
+- Debian publishes each flaw once per CVE and again inside the security
+  advisory (DSA, DLA) that fixed it, and both were counted
+  (`TestASecurityAdvisoryDoesNotCountItsCVEsTwice`).
 
 ## Known limits
 

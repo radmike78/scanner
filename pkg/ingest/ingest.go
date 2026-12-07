@@ -70,7 +70,7 @@ func Parse(raw []byte, a *asset.Asset) (*Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	if r.Digest != "" && a.Source.Digest != "" && r.Digest != a.Source.Digest {
+	if r.Digest != "" && a.Source.Digest != "" && r.Digest != a.Source.Digest && r.Digest != a.Source.IndexDigest {
 		// Not fatal: a report often records the multi-architecture index
 		// digest where Krino records the platform image's. But it is said,
 		// because comparing two different images would invent disagreements.

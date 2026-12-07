@@ -242,7 +242,7 @@ func Build(in Input) *Plan {
 	if in.Policy.ConsolidateOS {
 		order = consolidate(groups, order, idx, in.Candidates)
 	}
-	order = watchlist(groups, order)
+	order = watchlist(groups, order, idx)
 
 	for _, k := range order {
 		gr := groups[k]
@@ -590,8 +590,18 @@ func actionFor(f finding.Finding, a *asset.Asset, c remediate.Candidate) (key st
 		return f.Asset + "|runtime|" + pkg, remediate.KindRuntimeDependency,
 			fmt.Sprintf("Change whatever installs %s at runtime: rebuilding the image will not fix it", pkg)
 	case f.FixedVersion == "":
-		return f.Asset + "|nofix|" + pkg, remediate.KindMitigate,
-			fmt.Sprintf("No fix yet for %s %s: remove it if the application does not need it; otherwise contain it and watch for a fix", pkg, ver)
+		// Grouped by source package: libc6 and libc-bin are one glibc, and
+		// one fix will arrive for both.
+		src := pkg
+		if f.Package != nil && isOS(f.Package.Type) {
+			src = sourceName(f, a)
+		}
+		if essential(f, a) {
+			return f.Asset + "|nofix|" + src, remediate.KindMitigate,
+				fmt.Sprintf("No fix yet for %s: part of the base system, so it cannot be removed; contain it and watch for a fix", src)
+		}
+		return f.Asset + "|nofix|" + src, remediate.KindMitigate,
+			fmt.Sprintf("No fix yet for %s %s: remove it if the application does not need it; otherwise contain it and watch for a fix", src, ver)
 	}
 	if f.Package != nil && f.Package.Type == "golang" {
 		if f.Package.Name == "stdlib" {
@@ -605,6 +615,23 @@ func actionFor(f finding.Finding, a *asset.Asset, c remediate.Candidate) (key st
 			fmt.Sprintf("Update %s to %s or later (rebuild on a patched base image)", src, f.FixedVersion)
 	}
 	return f.Asset + "|upgrade|" + pkg, remediate.KindPackageUpgrade, fmt.Sprintf("Upgrade %s to %s or later", pkg, f.FixedVersion)
+}
+
+// essential reports whether the distribution marks the package, or any
+// package built from the same source, as one the system cannot do without.
+// Debian marks libc-bin essential and not libc6; both are glibc, and neither
+// can be removed.
+func essential(f finding.Finding, a *asset.Asset) bool {
+	if a == nil || f.Package == nil {
+		return false
+	}
+	src := sourceName(f, a)
+	for _, p := range a.Packages {
+		if p.Essential && (p.ID == f.Package.PackageID || (p.SourceName != "" && p.SourceName == src)) {
+			return true
+		}
+	}
+	return false
 }
 
 func isOS(t string) bool { return t == "deb" || t == "apk" || t == "rpm" }
@@ -682,7 +709,7 @@ func consolidate(groups map[string]*group, order []string, idx map[string]*asset
 // standard timelines, and there is nothing to install — but they must stay
 // visible, because the day a fix ships or an exploit appears they move.
 // Krino's re-evaluation is what moves them.
-func watchlist(groups map[string]*group, order []string) []string {
+func watchlist(groups map[string]*group, order []string, idx map[string]*asset.Asset) []string {
 	byAsset := map[string]*group{}
 	var out []string
 	for _, k := range order {
@@ -709,7 +736,11 @@ func watchlist(groups map[string]*group, order []string) []string {
 		}
 		for i, f := range gr.findings {
 			w.add(f, gr.briefs[i])
-			w.steps[pkgName(f)] = "no fix published"
+			name := pkgName(f)
+			if f.Package != nil && isOS(f.Package.Type) {
+				name = sourceName(f, idx[f.Asset])
+			}
+			w.steps[name] = "no fix published"
 		}
 		delete(groups, k)
 	}

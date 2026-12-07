@@ -1,6 +1,7 @@
 package match
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/radmike78/scanner/pkg/asset"
@@ -86,5 +87,66 @@ func TestAListedVersionStillGetsTheFixFromTheRange(t *testing.T) {
 	}
 	if got[0].FixedVersion != "3.0.13-1~deb12u1" || got[0].FixState != finding.FixStateFixed {
 		t.Errorf("fix = %q state %s, want 3.0.13-1~deb12u1 fixed", got[0].FixedVersion, got[0].FixState)
+	}
+}
+
+// Debian files advisories under the source package. libc6 is built from
+// glibc, so the glibc advisory must find it, and must report it as libc6,
+// the package that is actually installed. Krino used to look advisories up
+// by the installed package's name, which silently missed every package
+// whose name differs from its source: on one real image, all of glibc,
+// gnutls, perl and systemd.
+func TestDistroAdvisoriesAreFoundThroughTheSourcePackage(t *testing.T) {
+	e := entry(t, `{"id":"DEBIAN-CVE-2099-0001","affected":[{"package":{"name":"glibc","ecosystem":"Debian:12"},
+	  "ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.36-9+deb12u4"}]}]}]}`)
+	a := &asset.Asset{ID: "img", Platform: asset.Platform{OS: "linux", Distro: "debian", DistroVersion: "12"},
+		Packages: []asset.Package{
+			{ID: "deb:libc6:2.36-9+deb12u3", Name: "libc6", Version: "2.36-9+deb12u3", Type: "deb", SourceName: "glibc", SourceVersion: "2.36-9+deb12u3"},
+			{ID: "deb:libc-bin:2.36-9+deb12u3", Name: "libc-bin", Version: "2.36-9+deb12u3", Type: "deb", SourceName: "glibc", SourceVersion: "2.36-9+deb12u3"},
+			// A binNMU: the binary version carries +b1, the source version
+			// does not, and the advisory's range is in source versions.
+			{ID: "deb:libfoo:1.0-1+b1", Name: "libfoo", Version: "1.0-1+b1", Type: "deb", SourceName: "glibc", SourceVersion: "2.36-9+deb12u4"},
+		}}
+	got := index(t, e).Match(a)
+	if len(got) != 2 {
+		t.Fatalf("got %d findings, want libc6 and libc-bin (and not the package whose source is already fixed): %+v", len(got), got)
+	}
+	for _, f := range got {
+		if f.Package.Name != "libc6" && f.Package.Name != "libc-bin" {
+			t.Errorf("reported against %s", f.Package.Name)
+		}
+		if f.FixedVersion != "2.36-9+deb12u4" {
+			t.Errorf("%s fix = %q", f.Package.Name, f.FixedVersion)
+		}
+	}
+}
+
+// Debian publishes a flaw once per CVE and again inside the security
+// advisory (DSA) that fixed it. The advisory must not be counted again when
+// every CVE it covers is already reported, and must be kept when it covers
+// one that is not.
+func TestASecurityAdvisoryDoesNotCountItsCVEsTwice(t *testing.T) {
+	cve := func(id string) Entry {
+		return entry(t, `{"id":"DEBIAN-`+id+`","affected":[{"package":{"name":"glibc","ecosystem":"Debian:12"},
+		  "ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.36-9+deb12u4"}]}]}]}`)
+	}
+	dsa := func(id string, cves string) Entry {
+		return entry(t, `{"id":"`+id+`","upstream":[`+cves+`],"affected":[{"package":{"name":"glibc","ecosystem":"Debian:12"},
+		  "ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.36-9+deb12u4"}]}]}]}`)
+	}
+	a := &asset.Asset{ID: "img", Platform: asset.Platform{OS: "linux", Distro: "debian", DistroVersion: "12"},
+		Packages: []asset.Package{{ID: "deb:libc6", Name: "libc6", Version: "2.36-9+deb12u3", Type: "deb", SourceName: "glibc"}}}
+	got := index(t,
+		cve("CVE-2023-6246"), cve("CVE-2023-6779"),
+		dsa("DSA-5611-1", `"CVE-2023-6246","CVE-2023-6779","DEBIAN-CVE-2023-6246"`),
+		dsa("DSA-9999-1", `"CVE-2023-6246","CVE-2099-0001"`),
+	).Match(a)
+	var ids []string
+	for _, f := range got {
+		ids = append(ids, f.RuleID)
+	}
+	want := "CVE-2023-6246,CVE-2023-6779,DSA-9999-1"
+	if strings.Join(ids, ",") != want {
+		t.Errorf("findings = %v, want %s: DSA-5611-1 only repeats CVEs already reported", ids, want)
 	}
 }

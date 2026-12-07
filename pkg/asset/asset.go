@@ -202,6 +202,10 @@ type Source struct {
 	// snapshot content digest). Empty for live rootfs walks, which have no
 	// stable content address.
 	Digest string `json:"digest,omitempty"`
+	// IndexDigest is the multi-architecture index the image was selected
+	// from, when there was one. Other tools often record this one, so it is
+	// kept to recognise their reports as being about the same image.
+	IndexDigest string `json:"index_digest,omitempty"`
 }
 
 // Platform is the OS the inventory came from.
@@ -351,6 +355,10 @@ type Package struct {
 	// EOL marks a component whose upstream support has ended. Unsupported
 	// versions are a finding in their own right, not only a CVE multiplier.
 	EOL bool `json:"eol,omitempty"`
+	// Essential marks a package the distribution says the system cannot
+	// work without (dpkg Essential: yes, or Priority: required). "Remove
+	// it" is never advice for one of these.
+	Essential bool `json:"essential,omitempty"`
 
 	// KB is the Microsoft knowledge base article for a Windows update package
 	// (type "windows-update"), e.g. KB5034129.

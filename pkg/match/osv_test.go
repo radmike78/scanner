@@ -37,6 +37,7 @@ func index(t *testing.T, entries ...Entry) *DB {
 			db.byPackage[indexKey(aff.Package.Ecosystem, aff.Package.Name)] = append(
 				db.byPackage[indexKey(aff.Package.Ecosystem, aff.Package.Name)], e)
 		}
+		db.noteBundle(e)
 		db.Count++
 	}
 	return db

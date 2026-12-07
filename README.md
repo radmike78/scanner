@@ -102,8 +102,9 @@ krino plan --bundle scan.json
 
 That pulls the image over the OCI distribution spec, reads its package
 databases and Go programs, downloads the advisory data and CVE records it
-needs, and turns what it found into a plan: for this image, 111 findings
-become 5 actions, and one rebuild closes 75 of them. See
+needs, and turns what it found into a plan: for this image, 494 findings
+become 6 actions, and one rebuild closes 239 of them. Trivy and Grype, run the
+same day, agree on 467 of those findings, and every difference is explained. See
 [scanning.md](docs/scanning.md) and [plan-of-attack.md](docs/plan-of-attack.md).
 
 ```

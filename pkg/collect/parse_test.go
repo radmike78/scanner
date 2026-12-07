@@ -186,3 +186,20 @@ ID=debian
 		t.Fatalf("os-release = %q %q", id, ver)
 	}
 }
+
+func TestDpkgMarksEssentialPackages(t *testing.T) {
+	pkgs, err := dpkgStatus(strings.NewReader("Package: libc6\nStatus: install ok installed\nPriority: optional\nVersion: 2.36-9\nSource: glibc\n\n" +
+		"Package: dash\nEssential: yes\nStatus: install ok installed\nVersion: 0.5.12-2\n\n" +
+		"Package: tzdata\nStatus: install ok installed\nPriority: required\nVersion: 2024a\n\n" +
+		"Package: curl\nStatus: install ok installed\nPriority: optional\nVersion: 7.88\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, p := range pkgs {
+		got[p.Name] = p.Essential
+	}
+	if !got["dash"] || !got["tzdata"] || got["curl"] || got["libc6"] {
+		t.Errorf("essential = %v", got)
+	}
+}

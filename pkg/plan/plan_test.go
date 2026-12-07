@@ -99,7 +99,7 @@ func TestThePlanIsActionsInTheRightOrder(t *testing.T) {
 	if second.Kind != remediate.KindRemovePackage || second.Decision != ssvc.Act {
 		t.Errorf("second = %s %s %q", second.Kind, second.Decision, second.Title)
 	}
-	if third.Kind != remediate.KindMitigate || !strings.Contains(third.Title, "No fix yet for zlib1g") {
+	if third.Kind != remediate.KindMitigate || !strings.Contains(third.Title, "No fix yet for zlib ") {
 		t.Errorf("third = %s %q", third.Kind, third.Title)
 	}
 
@@ -189,5 +189,24 @@ func TestSupplyChainIsStatedAndCounted(t *testing.T) {
 	}
 	if !strings.Contains(p.Actions[0].Title, "current point release 12.15") {
 		t.Errorf("title = %q", p.Actions[0].Title)
+	}
+}
+
+// glibc ships as libc6 and libc-bin. With no fix yet, that is one action
+// about glibc, and it must never say "remove it".
+func TestUnfixedEssentialPackagesAreOneActionAndNeverRemoved(t *testing.T) {
+	g := estate()
+	g.Assets[0].Packages = append(g.Assets[0].Packages,
+		asset.Package{ID: "deb:libc6", Name: "libc6", Version: "2.36-9", Type: "deb", SourceName: "glibc"},
+		asset.Package{ID: "deb:libc-bin", Name: "libc-bin", Version: "2.36-9", Type: "deb", SourceName: "glibc", Essential: true})
+	a := f("CVE-2099-0201", "deb:libc6", "libc6", "deb", "", rce)
+	b := f("CVE-2099-0201", "deb:libc-bin", "libc-bin", "deb", "", rce)
+	p := Build(Input{Findings: []finding.Finding{a, b}, Graph: g, Now: now, Policy: DefaultPolicy()})
+	if len(p.Actions) != 1 || p.Actions[0].Closes != 2 {
+		t.Fatalf("actions = %+v", p.Actions)
+	}
+	title := p.Actions[0].Title
+	if !strings.Contains(title, "No fix yet for glibc") || strings.Contains(title, "remove it if") {
+		t.Errorf("title = %q", title)
 	}
 }

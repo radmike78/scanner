@@ -144,3 +144,15 @@ func TestADifferentDigestIsAWarningNotAComparison(t *testing.T) {
 		t.Errorf("warnings = %v", r.Warnings)
 	}
 }
+
+func TestTheIndexDigestIsTheSameImage(t *testing.T) {
+	a := image()
+	a.Source.Digest, a.Source.IndexDigest = "sha256:platform", "sha256:aaa"
+	r, err := Parse([]byte(trivyReport), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Warnings) != 0 {
+		t.Errorf("warnings = %v: the report named the index of the image Krino scanned", r.Warnings)
+	}
+}

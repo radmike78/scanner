@@ -52,7 +52,7 @@ func importReports(b *bundle.Bundle, paths []string) error {
 	agreement = []string{
 		"reported: " + strings.Join(counts, ", "),
 		"after reconciliation: " + strings.Join(tiers, ", "),
-		fmt.Sprintf("found only by another scanner: %d (of which %d are on packages Krino's inventory does not have)", sum.OnlyOthers, sum.NotInventoried),
+		fmt.Sprintf("found only by another scanner: %d (%d on packages Krino's inventory does not have, %d Debian placeholders with no CVE yet)", sum.OnlyOthers, sum.NotInventoried, sum.TempIDs),
 		fmt.Sprintf("found only by Krino: %d", sum.OnlyKrino),
 		fmt.Sprintf("scanners named different fixes for %d finding(s); each is explained, and the plan uses the maintainer's own advisory", sum.FixDisagreements),
 	}

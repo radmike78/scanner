@@ -3,6 +3,7 @@ package ingest
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/consensus"
@@ -31,6 +32,8 @@ type Summary struct {
 	OnlyOthers     int `json:"only_others"`
 	NotInventoried int `json:"not_inventoried"`
 	OnlyKrino      int `json:"only_krino"`
+	// TempIDs counts distro tracker placeholders with no CVE yet.
+	TempIDs int `json:"temp_ids"`
 	// FixDisagreements counts findings where engines named different fixes.
 	FixDisagreements int      `json:"fix_disagreements"`
 	Warnings         []string `json:"warnings,omitempty"`
@@ -90,6 +93,22 @@ func Reconcile(own []finding.Finding, reports []*Report, a *asset.Asset) ([]find
 		}
 		krino := contains(c.Engines, "krino")
 		switch {
+		case !krino && strings.HasPrefix(f.RuleID, "TEMP-"):
+			sum.OnlyOthers++
+			sum.TempIDs++
+			c.Adjudication = append(c.Adjudication,
+				"a Debian security-tracker placeholder for an issue with no CVE yet; Krino's advisory data publishes Debian issues once they have a CVE, so its silence here is a difference in source, not a disagreement")
+			if c.Tier == string(consensus.TierContested) {
+				c.Tier = string(consensus.TierResolved)
+			}
+		case krino && len(c.Engines) == 1 && f.FixState == finding.FixStateUnderAnalysis:
+			sum.OnlyKrino++
+			c.Adjudication = append(c.Adjudication,
+				"likely cause: the distribution has not assessed this issue yet, and other tools' databases often omit issues until they are triaged. Not confirmed, so it stays with a human")
+		case krino && len(c.Engines) == 1 && strings.Contains(f.Description, "marked it unimportant"):
+			sum.OnlyKrino++
+			c.Adjudication = append(c.Adjudication,
+				"likely cause: the distribution marked this unimportant, and some tools drop such issues. Not confirmed, so it stays with a human")
 		case !krino:
 			sum.OnlyOthers++
 			if f.Package != nil && !inventory[f.Package.PackageID] {

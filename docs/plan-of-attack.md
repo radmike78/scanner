@@ -186,6 +186,12 @@ with the reason:
 
 Only unexplained differences are left for a human.
 
+Run against Trivy 0.76.2 and Grype 0.122.0 on Microsoft's .NET runtime-deps
+8.0.0 image, the three agreed on 467 findings. Every finding only the other
+tools reported was a Debian `TEMP-` placeholder, and the three named the same
+fix wherever they overlapped. That comparison also found three bugs in Krino's
+own matcher; see [scanning.md](scanning.md).
+
 ## Supply chain and lifecycle
 
 At scan time Krino looks in the registry for cosign signatures, attestations and
@@ -198,7 +204,9 @@ krino provenance IMAGE --signed-by 'https://github.com/org/repo/.*' --signed-by-
 ```
 
 Verification is delegated to `cosign`, the Sigstore reference client, against
-the image digest, never a tag. Run the same check on a new base image before a
+the image digest, never a tag. Checked with cosign 3.1.4 on a Chainguard image:
+the right signer verifies, and a wrong one fails with the identity that actually
+signed it. Run the same check on a new base image before a
 rebuild moves to it.
 
 Support status comes from endoflife.date for the OS release and for the Go
@@ -235,6 +243,6 @@ impact statement, and every affected one an action statement.
 - Exposure needs the cluster objects. Without `--k8s`, exposure is unknown and
   the brief says what the image declares.
 - Aggregated ClusterRoles are read as exported; aggregation is not re-computed.
-- Trivy and Grype support was built from their documented output formats and
-  tested on samples in those formats. It has not yet been run against live
-  output from either tool.
+- Debian `TEMP-` issues (tracked before a CVE exists) are not in Krino's
+  advisory data. They show up only when another scanner's report is imported,
+  where they are explained.

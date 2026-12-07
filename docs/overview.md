@@ -41,10 +41,10 @@ results attached.
 
 We scanned an older version of a widely used public image from Microsoft:
 
-- **111** security problems found
-- **75** of them can be fixed today, all with **one** rebuild
-- **0** new problems that rebuild introduces
-- **5** jobs in the plan, instead of 111 tickets
+- **494** security problems found
+- **6** jobs in the plan, instead of 494 tickets
+- **239** of them fixed by one of those jobs: a single rebuild
+- **467** of them confirmed by two other well-known scanners
 
 ## Who it's for
 
