@@ -45,6 +45,10 @@ type Auth struct {
 	// or the bare .dockerconfigjson it contains.
 	PullSecret string
 
+	// Integrations resolves credentials from configured integrations
+	// (krino integrate): registries, and the registries of cloud platforms.
+	Integrations authn.Keychain
+
 	// Anonymous forces unauthenticated access, which is worth having explicitly
 	// when a machine has stale credentials that would otherwise be used.
 	Anonymous bool
@@ -68,6 +72,11 @@ func (a Auth) Keychain() (authn.Keychain, []string, error) {
 			RegistryToken: a.Token,
 		}})
 		order = append(order, "explicit credentials")
+	}
+
+	if a.Integrations != nil {
+		chain = append(chain, a.Integrations)
+		order = append(order, "configured integrations")
 	}
 
 	if a.PullSecret != "" {

@@ -1,0 +1,132 @@
+package integrate
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// spec describes what a kind needs, for validation and help.
+type spec struct {
+	Summary string
+	// Require lists alternatives: each inner slice needs at least one of
+	// its keys present (endpoint, a setting, or a secret role).
+	Require  [][]string
+	Settings map[string]string // name -> meaning
+	Secrets  map[string]string // role -> meaning
+	Example  string
+}
+
+var specs = map[Kind]spec{
+	KindKubernetes: {
+		Summary: "Any conformant Kubernetes cluster (k3s, RKE2, kind, kubeadm, TKG, Talos, MicroK8s ...), by ServiceAccount token or kubeconfig",
+		Require: [][]string{{"endpoint", "kubeconfig"}},
+		Settings: map[string]string{
+			"ca_file": "PEM CA for the API server (with --endpoint)", "kubeconfig": "path to a kubeconfig (instead of --endpoint)",
+			"context": "kubeconfig context", "allow_exec": "true to let a kubeconfig run its exec credential plugin",
+			"allow_insecure": "true to accept insecure-skip-tls-verify (results are marked unverified)",
+		},
+		Secrets: map[string]string{"token": "ServiceAccount token (with --endpoint)"},
+		Example: "krino integrate add kubernetes lab --endpoint https://api.lab:6443 --set ca_file=lab-ca.pem --secret-stdin token",
+	},
+	KindOpenShift: {
+		Summary: "Red Hat OpenShift 4.x, by ServiceAccount token (or kubeconfig)",
+		Require: [][]string{{"endpoint", "kubeconfig"}},
+		Settings: map[string]string{
+			"ca_file": "PEM CA for https://api.CLUSTER.DOMAIN:6443", "kubeconfig": "path to a kubeconfig", "context": "kubeconfig context",
+		},
+		Secrets: map[string]string{"token": "token for the krino-reader ServiceAccount (oc create token)"},
+		Example: "krino integrate add openshift prod --endpoint https://api.prod.example.com:6443 --set ca_file=ca.pem --secret token=file:/etc/krino/prod.token",
+	},
+	KindRancher: {
+		Summary: "SUSE Rancher: downstream clusters through Rancher's API proxy, with a Rancher API token",
+		Require: [][]string{{"endpoint"}, {"cluster"}, {"token"}},
+		Settings: map[string]string{
+			"cluster": "downstream cluster ID (c-m-xxxxxxxx, c-xxxxx or local); a display name works only with an unscoped API key", "ca_file": "PEM CA for the Rancher server, if private",
+		},
+		Secrets: map[string]string{"token": "Rancher API token (token-xxxxx:yyyy), ideally scoped to the cluster"},
+		Example: "krino integrate add rancher rke2-prod --endpoint https://rancher.example.com --set cluster=c-m-abc123 --secret token=env:RANCHER_TOKEN",
+	},
+	KindEKS: {
+		Summary: "Amazon EKS, with IAM credentials (optionally assuming a role); also covers ECR",
+		Require: [][]string{{"region"}, {"cluster"}, {"access_key_id"}, {"secret_access_key"}},
+		Settings: map[string]string{
+			"region": "AWS region", "cluster": "EKS cluster name", "role_arn": "IAM role to assume for the scan",
+			"external_id": "ExternalId the role's trust policy requires",
+		},
+		Secrets: map[string]string{"access_key_id": "AWS access key ID", "secret_access_key": "AWS secret access key", "session_token": "session token, for temporary credentials"},
+		Example: "krino integrate add eks prod --set region=us-gov-west-1 --set cluster=prod --set role_arn=arn:aws-us-gov:iam::123456789012:role/krino-scanner \\\n    --secret access_key_id=env:AWS_ACCESS_KEY_ID --secret secret_access_key=env:AWS_SECRET_ACCESS_KEY",
+	},
+	KindAKS: {
+		Summary: "Azure AKS with Microsoft Entra ID, with a service principal; also covers ACR",
+		Require: [][]string{{"tenant_id"}, {"client_id"}, {"subscription_id"}, {"resource_group"}, {"cluster"}, {"client_secret"}},
+		Settings: map[string]string{
+			"tenant_id": "Entra tenant ID", "client_id": "service principal application (client) ID", "subscription_id": "subscription ID",
+			"resource_group": "resource group", "cluster": "AKS cluster name",
+		},
+		Secrets: map[string]string{"client_secret": "service principal client secret"},
+		Example: "krino integrate add aks prod --set tenant_id=T --set client_id=C --set subscription_id=S --set resource_group=RG --set cluster=aks-prod --secret client_secret=env:AZURE_CLIENT_SECRET",
+	},
+	KindGKE: {
+		Summary:  "Google GKE, with a service-account key; also covers Artifact Registry and GCR",
+		Require:  [][]string{{"project"}, {"location"}, {"cluster"}, {"service_account_key"}},
+		Settings: map[string]string{"project": "project ID", "location": "region or zone", "cluster": "cluster name"},
+		Secrets:  map[string]string{"service_account_key": "service-account JSON key"},
+		Example:  "krino integrate add gke prod --set project=p --set location=europe-west1 --set cluster=c --secret service_account_key=file:/etc/krino/gke.json",
+	},
+	KindNutanix: {
+		Summary: "Nutanix: NKP clusters by kubeconfig or token; NKE clusters through Prism Central",
+		Require: [][]string{{"endpoint", "kubeconfig"}},
+		Settings: map[string]string{
+			"mode": "nkp (default) or nke", "kubeconfig": "NKP: path to a kubeconfig", "context": "kubeconfig context",
+			"ca_file": "PEM CA (API server for NKP, Prism Central for NKE)", "cluster": "NKE: cluster name in Prism Central",
+			"username": "NKE: Prism Central user",
+		},
+		Secrets: map[string]string{"token": "NKP: ServiceAccount token", "password": "NKE: Prism Central password"},
+		Example: "krino integrate add nutanix nkp-prod --endpoint https://nkp-api.example:6443 --set ca_file=ca.pem --secret-stdin token",
+	},
+	KindVSphere: {
+		Summary: "VMware vSphere Kubernetes Service (VKS/TKG): Supervisor or workload clusters, with a vCenter SSO account",
+		Require: [][]string{{"endpoint"}, {"username"}, {"password"}},
+		Settings: map[string]string{
+			"username": "vCenter SSO user (user@vsphere.local)", "namespace": "vSphere Namespace of the workload cluster",
+			"guest_cluster": "workload cluster name (omit to scan the Supervisor namespace)", "ca_file": "PEM CA for the Supervisor",
+		},
+		Secrets: map[string]string{"password": "SSO password"},
+		Example: "krino integrate add vsphere vks-prod --endpoint https://10.0.0.10 --set username=krino@vsphere.local --set namespace=team-a --set guest_cluster=prod --secret password=env:VSPHERE_PASSWORD",
+	},
+	KindRegistry: {
+		Summary: "A container registry: Quay, Red Hat, Harbor, GHCR, GitLab, Docker Hub, Artifactory or any OCI registry (ECR, ACR and Artifact Registry come with their cloud integration)",
+		Require: [][]string{{"endpoint"}, {"password", "token"}},
+		Settings: map[string]string{
+			"username": "registry user (robot account, service account, token name)", "test_image": "an image to prove pull access with",
+		},
+		Secrets: map[string]string{"password": "password, robot or access token", "token": "bearer token, when there is no username"},
+		Example: "krino integrate add registry quay --endpoint quay.io --set username='myorg+krino' --secret password=env:QUAY_ROBOT_TOKEN",
+	},
+}
+
+// Help describes a kind for krino integrate kinds.
+func Help(k Kind) string {
+	s := specs[k]
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n  %s\n", k, s.Summary)
+	keys := func(m map[string]string) []string {
+		var out []string
+		for x := range m {
+			out = append(out, x)
+		}
+		sort.Strings(out)
+		return out
+	}
+	for _, x := range keys(s.Settings) {
+		fmt.Fprintf(&b, "    --set %-18s %s\n", x+"=", s.Settings[x])
+	}
+	for _, x := range keys(s.Secrets) {
+		fmt.Fprintf(&b, "    --secret %-15s %s\n", x+"=", s.Secrets[x])
+	}
+	if s.Example != "" {
+		fmt.Fprintf(&b, "  e.g. %s\n", s.Example)
+	}
+	return b.String()
+}

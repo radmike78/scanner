@@ -120,3 +120,10 @@ spec: {type: LoadBalancer, selector: {app: web}}
 		t.Errorf("workload = %+v", wl)
 	}
 }
+
+func TestAPodReportingTheIndexDigestRunsTheImage(t *testing.T) {
+	img := &asset.Asset{ID: "img", Source: asset.Source{Reference: "r/x:1", Digest: "sha256:platform", IndexDigest: "sha256:index"}}
+	if !runs(img, "r/x:1", "sha256:index") || !runs(img, "r/x:1", "sha256:platform") || runs(img, "r/x:1", "sha256:other") {
+		t.Error("digest matching is wrong")
+	}
+}

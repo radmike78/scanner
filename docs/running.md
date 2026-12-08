@@ -113,7 +113,12 @@ and the exact podman commands without running anything. See
 
 ## Kubernetes, any distribution
 
-*Not installable yet* — the operator's control loops are not implemented and no
+**Scanning a cluster from outside works today:** add it as an integration,
+have an administrator apply the read-only grant Krino prints, and run
+`krino scan --cluster NAME`. See [integrations.md](integrations.md) for
+OpenShift, Rancher, EKS, AKS, GKE, Nutanix, vSphere and generic Kubernetes.
+
+Running Krino *inside* the cluster is *not installable yet* — the operator's control loops are not implemented and no
 image or chart is published. [`deploy/`](../deploy) holds the manifests, so the
 access below can be reviewed now. The default install grants no escalated
 privilege; everything stronger is a separate grant an administrator applies.

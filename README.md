@@ -165,6 +165,7 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [windows.md](docs/windows.md) | Windows containers and Windows VM guests end to end |
 | [data-sources.md](docs/data-sources.md) | Vulnerability feeds, matching engines, VEX, and the backport problem |
 | [feeds.md](docs/feeds.md) | Keeping the data current: per-source cadence, staleness as a first-class state |
+| [integrations.md](docs/integrations.md) | **Connecting clusters and registries:** OpenShift, Rancher, EKS, AKS, GKE, Nutanix, vSphere and any Kubernetes, with read-only grants an administrator applies |
 | [running.md](docs/running.md) | Running it: Podman hosts, any Kubernetes distribution, CI, air-gapped |
 | [remediation.md](docs/remediation.md) | Fix plans: compatibility verdicts, consequences, and proving a fix before it merges |
 | [fix-verification.md](docs/fix-verification.md) | Building the fixed image with Podman and running it, so "upgrade to 2.17.1" becomes something you can merge |
@@ -190,7 +191,9 @@ bundles you can run.
 `krino scan` works end to end today for Debian, Ubuntu and Alpine images, plus
 npm and Python packages and Go programs inside them, matched against OSV and
 enriched with KEV, EPSS and CVE records carrying CISA's SSVC assessments.
-`krino plan` turns the result into a plan of attack. rpm inventory, Java
+`krino plan` turns the result into a plan of attack. `krino scan --cluster`
+scans everything running in a cluster through a read-only integration; see
+[integrations.md](docs/integrations.md). rpm inventory, Java
 archives and the distro CSAF feeds are the next pieces; see [scanning.md](docs/scanning.md) for exactly what
 is and is not implemented, and [roadmap.md](docs/roadmap.md) for sequencing.
 

@@ -20,6 +20,7 @@ import (
 
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/autofix"
+	"github.com/radmike78/scanner/pkg/integrate"
 	"github.com/radmike78/scanner/pkg/verify"
 
 	"github.com/radmike78/scanner/pkg/absorb"
@@ -27,15 +28,12 @@ import (
 	"github.com/radmike78/scanner/pkg/bundle"
 	"github.com/radmike78/scanner/pkg/collect"
 	"github.com/radmike78/scanner/pkg/correlate"
-	"github.com/radmike78/scanner/pkg/cverecord"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
 	"github.com/radmike78/scanner/pkg/github"
-	"github.com/radmike78/scanner/pkg/lifecycle"
 	"github.com/radmike78/scanner/pkg/match"
 	"github.com/radmike78/scanner/pkg/prioritize"
 	"github.com/radmike78/scanner/pkg/provenance"
-	"github.com/radmike78/scanner/pkg/reach"
 	"github.com/radmike78/scanner/pkg/rebase"
 	"github.com/radmike78/scanner/pkg/reeval"
 	"github.com/radmike78/scanner/pkg/registry"
@@ -61,7 +59,14 @@ func run(args []string) error {
 	}
 	switch args[0] {
 	case "scan":
+		for _, a := range args[1:] {
+			if a == "--cluster" || strings.HasPrefix(a, "--cluster=") || a == "-cluster" {
+				return clusterScan(args[1:])
+			}
+		}
 		return scan(args[1:])
+	case "integrate":
+		return integrateCmd(args[1:])
 	case "autofix":
 		return autofixCmd(args[1:])
 	case "rebase":
@@ -103,6 +108,9 @@ func run(args []string) error {
 func usage() {
 	fmt.Fprint(os.Stderr, `krino — scan container images, rank what matters, and test the fix
 
+  krino scan      --cluster NAME [--output FILE] [--skip-namespace NS]... [--max-images N]
+  krino integrate add KIND NAME [--endpoint URL] [--set k=v]... [--secret role=env:VAR|file:PATH]... [--secret-stdin role]
+  krino integrate list | check NAME | grant NAME [--include-rbac] | remove NAME | kinds
   krino scan      IMAGE [--platform linux/amd64] [--db DIR] [--offline] [--format text|json|sarif] [--output FILE]
   krino autofix   IMAGE --candidate IMAGE --containerfile PATH
                   [--write DIR | --github owner/repo [--dry-run]] [--no-proof]
@@ -1012,6 +1020,12 @@ func scan(args []string) error {
 		}
 		auth.Password = strings.TrimRight(string(raw), "\r\n")
 	}
+	// Registries added with krino integrate add registry (and the registries
+	// of cloud integrations) are tried after explicit credentials. A missing
+	// integrations file is the normal case and means none.
+	if all, err := integrationStore("").List(); err == nil && len(all) > 0 {
+		auth.Integrations = integrate.Keychain(ctx, all)
+	}
 	keychain, order, err := auth.Keychain()
 	if err != nil {
 		return err
@@ -1054,26 +1068,6 @@ func scan(args []string) error {
 		prior = reeval.Latest(existing)
 	}
 
-	ecos := match.EcosystemsFor(a)
-	var feeds []feed.State
-	if !*offline && len(ecos) > 0 {
-		feeds, err = match.Fetch(ctx, *dbDir, ecos, *maxAge, prior)
-		if err != nil {
-			return err
-		}
-	}
-	db, err := match.Load(*dbDir, ecos)
-	if err != nil {
-		return err
-	}
-	if db.Count == 0 && len(a.Packages) > 0 {
-		return fmt.Errorf("no advisory data for %v in %s: run without --offline, or point --db at a directory holding the archives",
-			ecos, *dbDir)
-	}
-	feeds = match.Reconcile(feeds, db, prior, time.Now().UTC())
-	fmt.Fprintf(os.Stderr, "matched against %d advisor(ies) across %v\n\n", db.Count, db.Loaded)
-
-	graph := asset.Graph{Assets: []asset.Asset{*a}}
 	policy := prioritize.DefaultPolicy()
 	if *policyPath != "" {
 		raw, err := os.ReadFile(*policyPath)
@@ -1088,71 +1082,22 @@ func scan(args []string) error {
 	// Exploitation data ranks what was found; it never finds anything.
 	intel := threat.Load(ctx, *kevSrc, *epssSrc)
 	fmt.Fprintf(os.Stderr, "%s\n\n", intel.Summary())
+
+	an := &analyser{
+		dbDir: *dbDir, offline: *offline, maxAge: *maxAge, prior: prior, intel: intel,
+		cveRecords: *cveRecords, provenance: *checkProvenance, keychain: keychain, log: os.Stderr,
+		policy: provenance.Policy{Identity: *signedBy, Issuer: *signedByIssuer, Key: *signingKey},
+	}
+	matched, err := an.analyse(ctx, ref, a)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr)
 	// Record the exploitation data used, next to the advisory data, so the
 	// bundle's freshness covers everything this result depended on — and a
 	// KEV catalogue that failed to load is visible as failed, not absent.
-	feeds = append(feeds, intel.States(time.Now().UTC())...)
-
-	matched := intel.Apply(db.Match(a))
-
-	// Supply chain: who built and signed this image, and whether what it is
-	// built on still gets security fixes.
-	if *checkProvenance && !*offline {
-		prov, err := provenance.Check(ctx, ref, a.Source.Digest, provenance.Options{
-			Registry: provenance.Remote{Ctx: ctx, Keychain: keychain},
-			Policy:   provenance.Policy{Identity: *signedBy, Issuer: *signedByIssuer, Key: *signingKey},
-		})
-		if err != nil {
-			a.Gaps = append(a.Gaps, "provenance could not be checked: "+err.Error())
-		} else {
-			a.Provenance = prov
-			fmt.Fprintf(os.Stderr, "provenance: %d signature(s), %d attestation(s), SBOM %v; %s\n",
-				len(prov.Signatures), len(prov.Attestations), prov.SBOM, prov.Detail)
-		}
-	}
-	life, lifeGaps := lifecycle.Check(ctx, a, lifecycle.Options{CacheDir: *dbDir, Offline: *offline})
-	a.Lifecycle = life
-	a.Gaps = append(a.Gaps, lifeGaps...)
-	for _, l := range life {
-		fmt.Fprintf(os.Stderr, "lifecycle: %s\n", l.Detail)
-	}
-	// The graph holds a copy of the asset taken before these checks ran;
-	// refresh it so the bundle carries what they found.
-	graph.Assets[0] = *a
-
-	// The CVE record says what kind of flaw it is, what an attack needs,
-	// and — from CISA — whether it is exploited, automatable and how much
-	// control it gives. That is what the plan of attack is built from.
-	if *cveRecords {
-		res := cverecord.Enrich(ctx, matched, cverecord.Options{CacheDir: *dbDir, Offline: *offline})
-		matched = cverecord.Apply(matched, res.Records)
-		feeds = append(feeds, res.State)
-		fmt.Fprintf(os.Stderr, "CVE records: %d read", len(res.Records))
-		if len(res.Gaps) > 0 {
-			fmt.Fprintf(os.Stderr, ", %d could not be read (first: %s)", len(res.Gaps), res.Gaps[0])
-		}
-		fmt.Fprintln(os.Stderr)
-	}
-
-	// For compiled Go programs, check whether the vulnerable functions are in
-	// the program at all. The function tables are only in memory now; the
-	// verdicts are what the bundle keeps.
-	matched = reach.Check(a, matched)
-	if len(a.Binaries) > 0 {
-		present, absent := 0, 0
-		for _, f := range matched {
-			if f.Code == nil {
-				continue
-			}
-			switch f.Code.Verdict {
-			case finding.CodePresent:
-				present++
-			case finding.CodeAbsent:
-				absent++
-			}
-		}
-		fmt.Fprintf(os.Stderr, "Go programs: %d read; vulnerable code present for %d finding(s), absent for %d\n\n", len(a.Binaries), present, absent)
-	}
+	feeds := an.states()
+	graph := asset.Graph{Assets: []asset.Asset{*a}}
 
 	// No agent has reported on a freshly pulled image, so every finding is
 	// unobserved — which the report says plainly rather than treating as safe.

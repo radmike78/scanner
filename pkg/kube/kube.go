@@ -166,6 +166,14 @@ type Binding struct {
 	}
 }
 
+// NewObjects returns an empty set, to be filled with AddObject.
+func NewObjects() *Objects {
+	return &Objects{Accounts: map[string]ServiceAccount{}, Roles: map[string][]Rule{}}
+}
+
+// AddObject adds one object (or a List) in JSON form, as read from the API.
+func (o *Objects) AddObject(raw []byte) error { return o.addJSON(raw) }
+
 // LoadFiles reads kubectl output (JSON or YAML, a List or single objects).
 func LoadFiles(paths []string) (*Objects, error) {
 	o := &Objects{Accounts: map[string]ServiceAccount{}, Roles: map[string][]Rule{}}
@@ -483,11 +491,16 @@ func child(img *asset.Asset, kind string, m meta, container string, wl *asset.Wo
 // runs decides whether a container is running the scanned image: by digest
 // when the pod reports one, otherwise by reference.
 func runs(img *asset.Asset, ref, digest string) bool {
+	same := func(d string) bool {
+		return d != "" && (d == img.Source.Digest || (img.Source.IndexDigest != "" && d == img.Source.IndexDigest))
+	}
 	if digest != "" && img.Source.Digest != "" {
-		return digest == img.Source.Digest
+		// Runtimes report either the multi-architecture index digest or
+		// the platform image's; both are this image.
+		return same(digest)
 	}
 	if _, d, ok := strings.Cut(ref, "@"); ok && img.Source.Digest != "" {
-		return d == img.Source.Digest
+		return same(d)
 	}
 	return normalizeRef(ref) == normalizeRef(img.Source.Reference) && ref != ""
 }

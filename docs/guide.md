@@ -239,6 +239,9 @@ The plan then knows which workloads run the image, whether they are reachable
 from the internet, which Secrets they can read, and what their service account
 could do to the rest of the cluster. Krino needs no cluster access for this.
 
+Or let Krino read the cluster itself with a read-only integration (section
+13); `krino scan --cluster` writes the objects file for you.
+
 ### Compare with other scanners
 
 If your organization also runs Trivy or Grype, pass their reports in:
@@ -286,11 +289,14 @@ Krino uses the first credentials it finds, in this order, and prints the
 order it tried:
 
 1. Flags: `--username` with `--password-stdin`, or `--token`
-2. A Kubernetes pull secret: `--pull-secret regcred.yaml` (the Secret as YAML
+2. Registries you added with `krino integrate add registry` (and the ECR, ACR
+   or Artifact Registry access of an `eks`, `aks` or `gke` integration); see
+   [integrations.md](integrations.md)
+3. A Kubernetes pull secret: `--pull-secret regcred.yaml` (the Secret as YAML
    or JSON, or a bare `.dockerconfigjson`)
-3. A credentials file: `--auth-file auth.json`
-4. Podman's login (`podman login` stores it), then Docker's
-5. No credentials, for public images
+4. A credentials file: `--auth-file auth.json`
+5. Podman's login (`podman login` stores it), then Docker's
+6. No credentials, for public images
 
 ```
 echo "$REGISTRY_TOKEN" | krino scan registry.example.com/team/app:1.4 \
@@ -621,7 +627,38 @@ krino scan registry.internal/team/app:1.4 --db ./osv --offline \
 | *records no vulnerability-data state* | The bundle came from an `--offline` scan | Freshness cannot be checked for it |
 | An authentication error from the registry | Credentials missing or wrong | See section 3; the first line of output lists what Krino tried |
 
-## 13. Not available yet
+## 13. Scan a whole cluster
+
+Add the cluster once, have an administrator apply the read-only grant Krino
+prints, check it, then scan everything running:
+
+```
+krino integrate add openshift prod --endpoint https://api.prod.example.com:6443 \
+    --set ca_file=prod-ca.pem --secret-stdin token
+krino integrate grant prod > krino-grant.yaml     # an administrator reviews and applies this
+krino integrate check prod                        # ready, NOT READY or OVER-PRIVILEGED
+krino scan --cluster prod                         # writes cluster-prod.json and cluster-prod.objects.json
+krino plan --bundle cluster-prod.json --k8s cluster-prod.objects.json
+```
+
+Kinds: `kubernetes` (any distribution), `openshift`, `rancher`, `eks`, `aks`,
+`gke`, `nutanix`, `vsphere`, and `registry` for private registries.
+`krino integrate kinds` lists what each needs.
+
+- Krino never grants itself access. The grant is read-only and excludes
+  Secrets; RBAC read for blast radius is the opt-in `--include-rbac`.
+- `check` asks the API server what the credential may do. It refuses to
+  scan when something required is missing, and flags anything a scanner
+  should not hold.
+- Secrets are stored as `env:` or `file:` references, never in the
+  integrations file.
+- `scan --cluster` scans each distinct image once, by the digest the node
+  actually pulled, and names the pods running it.
+
+The per-platform setup (authentication method, the exact grant, revocation)
+is in [integrations.md](integrations.md).
+
+## 14. Not available yet
 
 These are designed but not built. Do not look for them yet:
 
@@ -630,7 +667,8 @@ These are designed but not built. Do not look for them yet:
 - **Scanning running containers, virtual machines and Windows**
 - **rpm-based images:** Red Hat, UBI, Rocky, Alma
 - **Installing on Kubernetes or OpenShift.** The manifests in `deploy/` define
-  what access it will have, but the operator does not run yet.
+  what access it will have, but the operator does not run yet. Scanning a
+  cluster from outside it works today (section 13).
 - **A web dashboard.** `docs/ui-mockup.html` shows the planned design.
 
 See [roadmap.md](roadmap.md).
@@ -640,6 +678,11 @@ See [roadmap.md](roadmap.md).
 | Command | Use it to | Common options |
 |---|---|---|
 | `krino scan IMAGE` | Check an image | `--output FILE`, `--fail-on act_now`, `--format`, `--store DIR`, `--allow-gaps`, `--signed-by` |
+| `krino scan --cluster NAME` | Scan every image running in a cluster | `--output`, `--objects`, `--skip-namespace`, `--max-images`, `--offline` |
+| `krino integrate add KIND NAME` | Add a cluster or registry | `--endpoint`, `--set k=v`, `--secret role=env:VAR\|file:PATH`, `--secret-stdin role` |
+| `krino integrate grant NAME` | Print the read-only grant for an administrator | `--include-rbac`, `--principal` |
+| `krino integrate check NAME` | Prove the connection and its permissions | `--format json` |
+| `krino integrate list` / `remove NAME` / `kinds` | Manage integrations | `--file` |
 | `krino plan --bundle FILE` | Get the plan of attack | `--mission`, `--k8s FILE`, `--import REPORT`, `--vex FILE`, `--format markdown`, `--fail-on act` |
 | `krino brief --bundle FILE --finding ID` | Understand one finding in full | `--k8s FILE`, `--format json` |
 | `krino provenance IMAGE` | Check an image's signatures and provenance | `--signed-by`, `--signed-by-issuer`, `--signing-key` |
