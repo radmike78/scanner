@@ -82,6 +82,14 @@ distribution's advisories for that package, not by upstream's: distributions
 backport fixes without changing the upstream version number, so the upstream
 advisory would report flaws that are already fixed.
 
+For Red Hat-family images (RHEL and UBI, CentOS, Rocky, AlmaLinux) Krino also
+reports what Red Hat has **not** fixed: flaws it lists as affected with no fix
+yet, fixes it has deferred, and ones it will not fix or considers out of
+support. These come from Red Hat's VEX data. The first scan that needs it
+downloads Red Hat's archive once (about 460 MB, three to four minutes) and
+keeps a 3 MB index; later scans fetch only what changed. `--redhat-unfixed=false`
+turns it off.
+
 Amazon Linux, Oracle Linux, Fedora and Photon rpm images are read but not yet
 matched: Krino lists their packages and reports the image as **not fully
 checked** rather than clean.
@@ -622,6 +630,10 @@ krino scan registry.internal/team/app:1.4 --db ./osv --offline \
   which is how Krino tells RHEL packages from OpenShift's:
   `curl -o redhat-repository-to-cpe.json https://security.access.redhat.com/data/metrics/repository-to-cpe.json`.
   Rocky and AlmaLinux images use the Red Hat archive too.
+- For Red Hat's unfixed vulnerabilities, copy `redhat-vex.json.gz` from the
+  advisory directory of a machine that has run an online scan of a Red
+  Hat-family image (`~/.cache/krino/db`). Without it an offline scan of such
+  an image reports a gap.
 - `--kev` and `--epss` take local files as well as web addresses. Pass `""`
   to skip either one; ranking is weaker without them, and the report says so.
 - An `--offline` scan cannot tell how old its data is, so
@@ -634,6 +646,7 @@ krino scan registry.internal/team/app:1.4 --db ./osv --offline \
 | *no package database was found in this image* | A scratch or distroless image, or a format Krino does not read | Nothing to scan. Add `--allow-gaps` if your gate should pass |
 | *rpm packages from … were inventoried but not checked* | Amazon Linux, Oracle Linux, Fedora or another rpm distribution without an advisory feed in Krino | The packages were listed but not checked; treat the image as unchecked |
 | *does not record which Red Hat repositories its rpm packages came from* | A RHEL-based image built without Red Hat's build metadata (`/root/buildinfo`) | It was matched against core RHEL only; packages from other Red Hat products were not checked against their own advisories |
+| *Red Hat's VEX data was not available* | An offline scan without `redhat-vex.json.gz`, or the download failed | Flaws Red Hat has not fixed were not checked; see section 11, or pass `--redhat-unfixed=false` to skip this check deliberately |
 | *CentOS … has no security advisory feed of its own* | CentOS Stream (and OKD images, which are built on it) | It was matched against RHEL's advisories; treat the results as approximate |
 | *the rpm database … could not be fully read* | A damaged or unusual rpm database | Some packages may be missing; report it, with the image |
 | *not passing the gate: part of the inventory could not be read* | A gap failed `--fail-on` | Fix the gap, or add `--allow-gaps` deliberately |
@@ -685,10 +698,6 @@ These are designed but not built. Do not look for them yet:
 - **Scanning running containers, virtual machines and Windows**
 - **Matching Amazon Linux, Oracle Linux and Fedora rpm images.** Their
   packages are listed, and the image is reported as not fully checked.
-- **Red Hat's unfixed vulnerabilities.** Krino matches the fixes Red Hat
-  has released (its RHSA advisories). Flaws Red Hat has not fixed, or has
-  decided not to fix, are published only in its VEX files, which Krino
-  does not read yet; Trivy and Grype report those.
 - **Installing on Kubernetes or OpenShift.** The manifests in `deploy/` define
   what access it will have, but the operator does not run yet. Scanning a
   cluster from outside it works today (section 13).
@@ -700,7 +709,7 @@ See [roadmap.md](roadmap.md).
 
 | Command | Use it to | Common options |
 |---|---|---|
-| `krino scan IMAGE` | Check an image | `--output FILE`, `--fail-on act_now`, `--format`, `--store DIR`, `--allow-gaps`, `--signed-by` |
+| `krino scan IMAGE` | Check an image | `--output FILE`, `--fail-on act_now`, `--format`, `--store DIR`, `--allow-gaps`, `--signed-by`, `--redhat-unfixed=false` |
 | `krino scan --cluster NAME` | Scan every image running in a cluster | `--output`, `--objects`, `--skip-namespace`, `--max-images`, `--offline` |
 | `krino integrate add KIND NAME` | Add a cluster or registry | `--endpoint`, `--set k=v`, `--secret role=env:VAR\|file:PATH`, `--secret-stdin role` |
 | `krino integrate grant NAME` | Print the read-only grant for an administrator | `--include-rbac`, `--principal` |

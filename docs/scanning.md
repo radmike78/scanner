@@ -227,14 +227,55 @@ carry; Trivy's remaining Rocky extras come from Rocky's repository metadata.
 Loading Red Hat's archive (about 300 MB of advisories) takes about a gigabyte
 of memory during a scan.
 
+### What Red Hat has not fixed
+
+Red Hat's fix advisories only say which builds fix a CVE. Which packages are
+affected with no fix yet, have a deferred fix, or will not be fixed is
+published only as CSAF VEX, one document per CVE. For RHEL and UBI, CentOS,
+Rocky and AlmaLinux images Krino reads it as the last layer of matching:
+
+- **Only what fixes do not settle.** A CVE that a fix advisory in scope
+  already covers for the package (fixed, or fixed in a version already
+  installed) is never re-reported from VEX.
+- **Scoped like fixes.** VEX names products coarsely (`enterprise_linux:9`,
+  `openshift:4`); a VEX product applies when it covers one of the image's
+  products, so `openshift:4` covers an OpenShift 4.16 repository but RHEL 8's
+  statement says nothing about RHEL 9. Module streams must match.
+- **By binary or source.** Red Hat names some unfixed packages by binary
+  (`gawk`) and some by source (`python-chardet.src`); both are matched, the
+  binary row first.
+- **States kept apart.** `not_fixed` (affected, no fix yet), `fix_deferred`,
+  `wont_fix` (will not fix, or outside the support scope, with the reason in
+  the finding) and `under_analysis`. The severity is the CVSS vector Red Hat
+  gives for that product, or else Red Hat's impact rating.
+
+The index. Red Hat publishes a dated archive of every VEX document (about
+460 MB compressed) and lists of documents changed or deleted since. The first
+scan that needs it streams the archive straight into an index (3 MB on disk,
+about 3.5 minutes and 1 GB of memory, once); every later refresh fetches only
+the documents changed since, eight at a time, and rebuilds from the archive
+only when more than 4,000 changed. Loading the index for a scan takes about a
+second and 28 MB: it is read record by record into interned tables, because
+Red Hat lists every binary of a build separately (2.3 million product and
+package pairs across 33,600 CVEs).
+
+**Checked against Trivy 0.76** (December 2026), unfixed rpm vulnerabilities
+as (package, CVE):
+
+| Image | Krino | Trivy | Both | Notes |
+| --- | --- | --- | --- | --- |
+| `ubi9/ubi:9.4-947` | 509 | 508 | 506 | Trivy's other 2 have a fix in an RHSA newer than its database |
+| `ubi8/ubi:8.9-1028` | 598 | 582 | 582 | Krino's 16 extras are newer VEX statements (e.g. CVE-2026-4786, will not fix, in RHEL 8's Python libraries) |
+| `rockylinux:9.3` | 567 | none | | Trivy does not report unfixed flaws for Rocky |
+
+On the shared ones the states agree: Trivy reports Red Hat's "fix deferred"
+as plain "affected", where Krino keeps the distinction.
+
 ## Known limits
 
 - **rpm distributions without a feed.** Amazon Linux, Oracle Linux, Fedora
   and Photon images are read, and reported as a gap: their packages are
   listed but not checked. See [rpm images](#rpm-images).
-- **Red Hat's unfixed flaws are not reported.** Red Hat's advisories (what
-  Krino reads) record fixes. Flaws Red Hat has not fixed, has deferred or
-  will not fix are published only as VEX, not yet ingested.
 - **One matcher of Krino's own.** Only OSV is wired up as a matcher. Trivy,
   Grype and SARIF reports can be reconciled with it through
   `krino plan --import`; see [plan-of-attack.md](plan-of-attack.md).
@@ -244,5 +285,6 @@ of memory during a scan.
   says so.
 - **Distro advisory feeds** come through OSV. For Red Hat that is Red Hat's
   own data (Red Hat publishes its CSAF advisories as OSV), so backported
-  fixes are judged by Red Hat's fixed builds, not upstream versions. Alpine
-  secdb, Ubuntu OVAL and Red Hat VEX are not read directly.
+  fixes are judged by Red Hat's fixed builds, not upstream versions. Red Hat's
+  VEX is read directly for what is unfixed (below). Alpine secdb and Ubuntu
+  OVAL are not read directly.

@@ -41,6 +41,7 @@ func clusterScan(args []string) error {
 	skipNS := multiFlag{}
 	fs.Var(&skipNS, "skip-namespace", "do not scan images that only run in this namespace (repeatable)")
 	checkProvenance := fs.Bool("provenance", true, "check signatures and attestations for each image")
+	redhatUnfixed := fs.Bool("redhat-unfixed", true, "also report what Red Hat has not fixed, deferred or will not fix, for Red Hat-family images")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -110,7 +111,7 @@ func clusterScan(args []string) error {
 	}
 	intel := threat.Load(ctx, threat.KEVURL, threat.EPSSURL)
 	an := &analyser{dbDir: *dbDir, offline: *offline, maxAge: 24 * time.Hour, intel: intel, cveRecords: true,
-		provenance: *checkProvenance, keychain: keychain, log: os.Stderr}
+		provenance: *checkProvenance, keychain: keychain, log: os.Stderr, redhatVEX: *redhatUnfixed}
 
 	b := &bundle.Bundle{}
 	var failed []string

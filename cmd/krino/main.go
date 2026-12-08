@@ -989,6 +989,7 @@ func scan(args []string) error {
 	kevSrc := fs.String("kev", threat.KEVURL, "CISA KEV catalogue: a URL or a local file, empty to skip")
 	epssSrc := fs.String("epss", threat.EPSSURL, "EPSS scores: a URL or a local file, empty to skip")
 	checkProvenance := fs.Bool("provenance", true, "look for signatures, provenance attestations and SBOMs in the registry (skipped with --offline)")
+	redhatUnfixed := fs.Bool("redhat-unfixed", true, "for RHEL, UBI, CentOS, Rocky and Alma images, also report what Red Hat has not fixed, deferred or will not fix (its VEX data; the first run downloads several hundred megabytes once)")
 	signedBy := fs.String("signed-by", "", "expected keyless signer identity (regular expression), to verify the signature with cosign")
 	signedByIssuer := fs.String("signed-by-issuer", "", "OIDC issuer of the expected signer, e.g. https://token.actions.githubusercontent.com")
 	signingKey := fs.String("signing-key", "", "public key the image should be signed with, to verify with cosign")
@@ -1085,7 +1086,7 @@ func scan(args []string) error {
 
 	an := &analyser{
 		dbDir: *dbDir, offline: *offline, maxAge: *maxAge, prior: prior, intel: intel,
-		cveRecords: *cveRecords, provenance: *checkProvenance, keychain: keychain, log: os.Stderr,
+		cveRecords: *cveRecords, provenance: *checkProvenance, keychain: keychain, log: os.Stderr, redhatVEX: *redhatUnfixed,
 		policy: provenance.Policy{Identity: *signedBy, Issuer: *signedByIssuer, Key: *signingKey},
 	}
 	matched, err := an.analyse(ctx, ref, a)

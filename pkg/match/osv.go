@@ -18,6 +18,7 @@ import (
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/redhatvex"
 )
 
 // OSVBaseURL hosts the per-ecosystem archives. They are plain zip files, which
@@ -302,6 +303,10 @@ type DB struct {
 	// repoCPE is Red Hat's repository-to-CPE map, when the Red Hat archive
 	// was loaded: content set -> product CPEs.
 	repoCPE map[string][]string
+	// vex is Red Hat's VEX index of unfixed packages; vexWanted records
+	// whether the caller asked for it.
+	vex       *redhatvex.Index
+	vexWanted bool
 }
 
 // Entry is the part of an OSV record this matcher uses.

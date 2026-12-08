@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/radmike78/scanner/pkg/match"
 	"github.com/radmike78/scanner/pkg/provenance"
 	"github.com/radmike78/scanner/pkg/reach"
+	"github.com/radmike78/scanner/pkg/redhatvex"
 	"github.com/radmike78/scanner/pkg/threat"
 )
 
@@ -35,6 +37,10 @@ type analyser struct {
 	policy     provenance.Policy
 	keychain   authn.Keychain
 	log        io.Writer
+	// redhatVEX adds Red Hat's unfixed, deferred and won't-fix states for
+	// Red Hat-family images.
+	redhatVEX  bool
+	vexFetched bool
 
 	dbs     map[string]*match.DB
 	fetched map[match.Ecosystem]bool
@@ -147,6 +153,20 @@ func (an *analyser) db(ctx context.Context, ecos []match.Ecosystem) (*match.DB, 
 	db, err := match.Load(an.dbDir, ecos)
 	if err != nil {
 		return nil, err
+	}
+	if slices.Contains(ecos, match.EcoRedHat) {
+		if an.redhatVEX && !an.offline && !an.vexFetched {
+			an.vexFetched = true
+			an.addFeed(match.FetchRedHatVEX(ctx, an.dbDir, an.maxAge, an.prior, an.log))
+		}
+		var ix *redhatvex.Index
+		if an.redhatVEX {
+			if ix, err = redhatvex.Load(an.dbDir); err != nil {
+				fmt.Fprintf(an.log, "Red Hat VEX index unreadable (%v); it is rebuilt on the next online scan\n", err)
+				ix = nil
+			}
+		}
+		db.UseRedHatVEX(ix, an.redhatVEX)
 	}
 	for _, s := range match.Reconcile(fetched, db, an.prior, time.Now().UTC()) {
 		an.addFeed(s)

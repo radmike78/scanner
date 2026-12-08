@@ -194,8 +194,9 @@ npm and Python packages and Go programs inside them, matched against OSV and
 enriched with KEV, EPSS and CVE records carrying CISA's SSVC assessments.
 `krino plan` turns the result into a plan of attack. `krino scan --cluster`
 scans everything running in a cluster through a read-only integration; see
-[integrations.md](docs/integrations.md). Java archives, Red Hat's VEX data
-for unfixed flaws and the remaining rpm distributions are the next pieces; see [scanning.md](docs/scanning.md) for exactly what
+[integrations.md](docs/integrations.md). For Red Hat-family images it also
+reports what Red Hat has not fixed, from Red Hat's VEX. Java archives and the
+remaining rpm distributions are the next pieces; see [scanning.md](docs/scanning.md) for exactly what
 is and is not implemented, and [roadmap.md](docs/roadmap.md) for sequencing.
 
 ## License

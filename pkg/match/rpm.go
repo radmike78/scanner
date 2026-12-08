@@ -250,6 +250,10 @@ func (db *DB) Coverage(a *asset.Asset) []string {
 		return []string{fmt.Sprintf("the %s release could not be determined from os-release, so its %d rpm packages were not checked", d, rpms)}
 	}
 	var gaps []string
+	if redHatFamily(d) && db.vexWanted && db.vex == nil {
+		gaps = append(gaps, "Red Hat's VEX data was not available, so vulnerabilities Red Hat has not fixed, has deferred or will not fix "+
+			"were not checked for this image's rpm packages: only flaws with a released fix are reported")
+	}
 	switch d {
 	case "centos":
 		gaps = append(gaps, fmt.Sprintf("CentOS %s has no security advisory feed of its own: its %d rpm packages were matched against RHEL %s advisories. "+
@@ -459,6 +463,9 @@ func (db *DB) matchRPM(p asset.Package, a *asset.Asset, scopes []rpmScope) []fin
 		for c := range mentioned {
 			seen[c] = true
 		}
+	}
+	if db.vex != nil && redHatFamily(a.Platform.Distro) {
+		out = append(out, db.matchVEX(p, a, db.vexProducts(a), seen)...)
 	}
 	return out
 }
