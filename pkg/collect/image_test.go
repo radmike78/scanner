@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"os"
+	"sort"
 	"strings"
 	"testing"
 
@@ -106,9 +108,8 @@ func TestOnlyInterestingFilesAreKept(t *testing.T) {
 	}
 }
 
-// SUSE (and Fedora 36+, RHEL 10) keep the rpm database under
-// /usr/lib/sysimage/rpm. Such an image must be reported as not fully read.
-func TestAnRpmDatabaseInItsNewHomeIsAGap(t *testing.T) {
+// An rpm database that cannot be read is a gap, not an empty image.
+func TestAnUnreadableRpmDatabaseIsAGap(t *testing.T) {
 	files, err := flatten([]v1.Layer{layer(t, map[string]string{
 		"etc/os-release":                   "ID=\"sles\"\nVERSION_ID=\"15.6\"\n",
 		"usr/lib/sysimage/rpm/Packages.db": "x",
@@ -140,5 +141,81 @@ func TestADistroWithNoReadablePackagesIsAGap(t *testing.T) {
 	}
 	if !a.Partial || len(a.Gaps) != 1 || !strings.Contains(a.Gaps[0], "identifies itself as photon 5.0") {
 		t.Errorf("gaps = %v", a.Gaps)
+	}
+}
+
+// The rpm database is read wherever rpm keeps it, and the Red Hat content
+// sets of every layer are kept: a layered image's own buildinfo replaces
+// the base image's, which recorded where the base packages came from.
+func TestRpmInventoryAndContentSets(t *testing.T) {
+	db, _ := os.ReadFile("../rpmdb/testdata/wal/rpmdb.sqlite")
+	wal, _ := os.ReadFile("../rpmdb/testdata/wal/rpmdb.sqlite-wal")
+	base := layer(t, map[string]string{
+		"etc/os-release":                   "ID=\"rhel\"\nVERSION_ID=\"9.4\"\n",
+		"root/buildinfo/content-sets.json": `{"content_sets":["rhel-9-for-x86_64-baseos-rpms"]}`,
+		"var/lib/rpm/rpmdb.sqlite":         string(db),
+		"var/lib/rpm/rpmdb.sqlite-wal":     string(wal),
+		"var/lib/rpm/Basenames":            "an index, not read",
+	})
+	top := layer(t, map[string]string{
+		"root/buildinfo/content-sets.json":                `{"content_sets":["rhocp-4.16-for-rhel-9-x86_64-rpms"]}`,
+		"root/buildinfo/content_manifests/app-1.0-1.json": `{"metadata":{},"content_sets":["rhel-9-for-x86_64-appstream-rpms"]}`,
+	})
+	v, err := walk([]v1.Layer{base, top}, DefaultMaxLayerBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := v.files["var/lib/rpm/Basenames"]; ok {
+		t.Error("rpm index files should not be read")
+	}
+	a := &asset.Asset{}
+	for cs := range v.contentSets {
+		a.Platform.ContentSets = append(a.Platform.ContentSets, cs)
+	}
+	sort.Strings(a.Platform.ContentSets)
+	if err := inventory(a, v.files); err != nil {
+		t.Fatal(err)
+	}
+	if a.Partial {
+		t.Fatalf("gaps: %v", a.Gaps)
+	}
+	if got := strings.Join(a.Platform.ContentSets, " "); got != "rhel-9-for-x86_64-appstream-rpms rhel-9-for-x86_64-baseos-rpms rhocp-4.16-for-rhel-9-x86_64-rpms" {
+		t.Errorf("content sets %s", got)
+	}
+	var ssl asset.Package
+	for _, p := range a.Packages {
+		if p.Name == "openssl-libs" {
+			ssl = p
+		}
+	}
+	if len(a.Packages) != 4 || ssl.Version != "1:3.0.7-27.el9" || ssl.SourceName != "openssl-libs" || ssl.SourceVersion != "1:3.0.7-27.el9" ||
+		ssl.PURL != "pkg:rpm/redhat/openssl-libs@3.0.7-27.el9?arch=x86_64&epoch=1" || ssl.Locations[0] != "var/lib/rpm" {
+		t.Errorf("%d packages; openssl-libs = %+v", len(a.Packages), ssl)
+	}
+}
+
+// A Python library the distribution installed is the distribution's to fix;
+// one installed with pip is not.
+func TestOSOwnedLanguagePackagesAreMarked(t *testing.T) {
+	files, err := flatten([]v1.Layer{layer(t, map[string]string{
+		"etc/os-release":                         "ID=debian\nVERSION_ID=\"12\"\n",
+		"var/lib/dpkg/status":                    "Package: python3-urllib3\nStatus: install ok installed\nVersion: 1.26.12-1\n\n",
+		"var/lib/dpkg/info/python3-urllib3.list": "/.\n/usr/lib/python3/dist-packages/urllib3-1.26.12.egg-info\n/usr/lib/python3/dist-packages/urllib3-1.26.12.egg-info/PKG-INFO\n",
+		"usr/lib/python3/dist-packages/urllib3-1.26.12.egg-info/PKG-INFO":           "Metadata-Version: 2.1\nName: urllib3\nVersion: 1.26.12\n",
+		"usr/local/lib/python3.11/dist-packages/requests-2.25.1.dist-info/METADATA": "Metadata-Version: 2.1\nName: requests\nVersion: 2.25.1\n",
+	})}, DefaultMaxLayerBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &asset.Asset{}
+	if err := inventory(a, files); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, p := range a.Packages {
+		got[p.Name] = p.ManagedBy
+	}
+	if got["urllib3"] != "deb:python3-urllib3" || got["requests"] != "" {
+		t.Errorf("managed by: %v", got)
 	}
 }

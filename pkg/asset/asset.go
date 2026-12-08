@@ -214,6 +214,12 @@ type Platform struct {
 	Architecture  string `json:"architecture,omitempty"`   // amd64, arm64
 	Distro        string `json:"distro,omitempty"`         // rhel, alpine, debian, ubuntu, wolfi
 	DistroVersion string `json:"distro_version,omitempty"` // 9.4, 3.20
+	// ContentSets are the Red Hat repositories an image's rpms were
+	// installed from (rhel-9-for-x86_64-baseos-rpms), as Red Hat's build
+	// system records them in /root/buildinfo. They decide which product's
+	// advisories apply: a package from the OpenShift repository is fixed
+	// by OpenShift advisories, not RHEL ones.
+	ContentSets []string `json:"content_sets,omitempty"`
 	// KernelRelease is set for running containers (the node kernel they share)
 	// and for VM disks where a kernel was identified.
 	KernelRelease string `json:"kernel_release,omitempty"`
@@ -343,6 +349,18 @@ type Package struct {
 	// NVD CPEs is how backport blindness happens.
 	SourceName    string `json:"source_name,omitempty"`
 	SourceVersion string `json:"source_version,omitempty"`
+	// Module is the RHEL 8 module stream an rpm came from
+	// (nodejs:18:8090020231019152822:a75119d5). A modular package is fixed by
+	// advisories for its stream, never by the non-modular build's.
+	Module string `json:"module,omitempty"`
+	// Arch is the rpm architecture (x86_64, noarch, i686).
+	Arch string `json:"arch,omitempty"`
+	// ManagedBy names the OS package that installed this one, for a
+	// language package or program shipped by the distribution
+	// ("rpm:python3-urllib3"). Distributions backport fixes without changing
+	// the upstream version, so such a package is judged by the
+	// distribution's advisories for its OS package, not by upstream's.
+	ManagedBy string `json:"managed_by,omitempty"`
 
 	Origin Origin `json:"origin,omitempty"`
 	// Locations are paths within the asset's filesystem. Runtime evidence is

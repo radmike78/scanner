@@ -133,6 +133,11 @@ This works the same way as `kubernetes`, with OpenShift additions:
   does not include Secrets, but it is broader than a scan needs, and operators
   can add rules to it through aggregation. `check` would show any Secret
   access either way.
+- OpenShift's own images, and most images built for it, are RHEL or UBI
+  based. Krino reads their rpm databases and matches each package by the
+  Red Hat product it came from (see [scanning.md](scanning.md#rpm-images)),
+  so an `openshift-clients` rpm is judged by OpenShift advisories. OKD images
+  are CentOS Stream based and are matched approximately, and say so.
 - Registries: use a registry service account for `registry.redhat.io` and a
   robot account for Quay (see below), not the cluster's global pull secret.
   That secret holds every registry credential the cluster has, plus

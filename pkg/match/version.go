@@ -22,6 +22,8 @@ func Compare(pkgType, a, b string) int {
 		return compareDpkg(a, b)
 	case "apk":
 		return compareApk(a, b)
+	case "rpm":
+		return compareRPM(a, b)
 	default:
 		return compareGeneric(a, b)
 	}

@@ -51,6 +51,10 @@ type view struct {
 	setuid   map[string]bool
 	caps     map[string]bool
 	binaries map[string]goBinary
+	// contentSets gathers Red Hat content sets from every layer, because a
+	// later layer's /root/buildinfo replaces the base image's record of the
+	// repositories its packages came from.
+	contentSets map[string]bool
 }
 
 func newView() *view {
@@ -60,6 +64,8 @@ func newView() *view {
 		setuid:   map[string]bool{},
 		caps:     map[string]bool{},
 		binaries: map[string]goBinary{},
+
+		contentSets: map[string]bool{},
 	}
 }
 

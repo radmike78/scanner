@@ -188,13 +188,14 @@ engine, the prioritization engine, multi-engine consensus, the assistant
 grounding layer, and SARIF/JSON reporting — all with tests, over example
 bundles you can run.
 
-`krino scan` works end to end today for Debian, Ubuntu and Alpine images, plus
+`krino scan` works end to end today for Debian, Ubuntu and Alpine images and
+for rpm images (RHEL and UBI, CentOS, Rocky, AlmaLinux, SUSE, openSUSE), plus
 npm and Python packages and Go programs inside them, matched against OSV and
 enriched with KEV, EPSS and CVE records carrying CISA's SSVC assessments.
 `krino plan` turns the result into a plan of attack. `krino scan --cluster`
 scans everything running in a cluster through a read-only integration; see
-[integrations.md](docs/integrations.md). rpm inventory, Java
-archives and the distro CSAF feeds are the next pieces; see [scanning.md](docs/scanning.md) for exactly what
+[integrations.md](docs/integrations.md). Java archives, Red Hat's VEX data
+for unfixed flaws and the remaining rpm distributions are the next pieces; see [scanning.md](docs/scanning.md) for exactly what
 is and is not implemented, and [roadmap.md](docs/roadmap.md) for sequencing.
 
 ## License

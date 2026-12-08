@@ -56,6 +56,9 @@ func EcosystemsFor(a *asset.Asset) []Ecosystem {
 		}
 	}
 	for _, p := range a.Packages {
+		if upstreamSkipped(p) {
+			continue
+		}
 		switch p.Type {
 		case "deb":
 			switch a.Platform.Distro {
@@ -75,13 +78,8 @@ func EcosystemsFor(a *asset.Asset) []Ecosystem {
 		case "golang":
 			add(EcoGo)
 		case "rpm":
-			switch a.Platform.Distro {
-			case "rocky":
-				add(EcoRocky)
-			case "almalinux":
-				add(EcoAlma)
-			default:
-				add(EcoRedHat)
+			for _, e := range rpmEcosystems(a.Platform.Distro) {
+				add(e)
 			}
 		}
 	}
@@ -161,7 +159,52 @@ func Fetch(ctx context.Context, cacheDir string, ecos []Ecosystem, maxAge time.D
 		}
 		states = append(states, state)
 	}
+	for _, eco := range ecos {
+		if eco == EcoRedHat {
+			states = append(states, fetchAux(ctx, cacheDir, redHatRepoCPEFile, redHatRepoCPEURL, "redhat", "repository-to-cpe", maxAge, prior))
+		}
+	}
 	return states, nil
+}
+
+// redHatRepoCPEURL is a variable so tests can serve the map locally.
+var redHatRepoCPEURL = RedHatRepoCPEURL
+
+// fetchAux keeps a supporting file (not an OSV archive) current, with the
+// same rules as an archive: refetched after maxAge, a failed refresh keeps
+// the copy already held, and the result is reported as feed state.
+func fetchAux(ctx context.Context, dir, file, url, source, scope string, maxAge time.Duration, prior []feed.State) feed.State {
+	var before feed.State
+	for _, s := range prior {
+		if s.SourceID == source && s.Scope == scope {
+			before = s
+		}
+	}
+	path := filepath.Join(dir, file)
+	st := feed.State{SourceID: source, Scope: scope}
+	if fi, err := os.Stat(path); err == nil && time.Since(fi.ModTime()) < maxAge {
+		st.LastSuccess, st.LastAttempt = fi.ModTime().UTC(), fi.ModTime().UTC()
+	} else {
+		st.LastAttempt = time.Now().UTC()
+		if err := download(ctx, url, path); err != nil {
+			st.ConsecutiveFailures = before.ConsecutiveFailures + 1
+			st.LastError = err.Error()
+			st.LastSuccess, st.Snapshot, st.LastChange = before.LastSuccess, before.Snapshot, before.LastChange
+			return st
+		}
+		st.LastSuccess = st.LastAttempt
+	}
+	digest, err := digestOf(path)
+	if err != nil {
+		st.LastError = err.Error()
+		return st
+	}
+	st.Snapshot = digest
+	st.LastChange = st.LastSuccess
+	if before.Snapshot == digest {
+		st.LastChange = before.LastChange
+	}
+	return st
 }
 
 // digestOf is the content identity of an archive. The result is cached in a
@@ -256,6 +299,9 @@ type DB struct {
 	Content map[Ecosystem]string
 	// bundles maps a distro advisory id (DSA-5611-1) to the CVEs it covers.
 	bundles map[string][]string
+	// repoCPE is Red Hat's repository-to-CPE map, when the Red Hat archive
+	// was loaded: content set -> product CPEs.
+	repoCPE map[string][]string
 }
 
 // Entry is the part of an OSV record this matcher uses.
@@ -349,6 +395,11 @@ func Load(cacheDir string, ecos []Ecosystem) (*DB, error) {
 		}
 		db.Content[eco] = fmt.Sprintf("sha256:%x", h.Sum(nil))
 		db.Loaded = append(db.Loaded, eco)
+		if eco == EcoRedHat {
+			if err := db.loadRepoCPE(cacheDir); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return db, nil
 }
@@ -438,8 +489,16 @@ func indexKey(ecosystem, name string) string {
 func (db *DB) Match(a *asset.Asset) []finding.Finding {
 	var out []finding.Finding
 	release := releaseOf(a)
+	scopes := db.rpmScopesFor(a)
 
 	for _, p := range a.Packages {
+		if p.Type == "rpm" {
+			out = append(out, db.matchRPM(p, a, scopes)...)
+			continue
+		}
+		if upstreamSkipped(p) {
+			continue
+		}
 		eco := osvEcosystem(p, a)
 		if eco == "" {
 			continue
@@ -520,10 +579,15 @@ func osvEcosystem(p asset.Package, a *asset.Asset) string {
 		return "Maven"
 	case "golang":
 		return "Go"
-	case "rpm":
-		return "Red Hat"
 	}
 	return ""
+}
+
+// upstreamSkipped reports a language package or program that the
+// distribution installed: its fixes arrive as distribution updates to the
+// OS package that owns it, and those are what it is matched by.
+func upstreamSkipped(p asset.Package) bool {
+	return p.ManagedBy != "" && !distroType(p.Type)
 }
 
 // releaseOf is the distro release an OS package belongs to. Advisories are

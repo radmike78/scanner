@@ -49,12 +49,16 @@ func (an *analyser) analyse(ctx context.Context, ref string, a *asset.Asset) ([]
 	if err != nil {
 		return nil, err
 	}
-	if db.Count == 0 && len(a.Packages) > 0 {
+	if db.Count == 0 && len(ecos) > 0 {
 		return nil, fmt.Errorf("no advisory data for %v in %s: run without --offline, or point --db at a directory holding the archives", ecos, an.dbDir)
 	}
 	fmt.Fprintf(an.log, "matched against %d advisor(ies) across %v\n", db.Count, db.Loaded)
 
 	matched := db.Match(a)
+	for _, g := range db.Coverage(a) {
+		a.Gaps = append(a.Gaps, g)
+		fmt.Fprintf(an.log, "  gap: %s\n", g)
+	}
 	if an.intel != nil {
 		matched = an.intel.Apply(matched)
 	}

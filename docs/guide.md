@@ -63,6 +63,9 @@ krino version
 **What Krino can read inside an image today:**
 
 - Operating system packages on **Debian, Ubuntu and Alpine** images
+- **rpm** packages on **Red Hat (RHEL and UBI), CentOS, Rocky, AlmaLinux,
+  SUSE Linux Enterprise and openSUSE** images, including the images
+  OpenShift itself is built from
 - **npm** packages, from lockfiles
 - **Python** packages
 - **Go programs**: the modules and Go version they were built with, and the
@@ -73,9 +76,15 @@ It also notes what would help an attacker who got in: whether the image runs
 as root, ships a shell, a package manager or download tools, or has setuid
 programs. And it looks in the registry for signatures and provenance.
 
-It cannot yet read **rpm** packages, which means Red Hat, UBI, Rocky and Alma
-images. When it meets one, it says so instead of reporting the image as
-clean.
+Python libraries and Go programs that an OS package installed (Red Hat's
+`python3-urllib3`, Debian's `python3-requests`) are judged by the
+distribution's advisories for that package, not by upstream's: distributions
+backport fixes without changing the upstream version number, so the upstream
+advisory would report flaws that are already fixed.
+
+Amazon Linux, Oracle Linux, Fedora and Photon rpm images are read but not yet
+matched: Krino lists their packages and reports the image as **not fully
+checked** rather than clean.
 
 ## 1. Scan an image
 
@@ -120,8 +129,8 @@ treats unobserved as safe: it ranks those findings as unknowns, not as unused.
 ### When Krino could not read everything
 
 If part of an image could not be read, Krino says so in the report, for
-example: *"this image uses an rpm database, which this collector cannot read
-yet"*. That is a gap, not a clean result. Treat an image with gaps as **not
+example: *"105 rpm packages from amzn 2023 were inventoried but not checked"*.
+That is a gap, not a clean result. Treat an image with gaps as **not
 fully checked**.
 
 ### Output formats
@@ -605,8 +614,14 @@ krino scan registry.internal/team/app:1.4 --db ./osv --offline \
     --kev ./known_exploited_vulnerabilities.json --epss ./epss_scores-current.csv.gz
 ```
 
-- The archive names are the ecosystem names: `Debian`, `Ubuntu`, `Alpine`,
-  `npm` and `PyPI`.
+- The archive names are the ecosystem names, with spaces turned into
+  hyphens: `Debian`, `Ubuntu`, `Alpine`, `npm`, `PyPI`, `Go`, `Red-Hat`,
+  `Rocky-Linux`, `AlmaLinux`, `SUSE` and `openSUSE` (download `Red%20Hat`
+  as `Red-Hat.zip`).
+- Red Hat images also need Red Hat's repository map beside the archives,
+  which is how Krino tells RHEL packages from OpenShift's:
+  `curl -o redhat-repository-to-cpe.json https://security.access.redhat.com/data/metrics/repository-to-cpe.json`.
+  Rocky and AlmaLinux images use the Red Hat archive too.
 - `--kev` and `--epss` take local files as well as web addresses. Pass `""`
   to skip either one; ranking is weaker without them, and the report says so.
 - An `--offline` scan cannot tell how old its data is, so
@@ -617,7 +632,10 @@ krino scan registry.internal/team/app:1.4 --db ./osv --offline \
 | You see | What it means | What to do |
 |---|---|---|
 | *no package database was found in this image* | A scratch or distroless image, or a format Krino does not read | Nothing to scan. Add `--allow-gaps` if your gate should pass |
-| *this image uses an rpm database* | A Red Hat, UBI, Rocky or Alma image | Not supported yet; the image has not been checked |
+| *rpm packages from … were inventoried but not checked* | Amazon Linux, Oracle Linux, Fedora or another rpm distribution without an advisory feed in Krino | The packages were listed but not checked; treat the image as unchecked |
+| *does not record which Red Hat repositories its rpm packages came from* | A RHEL-based image built without Red Hat's build metadata (`/root/buildinfo`) | It was matched against core RHEL only; packages from other Red Hat products were not checked against their own advisories |
+| *CentOS … has no security advisory feed of its own* | CentOS Stream (and OKD images, which are built on it) | It was matched against RHEL's advisories; treat the results as approximate |
+| *the rpm database … could not be fully read* | A damaged or unusual rpm database | Some packages may be missing; report it, with the image |
 | *not passing the gate: part of the inventory could not be read* | A gap failed `--fail-on` | Fix the gap, or add `--allow-gaps` deliberately |
 | *vulnerability data incomplete … never synced* | A data source the scan needed failed to download | Check network access to that host and scan again |
 | *podman is not available here* | `verify` needs Podman | Install Podman |
@@ -665,7 +683,12 @@ These are designed but not built. Do not look for them yet:
 - **Watching running systems.** There is no runtime agent yet, so reachability
   is always `unobserved` and exposure is unknown.
 - **Scanning running containers, virtual machines and Windows**
-- **rpm-based images:** Red Hat, UBI, Rocky, Alma
+- **Matching Amazon Linux, Oracle Linux and Fedora rpm images.** Their
+  packages are listed, and the image is reported as not fully checked.
+- **Red Hat's unfixed vulnerabilities.** Krino matches the fixes Red Hat
+  has released (its RHSA advisories). Flaws Red Hat has not fixed, or has
+  decided not to fix, are published only in its VEX files, which Krino
+  does not read yet; Trivy and Grype report those.
 - **Installing on Kubernetes or OpenShift.** The manifests in `deploy/` define
   what access it will have, but the operator does not run yet. Scanning a
   cluster from outside it works today (section 13).

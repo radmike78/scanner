@@ -5,12 +5,14 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/rpmdb"
 )
 
 // Options configure an image scan.
@@ -139,12 +142,18 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := inventory(a, v.files); err != nil {
+	for cs := range v.contentSets {
+		a.Platform.ContentSets = append(a.Platform.ContentSets, cs)
+	}
+	sort.Strings(a.Platform.ContentSets)
+	owners, err := inventoryOwners(a, v.files)
+	if err != nil {
 		return nil, err
 	}
 	a.Facts = v.facts()
 	goPkgs, bins := v.goInventory()
 	a.Packages = append(a.Packages, goPkgs...)
+	markManaged(a, owners)
 	a.Binaries = bins
 	for _, b := range bins {
 		if b.FunctionCount == 0 {
@@ -154,7 +163,7 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 	if len(a.Packages) == 0 {
 		a.Partial = true
 		a.Gaps = append(a.Gaps, "no package database was found in this image: it may be a scratch or distroless image, "+
-			"or built by a package manager this collector does not read yet (rpm is not implemented)")
+			"or built by a package manager this collector does not read yet")
 	}
 	return a, nil
 }
@@ -234,12 +243,40 @@ func interesting(p string) bool {
 		return true
 	case strings.HasSuffix(p, ".dist-info/METADATA"), strings.HasSuffix(p, ".egg-info/PKG-INFO"):
 		return true
-	case rpmDB(p):
-		// Recorded so the gap can be reported honestly rather than silently
-		// producing an empty inventory for a Red Hat image.
+	case rpmDBFile(p):
+		return true
+	case strings.HasPrefix(p, "var/lib/dpkg/info/") && strings.HasSuffix(p, ".list"):
+		// Which files each deb installed: how a Python library shipped as
+		// python3-urllib3 is told apart from one installed with pip.
 		return true
 	}
 	return false
+}
+
+// rpmDirs are where rpm keeps its database, in order of preference: the
+// current home (Fedora 36+, SUSE, RHEL 10), the traditional one, and
+// rpm-ostree's (RHEL CoreOS, Fedora CoreOS).
+var rpmDirs = []string{"usr/lib/sysimage/rpm/", "var/lib/rpm/", "usr/share/rpm/"}
+
+// rpmDBFile reports whether a path is one of the files that hold rpm's
+// package headers. The index files beside them (Name, Basenames,
+// Providename ...) are derived data and can be large, so they are skipped.
+func rpmDBFile(p string) bool {
+	for _, d := range rpmDirs {
+		if strings.HasPrefix(p, d) {
+			switch strings.TrimPrefix(p, d) {
+			case "Packages", "Packages.db", "rpmdb.sqlite", "rpmdb.sqlite-wal":
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// buildinfoFile reports whether a path records Red Hat content sets.
+func buildinfoFile(p string) bool {
+	return p == "root/buildinfo/content-sets.json" ||
+		(strings.HasPrefix(p, "root/buildinfo/content_manifests/") && strings.HasSuffix(p, ".json"))
 }
 
 // flatten builds the image's final view of the files worth reading. Layers are
@@ -305,6 +342,16 @@ func walk(layers []v1.Layer, maxBytes int64) (*view, error) {
 				if _, ok := hdr.PAXRecords["SCHILY.xattr.security.capability"]; ok {
 					v.caps[clean] = true
 				}
+				if buildinfoFile(clean) && hdr.Size < 1<<20 {
+					buf, err := io.ReadAll(io.LimitReader(tr, 1<<20))
+					if err != nil {
+						return err
+					}
+					for _, cs := range contentSets(buf) {
+						v.contentSets[cs] = true
+					}
+					continue
+				}
 				if interesting(clean) {
 					buf, err := io.ReadAll(io.LimitReader(tr, maxBytes))
 					if err != nil {
@@ -333,6 +380,14 @@ func walk(layers []v1.Layer, maxBytes int64) (*view, error) {
 
 // inventory runs each parser over the files that were found.
 func inventory(a *asset.Asset, files map[string][]byte) error {
+	owners, err := inventoryOwners(a, files)
+	markManaged(a, owners)
+	return err
+}
+
+// inventoryOwners is inventory that also returns which OS package owns each
+// file, so packages found later (Go programs) can be marked too.
+func inventoryOwners(a *asset.Asset, files map[string][]byte) (ownersOut map[string]string, err error) {
 	if b, ok := files["etc/os-release"]; ok {
 		a.Platform.Distro, a.Platform.DistroVersion = osRelease(string(b))
 	} else if b, ok := files["usr/lib/os-release"]; ok {
@@ -342,14 +397,14 @@ func inventory(a *asset.Asset, files map[string][]byte) error {
 	if b, ok := files["var/lib/dpkg/status"]; ok {
 		pkgs, err := dpkgStatus(strings.NewReader(string(b)))
 		if err != nil {
-			return fmt.Errorf("dpkg status: %w", err)
+			return nil, fmt.Errorf("dpkg status: %w", err)
 		}
 		a.Packages = append(a.Packages, located(pkgs, "var/lib/dpkg/status")...)
 	}
 	if b, ok := files["lib/apk/db/installed"]; ok {
 		pkgs, err := apkInstalled(strings.NewReader(string(b)))
 		if err != nil {
-			return fmt.Errorf("apk database: %w", err)
+			return nil, fmt.Errorf("apk database: %w", err)
 		}
 		a.Packages = append(a.Packages, located(pkgs, "lib/apk/db/installed")...)
 	}
@@ -377,16 +432,18 @@ func inventory(a *asset.Asset, files map[string][]byte) error {
 		}
 	}
 
-	rpm := false
-	for p := range files {
-		if rpmDB(p) {
-			rpm = true
-			a.Partial = true
-			a.Gaps = append(a.Gaps, "this image uses an rpm database, which this collector cannot read yet: "+
-				"its OS packages are missing from the inventory, and that is a gap rather than a clean result")
-			break
+	rpm, owners := readRPM(a, files)
+	for p, b := range files {
+		if strings.HasPrefix(p, "var/lib/dpkg/info/") && strings.HasSuffix(p, ".list") {
+			name, _, _ := strings.Cut(strings.TrimSuffix(path.Base(p), ".list"), ":")
+			for _, line := range strings.Split(string(b), "\n") {
+				if line = strings.TrimPrefix(strings.TrimSpace(line), "/"); line != "" && line != "." {
+					owners[line] = "deb:" + name
+				}
+			}
 		}
 	}
+	ownersOut = owners
 
 	// Backstop: an image that names its distribution but yielded no OS
 	// packages was not fully read, whatever the reason. Without this, a
@@ -406,15 +463,100 @@ func inventory(a *asset.Asset, files map[string][]byte) error {
 				a.Platform.Distro, a.Platform.DistroVersion))
 		}
 	}
-	return nil
+	return ownersOut, nil
 }
 
-// rpmDB reports whether a path is part of an rpm database. Older systems
-// keep it in /var/lib/rpm; SUSE, Fedora 36+ and RHEL 10 moved it to
-// /usr/lib/sysimage/rpm, and missing that move reported SUSE-based images,
-// such as Rancher's, as fully scanned.
-func rpmDB(p string) bool {
-	return strings.HasPrefix(p, "var/lib/rpm/") || strings.HasPrefix(p, "usr/lib/sysimage/rpm/")
+// readRPM reads the rpm database, if the image has one, and reports
+// whether it found one. A database that cannot be read, wholly or in part,
+// is a gap: the packages it holds are unknown, which is not the same as
+// absent.
+func readRPM(a *asset.Asset, files map[string][]byte) (bool, map[string]string) {
+	owners := map[string]string{}
+	for _, dir := range rpmDirs {
+		db := map[string][]byte{}
+		for p, b := range files {
+			if strings.HasPrefix(p, dir) {
+				db[strings.TrimPrefix(p, dir)] = b
+			}
+		}
+		if len(db) == 0 {
+			continue
+		}
+		at := strings.TrimSuffix(dir, "/")
+		pkgs, _, err := rpmdb.Read(db)
+		if err != nil {
+			a.Partial = true
+			a.Gaps = append(a.Gaps, fmt.Sprintf("the rpm database in /%s could not be fully read (%v): "+
+				"packages it holds may be missing from the inventory, and that is a gap rather than a clean result", at, err))
+		}
+		for _, rp := range pkgs {
+			a.Packages = append(a.Packages, rpmPackage(rp, a.Platform.Distro, at))
+			for _, f := range rp.Files {
+				owners[strings.TrimPrefix(f, "/")] = "rpm:" + rp.Name
+			}
+		}
+		return true, owners
+	}
+	return false, owners
+}
+
+// rpmPackage converts an rpm header to the asset model. Version is the
+// package's [epoch:]version-release, which is what advisories compare.
+func rpmPackage(rp rpmdb.Package, distro, at string) asset.Package {
+	p := asset.Package{
+		Name:          rp.Name,
+		Version:       rp.EVR(),
+		Type:          "rpm",
+		Origin:        asset.OriginImage,
+		SourceName:    rp.SourceName(),
+		SourceVersion: rp.SourceEVR(),
+		Module:        rp.Modularity,
+		Arch:          rp.Arch,
+		Locations:     []string{at},
+	}
+	if rp.License != "" {
+		p.Licenses = []string{rp.License}
+	}
+	ns := purlNamespace(distro)
+	q := "?arch=" + rp.Arch
+	if rp.Epoch != nil {
+		q += "&epoch=" + strconv.Itoa(*rp.Epoch)
+	}
+	p.PURL = fmt.Sprintf("pkg:rpm/%s/%s@%s-%s%s", ns, rp.Name, rp.Version, rp.Release, q)
+	p.ID = p.Type + ":" + p.Name + "." + rp.Arch + ":" + p.Version
+	return p
+}
+
+// purlNamespace is the package-url namespace for an rpm distribution.
+func purlNamespace(distro string) string {
+	switch distro {
+	case "rhel":
+		return "redhat"
+	case "sles", "sled", "sle-micro", "suse":
+		return "suse"
+	case "opensuse-leap", "opensuse-tumbleweed", "opensuse":
+		return "opensuse"
+	case "amzn":
+		return "amazon"
+	case "ol":
+		return "oracle"
+	case "":
+		return "unknown"
+	}
+	return distro
+}
+
+// contentSets reads the repository list from a Red Hat buildinfo file. Two
+// shapes exist: content_manifests/*.json (with content_sets beside other
+// image metadata) and content-sets.json.
+func contentSets(b []byte) []string {
+	var doc struct {
+		ContentSets []string `json:"content_sets"`
+	}
+	if json.Unmarshal(b, &doc) != nil {
+		return nil
+	}
+	return doc.ContentSets
 }
 
 func located(pkgs []asset.Package, at string) []asset.Package {
@@ -442,4 +584,31 @@ func osRelease(s string) (string, string) {
 		}
 	}
 	return id, version
+}
+
+// markManaged records which language packages and programs an OS package
+// installed. Distributions patch these in place (Red Hat's
+// python3-setuptools-53.0.0-13.el9 carries fixes upstream released in 70.0)
+// while the upstream version inside stays the same, so judging them by
+// upstream advisories reports flaws the distribution has already fixed. A
+// package is managed when its metadata directory or a file in it, or for a
+// program the program itself, belongs to an OS package.
+func markManaged(a *asset.Asset, owners map[string]string) {
+	if len(owners) == 0 {
+		return
+	}
+	for i := range a.Packages {
+		p := &a.Packages[i]
+		if p.Type == "deb" || p.Type == "rpm" || p.Type == "apk" || p.ManagedBy != "" {
+			continue
+		}
+		for _, loc := range p.Locations {
+			loc = strings.TrimPrefix(loc, "/")
+			for _, c := range []string{loc, loc + "/METADATA", loc + "/PKG-INFO", loc + "/package.json"} {
+				if o := owners[c]; o != "" {
+					p.ManagedBy = o
+				}
+			}
+		}
+	}
 }

@@ -32,8 +32,8 @@ krino scan quay.io/acme/payments:1.8.2 --format sarif > results.sarif
 ```
 
 In CI, gate on it. `--fail-on act_now` fails the job when anything needs action
-now, and also when part of the image could not be inventoried (an rpm database
-today, an unverified pull) — an image that was not fully scanned has not
+now, and also when part of the image could not be inventoried (an rpm distribution
+without an advisory feed, an unverified pull) — an image that was not fully scanned has not
 passed. `--allow-gaps` accepts that deliberately.
 
 ```

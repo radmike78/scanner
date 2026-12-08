@@ -152,12 +152,89 @@ output against reality, and each now held by a test:
   advisory (DSA, DLA) that fixed it, and both were counted
   (`TestASecurityAdvisoryDoesNotCountItsCVEsTwice`).
 
+## rpm images
+
+Krino reads the rpm database straight from the image layers, without rpm:
+
+| Format | Where | Used by |
+| --- | --- | --- |
+| SQLite (`rpmdb.sqlite`, with its write-ahead log) | `/var/lib/rpm`, `/usr/lib/sysimage/rpm` | RHEL 9+, UBI 9, CentOS Stream 9, Rocky and Alma 9, Fedora, Amazon Linux 2023 |
+| Berkeley DB hash (`Packages`) | `/var/lib/rpm` | RHEL 7 and 8, UBI 7 and 8, CentOS 7, Amazon Linux 2 |
+| NDB (`Packages.db`) | `/usr/lib/sysimage/rpm` | SUSE Linux Enterprise 15, openSUSE Leap and BCI images |
+
+rpm-ostree's `/usr/share/rpm` is read too. Every format is parsed from bytes
+someone else built, so offsets are bounds-checked, page chains are guarded
+against loops, and the readers are fuzzed. On nine real images (UBI 7, 8 and
+9, Rocky 9, AlmaLinux 9, CentOS Stream 9, Amazon Linux 2023, SUSE BCI 15.6,
+openSUSE Leap 15.6) the package lists, versions, epochs, source packages,
+module streams and owned-file lists are identical to `rpm -qa` and `rpm -qal`
+(`TestRealDatabases`, with `KRINO_RPMDB_SAMPLES` pointing at copies).
+Version comparison is rpm's own algorithm: it passes rpm's test suite and
+agrees with rpm's library on 3,000 random pairs (`TestRPMVercmpAgainstRPM`).
+
+**How rpms are matched.** rpm distributions publish advisories per product,
+not per package, so every match is scoped to the products the package can
+have come from:
+
+- **Red Hat.** Red Hat-built images record the repositories their packages
+  were installed from (content sets, in `/root/buildinfo`), and Red Hat's
+  repository-to-CPE map turns those into products: a package from the
+  OpenShift repository is judged by OpenShift advisories, one from BaseOS by
+  RHEL's. Content sets are gathered from every layer, because an image built
+  on UBI replaces the base image's record with its own. An image without the
+  record is matched against core RHEL (BaseOS, AppStream, CRB) and the report
+  says so. RHEL 8 module builds are judged only by fixes for module builds.
+- **Rocky Linux and AlmaLinux** by their own advisories first, then by Red
+  Hat's core RHEL advisories for CVEs their own feed does not mention (Rocky's
+  feed misses part of the RHEL 9.4 cycle).
+- **CentOS** (Stream, and OKD images built on it) has no advisory feed: it is
+  matched against RHEL's and reported as approximate.
+- **SUSE** by every SUSE Linux Enterprise product of the same service pack,
+  including LTSS and ESPOS: once a service pack leaves general support its
+  fixes are published only there, and leaving them out would drop real flaws
+  from the report. A package shipped alongside an update's subject (brotli
+  rebuilt in "Security update for curl") does not inherit the subject's CVEs.
+- Advisories are matched by binary package name and, failing that, by source
+  package: Red Hat's RHSA-2026:2786 lists `glibc` but not `glibc-common`,
+  built from the same source at the same version.
+- One finding per CVE. A CVE takes its advisory's CVSS score only when it is
+  the advisory's only CVE; otherwise its own CVE record supplies the score.
+
+**Language packages the distribution installed** (Python libraries from
+`python3-*` rpms or debs, Go programs from an rpm) are marked `managed_by` the
+OS package, found through rpm's file lists and dpkg's `.list` files, and are
+judged by the distribution's advisories only. On UBI 9 this removed 21 PyPI
+findings against Red Hat's backported `python3-setuptools`, `python3-urllib3`
+and friends, which Red Hat had already fixed.
+
+**Checked against Trivy 0.76 and Grype 0.122** (December 2026), counting
+fixed rpm vulnerabilities as (package, CVE):
+
+| Image | Krino | Trivy | Grype | Missed by Krino, found by both others |
+| --- | --- | --- | --- | --- |
+| `ubi9/ubi:9.4-947` | 623 | 594 | 620 | 0 |
+| `ubi8/ubi:8.9-1028` | 480 | 459 | 480 | 0 |
+| `rockylinux:9.3` | 652 | 627 | 644 | 0 |
+| `almalinux:9.3` | 633 | 598 | 630 | 0 |
+| `bci/bci-base:15.5` | 364 | 130 advisories | 324 | 0 |
+
+Krino's extras are advisories newer than the other tools' databases, fixes Red
+Hat shipped in bug-fix advisories (RHBA) that list CVEs, and, on RHEL, fixes
+for packages that advisories name only by their source. Grype's remaining
+SUSE extras (11) come from SUSE OVAL data that SUSE's OSV export does not
+carry; Trivy's remaining Rocky extras come from Rocky's repository metadata.
+
+Loading Red Hat's archive (about 300 MB of advisories) takes about a gigabyte
+of memory during a scan.
+
 ## Known limits
 
-- **rpm is not implemented.** A Red Hat, Fedora or SUSE image is detected and
-  reported as a *gap* — "its OS packages are missing from the inventory, and
-  that is a gap rather than a clean result" — rather than returning an empty,
-  reassuring list. This is the next thing to build.
+- **rpm distributions without a feed.** Amazon Linux, Oracle Linux, Fedora
+  and Photon images are read, and reported as a gap: their packages are
+  listed but not checked. See [rpm images](#rpm-images).
+- **Red Hat's unfixed flaws are not reported.** Red Hat's advisories (what
+  Krino reads) record fixes. Flaws Red Hat has not fixed, has deferred or
+  will not fix are published only as VEX, not yet ingested.
 - **One matcher of Krino's own.** Only OSV is wired up as a matcher. Trivy,
   Grype and SARIF reports can be reconciled with it through
   `krino plan --import`; see [plan-of-attack.md](plan-of-attack.md).
@@ -165,6 +242,7 @@ output against reality, and each now held by a test:
   image built from Go programs scans fully, including whether each vulnerable
   function is compiled in. One built from Java archives scans as empty, and
   says so.
-- **Distro advisory feeds** (Red Hat CSAF, Alpine secdb, Ubuntu OVAL) are not
-  wired in, so OSV's distro coverage is doing all the work; the CSAF ingestion
-  that solves backport blindness properly is still ahead.
+- **Distro advisory feeds** come through OSV. For Red Hat that is Red Hat's
+  own data (Red Hat publishes its CSAF advisories as OSV), so backported
+  fixes are judged by Red Hat's fixed builds, not upstream versions. Alpine
+  secdb, Ubuntu OVAL and Red Hat VEX are not read directly.

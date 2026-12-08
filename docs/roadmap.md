@@ -77,8 +77,10 @@ Implemented in this repository, with tests and runnable example bundles:
 
 Wrapped as libraries, not rebuilt:
 
-1. rpm inventory, so Red Hat, Fedora and SUSE images stop being reported as a
-   gap — the single biggest hole in the collector today
+1. ~~rpm inventory~~ — done: SQLite, Berkeley DB and NDB databases read
+   without rpm, matched against Red Hat, Rocky, AlmaLinux and SUSE
+   advisories (see [scanning.md](scanning.md#rpm-images)). Still to do: Amazon
+   Linux, Oracle Linux and Fedora feeds, and Red Hat VEX for unfixed flaws
 2. Java archive coordinates, so JVM images are not scanned as empty (Go
    programs are done)
 3. Local store backends: `containers/storage` (Podman, CRI-O) and containerd's
@@ -87,7 +89,7 @@ Wrapped as libraries, not rebuilt:
    Grype reports can already be reconciled with `krino plan --import`
 4. The updater daemon behind `pkg/feed`: incremental fetch, signed bundles,
    atomic swap and rollback, air-gapped export/import
-5. Red Hat CSAF and MSRC ingestion — the two feeds that do the most work
+5. Red Hat VEX (unfixed and won't-fix states) and MSRC ingestion — the two feeds that do the most work
 6. containerDisk path (free: it is an OCI image)
 
 ## Then — agent, learn mode first (~8 weeks)
