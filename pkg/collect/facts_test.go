@@ -218,3 +218,31 @@ func FuzzFunctionTableHeader(f *testing.F) {
 		}
 	})
 }
+
+// A static PIE linked externally (as FIPS builds often are) has no
+// .gopclntab section; the table lives inside .data.rel.ro. Built here with
+// the same flags, it must still be read.
+func TestATableInsideDataRelRoIsFound(t *testing.T) {
+	goTool, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("no Go toolchain")
+	}
+	if _, err := exec.LookPath("gcc"); err != nil {
+		t.Skip("external linking needs a C toolchain")
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/pie\ngo 1.22\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"x\") }\n"), 0o644)
+	bin := filepath.Join(dir, "pie")
+	cmd := exec.Command(goTool, "build", "-buildmode=pie", "-ldflags=-s -w -linkmode=external -extldflags=-static-pie", "-o", bin, ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=1", "GOFLAGS=-mod=mod", "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Skipf("could not build a static PIE here: %v\n%s", err, out)
+	}
+	body, _ := os.ReadFile(bin)
+	fns := goFunctions(bytes.NewReader(body))
+	if !fns["main.main"] || !fns["fmt.Println"] {
+		t.Errorf("functions read: %d, main.main=%v", len(fns), fns["main.main"])
+	}
+}

@@ -218,21 +218,45 @@ func goFunctions(ra io.ReaderAt) map[string]bool {
 		return nil
 	}
 	defer f.Close()
-	pcln := f.Section(".gopclntab")
-	if pcln == nil {
-		return nil
-	}
-	data, err := pcln.Data()
-	if err != nil {
-		return nil
-	}
 	out := map[string]bool{}
-	if names, ok := funcNameTable(data, f.ByteOrder); ok {
+	addNames := func(names []byte) {
 		for _, n := range bytes.Split(names, []byte{0}) {
 			if len(n) > 0 {
 				out[string(n)] = true
 			}
 		}
+	}
+	pcln := f.Section(".gopclntab")
+	if pcln == nil {
+		// Built with an external linker as a static PIE (common for FIPS
+		// builds), the table has no section of its own: it sits inside
+		// .data.rel.ro. It is found by its own header and accepted only if
+		// it holds the runtime's entry point, which every Go program has.
+		for _, name := range []string{".data.rel.ro", ".rodata", ".noptrdata"} {
+			sec := f.Section(name)
+			if sec == nil {
+				continue
+			}
+			data, err := sec.Data()
+			if err != nil {
+				continue
+			}
+			if names, ok := findFuncNames(data, f.ByteOrder); ok {
+				addNames(names)
+				break
+			}
+		}
+		if len(out) == 0 {
+			return nil
+		}
+		return out
+	}
+	data, err := pcln.Data()
+	if err != nil {
+		return nil
+	}
+	if names, ok := funcNameTable(data, f.ByteOrder); ok {
+		addNames(names)
 	}
 	if text := f.Section(".text"); text != nil {
 		if tab, err := gosym.NewTable(nil, gosym.NewLineTable(data, text.Addr)); err == nil {
@@ -245,6 +269,36 @@ func goFunctions(ra io.ReaderAt) map[string]bool {
 		return nil
 	}
 	return out
+}
+
+// findFuncNames searches a data section for an embedded pclntab and returns
+// its function-name table.
+func findFuncNames(data []byte, order binary.ByteOrder) ([]byte, bool) {
+	var magics [][]byte
+	for _, m := range []uint32{0xfffffff1, 0xfffffff0, 0xfffffffa} {
+		b := make([]byte, 4)
+		order.PutUint32(b, m)
+		magics = append(magics, b)
+	}
+	for _, magic := range magics {
+		for off := 0; off+8 <= len(data); {
+			i := bytes.Index(data[off:], magic)
+			if i < 0 {
+				break
+			}
+			at := off + i
+			off = at + 1
+			h := data[at:]
+			if len(h) < 8 || h[4] != 0 || h[5] != 0 || (h[6] != 1 && h[6] != 2 && h[6] != 4) || (h[7] != 4 && h[7] != 8) {
+				continue
+			}
+			names, ok := funcNameTable(h, order)
+			if ok && bytes.Contains(names, []byte("runtime.main\x00")) {
+				return names, true
+			}
+		}
+	}
+	return nil, false
 }
 
 // funcNameTable slices the function-name table out of a pclntab, for the

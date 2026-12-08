@@ -1,6 +1,7 @@
 package reach
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/radmike78/scanner/pkg/asset"
@@ -69,5 +70,19 @@ func TestAnExistingVEXStatementIsNeverOverwritten(t *testing.T) {
 	got := Check(a, []finding.Finding{f})[0]
 	if got.VEX.Source != "vendor" {
 		t.Errorf("vex overwritten: %+v", got.VEX)
+	}
+}
+
+// The standard library carries its own copy of some golang.org/x packages.
+// If that copy of a vulnerable function is in the program, the finding must
+// not be called absent, even though the module's own copy was removed.
+func TestAVendoredStandardLibraryCopyCountsAsPresent(t *testing.T) {
+	a, f := fixture(map[string]bool{"main.main": true, "vendor/golang.org/x/net/html.Parse": true})
+	got := Check(a, []finding.Finding{f})[0]
+	if got.Code.Verdict != finding.CodePresent || got.VEX != nil {
+		t.Fatalf("code = %+v vex = %+v", got.Code, got.VEX)
+	}
+	if !strings.Contains(got.Code.Detail, "standard library's own copy") {
+		t.Errorf("detail = %q", got.Code.Detail)
 	}
 }

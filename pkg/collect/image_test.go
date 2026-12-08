@@ -5,10 +5,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"strings"
 	"testing"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
+
+	"github.com/radmike78/scanner/pkg/asset"
 )
 
 // layer builds an in-memory layer from a path→contents map, so layer stacking
@@ -100,5 +103,42 @@ func TestOnlyInterestingFilesAreKept(t *testing.T) {
 	}
 	if len(files) != 1 {
 		t.Fatalf("kept %d files, want only the package database: walking an image must stay bounded", len(files))
+	}
+}
+
+// SUSE (and Fedora 36+, RHEL 10) keep the rpm database under
+// /usr/lib/sysimage/rpm. Such an image must be reported as not fully read.
+func TestAnRpmDatabaseInItsNewHomeIsAGap(t *testing.T) {
+	files, err := flatten([]v1.Layer{layer(t, map[string]string{
+		"etc/os-release":                   "ID=\"sles\"\nVERSION_ID=\"15.6\"\n",
+		"usr/lib/sysimage/rpm/Packages.db": "x",
+	})}, DefaultMaxLayerBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &asset.Asset{}
+	if err := inventory(a, files); err != nil {
+		t.Fatal(err)
+	}
+	if !a.Partial || len(a.Gaps) != 1 || !strings.Contains(a.Gaps[0], "rpm database") {
+		t.Errorf("gaps = %v", a.Gaps)
+	}
+}
+
+// An image that names its distribution but yields no OS packages was not
+// fully read, whatever the reason.
+func TestADistroWithNoReadablePackagesIsAGap(t *testing.T) {
+	files, err := flatten([]v1.Layer{layer(t, map[string]string{
+		"etc/os-release": "ID=photon\nVERSION_ID=5.0\n",
+	})}, DefaultMaxLayerBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &asset.Asset{}
+	if err := inventory(a, files); err != nil {
+		t.Fatal(err)
+	}
+	if !a.Partial || len(a.Gaps) != 1 || !strings.Contains(a.Gaps[0], "identifies itself as photon 5.0") {
+		t.Errorf("gaps = %v", a.Gaps)
 	}
 }

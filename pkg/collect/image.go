@@ -234,7 +234,7 @@ func interesting(p string) bool {
 		return true
 	case strings.HasSuffix(p, ".dist-info/METADATA"), strings.HasSuffix(p, ".egg-info/PKG-INFO"):
 		return true
-	case strings.HasPrefix(p, "var/lib/rpm/"):
+	case rpmDB(p):
 		// Recorded so the gap can be reported honestly rather than silently
 		// producing an empty inventory for a Red Hat image.
 		return true
@@ -377,15 +377,44 @@ func inventory(a *asset.Asset, files map[string][]byte) error {
 		}
 	}
 
+	rpm := false
 	for p := range files {
-		if strings.HasPrefix(p, "var/lib/rpm/") {
+		if rpmDB(p) {
+			rpm = true
 			a.Partial = true
 			a.Gaps = append(a.Gaps, "this image uses an rpm database, which this collector cannot read yet: "+
 				"its OS packages are missing from the inventory, and that is a gap rather than a clean result")
 			break
 		}
 	}
+
+	// Backstop: an image that names its distribution but yielded no OS
+	// packages was not fully read, whatever the reason. Without this, a
+	// package database in a place this collector does not know reads as an
+	// image with nothing installed.
+	if !rpm && a.Platform.Distro != "" {
+		osPkgs := 0
+		for _, pk := range a.Packages {
+			if pk.Type == "deb" || pk.Type == "apk" || pk.Type == "rpm" {
+				osPkgs++
+			}
+		}
+		if osPkgs == 0 {
+			a.Partial = true
+			a.Gaps = append(a.Gaps, fmt.Sprintf("the image identifies itself as %s %s, but no package database this collector reads was found: "+
+				"its OS packages are missing from the inventory, and that is a gap rather than a clean result",
+				a.Platform.Distro, a.Platform.DistroVersion))
+		}
+	}
 	return nil
+}
+
+// rpmDB reports whether a path is part of an rpm database. Older systems
+// keep it in /var/lib/rpm; SUSE, Fedora 36+ and RHEL 10 moved it to
+// /usr/lib/sysimage/rpm, and missing that move reported SUSE-based images,
+// such as Rancher's, as fully scanned.
+func rpmDB(p string) bool {
+	return strings.HasPrefix(p, "var/lib/rpm/") || strings.HasPrefix(p, "usr/lib/sysimage/rpm/")
 }
 
 func located(pkgs []asset.Package, at string) []asset.Package {

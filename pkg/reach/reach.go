@@ -76,7 +76,7 @@ func presence(f finding.Finding, p asset.Package, bins map[string]asset.Binary) 
 		cp.Detail = "the advisory does not name the vulnerable functions, so only the module version can be judged"
 		return cp
 	}
-	var unreadable []string
+	var unreadable, vendored []string
 	for _, loc := range p.Locations {
 		b, ok := bins[loc]
 		if !ok || len(b.Functions) == 0 {
@@ -89,6 +89,16 @@ func presence(f finding.Finding, p asset.Package, bins map[string]asset.Binary) 
 				if names[form] {
 					cp.Found = appendUnique(cp.Found, sym)
 				}
+				// The standard library compiles in its own copies of some
+				// golang.org/x packages, named vendor/golang.org/x/....
+				// Strictly that is a different copy from the module the
+				// advisory names, but it is the same code under the same
+				// name, and "not affected" must never be claimed while it
+				// is in the program.
+				if names["vendor/"+form] {
+					cp.Found = appendUnique(cp.Found, sym)
+					vendored = append(vendored, "vendor/"+form)
+				}
 			}
 		}
 	}
@@ -97,6 +107,9 @@ func presence(f finding.Finding, p asset.Package, bins map[string]asset.Binary) 
 	case len(cp.Found) > 0:
 		cp.Verdict = finding.CodePresent
 		cp.Detail = fmt.Sprintf("the vulnerable code is compiled in: %s", strings.Join(short(cp.Found), ", "))
+		if len(vendored) > 0 {
+			cp.Detail += " (as the standard library's own copy, " + vendored[0] + ", which may need a Go upgrade rather than a module upgrade)"
+		}
 	case len(unreadable) > 0:
 		cp.Verdict = finding.CodeUnknown
 		cp.Detail = "the function table of " + strings.Join(unreadable, ", ") + " could not be read, so the vulnerable functions cannot be ruled out"
