@@ -219,3 +219,38 @@ func TestOSOwnedLanguagePackagesAreMarked(t *testing.T) {
 		t.Errorf("managed by: %v", got)
 	}
 }
+
+// The fullest rpm database wins, and an empty one is not a clean image.
+func TestTheFullestRpmDatabaseIsUsed(t *testing.T) {
+	db, _ := os.ReadFile("../rpmdb/testdata/wal/rpmdb.sqlite")
+	wal, _ := os.ReadFile("../rpmdb/testdata/wal/rpmdb.sqlite-wal")
+	files, err := flatten([]v1.Layer{layer(t, map[string]string{
+		"etc/os-release":                    "ID=\"ol\"\nVERSION_ID=\"9.9\"\n",
+		"usr/lib/sysimage/rpm/rpmdb.sqlite": string(db), // without its log: 2 packages
+		"var/lib/rpm/rpmdb.sqlite":          string(db),
+		"var/lib/rpm/rpmdb.sqlite-wal":      string(wal), // with it: 4
+	})}, DefaultMaxLayerBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &asset.Asset{}
+	if err := inventory(a, files); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Packages) != 4 || a.Packages[0].Locations[0] != "var/lib/rpm" || a.Partial {
+		t.Fatalf("%d packages from %v, gaps %v", len(a.Packages), a.Packages[0].Locations, a.Gaps)
+	}
+
+	// A database with nothing in it: reported, not taken as an empty image.
+	empty := &asset.Asset{}
+	files2, _ := flatten([]v1.Layer{layer(t, map[string]string{
+		"etc/os-release":                   "ID=\"ol\"\nVERSION_ID=\"9.9\"\n",
+		"usr/lib/sysimage/rpm/Packages.db": "RpmP\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00" + strings.Repeat("\x00", 4080),
+	})}, DefaultMaxLayerBytes)
+	if err := inventory(empty, files2); err != nil {
+		t.Fatal(err)
+	}
+	if !empty.Partial || len(empty.Gaps) == 0 {
+		t.Fatalf("empty database read as a clean image: %v", empty.Gaps)
+	}
+}

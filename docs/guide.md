@@ -64,8 +64,8 @@ krino version
 
 - Operating system packages on **Debian, Ubuntu and Alpine** images
 - **rpm** packages on **Red Hat (RHEL and UBI), CentOS, Rocky, AlmaLinux,
-  SUSE Linux Enterprise and openSUSE** images, including the images
-  OpenShift itself is built from
+  Oracle Linux, Amazon Linux 2 and 2023, Fedora, SUSE Linux Enterprise and
+  openSUSE** images, including the images OpenShift itself is built from
 - **npm** packages, from lockfiles
 - **Python** packages
 - **Go programs**: the modules and Go version they were built with, and the
@@ -90,9 +90,10 @@ downloads Red Hat's archive once (about 460 MB, three to four minutes) and
 keeps a 3 MB index; later scans fetch only what changed. `--redhat-unfixed=false`
 turns it off.
 
-Amazon Linux, Oracle Linux, Fedora and Photon rpm images are read but not yet
-matched: Krino lists their packages and reports the image as **not fully
-checked** rather than clean.
+Fedora records CVEs only for some of its updates, so a Fedora result is a
+lower bound and is reported with a gap. Other rpm distributions (Photon,
+openEuler) are read but not yet matched: Krino lists their packages and
+reports the image as **not fully checked** rather than clean.
 
 ## 1. Scan an image
 
@@ -630,6 +631,12 @@ krino scan registry.internal/team/app:1.4 --db ./osv --offline \
   which is how Krino tells RHEL packages from OpenShift's:
   `curl -o redhat-repository-to-cpe.json https://security.access.redhat.com/data/metrics/repository-to-cpe.json`.
   Rocky and AlmaLinux images use the Red Hat archive too.
+- Amazon Linux, Oracle Linux and Fedora data is converted when downloaded,
+  so carry the converted files rather than downloading by hand: copy
+  `Amazon-Linux-2023.updateinfo.json.gz`, `Oracle-Linux-9.updateinfo.json.gz`,
+  `Fedora-43.updateinfo.json.gz` (and so on, one per release you scan) from
+  the advisory directory of a machine that has scanned an image of that
+  release online.
 - For Red Hat's unfixed vulnerabilities, copy `redhat-vex.json.gz` from the
   advisory directory of a machine that has run an online scan of a Red
   Hat-family image (`~/.cache/krino/db`). Without it an offline scan of such
@@ -644,9 +651,10 @@ krino scan registry.internal/team/app:1.4 --db ./osv --offline \
 | You see | What it means | What to do |
 |---|---|---|
 | *no package database was found in this image* | A scratch or distroless image, or a format Krino does not read | Nothing to scan. Add `--allow-gaps` if your gate should pass |
-| *rpm packages from … were inventoried but not checked* | Amazon Linux, Oracle Linux, Fedora or another rpm distribution without an advisory feed in Krino | The packages were listed but not checked; treat the image as unchecked |
+| *rpm packages from … were inventoried but not checked* | An rpm distribution without an advisory feed in Krino (Photon, openEuler) | The packages were listed but not checked; treat the image as unchecked |
 | *does not record which Red Hat repositories its rpm packages came from* | A RHEL-based image built without Red Hat's build metadata (`/root/buildinfo`) | It was matched against core RHEL only; packages from other Red Hat products were not checked against their own advisories |
 | *Red Hat's VEX data was not available* | An offline scan without `redhat-vex.json.gz`, or the download failed | Flaws Red Hat has not fixed were not checked; see section 11, or pass `--redhat-unfixed=false` to skip this check deliberately |
+| *Fedora does not record CVEs for every update* | Any Fedora image | Fedora fixes many flaws with plain version upgrades that name no CVE; treat a clean result as a lower bound |
 | *CentOS … has no security advisory feed of its own* | CentOS Stream (and OKD images, which are built on it) | It was matched against RHEL's advisories; treat the results as approximate |
 | *the rpm database … could not be fully read* | A damaged or unusual rpm database | Some packages may be missing; report it, with the image |
 | *not passing the gate: part of the inventory could not be read* | A gap failed `--fail-on` | Fix the gap, or add `--allow-gaps` deliberately |
@@ -696,8 +704,6 @@ These are designed but not built. Do not look for them yet:
 - **Watching running systems.** There is no runtime agent yet, so reachability
   is always `unobserved` and exposure is unknown.
 - **Scanning running containers, virtual machines and Windows**
-- **Matching Amazon Linux, Oracle Linux and Fedora rpm images.** Their
-  packages are listed, and the image is reported as not fully checked.
 - **Installing on Kubernetes or OpenShift.** The manifests in `deploy/` define
   what access it will have, but the operator does not run yet. Scanning a
   cluster from outside it works today (section 13).

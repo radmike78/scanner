@@ -82,6 +82,7 @@ func EcosystemsFor(a *asset.Asset) []Ecosystem {
 			for _, e := range rpmEcosystems(a.Platform.Distro) {
 				add(e)
 			}
+			add(repoEcosystem(a.Platform.Distro, a.Platform.DistroVersion))
 		}
 	}
 	return out
@@ -109,6 +110,16 @@ func Fetch(ctx context.Context, cacheDir string, ecos []Ecosystem, maxAge time.D
 
 	var states []feed.State
 	for _, eco := range ecos {
+		if fromRepos(eco) {
+			var before feed.State
+			for _, s := range prior {
+				if (s.SourceID == "updateinfo" || s.SourceID == "oracle-oval" || s.SourceID == "fedora-bodhi") && s.Scope == string(eco) {
+					before = s
+				}
+			}
+			states = append(states, fetchRepoAdvisories(ctx, cacheDir, eco, maxAge, before))
+			continue
+		}
 		path := archivePath(cacheDir, eco)
 		before := was[string(eco)]
 		state := feed.State{SourceID: "osv", Scope: string(eco)}
@@ -352,6 +363,25 @@ type Entry struct {
 func Load(cacheDir string, ecos []Ecosystem) (*DB, error) {
 	db := &DB{byPackage: map[string][]Entry{}, Content: map[Ecosystem]string{}}
 	for _, eco := range ecos {
+		if fromRepos(eco) {
+			entries, err := readEntries(repoDataPath(cacheDir, eco))
+			if os.IsNotExist(err) {
+				continue // Fetch already reported this as a gap.
+			}
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", eco, err)
+			}
+			for _, e := range entries {
+				for _, aff := range e.Affected {
+					key := indexKey(aff.Package.Ecosystem, aff.Package.Name)
+					db.byPackage[key] = append(db.byPackage[key], e)
+				}
+			}
+			db.Count += len(entries)
+			db.Content[eco], _ = digestOf(repoDataPath(cacheDir, eco))
+			db.Loaded = append(db.Loaded, eco)
+			continue
+		}
 		zr, err := zip.OpenReader(archivePath(cacheDir, eco))
 		if err != nil {
 			if os.IsNotExist(err) {

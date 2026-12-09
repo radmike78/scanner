@@ -227,6 +227,54 @@ carry; Trivy's remaining Rocky extras come from Rocky's repository metadata.
 Loading Red Hat's archive (about 300 MB of advisories) takes about a gigabyte
 of memory during a scan.
 
+### Amazon Linux, Oracle Linux and Fedora
+
+None of the three publishes OSV data, so each is read from its own source,
+converted to the same advisory records, and scoped to its release:
+
+| Distribution | Source | Why that source |
+| --- | --- | --- |
+| Amazon Linux 2 and 2023 | `updateinfo` in Amazon's core repository (what `dnf updateinfo` reads), every ALAS with its CVEs and fixed builds | It is Amazon's own record and it is complete: 2,568 advisories for AL2023 |
+| Oracle Linux 7 to 10 | Oracle's OVAL feed, every ELSA, evaluated through its tests (package object, "less than" state), not its comments | Once a release leaves public support (Oracle Linux 7, December 2024) its fixes go only to Extended Support and the public repository stops changing: read from the repository, a fully updated 7.9 image looked clean while 67 fixed flaws applied |
+| Fedora | Bodhi, Fedora's update system: every stable security update for the release, with CVEs from its bugs and notes | The repository's `updateinfo` describes only updates still current, so an update superseded by a later one took its CVEs with it (620 security updates against Bodhi's 1,790 for Fedora 43) |
+
+Every download is over HTTPS; Amazon's file is also checked against the
+checksum in the repository index. Fedora's refresh takes about 80 seconds
+(Bodhi's pages are fetched six at a time).
+
+**Separate build lines.** Oracle publishes FIPS-certified builds (`…_fips`,
+epoch 10) and Ksplice userspace builds (`.ksplice1.`, epoch 2) beside the
+regular ones. Their raised epochs make every regular build compare as older,
+so a fix for one line is only ever compared with that line, as module streams
+already were. Before this, a current Oracle Linux 9 image showed 202
+findings; it has 4.
+
+**Two collector fixes found on the way.** Oracle Linux 9's image holds a
+near-empty rpm database in `/usr/lib/sysimage/rpm` beside the real one in
+`/var/lib/rpm`. The collector took the first by location and read the image
+as having nothing installed, without a gap. Every database present is now
+read and the fullest used, and an empty one is a gap, not a clean image.
+
+**Checked against Trivy 0.76 and Grype 0.122** (December 2026), fixed rpm
+vulnerabilities as (package, CVE):
+
+| Image | Krino | Trivy | Grype | Missed by Krino, found by both others |
+| --- | --- | --- | --- | --- |
+| `amazonlinux:2023.6.20241212.0` | 471 | 461 | 188 | 0 |
+| `amazonlinux:2.0.20240109.0` | 343 | 328 | 203 | 0 |
+| `oraclelinux:7.9` | 75 | 67 | 56 | 0 |
+| `oraclelinux:8.9` | 537 | 514 | 256 | 0 |
+| `oraclelinux:9` (current) | 4 | 0 | 20 | 0 |
+| `fedora:43` (current) | 29 | not supported | 26 | 0 |
+
+Krino finds everything Trivy does on each image. Its extras are advisories
+newer than the other tools' databases, and CVEs vendors list that the others
+drop (Amazon's ALAS2023-2026-3571 names CVE-2014-0475 for glibc). Trivy
+reports nothing on current Oracle Linux 9, consistent with reading its empty
+database. Grype's extras on Oracle are its FIPS-build matches (37) and PyPI
+matches against Python libraries Oracle's rpms installed (3); on Fedora its
+one extra is an update Krino reports under the CVE its notes name.
+
 ### What Red Hat has not fixed
 
 Red Hat's fix advisories only say which builds fix a CVE. Which packages are
@@ -273,9 +321,11 @@ as plain "affected", where Krino keeps the distinction.
 
 ## Known limits
 
-- **rpm distributions without a feed.** Amazon Linux, Oracle Linux, Fedora
-  and Photon images are read, and reported as a gap: their packages are
-  listed but not checked. See [rpm images](#rpm-images).
+- **rpm distributions without a feed.** Photon and openEuler images are read,
+  and reported as a gap: their packages are listed but not checked. See
+  [rpm images](#rpm-images).
+- **Unfixed flaws outside the Red Hat family.** Amazon, Oracle, Fedora and
+  SUSE publish fixes; what they have not fixed yet is not read.
 - **One matcher of Krino's own.** Only OSV is wired up as a matcher. Trivy,
   Grype and SARIF reports can be reconciled with it through
   `krino plan --import`; see [plan-of-attack.md](plan-of-attack.md).

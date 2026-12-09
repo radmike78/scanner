@@ -79,9 +79,9 @@ Wrapped as libraries, not rebuilt:
 
 1. ~~rpm inventory~~ — done: SQLite, Berkeley DB and NDB databases read
    without rpm, matched against Red Hat, Rocky, AlmaLinux and SUSE
-   advisories (see [scanning.md](scanning.md#rpm-images)). Still to do: Amazon
-   Linux, Oracle Linux and Fedora feeds. Red Hat VEX for unfixed flaws is
-   done too
+   advisories (see [scanning.md](scanning.md#rpm-images)). Amazon Linux,
+   Oracle Linux and Fedora are done too, and so is Red Hat VEX for unfixed
+   flaws
 2. Java archive coordinates, so JVM images are not scanned as empty (Go
    programs are done)
 3. Local store backends: `containers/storage` (Podman, CRI-O) and containerd's

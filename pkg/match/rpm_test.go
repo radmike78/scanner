@@ -132,7 +132,8 @@ func TestRebuildsAndSUSE(t *testing.T) {
 func TestUncoveredRPMDistrosAreGaps(t *testing.T) {
 	db := index(t)
 	for _, c := range []struct{ distro, ver, want string }{
-		{"amzn", "2023", "not checked"},
+		{"photon", "5.0", "not checked"},
+		{"fedora", "43", "lower bound"},
 		{"centos", "9", "approximate"},
 		{"rhel", "", "could not be determined"},
 	} {
@@ -206,6 +207,47 @@ func TestSUSETitlesNameThePackagesFixed(t *testing.T) {
 		asset.Package{Name: "kernel-default", SourceName: "kernel-default", Version: "5.14.21-150500.55.80.1"},
 		asset.Package{Name: "boost-license1_66_0", SourceName: "boost-base", Version: "1.66.0-12.3.1"})
 	if got := rules(db.Match(a)); got != "CVE-2016-9840@boost-license1_66_0→1.66.0-150200.12.7.1 CVE-2025-10148@libcurl4→8.0.1-150400.5.62.1 CVE-2025-1@kernel-default→5.14.21-150500.55.100.1" {
+		t.Fatal(got)
+	}
+}
+
+// Amazon, Oracle and Fedora advisories come from their repositories and
+// apply to their own release only.
+func TestRepositoryAdvisoriesAreScopedToTheRelease(t *testing.T) {
+	db := index(t,
+		entry(t, rhsa("ALAS2023-2024-1", "Amazon Linux:2023", "openssl-libs", "1:3.0.8-1.amzn2023.0.12", "CVE-1")),
+		entry(t, rhsa("ALAS2-2024-1", "Amazon Linux:2", "openssl-libs", "1:3.0.8-1.amzn2.0.99", "CVE-2")),
+		entry(t, rhsa("ELSA-2024-1", "Oracle Linux:9", "glibc", "2.34-100.0.1.el9_4.2", "CVE-3")),
+		entry(t, rhsa("FEDORA-2026-1", "Fedora:43", "curl", "8.15.0-3.fc43", "CVE-4")),
+		entry(t, rhsa("FEDORA-2026-2", "Fedora:42", "curl", "8.15.0-9.fc42", "CVE-5")),
+	)
+	cases := []struct {
+		a    *asset.Asset
+		want string
+	}{
+		{rpmAsset("amzn", "2023", nil, asset.Package{Name: "openssl-libs", SourceName: "openssl", Version: "1:3.0.8-1.amzn2023.0.11"}), "CVE-1@openssl-libs→1:3.0.8-1.amzn2023.0.12"},
+		{rpmAsset("ol", "9.4", nil, asset.Package{Name: "glibc-common", SourceName: "glibc", Version: "2.34-100.0.1.el9_4"}), "CVE-3@glibc-common→2.34-100.0.1.el9_4.2"},
+		{rpmAsset("fedora", "43", nil, asset.Package{Name: "libcurl", SourceName: "curl", Version: "8.15.0-2.fc43"}), "CVE-4@libcurl→8.15.0-3.fc43"},
+	}
+	for _, c := range cases {
+		if got := rules(db.Match(c.a)); got != c.want {
+			t.Errorf("%s %s: %s", c.a.Platform.Distro, c.a.Platform.DistroVersion, got)
+		}
+	}
+	if eco := EcosystemsFor(cases[0].a); len(eco) != 1 || eco[0] != "Amazon Linux:2023" {
+		t.Errorf("ecosystems %v", eco)
+	}
+}
+
+// A FIPS (epoch 10) or Ksplice (epoch 2) build's fix is not a fix for
+// the regular build.
+func TestFIPSBuildsAreKeptApart(t *testing.T) {
+	db := index(t,
+		entry(t, rhsa("ELSA-2024-12675", "Oracle Linux:9", "openssl-libs", "10:3.0.7-28.0.1.el9_4_fips", "CVE-1")),
+		entry(t, rhsa("ELSA-2024-2", "Oracle Linux:9", "openssl-libs", "1:3.5.10-1.0.1.el9_9", "CVE-2")),
+		entry(t, rhsa("ELSA-2023-12873", "Oracle Linux:9", "openssl-libs", "2:3.0.7-1.ksplice1.el9_2.7", "CVE-3")))
+	a := rpmAsset("ol", "9.9", nil, asset.Package{Name: "openssl-libs", SourceName: "openssl", Version: "1:3.5.9-1.0.1.el9_9"})
+	if got := rules(db.Match(a)); got != "CVE-2@openssl-libs→1:3.5.10-1.0.1.el9_9" {
 		t.Fatal(got)
 	}
 }

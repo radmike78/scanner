@@ -189,7 +189,8 @@ grounding layer, and SARIF/JSON reporting — all with tests, over example
 bundles you can run.
 
 `krino scan` works end to end today for Debian, Ubuntu and Alpine images and
-for rpm images (RHEL and UBI, CentOS, Rocky, AlmaLinux, SUSE, openSUSE), plus
+for rpm images (RHEL and UBI, CentOS, Rocky, AlmaLinux, Oracle Linux, Amazon
+Linux 2 and 2023, Fedora, SUSE, openSUSE), plus
 npm and Python packages and Go programs inside them, matched against OSV and
 enriched with KEV, EPSS and CVE records carrying CISA's SSVC assessments.
 `krino plan` turns the result into a plan of attack. `krino scan --cluster`

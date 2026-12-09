@@ -472,6 +472,17 @@ func inventoryOwners(a *asset.Asset, files map[string][]byte) (ownersOut map[str
 // absent.
 func readRPM(a *asset.Asset, files map[string][]byte) (bool, map[string]string) {
 	owners := map[string]string{}
+	// An image can hold more than one database: Oracle Linux 9's has a
+	// near-empty one in /usr/lib/sysimage/rpm beside the real one in
+	// /var/lib/rpm. Every one present is read and the fullest is used;
+	// taking the first by location read an empty database as an image with
+	// nothing installed.
+	type result struct {
+		at   string
+		pkgs []rpmdb.Package
+		err  error
+	}
+	var best *result
 	for _, dir := range rpmDirs {
 		db := map[string][]byte{}
 		for p, b := range files {
@@ -482,22 +493,29 @@ func readRPM(a *asset.Asset, files map[string][]byte) (bool, map[string]string) 
 		if len(db) == 0 {
 			continue
 		}
-		at := strings.TrimSuffix(dir, "/")
 		pkgs, _, err := rpmdb.Read(db)
-		if err != nil {
-			a.Partial = true
-			a.Gaps = append(a.Gaps, fmt.Sprintf("the rpm database in /%s could not be fully read (%v): "+
-				"packages it holds may be missing from the inventory, and that is a gap rather than a clean result", at, err))
+		r := &result{strings.TrimSuffix(dir, "/"), pkgs, err}
+		if best == nil || len(r.pkgs) > len(best.pkgs) {
+			best = r
 		}
-		for _, rp := range pkgs {
-			a.Packages = append(a.Packages, rpmPackage(rp, a.Platform.Distro, at))
-			for _, f := range rp.Files {
-				owners[strings.TrimPrefix(f, "/")] = "rpm:" + rp.Name
-			}
-		}
-		return true, owners
 	}
-	return false, owners
+	if best == nil {
+		return false, owners
+	}
+	if best.err != nil {
+		a.Partial = true
+		a.Gaps = append(a.Gaps, fmt.Sprintf("the rpm database in /%s could not be fully read (%v): "+
+			"packages it holds may be missing from the inventory, and that is a gap rather than a clean result", best.at, best.err))
+	}
+	for _, rp := range best.pkgs {
+		a.Packages = append(a.Packages, rpmPackage(rp, a.Platform.Distro, best.at))
+		for _, f := range rp.Files {
+			owners[strings.TrimPrefix(f, "/")] = "rpm:" + rp.Name
+		}
+	}
+	// An empty database is not evidence of an empty image: the backstop
+	// below reports it.
+	return len(best.pkgs) > 0 || best.err != nil, owners
 }
 
 // rpmPackage converts an rpm header to the asset model. Version is the

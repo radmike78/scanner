@@ -56,7 +56,19 @@ func (an *analyser) analyse(ctx context.Context, ref string, a *asset.Asset) ([]
 		return nil, err
 	}
 	if db.Count == 0 && len(ecos) > 0 {
-		return nil, fmt.Errorf("no advisory data for %v in %s: run without --offline, or point --db at a directory holding the archives", ecos, an.dbDir)
+		why := "run without --offline, or point --db at a directory holding the archives"
+		var errs []string
+		for _, f := range an.feeds {
+			for _, e := range ecos {
+				if f.Scope == string(e) && f.LastError != "" {
+					errs = append(errs, f.Scope+": "+f.LastError)
+				}
+			}
+		}
+		if len(errs) > 0 {
+			why = "the download failed: " + strings.Join(errs, "; ")
+		}
+		return nil, fmt.Errorf("no advisory data for %v in %s: %s", ecos, an.dbDir, why)
 	}
 	fmt.Fprintf(an.log, "matched against %d advisor(ies) across %v\n", db.Count, db.Loaded)
 

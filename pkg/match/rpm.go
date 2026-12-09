@@ -101,6 +101,13 @@ func (db *DB) rpmScopesFor(a *asset.Asset) []rpmScope {
 		return []rpmScope{{base: "opensuse", accept: func(q string) bool { return strings.EqualFold(q, "Leap "+ver) }}}
 	case "opensuse-tumbleweed":
 		return []rpmScope{{base: "opensuse", accept: func(q string) bool { return strings.EqualFold(q, "Tumbleweed") }}}
+	case "amzn", "ol", "fedora":
+		eco := repoEcosystem(d, ver)
+		if eco == "" {
+			return nil
+		}
+		base, rel, _ := strings.Cut(string(eco), ":")
+		return []rpmScope{{base: strings.ToLower(base), accept: func(q string) bool { return q == rel }}}
 	}
 	return nil
 }
@@ -222,6 +229,23 @@ func modular(v string) bool {
 	return strings.Contains(v, ".module+") || strings.Contains(v, ".module_")
 }
 
+// buildLine names a separate line of builds of the same package: a RHEL 8
+// module stream, Oracle's FIPS-certified builds (..._fips, epoch 10) or
+// its Ksplice userspace builds (.ksplice1., epoch 2). A fix for one line
+// says nothing about another, and the special lines' raised epochs would
+// otherwise make every regular build compare as older.
+func buildLine(v string) string {
+	switch {
+	case modular(v):
+		return "module"
+	case strings.HasSuffix(v, "_fips"):
+		return "fips"
+	case strings.Contains(v, ".ksplice"):
+		return "ksplice"
+	}
+	return ""
+}
+
 // Coverage returns the gaps in what matching could check for an asset:
 // rpm packages from a distribution no advisory feed covers, or a match that
 // rests on an approximation. Each is a gap, because a clean result there
@@ -238,13 +262,13 @@ func (db *DB) Coverage(a *asset.Asset) []string {
 	}
 	d, ver := a.Platform.Distro, a.Platform.DistroVersion
 	major, _, _ := strings.Cut(ver, ".")
-	if len(rpmEcosystems(d)) == 0 {
+	if len(rpmEcosystems(d)) == 0 && repoEcosystem(d, ver) == "" {
 		name := d
 		if name == "" {
 			name = "an unidentified distribution"
 		}
 		return []string{fmt.Sprintf("%d rpm packages from %s %s were inventoried but not checked: Krino has no advisory feed for it yet "+
-			"(supported: RHEL and UBI, CentOS, Rocky, AlmaLinux, SUSE Linux Enterprise, openSUSE)", rpms, name, ver)}
+			"(supported: RHEL and UBI, CentOS, Rocky, AlmaLinux, SUSE Linux Enterprise, openSUSE, Amazon Linux 2 and 2023, Oracle Linux, Fedora)", rpms, name, ver)}
 	}
 	if len(db.rpmScopesFor(a)) == 0 {
 		return []string{fmt.Sprintf("the %s release could not be determined from os-release, so its %d rpm packages were not checked", d, rpms)}
@@ -255,6 +279,9 @@ func (db *DB) Coverage(a *asset.Asset) []string {
 			"were not checked for this image's rpm packages: only flaws with a released fix are reported")
 	}
 	switch d {
+	case "fedora":
+		gaps = append(gaps, fmt.Sprintf("Fedora does not record CVEs for every update: many fixes arrive as plain version upgrades that name none. "+
+			"Its %d rpm packages were checked against the updates that do name CVEs, so treat a clean result as a lower bound", rpms))
 	case "centos":
 		gaps = append(gaps, fmt.Sprintf("CentOS %s has no security advisory feed of its own: its %d rpm packages were matched against RHEL %s advisories. "+
 			"CentOS builds can be ahead of or behind RHEL's, so treat these results as approximate", ver, rpms, major))
@@ -359,7 +386,7 @@ func sameModularity(ranges []struct {
 }, installed string) bool {
 	for _, r := range ranges {
 		for _, ev := range r.Events {
-			if ev.Fixed != "" && modular(ev.Fixed) != modular(installed) {
+			if ev.Fixed != "" && buildLine(ev.Fixed) != buildLine(installed) {
 				return false
 			}
 		}
@@ -382,7 +409,7 @@ func advisoryCVEs(e Entry) []string {
 // securityAdvisory reports whether an advisory id is a security update
 // rather than a bug-fix or enhancement one.
 func securityAdvisory(id string) bool {
-	for _, p := range []string{"RHSA-", "RLSA-", "ALSA-", "SUSE-SU-", "openSUSE-SU-"} {
+	for _, p := range []string{"RHSA-", "RLSA-", "ALSA-", "SUSE-SU-", "openSUSE-SU-", "FEDORA-", "ALAS", "ELSA-"} {
 		if strings.HasPrefix(id, p) {
 			return true
 		}
