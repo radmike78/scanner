@@ -1,0 +1,103 @@
+# The webhook and, beside it, the scanner that keeps its store current.
+#
+# Its ServiceAccount has no Role or RoleBinding anywhere, and its token is
+# not mounted: neither container talks to the Kubernetes API. The only
+# credentials it holds are the registry ones in krino-registries.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: krino-admit
+  labels: {app.kubernetes.io/name: krino, app.kubernetes.io/component: admission}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: krino-admit
+  labels: {app.kubernetes.io/name: krino, app.kubernetes.io/component: admission}
+spec:
+  replicas: 1
+  strategy: {type: Recreate} # one pod owns the ReadWriteOnce store
+  selector:
+    matchLabels: {app.kubernetes.io/name: krino, app.kubernetes.io/component: admission}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: krino, app.kubernetes.io/component: admission}
+    spec:
+      serviceAccountName: krino-admit
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: admit
+          image: krino
+          args:
+            - admit
+            - --store=/var/lib/krino/store
+            - --tls-cert=/etc/krino/tls/tls.crt
+            - --tls-key=/etc/krino/tls/tls.key
+            - --file=/etc/krino/registries/integrations.json
+            # Audit first: failing images are admitted with a warning that
+            # kubectl prints. Add --enforce once the warnings are understood.
+            - --unscanned=deny
+            - --block-on=act
+          ports:
+            - {name: https, containerPort: 8443}
+          readinessProbe:
+            httpGet: {path: /healthz, port: https, scheme: HTTPS}
+          livenessProbe:
+            httpGet: {path: /healthz, port: https, scheme: HTTPS}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: store, mountPath: /var/lib/krino/store, readOnly: true}
+            - {name: tls, mountPath: /etc/krino/tls, readOnly: true}
+            - {name: registries, mountPath: /etc/krino/registries, readOnly: true}
+        - name: scanner
+          image: krino
+          args:
+            - scan
+            - --registry=REGISTRY-INTEGRATION-NAMES # comma-separated, from integrations.json
+            - --store=/var/lib/krino/store
+            - --file=/etc/krino/registries/integrations.json
+            - --db=/var/lib/krino/db
+            - --every=1h
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 2Gi} # Red Hat's advisory data needs about 1 GB while loading
+          securityContext: *restricted
+          volumeMounts:
+            - {name: store, mountPath: /var/lib/krino/store}
+            - {name: db, mountPath: /var/lib/krino/db}
+            - {name: registries, mountPath: /etc/krino/registries, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: store
+          persistentVolumeClaim: {claimName: krino-store}
+        - name: db
+          emptyDir: {sizeLimit: 2Gi}
+        - name: tmp
+          emptyDir: {}
+        - name: tls
+          secret: {secretName: krino-admit-tls}
+        - name: registries
+          secret: {secretName: krino-registries}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: krino-admit
+  labels: {app.kubernetes.io/name: krino, app.kubernetes.io/component: admission}
+spec:
+  selector: {app.kubernetes.io/name: krino, app.kubernetes.io/component: admission}
+  ports:
+    - {name: https, port: 443, targetPort: https}

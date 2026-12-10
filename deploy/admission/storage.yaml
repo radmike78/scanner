@@ -1,0 +1,30 @@
+# The scan store: one record per image digest, written by the scanner
+# container and read by the webhook in the same pod.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: krino-store
+  labels: {app.kubernetes.io/name: krino, app.kubernetes.io/component: admission}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+# Registry credentials: krino integrate add registry ... on a workstation,
+# then put the integrations file and every secret file it references here:
+#
+#   kubectl -n krino-system create secret generic krino-registries \
+#     --from-file=integrations.json=$HOME/.config/krino/integrations.json \
+#     --from-file=quay.password=$HOME/.config/krino/secrets/quay.password
+#
+# and make the file: references in integrations.json point at
+# /etc/krino/registries/<file>. Use read-only (pull) robot accounts.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: krino-registries
+  labels: {app.kubernetes.io/name: krino, app.kubernetes.io/component: admission}
+type: Opaque
+stringData:
+  integrations.json: '{"version": 1, "integrations": []}'

@@ -46,7 +46,7 @@ silently omitted, because silence reads as an answer.
 
 ## Still open, in the order I would build them
 
-### 3. Admission control — registry scanning is too late
+### 3. Admission control — registry scanning is too late (built: see [admission.md](admission.md))
 
 The gap everyone names: an image passes CI, sits in a registry, and a CVE lands
 on it afterwards. By the time a registry scan fires, a deployment may be in

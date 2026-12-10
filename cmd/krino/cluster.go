@@ -168,7 +168,12 @@ func clusterScan(args []string) error {
 
 // scanOne pulls and analyses one image.
 func scanOne(ctx context.Context, an *analyser, kc authn.Keychain, ref string) (*asset.Asset, []finding.Finding, error) {
-	a, err := collect.Image(ctx, ref, collect.Options{Keychain: kc})
+	return scanImage(ctx, an, kc, ref, "")
+}
+
+// scanImage pulls and analyses one image for a platform ("" for linux/amd64).
+func scanImage(ctx context.Context, an *analyser, kc authn.Keychain, ref, platform string) (*asset.Asset, []finding.Finding, error) {
+	a, err := collect.Image(ctx, ref, collect.Options{Keychain: kc, Platform: platform})
 	if err != nil {
 		return nil, nil, err
 	}

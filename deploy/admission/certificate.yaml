@@ -1,0 +1,27 @@
+# The webhook's serving certificate, from cert-manager. cert-manager also
+# writes the CA into the webhook configuration (see webhook.yaml).
+#
+# Without cert-manager: create a CA and a certificate for
+# krino-admit.krino-system.svc, store them in the secret krino-admit-tls
+# (tls.crt, tls.key), and put the CA (base64) in webhook.yaml's caBundle.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: krino-selfsigned
+  labels: {app.kubernetes.io/name: krino, app.kubernetes.io/component: admission}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: krino-admit
+  labels: {app.kubernetes.io/name: krino, app.kubernetes.io/component: admission}
+spec:
+  secretName: krino-admit-tls
+  dnsNames:
+    - krino-admit.krino-system.svc
+    - krino-admit.krino-system.svc.cluster.local
+  duration: 2160h
+  renewBefore: 360h
+  issuerRef: {name: krino-selfsigned, kind: Issuer}

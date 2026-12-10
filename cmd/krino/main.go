@@ -63,8 +63,13 @@ func run(args []string) error {
 			if a == "--cluster" || strings.HasPrefix(a, "--cluster=") || a == "-cluster" {
 				return clusterScan(args[1:])
 			}
+			if a == "--registry" || strings.HasPrefix(a, "--registry=") || a == "-registry" {
+				return registryScan(args[1:])
+			}
 		}
 		return scan(args[1:])
+	case "admit":
+		return admitCmd(args[1:])
 	case "integrate":
 		return integrateCmd(args[1:])
 	case "autofix":
@@ -109,6 +114,8 @@ func usage() {
 	fmt.Fprint(os.Stderr, `krino — scan container images, rank what matters, and test the fix
 
   krino scan      --cluster NAME [--output FILE] [--skip-namespace NS]... [--max-images N]
+  krino scan --registry NAME --store DIR [--enforce] [--fail-on deny]
+  krino admit --store DIR --tls-cert FILE --tls-key FILE [--enforce] [--block-on act|schedule|none] [--unscanned deny|warn|allow]
   krino integrate add KIND NAME [--endpoint URL] [--set k=v]... [--secret role=env:VAR|file:PATH]... [--secret-stdin role]
   krino integrate list | check NAME | grant NAME [--include-rbac] | remove NAME | kinds
   krino scan      IMAGE [--platform linux/amd64] [--db DIR] [--offline] [--format text|json|sarif] [--output FILE]

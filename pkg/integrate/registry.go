@@ -61,6 +61,22 @@ func (k *keychain) Resolve(target authn.Resource) (authn.Authenticator, error) {
 func (k *keychain) lookup(host string) (authn.AuthConfig, bool, error) {
 	for _, in := range k.all {
 		if in.Kind == KindRegistry && RegistryHost(in.Endpoint) == host {
+			// A cloud registry authenticates with its cloud's credentials,
+			// held by the registry integration or the one named by via.
+			cloud := credentialsFor(in, k.all)
+			switch {
+			case in.Setting("anonymous") == "true":
+				return authn.AuthConfig{}, false, nil
+			case ecrHost.MatchString(host) && hasAny(cloud, "access_key_id"):
+				u, p, err := ecrAuth(k.ctx, cloud, host)
+				return authn.AuthConfig{Username: u, Password: p}, err == nil, err
+			case acrHost.MatchString(host) && hasAny(cloud, "client_secret"):
+				u, p, err := acrAuth(k.ctx, cloud, host)
+				return authn.AuthConfig{Username: u, Password: p}, err == nil, err
+			case garHost.MatchString(host) && hasAny(cloud, "service_account_key"):
+				tok, _, err := googleToken(k.ctx, cloud)
+				return authn.AuthConfig{Username: "oauth2accesstoken", Password: tok}, err == nil, err
+			}
 			c, err := registryAuth(in)
 			return c, err == nil, err
 		}
@@ -101,4 +117,13 @@ func registryAuth(in Integration) (authn.AuthConfig, error) {
 		return authn.AuthConfig{RegistryToken: pass}, nil
 	}
 	return authn.AuthConfig{Username: user, Password: pass}, nil
+}
+
+func hasAny(in Integration, secrets ...string) bool {
+	for _, s := range secrets {
+		if in.Secrets[s] != "" {
+			return true
+		}
+	}
+	return false
 }

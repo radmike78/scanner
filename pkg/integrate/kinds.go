@@ -96,13 +96,28 @@ var specs = map[Kind]spec{
 		Example: "krino integrate add vsphere vks-prod --endpoint https://10.0.0.10 --set username=krino@vsphere.local --set namespace=team-a --set guest_cluster=prod --secret password=env:VSPHERE_PASSWORD",
 	},
 	KindRegistry: {
-		Summary: "A container registry: Quay, Red Hat, Harbor, GHCR, GitLab, Docker Hub, Artifactory or any OCI registry (ECR, ACR and Artifact Registry come with their cloud integration)",
-		Require: [][]string{{"endpoint"}, {"password", "token"}},
+		Summary: "A container registry to pull from and to scan: Quay, Red Hat, Harbor, GHCR, GitLab, Docker Hub, Artifactory, ECR, ACR, Artifact Registry or any OCI registry",
+		Require: [][]string{{"endpoint"}, {"password", "token", "access_key_id", "client_secret", "service_account_key", "via", "anonymous"}},
 		Settings: map[string]string{
-			"username": "registry user (robot account, service account, token name)", "test_image": "an image to prove pull access with",
+			"username":     "registry user (robot account, service account, token name)",
+			"test_image":   "an image to prove pull access with",
+			"provider":     "how to list repositories: catalog, harbor, dockerhub, ghcr, ecr, gar or list (detected when unset)",
+			"repositories": "repositories to scan, comma-separated globs (team/*, payments/**); required for provider list",
+			"tags":         "regular expression a tag must match to be scanned (default: every tag)",
+			"max_tags":     "newest tags to scan per repository, by version order (default 10)",
+			"namespace":    "Docker Hub namespace or GitHub owner (or put it in the endpoint: ghcr.io/acme)",
+			"via":          "an eks, aks or gke integration whose credentials reach this ECR, ACR or Artifact Registry",
+			"region":       "ECR: AWS region (read from the host when unset)", "role_arn": "ECR: IAM role to assume", "external_id": "ECR: ExternalId for the role",
+			"tenant_id": "ACR: Entra tenant", "client_id": "ACR: service principal application ID",
+			"ca_file":   "PEM CA for a registry with a private certificate authority",
+			"anonymous": "true for a public registry that needs no credential",
 		},
-		Secrets: map[string]string{"password": "password, robot or access token", "token": "bearer token, when there is no username"},
-		Example: "krino integrate add registry quay --endpoint quay.io --set username='myorg+krino' --secret password=env:QUAY_ROBOT_TOKEN",
+		Secrets: map[string]string{
+			"password": "password, robot or access token", "token": "bearer token, when there is no username",
+			"access_key_id": "ECR: AWS access key ID", "secret_access_key": "ECR: AWS secret key", "session_token": "ECR: session token",
+			"client_secret": "ACR: service principal secret", "service_account_key": "Artifact Registry: service-account JSON key",
+		},
+		Example: "krino integrate add registry quay --endpoint quay.io/acme --set username='acme+krino' --set repositories='payments/*' --secret password=env:QUAY_ROBOT_TOKEN",
 	},
 }
 

@@ -1,0 +1,25 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Admission control: refuse (or, by default, warn about) workloads whose
+# images Krino has not scanned or whose scan has findings to act on now.
+#
+# Applied by a cluster administrator, on purpose: a validating webhook
+# configuration is cluster-wide. It is not part of the base install.
+#
+#   kubectl apply -k deploy/admission
+#
+# Needs cert-manager for the webhook's serving certificate (or see
+# certificate.yaml for doing it by hand). Grants no Kubernetes permissions:
+# the API server calls the webhook; the webhook calls nothing in the cluster.
+namespace: krino-system
+resources:
+  - storage.yaml
+  - certificate.yaml
+  - deployment.yaml
+  - webhook.yaml
+
+images:
+  - name: krino
+    newName: ghcr.io/radmike78/krino
+    newTag: 0.0.1-dev

@@ -1,0 +1,42 @@
+# Which requests the API server sends to krino admit.
+#
+# failurePolicy Ignore: if the webhook is down, workloads are admitted
+# unchecked rather than the cluster refusing every deployment. Change it to
+# Fail once the webhook runs highly available, if refusing is the safer
+# failure for you.
+#
+# kube-system and krino-system are never sent: a webhook that can block the
+# control plane's own pods, or its own, can lock a cluster out.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: krino-admit
+  labels: {app.kubernetes.io/name: krino, app.kubernetes.io/component: admission}
+  annotations:
+    cert-manager.io/inject-ca-from: krino-system/krino-admit
+webhooks:
+  - name: images.krino.dev
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Ignore
+    timeoutSeconds: 10
+    clientConfig:
+      service: {name: krino-admit, namespace: krino-system, path: /validate, port: 443}
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [kube-system, krino-system]
+    rules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods, replicationcontrollers]
+        operations: [CREATE, UPDATE]
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        resources: [deployments, replicasets, statefulsets, daemonsets]
+        operations: [CREATE, UPDATE]
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        resources: [jobs, cronjobs]
+        operations: [CREATE, UPDATE]

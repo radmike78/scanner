@@ -666,6 +666,28 @@ krino scan registry.internal/team/app:1.4 --db ./osv --offline \
 | *records no vulnerability-data state* | The bundle came from an `--offline` scan | Freshness cannot be checked for it |
 | An authentication error from the registry | Credentials missing or wrong | See section 3; the first line of output lists what Krino tried |
 
+## 12b. Scan registries and gate deployments
+
+Scan what is in your registries before it runs, and have Kubernetes refuse
+(or warn about) images that fail:
+
+```
+krino integrate add registry quay --endpoint quay.io/acme --set username='acme+krino' \
+    --set repositories='payments/*' --secret-stdin password
+krino scan --registry quay --store ./store        # new digests only; prints each image's verdict
+kubectl apply -k deploy/admission                 # the webhook, by a cluster administrator
+```
+
+- An image Krino has not scanned is refused when enforcing: unknown is not
+  clean.
+- The webhook starts in audit mode (admitted, with a warning `kubectl`
+  prints); `--enforce` refuses.
+- `krino.dev/break-glass: "<reason>"` on a workload admits it anyway, and
+  the reason goes in the API server's audit log.
+- It needs no Kubernetes permission.
+
+Details, the policy flags and what each registry needs: [admission.md](admission.md).
+
 ## 13. Scan a whole cluster
 
 Add the cluster once, have an administrator apply the read-only grant Krino
@@ -704,9 +726,11 @@ These are designed but not built. Do not look for them yet:
 - **Watching running systems.** There is no runtime agent yet, so reachability
   is always `unobserved` and exposure is unknown.
 - **Scanning running containers, virtual machines and Windows**
-- **Installing on Kubernetes or OpenShift.** The manifests in `deploy/` define
-  what access it will have, but the operator does not run yet. Scanning a
-  cluster from outside it works today (section 13).
+- **The Kubernetes operator.** The manifests in `deploy/` define what access
+  it will have, but it does not run yet. Two things do: scanning a cluster
+  from outside it (section 13), and the admission webhook
+  (`deploy/admission`, section 12b), whose image you build from the
+  `Containerfile` until one is published.
 - **A web dashboard.** `docs/ui-mockup.html` shows the planned design.
 
 See [roadmap.md](roadmap.md).
@@ -716,6 +740,8 @@ See [roadmap.md](roadmap.md).
 | Command | Use it to | Common options |
 |---|---|---|
 | `krino scan IMAGE` | Check an image | `--output FILE`, `--fail-on act_now`, `--format`, `--store DIR`, `--allow-gaps`, `--signed-by`, `--redhat-unfixed=false` |
+| `krino scan --registry NAME --store DIR` | Scan a registry's new image digests and show verdicts | `--enforce`, `--fail-on deny`, `--every 1h`, `--rescan`, `--format json` |
+| `krino admit --store DIR --tls-cert F --tls-key F` | Run the admission webhook | `--enforce`, `--block-on`, `--unscanned`, `--max-age`, `--exempt-namespace` |
 | `krino scan --cluster NAME` | Scan every image running in a cluster | `--output`, `--objects`, `--skip-namespace`, `--max-images`, `--offline` |
 | `krino integrate add KIND NAME` | Add a cluster or registry | `--endpoint`, `--set k=v`, `--secret role=env:VAR\|file:PATH`, `--secret-stdin role` |
 | `krino integrate grant NAME` | Print the read-only grant for an administrator | `--include-rbac`, `--principal` |

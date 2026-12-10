@@ -195,3 +195,50 @@ func TestNoManifestPullsAnImageFromANamespaceThisProjectDoesNotOwn(t *testing.T)
 		t.Fatal(err)
 	}
 }
+
+// The admission webhook is applied separately, holds no Kubernetes
+// permission at all, runs restricted, and cannot lock the cluster out.
+func TestAdmissionInstallGrantsNothing(t *testing.T) {
+	k := load(t, "admission/kustomization.yaml")[0]
+	var objs []object
+	for _, r := range k["resources"].([]any) {
+		objs = append(objs, load(t, filepath.Join("admission", r.(string)))...)
+	}
+	for _, o := range objs {
+		switch o["kind"] {
+		case "Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding":
+			t.Errorf("the admission install creates a %s: the webhook needs no Kubernetes permission", o["kind"])
+		case "ServiceAccount":
+			if o["automountServiceAccountToken"] != false {
+				t.Error("the webhook's ServiceAccount token must not be mounted")
+			}
+		case "Deployment":
+			spec := o["spec"].(object)["template"].(object)["spec"].(object)
+			if spec["automountServiceAccountToken"] != false {
+				t.Error("the webhook pod mounts a ServiceAccount token")
+			}
+			for _, c := range asSlice(spec["containers"]) {
+				sc := c.(object)["securityContext"].(object)
+				if sc["allowPrivilegeEscalation"] != false || sc["readOnlyRootFilesystem"] != true {
+					t.Errorf("container %v is not restricted", c.(object)["name"])
+				}
+			}
+		case "ValidatingWebhookConfiguration":
+			for _, w := range asSlice(o["webhooks"]) {
+				w := w.(object)
+				if w["failurePolicy"] != "Ignore" {
+					t.Error("the default failure policy must not block the cluster when the webhook is down")
+				}
+				excluded := map[string]bool{}
+				for _, e := range asSlice(w["namespaceSelector"].(object)["matchExpressions"]) {
+					for _, v := range strs(e.(object)["values"]) {
+						excluded[v] = true
+					}
+				}
+				if !excluded["kube-system"] || !excluded["krino-system"] {
+					t.Error("kube-system and krino-system must never be sent to the webhook")
+				}
+			}
+		}
+	}
+}

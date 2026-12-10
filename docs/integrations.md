@@ -338,7 +338,7 @@ needs pull access only.
 |---|---|---|
 | Quay / Red Hat Quay | robot account `ORG+NAME` and token | Read on each repository |
 | registry.redhat.io | registry service account `12345678\|name` and token | pull-only by design |
-| Harbor | robot account `robot$PROJECT+NAME` and secret | "Pull Repository" only, with an expiry |
+| Harbor | robot account `robot$PROJECT+NAME` and secret | "Pull Repository" (plus "List Repository" to scan the registry), with an expiry |
 | GHCR | GitHub user and classic PAT | `read:packages` only |
 | GitLab | deploy token | `read_registry` only |
 | Docker Hub | Docker ID and PAT, or org access token | Read-only |
@@ -355,6 +355,13 @@ Registry integrations are used by `krino scan IMAGE` and
 line and before pull secrets, auth files and Docker or Podman logins. ECR,
 ACR and Artifact Registry are covered automatically by an `eks`, `aks` or
 `gke` integration.
+
+**Scanning a whole registry before anything runs it**: `krino scan
+--registry NAME --store DIR` lists the repositories and tags the integration
+can see and scans each new digest; `krino admit` refuses or warns about
+images that fail, in the cluster. Settings for it (`repositories`, `tags`,
+`max_tags`, `provider`, `namespace`, `via`, `anonymous`) and what each
+registry lets a read-only credential list are in [admission.md](admission.md).
 
 ## How much of this has been tested
 

@@ -122,8 +122,9 @@ Feeds the planner that already exists:
 
 See [gaps.md](gaps.md) for the evidence behind each:
 
-- Admission webhook: refuse images whose latest scan carries act-now findings,
-  with unscanned treated as unknown rather than clean
+- ~~Admission webhook: refuse images whose latest scan carries act-now findings,
+  with unscanned treated as unknown rather than clean~~ — done: `krino admit`
+  and `krino scan --registry`, see [admission.md](admission.md)
 - Re-evaluate stored SBOMs when a feed changes, instead of rescanning on a cron
 - Static reachability for languages beyond Go (Java, Python, JavaScript call
   graphs), and runtime confirmation from the agent
