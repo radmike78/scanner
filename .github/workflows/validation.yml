@@ -33,6 +33,7 @@ jobs:
       - run: CGO_ENABLED=0 make build
       - run: make test
       - run: go test -race ./...
+      - run: go test ./pkg/report -run '^$' -fuzz '^FuzzPortfolio$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/rpmdb -run '^$' -fuzz '^FuzzRead$' -fuzztime 15s
       - run: go test ./pkg/collect -run '^$' -fuzz '^FuzzFunctionTableHeader$' -fuzztime 15s
       - run: git diff --exit-code -- go.mod go.sum

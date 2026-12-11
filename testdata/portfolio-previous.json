@@ -1,0 +1,22 @@
+{
+  "schema": "krino.snapshot/v1",
+  "captured_at": "2026-12-10T09:00:00Z",
+  "assets": [
+    {
+      "id": "billing-image",
+      "kind": "container_image",
+      "application": "Billing",
+      "expected": ["krino", "clair"],
+      "runs": [
+        {
+          "engine": "krino", "version": "demo", "feed": "synthetic-1", "status": "complete",
+          "observations": [{"advisory": "DEMO-101", "component": "/app/catalog", "installed": "2.1"}]
+        },
+        {
+          "engine": "clair", "version": "demo", "feed": "synthetic-2", "status": "complete",
+          "observations": [{"advisory": "DEMO-099", "component": "/app/retry", "installed": "1.0"}]
+        }
+      ]
+    }
+  ]
+}

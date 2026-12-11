@@ -37,7 +37,7 @@ func printTask(w io.Writer, t tasknav.Task) {
 		"verify":     "Select a finding, then preview with krino verify --bundle FILE --finding ID --dry-run. Execution requires Podman.",
 		"compliance": "Unavailable here. No compliance assessment has run.",
 		"inventory":  "Open a saved bundle to review its recorded assets and packages.",
-		"reports":    "Choose a saved assessment, then run krino triage --bundle FILE --format json.",
+		"reports":    "Run krino report --snapshot FILE --format html or use --bundle FILE for saved Krino results.",
 	}
 	fmt.Fprintf(w, "\n%s\n  %s\n\n", t.Label, guide[t.ID])
 }

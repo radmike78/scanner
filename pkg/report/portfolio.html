@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krino · Assessment report</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#172e3c;font:1rem/1.55 system-ui,sans-serif}
+main{max-width:72rem;margin:auto;padding:clamp(1rem,4vw,3rem);overflow-wrap:anywhere}
+header{border-top:5px solid #087466;padding-top:1rem;color:#38576a}header b{letter-spacing:.12em;color:#066456}
+h1,h2,p{margin:.4em 0}h1{font-size:clamp(1.75rem,4vw,2.5rem);line-height:1.2;color:#142b3a}h2{font-size:1.25rem}
+section,details{margin:1.25rem 0;background:white;padding:1.2rem;border:1px solid #d9e2e7;border-radius:.7rem}
+summary{cursor:pointer;font-weight:650}summary:focus-visible,.scroll:focus-visible{outline:3px solid #1568a1}
+.warn{color:#823900;font-weight:650}p.warn{background:#fff1d8;border-left:4px solid #ca6300;padding:.85rem}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.75rem}
+dl div{padding:1rem;border-radius:.5rem;background:#e2efed}dd{margin:0;font-weight:700;font-size:1.8rem;color:#085d53}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:.93rem}
+th,td{padding:.7rem .5rem;border-bottom:1px solid #d9e2e7;vertical-align:top;min-width:5rem}
+th{color:#436174}summary small,footer,small{font-weight:400;color:#465e70}li{margin:.45rem 0}
+@media print{body{background:white;font-size:10pt}main{padding:0}.scroll{overflow:visible}th,td{min-width:0}tr{break-inside:avoid}details::details-content{content-visibility:visible}}
+</style></head><body><main>
+<header><b>KRINO</b> &nbsp; / &nbsp; Assessment report
+<h1>{{if .Scope}}{{.Scope}}{{else}}All supplied applications{{end}}</h1>
+<p>{{.Captured.Format "02 Jan 2006 · 15:04:05 UTC"}} · {{.Totals.Assets}} assets</p></header>
+{{if .Totals.Gaps}}<p class="warn">Incomplete coverage · {{.Totals.Gaps}} expected runs have gaps. Review coverage before making decisions.</p>
+{{else}}<p>All declared runs reported completion. Coverage depends on the supplied scope.</p>{{end}}
+<dl>
+<div><dt>Distinct advisories</dt><dd>{{.Totals.Advisories}}</dd></div>
+<div><dt>Reported instances</dt><dd>{{.Totals.Instances}}</dd></div>
+<div><dt>Observations</dt><dd>{{.Totals.Observations}}</dd></div>
+<div><dt>Fix conflicts</dt><dd>{{.Totals.Conflicts}}</dd></div>
+</dl>
+<p>{{.Counting}}</p>
+{{with .History}}<section><h2>Changes since {{.Captured.Format "02 Jan 2006 · 15:04:05 UTC"}}</h2>
+<p>{{len .Added}} newly observed · {{.Retained}} still observed · {{len .Absent}} no longer observed · {{.Previous.Gaps}} earlier coverage gaps</p>
+{{if .Added}}<details><summary>Newly observed</summary>{{template "identities" .Added}}</details>{{end}}
+{{if .Absent}}<details><summary>No longer observed · closure unverified</summary>{{template "identities" .Absent}}</details>{{end}}
+<small>Previous SHA-256 · {{.Digest}}</small></section>{{end}}
+<section><h2>Proposed changes</h2><p>Ordered by potential reach. Verify each change before applying it. Conflicts and explicit dispositions other than affected require review and are excluded from estimates.</p>
+{{if .Actions}}<div class="scroll" tabindex="0" role="region" aria-label="Proposed changes"><table>
+<thead><tr><th>Application</th><th>Change</th><th>Advisories</th><th>Instances</th><th>Assets</th></tr></thead>
+<tbody>{{range .Actions}}<tr><td>{{.App}}</td><td>{{.Change}}</td><td>{{len .Advisories}}</td><td>{{.Instances}}</td><td>{{.Assets}}</td></tr>{{end}}</tbody>
+</table></div>{{else}}<p>No undisputed changes supplied.</p>{{end}}</section>
+<details {{if .Totals.Gaps}}open{{end}}><summary>Coverage by asset and engine</summary>
+<div class="scroll" tabindex="0" role="region" aria-label="Coverage"><table><thead><tr><th>Application</th><th>Asset</th><th>Engine</th><th>Feed revision</th><th>Status</th><th>Observations</th></tr></thead>
+<tbody>{{range .Coverage}}<tr><td>{{.App}}</td><td>{{.Asset}}<br><small>{{.Kind}}</small></td><td>{{.Engine}} {{.Version}}</td><td>{{or .Feed "Unknown"}}</td><td {{if ne .Status "complete"}}class="warn"{{end}}>{{.Status}}</td><td>{{.Observations}}</td></tr>{{end}}</tbody></table></div></details>
+<section><h2>Evidence by instance</h2>
+{{range .Findings}}<details><summary>{{.Advisory}} · {{.Component}} {{.Installed}} {{if .Conflict}}<span class="warn"> · Conflicting proposals</span>{{end}}<br>
+<small>{{.App}} / {{.Asset}} · Reporting engines {{len .Engines}}</small></summary>
+<ul>{{range .Evidence}}<li><b>{{.Engine}}</b> #{{.Ordinal}} · {{or .Disposition "Status unspecified"}} · Severity {{or .Severity "unknown"}} · EPSS {{if .EPSS}}{{.EPSS}}{{else}}unknown{{end}} · {{or .Proposal "No proposal supplied"}}</li>{{end}}</ul></details>
+{{else}}<p>No observations supplied. Check the declared coverage.</p>{{end}}</section>
+<footer>Snapshot SHA-256 · {{.Digest}}<br>Krino report v1 · Keep this assessment private.</footer>
+</main></body></html>
+{{define "identities"}}<ul>{{range .}}<li>{{.App}} / {{.Asset}} · {{.Advisory}} · {{.Component}} {{.Installed}}</li>{{end}}</ul>{{end}}
