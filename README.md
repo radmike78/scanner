@@ -12,6 +12,13 @@ Find it, judge it, fix it, and prove the fix works before anyone merges it.
 and how to read the results. The rest of this page and the design documents
 explain how it works and why.
 
+## Try the offline report
+
+Run `make build`, then `bin/krino report --snapshot testdata/portfolio.json --format html > assessment.html`.
+Open the local file for a synthetic example with a missing engine, conflicting
+proposals and a shared fix. See the [report interface](docs/unified-reporting.md#offline-assessment-reports)
+and [current release gates](docs/release-readiness.md) for measured capabilities and limitations.
+
 ## Why another scanner
 
 Detection coverage is not the market's problem. Practitioner complaints about

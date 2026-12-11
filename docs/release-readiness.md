@@ -1,21 +1,67 @@
-# Release readiness and development backlog
+# Consolidated requirements, traceability and release readiness
 
-2026-12-11 · PR #1 · **Hold**. A successful validation job covers only the checks it runs.
-The delivery plan remains the detailed backlog. Require fresh evidence for each release candidate.
+2026-12-11 · **Hold for commercial and government use.** This is the sole
+delivery backlog for both assignments. Design documents provide detail.
+The priority of each parent requirement also applies to its extensions.
+Work on the core product precedes P1 and P2 expansion.
 
-| Priority | Gate | Evidence and next acceptance step |
-|---|---|---|
-| P0 | CI | 5d1077b added read-only validation on pushes and PRs. Verify the final GitHub job and required branch checks before merge. No deployment job. |
-| P0 | Verification | 17f7467 fixes ignored runner errors and invalid inspect results. Fake runner only. Validate real timeouts, output limits, exact package versions and cleanup on an isolated rootless Podman host. |
-| P0 | Task navigation | 938ebdd adds offline CLI guidance. Try `krino tasks`, `krino tasks "How do I verify a fix?"` and `krino tasks --all`. Web homepage, capability probes and interactive workflows remain open. |
-| P0 | Coverage and reporting | Open. Validate mixed synthetic snapshots, provenance, non-detection, aliases, disputes, unknown risk inputs, history, remediation and authorized exports. No new engine integration or accuracy or concurrency benchmark in this change. |
-| P0 | Supply chain | Open. Review exact tool and feed terms, dependency advisories, secrets and image findings. Require private OCI registry, signing identity, SBOM, provenance and offline verification. |
-| P0 | Deployment | Open. Render Helm and Kustomize and test upgrades and rollback on disposable restricted Kubernetes and OpenShift restricted-v2 namespaces with network policy enforcement and arbitrary UIDs. |
-| P1 | Remediation and infrastructure | Open. Require explicit approvals, rollback evidence, isolated worker, operator and runtime tests, Windows and Linux VM fixtures and disposable VMware, Nutanix and KubeVirt labs. |
-| P2 | Enterprise, AI and compliance | Open. Require tenant and identity fixtures, audit and disconnected tests, GPU lab, inert model samples, provenance and licensed compliance content. |
-| Release | Independent assurance | Open. Map OWASP Top 10 2025, API 2023 and ASVS controls to evidence. Require an isolated authenticated staging deployment, independent assessment and legal clearance. |
+Status applies only to the named evidence. **Not started** means the stated
+work has no implementation evidence. **Implemented** means code exists.
+**Tested** means scoped local tests passed. **Validated** requires recorded
+acceptance checks for the specified environment. **Merged** requires a main
+commit. **Blocked** identifies an external dependency or unresolved gate.
+A merged feature can still have open release work. For the precise merge
+state of changes after PR #1, use the repository's linked PR and merge log.
+No test waivers, public distribution, license changes or automatic production
+remediation are authorized.
 
-## Local evidence
+## Product and security traceability matrix
+
+IDs also link to the [threat model](threat-model.md). Evidence refers to paths
+under pkg unless specified. A reference to tests covers only what they exercise.
+
+| ID | Phase | Evidence and status | Open acceptance work or blocker |
+|---|---|---|---|
+| CI | P0 | Merged be61e3a, PR #1. Validation workflow, module integrity, vet, build, test, race and parser fuzz checks. SSDF PO.4/PW.7/PW.8 | Enforce required checks, dependency advisory, secret, static security and container gates. Private CD with rollback. Retest every defect. |
+| ENGINE | P0 | Implemented native CLI and existing ingest readers. See [engine requirements](multi-engine-performance.md). | Complete and validate native, Trivy, Clair and Grype coverage, profiles, isolated local services, Java/.NET, other ecosystems, SBOM, secrets, malware and configuration. Require exact-version review before tool distribution. |
+| JOBS | P0 | Not started for coordinated independent workers. T2/T5 | Resource-aware concurrency, shared acquisitions where valid, CPU/memory/disk/network limits, digest/platform keys, separate inventory and feed-aware caches, cancellation, deadlines, progress, backpressure, capped retries and crash recovery. Test interrupted jobs, partial failures, outages, pressure and cache poisoning. |
+| REPORT | P0 | Tested 954cfce, report/portfolio_test.go and cmd/krino/report_test.go, T3. [Versioned interface and demo](unified-reporting.md#offline-assessment-reports) | Confirm all combinations of container, Kubernetes, VM, application, host and AI workloads. Validate advisory aliases, comparable coverage, shared lineage, stale data, verified false positives, disagreements and adjudication. Never infer a false positive from absence. |
+| ACTION | P0 | Tested TestPortfolioTotals and TestDispositionNeedsReview. Exact proposed change counts, source dispositions and conflicts. Existing plan and brief packages | Cross-application remediation optimization, dependencies, ownership, due dates, exceptions, approval history, expiry and closure/reopen proof. Keep observed evidence separate from inferred outcomes. |
+| RISK | P0 | Implemented prioritize, ssvc, brief and plan | Validate human explanations, missing inputs, CVSS, EPSS and dates, KEV, SSVC, reachability, runtime, exposure, privileges, business impact and blast radius. Require calibration evidence for forecasts. |
+| HISTORY | P0 | Tested TestPortfolioComparison. Implemented reeval, feed and runtimeevent | Continuous and incremental reassessment, drift and dependency mapping, evidence retention, immutable snapshots, saved filters and audit history. Verify regression reopening and failed coverage. |
+| EXPORT | P0 | Tested JSON, CSV, offline HTML, TestPortfolioExportSafety and TestPortfolioBundle. Existing SARIF path. T3, CWE-79/1236, ASVS 5.0 V1 | Reconcile executive, operations, technical and audit views. PDF, Excel, applicable SARIF, owner/environment/cluster/time filters, authorization, redaction, accessibility and print checks. |
+| UX | P0 | Merged CLI task search in be61e3a. Tested synthetic offline report. | Accessible homepage asking “What are you looking to do?”, four guided workflows, natural-language search, secondary all-tools page, onboarding, troubleshooting, defaults, advanced disclosure and accurate capability states. |
+| BENCH | P0 | Blocked on independent ground truth. Report-only measurements below. | Reproducible comparison of native, Trivy, Clair, Grype and combined results. Vulnerable/patched, vendor backport, multiple OS and language ecosystems, distroless, multi-architecture and varied sizes. Precision, recall, FP/FN, coverage, p50/p95 duration, CPU, peak memory, disk, network, cold/warm, sequential/concurrent. No consensus or count proxy for correctness. |
+| FEEDS | P0 | Tested feed/TestNeverSyncedIsNotCleanAndIsBlocking, TestFailingSourcesBackOffButAreRetriedWithinTheCap, reeval/TestFailedRefreshIsReported. T1 | Signed disconnected updates, rollback resistance, stale/offline source drills and authenticated lineage. |
+| INPUT | P0 | Tested TestPortfolioRejectsAmbiguity, FuzzPortfolio, verify/validate_test.go. T2/T3, ASVS 5.0 V1/V2/V5, CWE-20/78/400 | Complete isolated malicious archive, traversal, symlink, expansion bomb, unsafe deserialization, resource exhaustion, command injection, untrusted output and cache integrity cases. |
+| ACCESS | P0 | Tested integrate/TestSecretsAreReferencesNeverValues and TestASecretFileOthersCanReadIsRefused. T4, CWE-532/732 | Credential rotation, expiry, unavailable registry, redaction, network outage, unauthorized remediation and privilege escalation drills. |
+| SUPPLY | P0 | Blocked on pinned tool and feed clearance, private registry and signing identity. T1, SSDF PS.2/PS.3, SLSA | Digest-pinned minimal OCI builds, signed standalone binaries and images, provenance, SBOM, notices, offline verification, complete disconnected bundles. Check [third-party policy](third-party-integration-policy.md), transitive dependencies, trademarks, redistribution and data rights with human counsel. |
+| DEPLOY | P0 | Implemented Containerfile and Kustomize. Tested deploy/privileges_test.go. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
+| OPS | P0 | Not started for platform-wide service guarantees | Health/readiness probes, structured redacted logging, metrics, graceful shutdown, bounded recovery, secure defaults, safe upgrades and minimal dependencies. |
+| VERIFY | P1 | Merged 17f7467 via be61e3a. Tested TestIncompleteVerification with fake runner. T6 | Exact version evidence, bounded output, rootless candidate isolation, regression tests, authenticated human approvals, authorized rollback, fleet grouping and worker cleanup. |
+| KUBE | P1 | Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Operator reconciliation, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
+| RUNTIME | P1 | Implemented runtimeevent and correlate. T6 | Isolated optional Falco integration, independent sensor permissions, runtime evidence validation, coverage and loss. |
+| INFRA | P1 | Existing asset model and synthetic Windows bundle | Linux/Windows host and VM support, supported offline disks, SSH/WinRM and vendor data. Validate modular VMware, Nutanix and OpenShift Virtualization integrations on disposable labs. |
+| AI | P2 | Not started for complete AI assurance. T2 | AI discovery, GPU/CUDA, model artifacts and provenance, inference security and optional authorized testing. Require GPU lab and inert model fixtures. |
+| POLICY | P2 | Blocked on approved content and baselines | OpenSCAP, DISA STIG, CIS, applicable federal compliance reporting and OSCAL evidence. Independent authorization for regulated use. |
+| API | P2 | Not started for enterprise platform. T4, ASVS 5.0 V4/V6/V7/V8, CWE-89/918/862 | Enterprise identity, tenant isolation, RBAC, session and authentication bypass, object/property/function authorization, SSRF, SQL injection, API inventory, rate and business-flow limits, unsafe upstream consumption, audit logs and distributed workers. |
+| DATA | P2 | Not started for durable multi-tenant control plane. T5 | Versioned migrations, integrity and cryptography, backups, restore, disaster recovery, measured recovery objectives, offline operation and audit retention. |
+| CONNECT | P2 | Implemented existing integrate and github modules. T4 | Optional ticketing, SIEM, automation, GitOps, CI/CD, registries, cloud, identity and virtualization connectors. Interoperate with CycloneDX, SPDX, SARIF, VEX and OSCAL without requiring replacement of customer systems. |
+| ASSURE | Release | Blocked. Engineering [threat model](threat-model.md), [security plan](security-test-plan.md) and partial control mapping only | Enumerate applicable OWASP Top 10:2025, API Top 10:2023, ASVS 5.0, NIST SSDF, MITRE CWE, SLSA and infrastructure controls with requirement IDs, tests, exceptions and owners. Include design, misconfiguration, cryptography, software integrity, supply chain, logging and exception handling. Run isolated authenticated DAST, adversarial testing and independent penetration assessment. |
+| REVIEW | Release | Blocked. [Architecture](architecture.md), [operating guide](running.md) and [deployment gates](deployment-release-gates.md) are inputs | Complete technical diligence package with architecture, API, dependency and license inventories, reproducible builds, benchmark and security evidence, installation, disconnected support, upgrades, rollback and operations. Require independent review, legal clearance and live infrastructure evidence. |
+
+## Offline report evidence
+
+Code 954cfce on base be61e3a, Go 1.27.4 linux/amd64, GOMAXPROCS=4.
+No added modules. Local results apply only to these tests and synthetic fixtures.
+
+- `go mod verify`, `make lint`, `CGO_ENABLED=0 make build`, `go test -count=1 ./...` and `go test -race -count=1 ./...` passed. Both suites exercised 43 packages with tests. Local httptest listeners enabled.
+- `go test ./pkg/report -run '^$' -fuzz '^FuzzPortfolio$' -fuzztime 15s -parallel 2` passed 134,244 executions. No coverage percentage implied.
+- `go test ./pkg/report -run '^$' -bench '^BenchmarkPortfolio$' -benchmem -count=3` measured 34,315 / 30,215 / 32,710 ns per read and aggregation, 19,393–19,397 allocated bytes and 148 allocations per operation. The 2,129-byte synthetic input is memory-resident. These figures measure reporting only.
+- The demo reconciled 6 observations to 4 instances and 3 advisories. A proposal covers 3 instances across 2 assets. A competing proposal remains unresolved. Inputs are synthetic, with no external ground truth.
+- Open issues include trusted scope, redaction of free-form identifiers, aliases, independent adjudication, full tenant authorization, and verification of upstream feed age. No release exceptions approved.
+
+## Foundation evidence (PR #1)
 
 Linux amd64, two CPU quota, Go 1.27.4 verified against the Go download checksum.
 Base 580c511. Initial sandbox denied loopback fixture listeners. With local listeners enabled,
