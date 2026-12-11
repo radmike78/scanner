@@ -40,11 +40,19 @@ func TestSecretsAreReferencesNeverValues(t *testing.T) {
 func TestASecretFileOthersCanReadIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "token")
-	os.WriteFile(p, []byte("tok\n"), 0o644)
+	if err := os.WriteFile(p, []byte("tok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Creation mode is filtered by the process umask.
+	if err := os.Chmod(p, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := ResolveSecret("file:" + p); err == nil || !strings.Contains(err.Error(), "readable by other users") {
 		t.Errorf("err = %v", err)
 	}
-	os.Chmod(p, 0o600)
+	if err := os.Chmod(p, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if v, err := ResolveSecret("file:" + p); err != nil || v != "tok" {
 		t.Errorf("v=%q err=%v", v, err)
 	}

@@ -314,3 +314,41 @@ func TestSpecValidationCatchesUnbuildablePlans(t *testing.T) {
 		}
 	}
 }
+
+type brokenRunner struct {
+	*fake
+	fail string
+}
+
+func (r brokenRunner) Run(ctx context.Context, c Command) (Output, error) {
+	out, err := r.fake.Run(ctx, c)
+	if c.Args[0] == r.fail {
+		return out, context.DeadlineExceeded
+	}
+	return out, err
+}
+
+func TestIncompleteVerification(t *testing.T) {
+	for _, tc := range []struct {
+		fail, state string
+		status      int
+	}{
+		{"exec", "true 0", 0}, {"inspect", "true 0", 0}, {"run", "true 0", 0},
+		{"", "true 0", 1}, {"", "true", 0}, {"", "true bad", 0}, {"", "true 0 extra", 0}, {"", "true 1", 0},
+	} {
+		s := spec()
+		s.SmokeTest = []string{"selftest"}
+		f := &fake{responses: healthy()}
+		f.responses["podman inspect"] = Output{Stdout: tc.state, ExitCode: tc.status}
+		res, err := Run(context.Background(), s, brokenRunner{f, tc.fail}, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Verdict != VerdictInconclusive {
+			t.Errorf("%+v: got %s", tc, res.Verdict)
+		}
+		if tc.fail != "run" && !strings.HasPrefix(f.calls[len(f.calls)-1], "podman rm -f --ignore") {
+			t.Error("missing cleanup")
+		}
+	}
+}
