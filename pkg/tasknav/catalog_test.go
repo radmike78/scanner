@@ -5,7 +5,7 @@ import "testing"
 func TestSearch(t *testing.T) {
 	for _, tc := range []struct {
 		query string
-		want string
+		want  string
 	}{
 		{"scan container", "scan"},
 		{"VM", "scan"},

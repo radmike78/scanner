@@ -5,8 +5,8 @@ import "strings"
 
 // Task describes a navigation destination, not a claim of scanner availability.
 type Task struct {
-	ID string
-	Label string
+	ID       string
+	Label    string
 	Keywords string
 }
 
