@@ -154,11 +154,16 @@ func Run(ctx context.Context, s Spec, r Runner, workDir string) (*Result, error)
 		if len(argv) == 0 {
 			continue
 		}
-		out, _ := r.Run(ctx, Command{
+		out, err := r.Run(ctx, Command{
 			Name:    "podman",
 			Args:    append(append([]string{"run", "--rm"}, safeRunFlags(s)...), append([]string{s.Tag()}, argv...)...),
 			Timeout: 2 * time.Minute,
 		})
+		if err != nil || out.ExitCode < 0 || ctx.Err() != nil {
+			res.step("Confirm package version", "could not obtain valid Podman evidence", false, -1, "")
+			res.finish(VerdictInconclusive, "verification interrupted during: Confirm package version")
+			return res, nil
+		}
 		got := strings.TrimSpace(out.Stdout)
 		ok := out.ExitCode == 0 && strings.Contains(got, c.To)
 		res.Versions = append(res.Versions, VersionCheck{Package: c.Package, Want: c.To, Got: got, Verified: ok})
@@ -189,16 +194,21 @@ func Run(ctx context.Context, s Spec, r Runner, workDir string) (*Result, error)
 
 	// Give the entrypoint time to fall over.
 	sleep(ctx, s.StartupGrace)
-	state, _ := r.Run(ctx, Command{
+	state, err := r.Run(ctx, Command{
 		Name:    "podman",
 		Args:    []string{"inspect", "--format", "{{.State.Running}} {{.State.ExitCode}}", name},
 		Timeout: time.Minute,
 	})
+	running, exitCode := parseState(state.Stdout)
+	if err != nil || state.ExitCode != 0 || exitCode < 0 || ctx.Err() != nil {
+		res.step("Stay up", "could not obtain valid Podman evidence", false, -1, "")
+		res.finish(VerdictInconclusive, "verification interrupted during: Stay up")
+		return res, nil
+	}
 	logs, _ := r.Run(ctx, Command{Name: "podman", Args: []string{"logs", name}, Timeout: time.Minute})
 	res.Logs = tail(logs.Combined())
 	res.Symptoms = Scan(logs.Combined())
 
-	running, exitCode := parseState(state.Stdout)
 	if !running {
 		res.step("Stay up", fmt.Sprintf("exited with code %d after %s", exitCode, s.StartupGrace), false, exitCode, res.Logs)
 		res.finish(verdictFor(res.Symptoms), fmt.Sprintf("the candidate started and then exited with code %d", exitCode))
@@ -208,11 +218,16 @@ func Run(ctx context.Context, s Spec, r Runner, workDir string) (*Result, error)
 
 	// Smoke test.
 	if len(s.SmokeTest) > 0 {
-		out, _ := r.Run(ctx, Command{
+		out, err := r.Run(ctx, Command{
 			Name:    "podman",
 			Args:    append([]string{"exec", name}, s.SmokeTest...),
 			Timeout: s.Timeout,
 		})
+		if err != nil || out.ExitCode < 0 || ctx.Err() != nil {
+			res.step("Smoke test", "could not obtain valid Podman evidence", false, -1, "")
+			res.finish(VerdictInconclusive, "verification interrupted during: Smoke test")
+			return res, nil
+		}
 		ok := out.ExitCode == 0
 		res.step("Smoke test", strings.Join(s.SmokeTest, " "), ok, out.ExitCode, tail(out.Combined()))
 		res.Symptoms = append(res.Symptoms, Scan(out.Combined())...)
@@ -349,13 +364,13 @@ func verdictFor(symptoms []Symptom) Verdict {
 
 func parseState(s string) (bool, int) {
 	f := strings.Fields(strings.TrimSpace(s))
-	if len(f) == 0 {
+	if len(f) != 2 || (f[0] != "true" && f[0] != "false") {
 		return false, -1
 	}
 	running := f[0] == "true"
-	code := 0
-	if len(f) > 1 {
-		code, _ = strconv.Atoi(f[1])
+	code, err := strconv.Atoi(f[1])
+	if err != nil || code < 0 || code > 255 || (running && code != 0) {
+		return false, -1
 	}
 	return running, code
 }

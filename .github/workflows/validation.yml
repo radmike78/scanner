@@ -1,0 +1,38 @@
+name: Validation
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, krino/platform-foundation]
+permissions:
+  contents: read
+concurrency:
+  group: validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify dependency integrity
+        run: |
+          go mod download
+          go mod verify
+          git diff --exit-code -- go.mod go.sum
+      - run: make lint
+      - run: CGO_ENABLED=0 make build
+      - run: make test
+      - run: go test -race ./...
+      - run: go test ./pkg/rpmdb -run '^$' -fuzz '^FuzzRead$' -fuzztime 15s
+      - run: go test ./pkg/collect -run '^$' -fuzz '^FuzzFunctionTableHeader$' -fuzztime 15s
+      - run: git diff --exit-code -- go.mod go.sum
