@@ -1,7 +1,10 @@
 // Package tasknav provides offline, task-oriented navigation without an AI dependency.
 package tasknav
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // Task describes a navigation destination, not a claim of scanner availability.
 type Task struct {
@@ -24,10 +27,28 @@ func All() []Task {
 
 // Search returns destinations matching all query words. Empty input returns common tasks.
 func Search(query string) []Task {
-	words := strings.Fields(strings.ToLower(query))
+	if strings.TrimSpace(query) == "" {
+		return All()[:4]
+	}
+	var words []string
+	for _, w := range strings.FieldsFunc(strings.ToLower(query), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }) {
+		switch w {
+		case "i", "want", "to", "the", "a", "an", "my", "can", "you", "please", "how", "do", "for", "on", "me", "show", "is", "are", "with", "this", "our":
+			continue
+		case "containers":
+			w = "container"
+		case "fixes":
+			w = "fix"
+		case "images":
+			w = "image"
+		case "vms":
+			w = "vm"
+		}
+		words = append(words, w)
+	}
 	tasks := All()
 	if len(words) == 0 {
-		return tasks[:4]
+		return nil
 	}
 	out := make([]Task, 0)
 	for _, task := range tasks {
