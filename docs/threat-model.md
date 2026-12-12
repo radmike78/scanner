@@ -1,6 +1,6 @@
 # Krino threat model
 
-Revision 2 · 2026-12-12 · Engineering review required at each trust boundary change.
+Revision 3 · 2026-12-12 · Engineering review required at each trust boundary change.
 This model covers the local product and planned services. The
 [release matrix](release-readiness.md) tracks control evidence and exceptions.
 No service, control or certification is implied solely by its presence below.
@@ -24,6 +24,16 @@ Retain immutable references, source and licensing records. Check freshness and
 integrity independently. Separate read-only untrusted build jobs from signing
 and deployment. Keep signing keys outside workers. Quarantine inconsistent
 inputs and require offline verification before promotion. See CI, FEEDS and SUPPLY.
+
+For the private offline regression, the read-only refresh job can propose
+a new lock. It cannot authorize its own candidate. Disallow bearer redirects
+and reject divergent layers, archive substitution, rollback or same-time
+replacement. A compromised publisher or merged malicious lock is still a
+risk. Require separate repository review. Use private, owner-controlled
+storage and a trusted clock. Evidence authentication binds the scope and
+external revocation generation. Keys must never live beside the ciphertext.
+A compromised worker or compromised host can still falsify new evidence.
+See [offline controls](multi-engine-performance.md#offline-regression-feed-maintenance).
 
 **T2 · Registry or artifact to worker.** Images, nested archives, VM disks,
 package metadata, model files and scanner output are hostile. Potential effects

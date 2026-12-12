@@ -23,8 +23,8 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | ID | Phase | Evidence and status | Open acceptance work or blocker |
 |---|---|---|---|
 | CI | P0 | Merged 40aece9, tested df800da Gitleaks, Go advisory, build identity, SBOM and manifest checks. Merged be61e3a, PR #1. Validation workflow, module integrity, vet, build, test, race and parser fuzz checks. SSDF PO.4/PW.7/PW.8 | Require checks through branch protection. Complete Gosec, Semgrep, container, authenticated web and API gates. Private CD with rollback. Retest every defect. |
-| ENGINE | P0 | Tested 72fc8d7 offline CycloneDX pair only. Merged 8a8100a (PR #8), tested ee428d4 isolated startup only. Implemented native CLI and existing ingest readers. See [engine requirements](multi-engine-performance.md). | Complete and validate native, Trivy, Clair and Grype coverage, profiles, isolated local services, Java/.NET, other ecosystems, SBOM, secrets, malware and configuration. Require exact-version review before tool distribution. |
-| JOBS | P0 | Tested 72fc8d7 offline batch admission, cancellation, feed-keyed evidence reuse and partial results. Tested ee428d4 concurrent version checks, process isolation and resource controls. Workload scan orchestration remains unimplemented. T2/T5 | Resource-aware concurrency, shared acquisitions where valid, CPU/memory/disk/network limits, digest/platform keys, separate inventory and feed-aware caches, cancellation, deadlines, progress, backpressure, capped retries and crash recovery. Test interrupted jobs, partial failures, outages, pressure and cache poisoning. |
+| ENGINE | P0 | Merged ada2d48 (PR #10), tested 72fc8d7 offline CycloneDX pair only. Merged 8a8100a (PR #8), tested ee428d4 isolated startup only. Implemented native CLI and existing ingest readers. See [engine requirements](multi-engine-performance.md). | Complete and validate native, Trivy, Clair and Grype coverage, profiles, isolated local services, Java/.NET, other ecosystems, SBOM, secrets, malware and configuration. Require exact-version review before tool distribution. |
+| JOBS | P0 | Tested 9ad81c2 Linux adaptive admission and authenticated local restart cache. Tested 72fc8d7 offline batch admission, cancellation, feed-keyed evidence reuse and partial results. Tested ee428d4 concurrent version checks, process isolation and resource controls. Workload scan orchestration remains unimplemented. T2/T5 | Resource-aware concurrency, shared acquisitions where valid, CPU/memory/disk/network limits, digest/platform keys, separate inventory and feed-aware caches, cancellation, deadlines, progress, backpressure, capped retries and crash recovery. Test interrupted jobs, partial failures, outages, pressure and cache poisoning. |
 | REPORT | P0 | Merged 4ea101b, tested ab26331 signed snapshots and independent inventory.  Merged 74aa072, tested 726f25f overlap, shared lineage and signed decisions. Merged a3eb2da (PR #2), tested 954cfce, report/portfolio_test.go and cmd/krino/report_test.go, T3. [Versioned interface and demo](unified-reporting.md#offline-assessment-reports) | Confirm all combinations of container, Kubernetes, VM, application, host and AI workloads. Validate advisory aliases, comparable coverage, shared lineage, stale data, verified false positives, disagreements and adjudication. Never infer a false positive from absence. |
 | ACTION | P0 | Merged a3eb2da. Tested TestPortfolioTotals and TestDispositionNeedsReview. Exact proposed change counts, source dispositions and conflicts. Existing plan and brief packages | Cross-application remediation optimization, dependencies, ownership, due dates, exceptions, approval history, expiry and closure/reopen proof. Keep observed evidence separate from inferred outcomes. |
 | RISK | P0 | Merged 74aa072, tested 726f25f export of source priority with required explanation and optional impact. Implemented prioritize, ssvc, brief and plan | Validate human explanations, missing inputs, CVSS, EPSS and dates, KEV, SSVC, reachability, runtime, exposure, privileges, business impact and blast radius. Require calibration evidence for forecasts. |
@@ -32,7 +32,7 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | EXPORT | P0 | Merged a3eb2da. Tested JSON, CSV, offline HTML, TestPortfolioExportSafety and TestPortfolioBundle. Existing SARIF path. T3, CWE-79/1236, ASVS 5.0 V1 | Reconcile executive, operations, technical and audit views. PDF, Excel, applicable SARIF, owner/environment/cluster/time filters, authorization, redaction, accessibility and print checks. |
 | UX | P0 | Merged CLI task search in be61e3a. Tested synthetic offline report. | Accessible homepage asking “What are you looking to do?”, four guided workflows, natural-language search, secondary all-tools page, onboarding, troubleshooting, defaults, advanced disclosure and accurate capability states. |
 | BENCH | P0 | Fixed metadata pair measured at 72fc8d7. Broad accuracy blocked on independent ground truth. Reporting and diagnostic startup measurements below. | Reproducible comparison of native, Trivy, Clair, Grype and combined results. Vulnerable/patched, vendor backport, multiple OS and language ecosystems, distroless, multi-architecture and varied sizes. Precision, recall, FP/FN, coverage, p50/p95 duration, CPU, peak memory, disk, network, cold/warm, sequential/concurrent. No consensus or count proxy for correctness. |
-| FEEDS | P0 | Merged 4ea101b, tested ab26331 completed-run revision and lineage checks.  Tested feed/TestNeverSyncedIsNotCleanAndIsBlocking, TestFailingSourcesBackOffButAreRetriedWithinTheCap, reeval/TestFailedRefreshIsReported. T1 | Signed disconnected updates, rollback resistance, stale/offline source drills and authenticated lineage. |
+| FEEDS | P0 | Tested a88a386 refresh review, snapshot reuse and 0e98440 parent comparison. Merged 4ea101b, tested ab26331 completed-run revision and lineage checks.  Tested feed/TestNeverSyncedIsNotCleanAndIsBlocking, TestFailingSourcesBackOffButAreRetriedWithinTheCap, reeval/TestFailedRefreshIsReported. T1 | Signed disconnected updates, rollback resistance, stale/offline source drills and authenticated lineage. |
 | INPUT | P0 | Merged 4ea101b, tested ab26331 signed input boundaries.  Merged 8e62a51, tested 6bf0ebc input boundaries, TestPortfolioRejectsAmbiguity, FuzzPortfolio, verify/validate_test.go. T2/T3, ASVS 5.0 V1/V2/V5, CWE-20/78/400 | Complete isolated malicious archive, traversal, symlink, expansion bomb, unsafe deserialization, resource exhaustion, command injection, untrusted output and cache integrity cases. |
 | ACCESS | P0 | Merged 8e62a51, tested 6bf0ebc credential scope and transport, integrate/TestSecretsAreReferencesNeverValues and TestASecretFileOthersCanReadIsRefused. T4, CWE-532/732 | Credential rotation, expiry, unavailable registry, redaction, network outage, unauthorized remediation and privilege escalation drills. |
 | SUPPLY | P0 | Merged 40aece9, tested df800da CLI module inventory. Blocked on pinned tool and feed clearance, private registry and signing identity. T1, SSDF PS.2/PS.3, SLSA | Digest-pinned minimal OCI builds, signed standalone binaries and images, provenance, SBOM, notices, offline verification, complete disconnected bundles. Check [third-party policy](third-party-integration-policy.md), transitive dependencies, trademarks, redistribution and data rights with human counsel. |
@@ -385,9 +385,8 @@ on changes to the harness or ingestion paths, and by manual dispatch. Requires
 a disposable Linux x64 hosted Docker runner, public release and feed read
 access, Go modules, sufficient disk for both databases and a 4 GiB container
 limit. No secrets or custom image input. The job fails closed when pinned
-data expires or becomes unavailable. Review and refresh pins before the
-Trivy metadata deadline of 2026-12-13 07:06:32 UTC and keep Grype age
-validation enabled. No release deployment depends on this test fixture.
+data expires or becomes unavailable. The initial Trivy deadline of 2026-12-13 07:06:32 UTC
+was superseded by the refresh below. Grype age validation remains enabled. No release deployment depends on this test fixture.
 
 **Milestone open.** No full image inventory or workload adapters, Clair
 server or PostgreSQL validation, independent detection benchmark, durable
@@ -431,3 +430,52 @@ for 1.2.5, 1441.328 and 1404.251 ms for 1.2.6. The comparison container
 reported a cgroup v2 high-water mark of 53,768,192 bytes across the whole
 suite. This omits the separate database import container and may exclude
 pages already charged to other cgroups. No per-engine RSS inference.
+
+## Feed refresh and evidence controls · FEEDS, JOBS, T1, T2, T5
+
+PR #10 merged at `ada2d4873dde046662dc3ef333c3783e41460bee`.
+[Validation](https://github.com/radmike78/scanner/actions/runs/48982486053),
+[worker isolation](https://github.com/radmike78/scanner/actions/runs/48982486056)
+and [offline regression](https://github.com/radmike78/scanner/actions/runs/48982486072)
+passed on main. The actual end-to-end image milestone remains open.
+
+- `a88a3862dfbe474f84e0a505767044c7aef3c00c` refreshed the regression
+  database identity. The authenticated GHCR manifest and Google mirror
+  agreed on Trivy layer SHA-256
+  `131da89dedc1774c31c6e00efa4fb3867c8baecdb0a8d6063e38e2c185f215e9`.
+  The verified metadata expires **2026-12-13 13:08:19 UTC**. The Anchore
+  listing confirmed the current Grype pin. Locally reproduced the proposed
+  lock byte for byte and verified two subsequent offline archive reuses.
+  [Review and stage procedure](multi-engine-performance.md#offline-regression-feed-maintenance).
+  Scheduled reviews require a human-reviewed pin update before expiry.
+  Independent provider signatures, live scheduled-run evidence and
+  authenticated disconnected distribution remain pending.
+- `9ad81c27dab5c5ab98b0d064c42081636030e89f` passed `go mod verify`,
+  `make lint`, `CGO_ENABLED=0 make build`, CLI build identity and SBOM
+  verification, `go test -count=1 ./...` and `go test -race -count=1 ./...`
+  (47 packages with tests each), `scripts/check_secrets.sh` and
+  `scripts/dependency_checks.sh` including both Job renders. Go advisory
+  snapshot 2026-12-11 21:51:05 UTC. The private integration runs separately.
+- `go test -race -count=10 ./internal/evidencebatch` passed. Small input
+  selected one slot. Larger simulated inputs selected one to three slots
+  under different CPU, memory, storage and I/O conditions. No new speed
+  or throughput claim. Tested encrypted restart, revocation generation,
+  scope separation, tampering, deadlines, interrupted writes, changed feeds,
+  unsafe file types, partial failure and retry. Production key management,
+  distributed recovery and large-workload tuning remain open.
+- `0e98440aac9c257685b891b2af0e9ed4f118f122` adds the merge-parent
+  review gate. `python3 -B -m unittest discover -s scripts` passed nine
+  tests including negative feed, manifest, archive and cache cases.
+- Security traceability covers parts of OWASP Top 10:2025 A03/A04/A08,
+  API4:2023 and ASVS 5.0 V5/V11/V14. These are local component controls
+  for integrity, resource management and storage. No authenticated dynamic
+  web/API testing, independent assessment or compliance certification.
+  No new Podman, Kubernetes, OpenShift, Clair/PostgreSQL or real OCI
+  workload acceptance evidence. Keep the original acceptance requirements.
+
+[Hosted integration job 150689960996](https://github.com/radmike78/scanner/actions/runs/48992473232/job/150689960996)
+passed on 9ad81c2 with the refreshed archives. Both small records selected
+one slot, completed with an empty store and were reused after reopening.
+The comparison container reported 54,743,040 bytes at its cgroup peak.
+The separate import step is excluded. This verifies the isolated regression
+and local evidence flow only.
