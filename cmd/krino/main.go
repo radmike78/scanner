@@ -32,6 +32,7 @@ import (
 	"github.com/radmike78/scanner/pkg/finding"
 	"github.com/radmike78/scanner/pkg/github"
 	"github.com/radmike78/scanner/pkg/match"
+	"github.com/radmike78/scanner/pkg/plan"
 	"github.com/radmike78/scanner/pkg/prioritize"
 	"github.com/radmike78/scanner/pkg/provenance"
 	"github.com/radmike78/scanner/pkg/rebase"
@@ -1340,19 +1341,25 @@ func verifyFix(args []string) error {
 	}
 	// The result is kept beside the Containerfile it judged, so krino plan
 	// can say which fixes have been tested and how they did.
-	if raw, err := json.MarshalIndent(res, "", "  "); err == nil {
-		if err := os.WriteFile(filepath.Join(dir, "result.json"), raw, 0o644); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: could not save the result for krino plan: %v\n", err)
-		}
+	res.EvidenceID = plan.EvidenceID(f, cand)
+	if err := verify.SaveSummary(dir, res); err != nil {
+		return fmt.Errorf("save verification summary: %w", err)
 	}
 	if err := verify.WriteText(os.Stdout, res); err != nil {
 		return err
 	}
-	switch res.Verdict {
+	return verificationExit(res.Verdict)
+}
+
+func verificationExit(verdict verify.Verdict) error {
+	switch verdict {
+	case verify.VerdictPass, verify.VerdictPassWithWarnings:
+		return nil
 	case verify.VerdictIncompatible, verify.VerdictFailed:
 		return fmt.Errorf("the candidate did not work")
+	default:
+		return fmt.Errorf("verification did not complete")
 	}
-	return nil
 }
 
 // specFor turns a finding and its candidate into a buildable plan. The runtime

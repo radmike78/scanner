@@ -18,6 +18,26 @@ type Podman struct {
 	Env []string
 }
 
+// Limit each stream independently. Never interpret truncated bytes as proof.
+const streamLimit = 1 << 20
+
+var errOutputLimit = errors.New("podman output exceeded the 1 MiB per-stream limit")
+
+type boundedOutput struct {
+	data     strings.Builder
+	cancel   context.CancelFunc
+	exceeded bool
+}
+
+func (b *boundedOutput) Write(p []byte) (int, error) {
+	if len(p) > streamLimit-b.data.Len() {
+		b.exceeded = true
+		b.cancel()
+		return 0, errOutputLimit
+	}
+	return b.data.Write(p)
+}
+
 // Run executes one command.
 func (p Podman) Run(ctx context.Context, c Command) (Output, error) {
 	// Nothing but podman is ever executed from this package. A caller routing
@@ -36,17 +56,26 @@ func (p Podman) Run(ctx context.Context, c Command) (Output, error) {
 		defer cancel()
 	}
 
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	cmd := exec.CommandContext(ctx, name, c.Args...)
+	cmd.WaitDelay = 2 * time.Second
 	cmd.Dir = c.Dir
 	if p.Env != nil {
 		cmd.Env = p.Env
 	}
-	var stdout, stderr strings.Builder
+	stdout, stderr := boundedOutput{cancel: stop}, boundedOutput{cancel: stop}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
 	err := cmd.Run()
-	out := Output{Stdout: stdout.String(), Stderr: stderr.String()}
+	if stdout.exceeded || stderr.exceeded {
+		return Output{ExitCode: -1}, errOutputLimit
+	}
+	if ctx.Err() != nil {
+		return Output{ExitCode: -1}, ctx.Err()
+	}
+	out := Output{Stdout: stdout.data.String(), Stderr: stderr.data.String()}
 	var ee *exec.ExitError
 	switch {
 	case err == nil:
@@ -55,10 +84,6 @@ func (p Podman) Run(ctx context.Context, c Command) (Output, error) {
 		// A non-zero exit is data, not an error: a failing build is exactly
 		// what this package exists to report on.
 		out.ExitCode = ee.ExitCode()
-		return out, nil
-	case ctx.Err() != nil:
-		out.ExitCode = -1
-		out.Stderr += "\ntimed out after " + c.Timeout.String()
 		return out, nil
 	default:
 		return out, err
