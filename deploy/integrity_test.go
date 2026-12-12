@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 func TestWorkerSource(t *testing.T) {
@@ -66,6 +68,13 @@ func checkWorker(t *testing.T, objects []object, platform string) {
 		t.Fatal("unexpected additional volume or container")
 	}
 	c := asSlice(pod["containers"])[0].(object)
+	// A valid request/limit ratio alone can leave the Job incompatible
+	// with the worker's fail-closed cgroup ceilings.
+	limits := c["resources"].(object)["limits"].(object)
+	if !workerLimits(limits) {
+		t.Fatal("worker exceeds its runtime envelope")
+	}
+
 	for _, key := range []string{"env", "envFrom", "command", "ports", "volumeDevices"} {
 		if c[key] != nil {
 			t.Fatal(key)
@@ -104,5 +113,33 @@ func checkWorker(t *testing.T, objects []object, platform string) {
 	types := strs(network["policyTypes"])
 	if !has(types, "Ingress") || !has(types, "Egress") || len(asSlice(network["ingress"])) != 0 || len(asSlice(network["egress"])) != 0 {
 		t.Fatal("worker needs default-deny in both directions")
+	}
+}
+
+func workerLimits(limits object) bool {
+	for key, cap := range map[string]string{"cpu": "500m", "memory": "128Mi", "ephemeral-storage": "16Mi"} {
+		raw, ok := limits[key].(string)
+		if !ok {
+			return false
+		}
+		q, err := resource.ParseQuantity(raw)
+		if err != nil || q.Sign() <= 0 || q.Cmp(resource.MustParse(cap)) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func TestWorkerBudgetAdmission(t *testing.T) {
+	limits := object{"cpu": "500m", "memory": "128Mi", "ephemeral-storage": "16Mi"}
+	for field, above := range map[string]string{"cpu": "501m", "memory": "129Mi", "ephemeral-storage": "17Mi"} {
+		before := limits[field]
+		for _, bad := range []any{above, nil, "0", "invalid"} {
+			limits[field] = bad
+			if workerLimits(limits) {
+				t.Fatal("accepted", field, bad)
+			}
+		}
+		limits[field] = before
 	}
 }
