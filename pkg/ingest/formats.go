@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"regexp"
@@ -13,6 +14,9 @@ import (
 // trivy reads Trivy's JSON report (SchemaVersion 2).
 func trivy(raw []byte, a *asset.Asset) (*Report, error) {
 	var doc struct {
+		Trivy struct {
+			Version string `json:"Version"`
+		} `json:"Trivy"`
 		ArtifactName string `json:"ArtifactName"`
 		Metadata     struct {
 			RepoDigests []string `json:"RepoDigests"`
@@ -46,7 +50,7 @@ func trivy(raw []byte, a *asset.Asset) (*Report, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("decode Trivy report: %w", err)
 	}
-	r := &Report{Engine: "trivy", Format: "trivy-json", Digest: digestOf(doc.Metadata.RepoDigests)}
+	r := &Report{Engine: "trivy", Version: doc.Trivy.Version, Format: "trivy-json", Digest: digestOf(doc.Metadata.RepoDigests)}
 	idx := newIndex(a)
 	for _, res := range doc.Results {
 		for _, v := range res.Vulnerabilities {
@@ -86,10 +90,8 @@ func grype(raw []byte, a *asset.Asset) (*Report, error) {
 			Version string `json:"version"`
 		} `json:"descriptor"`
 		Source struct {
-			Target struct {
-				ManifestDigest string   `json:"manifestDigest"`
-				RepoDigests    []string `json:"repoDigests"`
-			} `json:"target"`
+			Type   string         `json:"type"`
+			Target jsontext.Value `json:"target"`
 		} `json:"source"`
 		Matches []struct {
 			Vulnerability struct {
@@ -127,7 +129,25 @@ func grype(raw []byte, a *asset.Asset) (*Report, error) {
 		return nil, fmt.Errorf("decode Grype report: %w", err)
 	}
 	r := &Report{Engine: "grype", Version: doc.Descriptor.Version, Format: "grype-json"}
-	r.Digest = digestOf(doc.Source.Target.RepoDigests)
+	// Grype emits a path for sbom-file, but an object for an image.
+	// A path is never an image identity. Do not open it or copy it to diagnostics.
+	switch doc.Source.Target.Kind() {
+	case 0:
+	case '"':
+		if doc.Source.Type != "sbom-file" || string(doc.Source.Target) == `""` {
+			return nil, fmt.Errorf("invalid Grype file target")
+		}
+	case '{':
+		var target struct {
+			RepoDigests []string `json:"repoDigests"`
+		}
+		if doc.Source.Type == "sbom-file" || json.Unmarshal(doc.Source.Target, &target) != nil {
+			return nil, fmt.Errorf("invalid Grype image target")
+		}
+		r.Digest = digestOf(target.RepoDigests)
+	default:
+		return nil, fmt.Errorf("unsupported Grype source target")
+	}
 	idx := newIndex(a)
 	for _, m := range doc.Matches {
 		v := m.Vulnerability
