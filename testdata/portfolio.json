@@ -1,0 +1,52 @@
+{
+  "schema": "krino.snapshot/v1",
+  "captured_at": "2026-12-11T09:00:00Z",
+  "assets": [
+    {
+      "id": "billing-image",
+      "kind": "container_image",
+      "application": "Billing",
+      "expected": ["krino", "trivy", "grype", "clair"],
+      "runs": [
+        {
+          "engine": "krino", "version": "demo", "feed": "synthetic-1", "status": "complete",
+          "observations": [
+            {"advisory": "DEMO-101", "component": "/app/catalog", "installed": "2.1", "severity": "high", "epss": 0.12, "proposal": "Rebuild billing with catalog 2.3"},
+            {"advisory": "DEMO-102", "component": "/app/catalog", "installed": "2.1", "severity": "medium", "proposal": "Rebuild billing with catalog 2.3"},
+            {"advisory": "DEMO-103", "component": "/lib/parser", "installed": "1.7", "proposal": "Update parser to 1.8"}
+          ]
+        },
+        {
+          "engine": "trivy", "version": "demo", "feed": "synthetic-1", "status": "complete",
+          "observations": [
+            {"advisory": "DEMO-101", "component": "/app/catalog", "installed": "2.1", "proposal": "Rebuild billing with catalog 2.3"},
+            {"advisory": "DEMO-103", "component": "/lib/parser", "installed": "1.7", "proposal": "Update parser to 1.9"}
+          ]
+        },
+        {"engine": "grype", "version": "demo", "feed": "synthetic-2", "status": "complete", "observations": []},
+        {"engine": "clair", "status": "timed_out"}
+      ]
+    },
+    {
+      "id": "billing-worker",
+      "kind": "running_vm",
+      "application": "Billing",
+      "expected": ["inventory"],
+      "runs": [
+        {
+          "engine": "inventory", "version": "demo", "feed": "synthetic-3", "status": "complete",
+          "observations": [
+            {"advisory": "DEMO-101", "component": "/worker/catalog", "installed": "2.1", "proposal": "Rebuild billing with catalog 2.3"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "model-serving",
+      "kind": "ai_workload",
+      "application": "Forecast",
+      "expected": ["inventory", "model-review"],
+      "runs": [{"engine": "inventory", "status": "unsupported"}]
+    }
+  ]
+}
