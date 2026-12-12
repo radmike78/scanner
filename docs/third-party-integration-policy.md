@@ -63,3 +63,21 @@ Review transitive dependencies and bundled code again before upgrades.
 Keep both tools outside the application module. Use exact module versions
 and the Go checksum database. Do not redistribute tools or advisory feeds
 with Krino. Transitive review and data redistribution rights remain open.
+
+## Local startup diagnostics · 2026-12-12
+
+Reviewed each tagged Apache-2.0 LICENSE and go.mod for a version-only
+test using the upstream Linux amd64 releases.
+
+| Upstream | Version | Selected dependencies | Archive or binary SHA-256 from GitHub release metadata |
+|---|---|---|---|
+| [Trivy](https://github.com/aquasecurity/trivy/tree/v0.77.0) | 0.77.0 | Cobra, trivy-db and ecosystem version libraries | `c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6` |
+| [Grype](https://github.com/anchore/grype/tree/v0.122.1) | 0.122.1 | Clio, Syft, Cobra | `f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538` |
+| [Clairctl](https://github.com/quay/clair/tree/v4.9.0) | 4.9.0 | Claircore, pgx, urfave/cli | `202ba386620bb8720631e34381fa24621536045ff898dd6d08a3b64ee3d52328` |
+
+Operator-supplied executables only. No automatic installation, advisory
+data, registry access or product redistribution. This review is scoped
+to local diagnostics. Hashes check artifact identity. Publisher signature
+verification, transitive license and notice review, source modifications,
+trademarks, feed terms and legal clearance remain open before distribution.
+Retain upstream notices where supplied. Clairctl is the client component.

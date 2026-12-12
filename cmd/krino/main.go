@@ -59,6 +59,8 @@ func run(args []string) error {
 		return fmt.Errorf("a subcommand is required")
 	}
 	switch args[0] {
+	case "engine-check":
+		return engineCheck(os.Stdout, os.Stderr, args[1:])
 	case "report":
 		return reportCmd(os.Stdout, args[1:])
 	case "tasks":
@@ -122,6 +124,7 @@ func usage() {
 func writeUsage(w io.Writer) {
 	fmt.Fprint(w, `krino — scan container images, rank what matters, and test the fix
 
+  krino engine-check [--tools-dir ABSOLUTE_PATH] [--parallel N] [--progress]  (local version diagnostics only)
   krino report    (--snapshot FILE | --bundle FILE) [--previous FILE] [--application NAME] [--format json|html|csv] [--require-complete]
   krino tasks     [QUERY | --all]
   krino scan      --cluster NAME [--output FILE] [--skip-namespace NS]... [--max-images N]
