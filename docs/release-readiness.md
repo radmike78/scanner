@@ -403,3 +403,31 @@ corrects host-side cleanup. Matching retains only 32 MiB of scratch and
 read-only databases. Also tested both existing integrity Job renders against
 the worker's CPU, memory and scratch ceilings. The Podman harness requires
 cgroup v2 before building. Its runtime test remains pending.
+
+Follow-up on `3bc8d91ab760e9fbbcd1dbe39fdb35fd633d32dc` repeated the
+isolated test five times. The medians below supersede the single trial
+for comparison. Concurrent execution used more CPU and was slightly slower
+in these samples. No performance improvement demonstrated.
+
+| Metadata | Slots | Miss median ms | CPU median ms | Miss maximum ms | Hit median µs |
+|---|---:|---:|---:|---:|---:|
+| 1.2.5 | 1 | 1783.533 | 1857.746 | 1955.099 | 10 |
+| 1.2.5 | 3 | 1855.683 | 2030.605 | 2976.315 | 31 |
+| 1.2.6 | 1 | 1726.876 | 1761.595 | 1951.346 | 13 |
+| 1.2.6 | 3 | 1738.508 | 1890.363 | 3226.562 | 10 |
+
+All five repeats passed. The same two cases were reused, so the count of
+distinct labeled examples remains two. Local database directories occupied
+2,006,134,925 and 3,792,715,874 apparent bytes for Trivy and Grype
+respectively, including the imported indexes. No external network interface
+during matching. Setup traffic and local aggregate peak memory were not
+measured. No claim of disconnected production support.
+
+[Hosted job 150655378648](https://github.com/radmike78/scanner/actions/runs/48981556630/job/150655378648)
+passed on the same 3bc8d91 revision after the import fix. The private
+Docker test confirmed both boundaries and one coverage gap. Uncached
+single-slot and three-slot wall times were 1446.669 and 1396.068 ms
+for 1.2.5, 1441.328 and 1404.251 ms for 1.2.6. The comparison container
+reported a cgroup v2 high-water mark of 53,768,192 bytes across the whole
+suite. This omits the separate database import container and may exclude
+pages already charged to other cgroups. No per-engine RSS inference.
