@@ -45,7 +45,7 @@ type reviewDocument struct {
 func boundedRead(r io.Reader, limit int64) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil || len(b) == 0 || int64(len(b)) > limit {
-		return nil, errors.New("invalid review input size or read failure")
+		return nil, errors.New("invalid signed input size or read failure")
 	}
 	return b, nil
 }
@@ -56,26 +56,12 @@ func (p *Portfolio) ApplyReview(document, signature, trustedKey io.Reader, now t
 	if p.Review != nil || now.IsZero() {
 		return errors.New("expected an unreviewed portfolio and a verification time")
 	}
-	key, err := boundedRead(trustedKey, 4096)
+	raw, fingerprint, err := authenticate(document, signature, trustedKey, 1<<20)
 	if err != nil {
 		return err
 	}
-	block, rest := pem.Decode(key)
-	if block == nil || block.Type != "PUBLIC KEY" || len(rest) != 0 || string(pem.EncodeToMemory(block)) != string(key) {
-		return errors.New("expected one canonical PEM public key")
-	}
-	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
-	pub, ok := parsed.(ed25519.PublicKey)
-	if err != nil || !ok {
-		return errors.New("expected an Ed25519 public key")
-	}
-	raw, err := boundedRead(document, 1<<20)
-	if err != nil {
-		return err
-	}
-	sig, err := boundedRead(signature, ed25519.SignatureSize)
-	if err != nil || !ed25519.Verify(pub, raw, sig) {
-		return errors.New("review signature verification failed")
+	if p.Authentication != nil && fingerprint == p.Authentication.KeyDigest {
+		return errors.New("snapshot producer cannot sign independent review decisions")
 	}
 	var d reviewDocument
 	if json.Unmarshal(raw, &d, json.RejectUnknownMembers(true)) != nil || d.Schema != "krino.review/v1" || d.Digest != p.Digest || !label(d.Reviewer) || len(d.Decisions) == 0 || len(d.Decisions) > len(p.Findings) {
@@ -102,7 +88,35 @@ func (p *Portfolio) ApplyReview(document, signature, trustedKey io.Reader, now t
 		f.Decision = &item.Decision
 		f.Proposal = ""
 	}
-	p.Review = &Review{Reviewer: d.Reviewer, KeyDigest: fmt.Sprintf("%x", sha256.Sum256(block.Bytes)), DocumentDigest: fmt.Sprintf("%x", sha256.Sum256(raw)), Issued: d.Issued.UTC(), Expires: d.Expires.UTC(), Checked: now.UTC(), Decisions: len(d.Decisions)}
+	p.Review = &Review{Reviewer: d.Reviewer, KeyDigest: fingerprint, DocumentDigest: fmt.Sprintf("%x", sha256.Sum256(raw)), Issued: d.Issued.UTC(), Expires: d.Expires.UTC(), Checked: now.UTC(), Decisions: len(d.Decisions)}
 	p.Actions = groupProposals(p.Findings)
 	return nil
+}
+
+// authenticate reads a bounded document once and verifies the same bytes
+// the caller will parse. The fingerprint is over the public key's PKIX DER.
+func authenticate(document, signature, trustedKey io.Reader, limit int64) ([]byte, string, error) {
+	key, err := boundedRead(trustedKey, 4096)
+	if err != nil {
+		return nil, "", err
+	}
+	block, rest := pem.Decode(key)
+	if block == nil || block.Type != "PUBLIC KEY" || len(rest) != 0 || string(pem.EncodeToMemory(block)) != string(key) {
+		return nil, "", errors.New("expected one canonical PEM public key")
+	}
+	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	pub, ok := parsed.(ed25519.PublicKey)
+	if err != nil || !ok {
+		return nil, "", errors.New("expected an Ed25519 public key")
+	}
+	raw, err := boundedRead(document, limit)
+	if err != nil {
+		return nil, "", err
+	}
+	sig, err := boundedRead(signature, ed25519.SignatureSize)
+	if err != nil || !ed25519.Verify(pub, raw, sig) {
+		return nil, "", errors.New("signature verification failed")
+	}
+
+	return raw, fmt.Sprintf("%x", sha256.Sum256(block.Bytes)), nil
 }

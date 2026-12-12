@@ -22,8 +22,14 @@ th{color:#436174}summary small,footer,small{font-weight:400;color:#465e70}li{mar
 <header><b>KRINO</b> &nbsp; / &nbsp; Assessment report
 <h1>{{if .Scope}}{{.Scope}}{{else}}All supplied applications{{end}}</h1>
 <p>{{.Captured.Format "02 Jan 2006 · 15:04:05 UTC"}} · {{.Totals.Assets}} assets</p></header>
+{{with .Authentication}}<section><h2>Snapshot signature verified</h2>
+<p>Checked {{.Checked.Format "02 Jan 2006 · 15:04:05 UTC"}} · Recheck before {{.ValidUntil.Format "02 Jan 2006 · 15:04:05 UTC"}}</p>
+{{if .Gaps}}<p class="warn">Full policy · {{.Gaps}} expected runs have gaps across all applications, including any outside this view.</p>
+{{else}}<p>All runs required by the coverage policy reported completion.</p>{{end}}
+<small>Producer key SHA-256 · {{.KeyDigest}}<br>Coverage policy SHA-256 · {{.PolicyDigest}}<br>The signature authenticates the submitted bytes. Validate the underlying inventory and feed contents separately.</small></section>
+{{else}}<p>Scope supplied by the input. Snapshot signature and independent inventory unchecked.</p>{{end}}
 {{if .Totals.Gaps}}<p class="warn">Incomplete coverage · {{.Totals.Gaps}} expected runs have gaps. Review coverage before making decisions.</p>
-{{else}}<p>All declared runs reported completion. Coverage depends on the supplied scope.</p>{{end}}
+{{else}}<p>All declared runs in this view reported completion. Coverage depends on the supplied scope.</p>{{end}}
 <dl>
 <div><dt>Distinct advisories</dt><dd>{{.Totals.Advisories}}</dd></div>
 <div><dt>Reported instances</dt><dd>{{.Totals.Instances}}</dd></div>
@@ -47,7 +53,7 @@ th{color:#436174}summary small,footer,small{font-weight:400;color:#465e70}li{mar
 <p>{{len .Added}} newly observed · {{.Retained}} still observed · {{len .Absent}} no longer observed · {{.Previous.Gaps}} earlier coverage gaps</p>
 {{if .Added}}<details><summary>Newly observed</summary>{{template "identities" .Added}}</details>{{end}}
 {{if .Absent}}<details><summary>No longer observed · closure unverified</summary>{{template "identities" .Absent}}</details>{{end}}
-<small>Previous SHA-256 · {{.Digest}}</small></section>{{end}}
+{{with .PreviousAuthentication}}<p>Earlier snapshot signed by the same producer and checked against the same policy · {{.Gaps}} full-policy gaps.</p>{{end}}<small>Previous SHA-256 · {{.Digest}}</small></section>{{end}}
 <section><h2>Proposed changes</h2><p>Ordered by potential reach. Verify each change before applying it. Conflicts and explicit dispositions other than affected require review and are excluded from estimates.</p>
 {{if .Actions}}<div class="scroll" tabindex="0" role="region" aria-label="Proposed changes"><table>
 <thead><tr><th>Application</th><th>Change</th><th>Advisories</th><th>Instances</th><th>Assets</th></tr></thead>

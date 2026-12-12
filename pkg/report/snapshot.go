@@ -71,6 +71,10 @@ func readSnapshot(r io.Reader, native bool) (*snapshot, string, error) {
 	if len(raw) > maxSnapshotBytes {
 		return nil, "", errors.New("report input exceeds 4 MiB")
 	}
+	return decodeSnapshot(raw, native)
+}
+
+func checkComplexity(raw []byte) error {
 	dec := jsontext.NewDecoder(bytes.NewReader(raw))
 	for n := 0; ; n++ {
 		_, err := dec.ReadToken()
@@ -78,8 +82,15 @@ func readSnapshot(r io.Reader, native bool) (*snapshot, string, error) {
 			break
 		}
 		if err != nil || n >= 200000 || dec.StackDepth() > 32 {
-			return nil, "", errors.New("invalid JSON or report complexity limit exceeded")
+			return errors.New("invalid JSON or report complexity limit exceeded")
 		}
+	}
+	return nil
+}
+
+func decodeSnapshot(raw []byte, native bool) (*snapshot, string, error) {
+	if err := checkComplexity(raw); err != nil {
+		return nil, "", err
 	}
 	var s snapshot
 	if native {

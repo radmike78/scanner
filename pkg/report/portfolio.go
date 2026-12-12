@@ -12,18 +12,19 @@ import (
 const counting = "Vulnerability observations only. An instance is one reported advisory on one installed component of one asset, including disputed or suppressed claims. Proposals are estimates. Agreement does not establish correctness. Absence does not establish remediation."
 
 type Portfolio struct {
-	Review   *Review       `json:"signed_review,omitempty"`
-	Schema   string        `json:"schema"`
-	Scope    string        `json:"application_filter,omitempty"`
-	Counting string        `json:"counting"`
-	Digest   string        `json:"snapshot_sha256"`
-	Captured time.Time     `json:"captured_at"`
-	Totals   Counts        `json:"totals"`
-	Overlap  OverlapCounts `json:"overlap"`
-	Coverage []RunCoverage `json:"coverage"`
-	Actions  []Proposal    `json:"proposals"`
-	Findings []Instance    `json:"instances"`
-	History  *Changes      `json:"comparison,omitempty"`
+	Authentication *Authentication `json:"snapshot_authentication,omitempty"`
+	Review         *Review         `json:"signed_review,omitempty"`
+	Schema         string          `json:"schema"`
+	Scope          string          `json:"application_filter,omitempty"`
+	Counting       string          `json:"counting"`
+	Digest         string          `json:"snapshot_sha256"`
+	Captured       time.Time       `json:"captured_at"`
+	Totals         Counts          `json:"totals"`
+	Overlap        OverlapCounts   `json:"overlap"`
+	Coverage       []RunCoverage   `json:"coverage"`
+	Actions        []Proposal      `json:"proposals"`
+	Findings       []Instance      `json:"instances"`
+	History        *Changes        `json:"comparison,omitempty"`
 }
 
 type Counts struct {
@@ -89,12 +90,13 @@ type Proposal struct {
 }
 
 type Changes struct {
-	Digest   string     `json:"previous_sha256"`
-	Captured time.Time  `json:"previous_capture"`
-	Previous Counts     `json:"previous_totals"`
-	Added    []Identity `json:"newly_observed"`
-	Absent   []Identity `json:"no_longer_observed"`
-	Retained int        `json:"still_observed"`
+	PreviousAuthentication *Authentication `json:"previous_authentication,omitempty"`
+	Digest                 string          `json:"previous_sha256"`
+	Captured               time.Time       `json:"previous_capture"`
+	Previous               Counts          `json:"previous_totals"`
+	Added                  []Identity      `json:"newly_observed"`
+	Absent                 []Identity      `json:"no_longer_observed"`
+	Retained               int             `json:"still_observed"`
 }
 
 // ReadPortfolio validates the whole input before filtering. The filter is a
@@ -104,6 +106,10 @@ func ReadPortfolio(input io.Reader, native bool, app string) (*Portfolio, error)
 	if err != nil {
 		return nil, err
 	}
+	return buildPortfolio(s, digest, app)
+}
+
+func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 	p := &Portfolio{Schema: "krino.report/v1", Scope: app, Counting: counting, Digest: digest, Captured: s.Captured.UTC()}
 	groups := map[Identity][]Evidence{}
 	scopes := map[string]map[string]run{}
@@ -220,7 +226,10 @@ func (p *Portfolio) Compare(previous *Portfolio) error {
 	if previous == nil || previous.Scope != p.Scope || !previous.Captured.Before(p.Captured) {
 		return errors.New("comparison requires an earlier snapshot with the same filter")
 	}
-	delta := &Changes{Digest: previous.Digest, Captured: previous.Captured, Previous: previous.Totals}
+	if (p.Authentication == nil) != (previous.Authentication == nil) || (p.Authentication != nil && p.Authentication.PolicyDigest != previous.Authentication.PolicyDigest) {
+		return errors.New("comparison requires matching authentication and coverage policy")
+	}
+	delta := &Changes{PreviousAuthentication: previous.Authentication, Digest: previous.Digest, Captured: previous.Captured, Previous: previous.Totals}
 	seen := map[Identity]bool{}
 	for _, f := range previous.Findings {
 		seen[f.Identity] = true
