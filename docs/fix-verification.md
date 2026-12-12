@@ -75,21 +75,36 @@ The candidate contains software that changed seconds ago and has been reviewed
 by nobody. It runs with every capability dropped, `no-new-privileges`, a
 read-only root filesystem, a small noexec tmpfs, no network unless the test asks
 for one, no host mounts, and memory, CPU, PID and wall-clock limits. The
-container is removed before and after the run.
+test container has a random per-run name. Cleanup targets only that name,
+including after an interrupted start. A cleanup failure prevents a passing
+verdict. Use a dedicated worker, Podman storage and work directory for each
+job. Image tags and default directories still derive from the finding ID.
 
 ## What the test checks
 
 1. **Podman is present.** If it is not, the result is *inconclusive* — never a
    failed fix.
 2. **The build succeeds.**
-3. **The package really changed**, read from inside the image (`rpm -q`,
-   `apk info -v`, `dpkg-query`, `pip show`, …). A build that quietly resolved to
+3. **The package manager reports the requested version**, read from inside the image (`rpm -q`,
+   `apk info --installed -v`, `dpkg-query`, `pip show`, …). A build that quietly resolved to
    a different version is the most common way a fix test lies, so nothing runs
    until this passes.
 4. **The application comes up** and stays up through the startup grace period.
 5. **The smoke test passes**, if one was given.
 6. **Behaviour matches the baseline**: the same executables, shared objects and
    listening ports the agent recorded, read from the candidate's own `/proc`.
+
+A version query overrides the application's entrypoint. Exact output formats
+are tested with fixtures for RPM, dpkg, APK, pip, npm and RubyGems. Unexpected
+formats fail verification. Manager binaries and data inside a candidate are
+untrusted, so a matching version alone cannot prove remediation. Validate the
+manager versions used by each environment on a disposable rootless worker.
+
+Each Podman command may emit at most 1 MiB on each of stdout and stderr.
+Overflow cancels the client and discards partial output. A command timeout,
+missing startup logs or unreadable requested baseline prevents a pass. Check
+the worker for orphaned jobs after a disconnect or forced termination. The
+client cannot guarantee remote process termination.
 
 ## What you get back
 
@@ -104,6 +119,25 @@ container is removed before and after the run.
 Those last two being separate is the point. Reporting a registry timeout as
 "this upgrade breaks your app" is how a tool teaches people to stop believing
 it.
+
+### Automation and saved evidence
+
+Only pass and pass_with_warnings return success for an executed verification.
+A dry run only renders the proposed build. Read the verdict and enforce approval
+separately. The console omits raw process output and smoke test arguments.
+Treat generated build files and in-memory results as sensitive.
+
+The local result.json now contains only the finding ID, evidence ID, headline and
+verdict. On Linux both generated files are replaced with owner-only files.
+The evidence ID binds the result to asset, advisory, installed package, target
+version and candidate base reference. Older records without an evidence ID
+are ignored. Re-run verification before relying on a previous result. Duplicate
+identities or partial sets of passes cannot establish a complete group pass.
+
+The evidence ID is a lookup key. It does not authenticate the writer, pin a
+mutable tag or identify the exact source file and test suite. Keep directories
+private and retain originals separately when required. Only use plan results
+as local guidance. Never treat them as approval to deploy.
 
 ## Reading the wreckage
 

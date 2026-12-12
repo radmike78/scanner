@@ -466,11 +466,15 @@ krino verify --bundle app.json --finding CVE-2024-28085
 
 | Verdict | Meaning | What to do |
 |---|---|---|
-| **pass** | It built, the fix is in, it started cleanly | Take the fix |
-| **pass_with_warnings** | It works, but printed something worth reading (often a deprecation) | Read the warnings, then take the fix |
+| **pass** | The requested checks passed | Review the candidate before approval |
+| **pass_with_warnings** | It works, but printed something worth reading (often a deprecation) | Review the warnings and any skipped checks before approval |
 | **incompatible** | It broke, and the cause points at the fix | Read the symptoms; plan code changes or a different version |
-| **failed** | It broke, for a reason Krino cannot tie to the fix | Read the logs |
+| **failed** | It broke, for a reason Krino cannot tie to the fix | Review the symptoms on the isolated worker |
 | **inconclusive** | The test could not complete (no Podman, no network, rootful Podman) | Fix the environment and run it again; this says nothing about the fix |
+
+An inconclusive verification returns a nonzero exit code. Saved results now
+require matching asset, package and target evidence. Re-run legacy tests.
+See [automation and saved evidence](fix-verification.md#automation-and-saved-evidence).
 
 Useful options:
 
