@@ -1033,7 +1033,10 @@ func scan(args []string) error {
 		Anonymous:  *anonymous,
 	}
 	if *passwordStdin {
-		raw, err := io.ReadAll(os.Stdin)
+		raw, err := io.ReadAll(io.LimitReader(os.Stdin, 65537))
+		if len(raw) > 65536 {
+			return fmt.Errorf("registry password input exceeds 64 KiB")
+		}
 		if err != nil {
 			return fmt.Errorf("reading password from stdin: %w", err)
 		}
@@ -1045,7 +1048,7 @@ func scan(args []string) error {
 	if all, err := integrationStore("").List(); err == nil && len(all) > 0 {
 		auth.Integrations = integrate.Keychain(ctx, all)
 	}
-	keychain, order, err := auth.Keychain()
+	keychain, order, err := auth.KeychainFor(ref, *skipTLS)
 	if err != nil {
 		return err
 	}

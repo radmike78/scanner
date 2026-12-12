@@ -15,8 +15,11 @@
 package ingest
 
 import (
-	"encoding/json"
+	"bytes"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"strings"
@@ -40,9 +43,23 @@ type Report struct {
 	Warnings []string
 }
 
+const maxReportBytes = 16 << 20
+
 // Load reads a report file and maps it onto the asset.
 func Load(path string, a *asset.Asset) (*Report, error) {
-	raw, err := os.ReadFile(path)
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxReportBytes {
+		return nil, fmt.Errorf("report must be a regular file up to 16 MiB")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxReportBytes+1))
 	if err != nil {
 		return nil, err
 	}
@@ -51,24 +68,48 @@ func Load(path string, a *asset.Asset) (*Report, error) {
 
 // Parse detects the format and reads it.
 func Parse(raw []byte, a *asset.Asset) (*Report, error) {
-	var probe map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &probe); err != nil {
-		return nil, fmt.Errorf("not a JSON report: %w", err)
+	if a == nil || len(raw) > maxReportBytes {
+		return nil, fmt.Errorf("report requires an asset and at most 16 MiB")
+	}
+	// Check structural limits before allocating nested result slices. Reject
+	// duplicate fields, invalid UTF-8 and ambiguous format markers.
+	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	objects := 0
+	for n := 0; ; n++ {
+		tok, err := dec.ReadToken()
+		if err == io.EOF {
+			break
+		}
+		if tok.Kind() == '{' {
+			objects++
+		}
+		if err != nil || dec.StackDepth() > 64 || n >= 1000000 || objects > 100000 {
+			return nil, fmt.Errorf("invalid JSON or report complexity limit exceeded")
+		}
+	}
+	var probe struct {
+		Schema  jsontext.Value `json:"SchemaVersion"`
+		Results jsontext.Value `json:"Results"`
+		Matches jsontext.Value `json:"matches"`
+		Runs    jsontext.Value `json:"runs"`
+	}
+	if json.Unmarshal(raw, &probe) != nil {
+		return nil, fmt.Errorf("expected one JSON report")
 	}
 	var r *Report
 	var err error
 	switch {
-	case probe["SchemaVersion"] != nil && probe["Results"] != nil:
+	case string(probe.Schema) == "2" && probe.Results.Kind() == '[' && probe.Matches == nil && probe.Runs == nil:
 		r, err = trivy(raw, a)
-	case probe["matches"] != nil:
+	case probe.Matches.Kind() == '[' && probe.Runs == nil && probe.Results == nil && probe.Schema == nil:
 		r, err = grype(raw, a)
-	case probe["runs"] != nil:
+	case probe.Runs.Kind() == '[' && probe.Matches == nil && probe.Results == nil && probe.Schema == nil:
 		r, err = sarif(raw, a)
 	default:
-		return nil, fmt.Errorf("unrecognised report: expected Trivy JSON, Grype JSON or SARIF")
+		return nil, fmt.Errorf("expected one Trivy v2, Grype or SARIF report with an explicit result array")
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("invalid saved report contents")
 	}
 	if r.Digest != "" && a.Source.Digest != "" && r.Digest != a.Source.Digest && r.Digest != a.Source.IndexDigest {
 		// Not fatal: a report often records the multi-architecture index

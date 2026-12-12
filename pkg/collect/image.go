@@ -75,9 +75,12 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 		return nil, fmt.Errorf("reference %q: %w", ref, err)
 	}
 
-	keychain := opt.Keychain
-	if keychain == nil {
-		keychain = authn.DefaultKeychain
+	// Do not send ambient or explicit credentials across an unverified
+	// connection, including implicit HTTP chosen by the registry library.
+	unverified := opt.SkipTLSVerify || parsed.Context().Registry.Scheme() != "https"
+	auth := remote.WithAuth(authn.Anonymous)
+	if !unverified && opt.Keychain != nil {
+		auth = remote.WithAuthFromKeychain(opt.Keychain)
 	}
 	rt, err := transport(opt)
 	if err != nil {
@@ -86,7 +89,7 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 
 	img, err := remote.Image(parsed,
 		remote.WithContext(ctx),
-		remote.WithAuthFromKeychain(keychain),
+		auth,
 		remote.WithPlatform(*plat),
 		remote.WithTransport(rt),
 	)
@@ -128,13 +131,13 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 
 	// Record the index the platform image came from, if the tag names one.
 	// A failure here costs only that cross-reference, never the scan.
-	if desc, err := remote.Get(parsed, remote.WithContext(ctx), remote.WithAuthFromKeychain(keychain), remote.WithTransport(rt)); err == nil && desc.MediaType.IsIndex() {
+	if desc, err := remote.Get(parsed, remote.WithContext(ctx), auth, remote.WithTransport(rt)); err == nil && desc.MediaType.IsIndex() {
 		a.Source.IndexDigest = desc.Digest.String()
 	}
 
-	if opt.SkipTLSVerify {
+	if unverified {
 		a.Partial = true
-		a.Gaps = append(a.Gaps, "this image was pulled with certificate verification disabled: "+
+		a.Gaps = append(a.Gaps, "this image was pulled without verified TLS: "+
 			"the registry's identity was not established, so treat this inventory as unverified")
 	}
 
@@ -293,6 +296,9 @@ func flatten(layers []v1.Layer, maxBytes int64) (map[string][]byte, error) {
 // walk is flatten plus what the walk notices on the way past: tools in bin
 // directories, setuid files, file capabilities, and Go programs.
 func walk(layers []v1.Layer, maxBytes int64) (*view, error) {
+	if maxBytes <= 0 {
+		return nil, fmt.Errorf("layer budget must be positive")
+	}
 	v := newView()
 
 	for _, layer := range layers {
@@ -302,16 +308,43 @@ func walk(layers []v1.Layer, maxBytes int64) (*view, error) {
 		}
 		err = func() error {
 			defer rc.Close()
-			tr := tar.NewReader(io.LimitReader(rc, maxBytes))
+			limited := &io.LimitedReader{R: rc, N: maxBytes}
+			tr := tar.NewReader(limited)
+			remaining := maxBytes
 			for {
 				hdr, err := tr.Next()
 				if err == io.EOF {
+					// A limit at a block boundary looks like a valid EOF to
+					// archive/tar. Account for padding and probe one byte past
+					// the budget, including on a compressed input.
+					if _, err := io.Copy(io.Discard, limited); err != nil {
+						return err
+					}
+					if limited.N == 0 {
+						n, err := io.CopyN(io.Discard, rc, 1)
+						if n > 0 {
+							return fmt.Errorf("layer exceeds decompressed byte budget")
+						}
+						if err != io.EOF {
+							return fmt.Errorf("cannot verify end of layer: %w", err)
+						}
+					}
 					return nil
 				}
 				if err != nil {
 					return err
 				}
-				clean := strings.TrimPrefix(path.Clean("/"+hdr.Name), "/")
+				if hdr.Size < 0 || hdr.Size > remaining {
+					return fmt.Errorf("layer exceeds logical content budget")
+				}
+				remaining -= hdr.Size
+				if hdr.Name == "" || path.IsAbs(hdr.Name) || strings.Contains(hdr.Name, "\\") || strings.Contains("/"+hdr.Name+"/", "/../") {
+					return fmt.Errorf("unsafe layer entry path")
+				}
+				clean := path.Clean(hdr.Name)
+				if clean == "." && hdr.Typeflag != tar.TypeDir {
+					return fmt.Errorf("invalid layer root")
+				}
 				base := path.Base(clean)
 
 				// Whiteouts: .wh..wh..opq clears a directory, .wh.<name>
@@ -321,7 +354,11 @@ func walk(layers []v1.Layer, maxBytes int64) (*view, error) {
 					continue
 				}
 				if strings.HasPrefix(base, ".wh.") {
-					v.remove(path.Join(path.Dir(clean), strings.TrimPrefix(base, ".wh.")))
+					target := strings.TrimPrefix(base, ".wh.")
+					if target == "" || target == "." || target == ".." {
+						return fmt.Errorf("invalid layer whiteout")
+					}
+					v.remove(path.Join(path.Dir(clean), target))
 					continue
 				}
 				// Any new entry at a path replaces whatever a lower layer had
