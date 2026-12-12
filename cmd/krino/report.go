@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/radmike78/scanner/pkg/report"
 )
@@ -17,6 +18,9 @@ func reportCmd(w io.Writer, args []string) error {
 	previous := fs.String("previous", "", "earlier input of the same type")
 	app := fs.String("application", "", "exact application label")
 	format := fs.String("format", "json", "json, html or csv")
+	review := fs.String("review", "", "local signed krino.review/v1 decisions")
+	key := fs.String("review-key", "", "independently trusted Ed25519 public key in PEM format")
+	signature := fs.String("review-signature", "", "detached Ed25519 signature in binary format")
 	require := fs.Bool("require-complete", false, "fail after writing if the current scope has incomplete coverage")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -28,7 +32,7 @@ func reportCmd(w io.Writer, args []string) error {
 		return errors.New("report requires exactly one --snapshot FILE or --bundle FILE")
 	}
 	native := *bundle != ""
-	read := func(path string) (*report.Portfolio, error) {
+	open := func(path string) (*os.File, error) {
 		info, err := os.Stat(path)
 		if err != nil {
 			return nil, err
@@ -36,7 +40,10 @@ func reportCmd(w io.Writer, args []string) error {
 		if !info.Mode().IsRegular() {
 			return nil, errors.New("report input must be a regular file")
 		}
-		f, err := os.Open(path)
+		return os.Open(path)
+	}
+	read := func(path string) (*report.Portfolio, error) {
+		f, err := open(path)
 		if err != nil {
 			return nil, err
 		}
@@ -50,6 +57,23 @@ func reportCmd(w io.Writer, args []string) error {
 	p, err := read(path)
 	if err != nil {
 		return err
+	}
+	if *review != "" || *signature != "" || *key != "" {
+		var files [3]*os.File
+		for i, path := range []string{*review, *signature, *key} {
+			if path == "" {
+				return errors.New("review requires --review, --review-signature and --review-key")
+			}
+			f, err := open(path)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			files[i] = f
+		}
+		if err := p.ApplyReview(files[0], files[1], files[2], time.Now()); err != nil {
+			return err
+		}
 	}
 	if *previous != "" {
 		old, err := read(*previous)

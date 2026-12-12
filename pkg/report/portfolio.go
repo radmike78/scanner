@@ -12,12 +12,14 @@ import (
 const counting = "Vulnerability observations only. An instance is one reported advisory on one installed component of one asset, including disputed or suppressed claims. Proposals are estimates. Agreement does not establish correctness. Absence does not establish remediation."
 
 type Portfolio struct {
+	Review   *Review       `json:"signed_review,omitempty"`
 	Schema   string        `json:"schema"`
 	Scope    string        `json:"application_filter,omitempty"`
 	Counting string        `json:"counting"`
 	Digest   string        `json:"snapshot_sha256"`
 	Captured time.Time     `json:"captured_at"`
 	Totals   Counts        `json:"totals"`
+	Overlap  OverlapCounts `json:"overlap"`
 	Coverage []RunCoverage `json:"coverage"`
 	Actions  []Proposal    `json:"proposals"`
 	Findings []Instance    `json:"instances"`
@@ -40,11 +42,16 @@ type RunCoverage struct {
 	Engine       string `json:"engine"`
 	Version      string `json:"version,omitempty"`
 	Feed         string `json:"feed,omitempty"`
+	Lineage      string `json:"lineage,omitempty"`
 	Status       string `json:"status"`
 	Observations int    `json:"observations"`
 }
 
 type Evidence struct {
+	Status      string   `json:"run_status"`
+	Impact      string   `json:"impact,omitempty"`
+	Priority    string   `json:"priority,omitempty"`
+	Rationale   string   `json:"rationale,omitempty"`
 	Engine      string   `json:"engine"`
 	Ordinal     int      `json:"ordinal"`
 	Proposal    string   `json:"proposal,omitempty"`
@@ -64,7 +71,9 @@ type Identity struct {
 }
 
 type Instance struct {
+	Decision *Decision `json:"signed_decision,omitempty"`
 	Identity
+	Overlap  Overlap    `json:"overlap"`
 	Engines  []string   `json:"reporting_engines"`
 	Evidence []Evidence `json:"evidence"`
 	Conflict bool       `json:"conflicting_proposals"`
@@ -97,6 +106,7 @@ func ReadPortfolio(input io.Reader, native bool, app string) (*Portfolio, error)
 	}
 	p := &Portfolio{Schema: "krino.report/v1", Scope: app, Counting: counting, Digest: digest, Captured: s.Captured.UTC()}
 	groups := map[Identity][]Evidence{}
+	scopes := map[string]map[string]run{}
 	distinct := map[string]bool{}
 	for _, a := range s.Assets {
 		if app != "" && app != a.App {
@@ -104,6 +114,7 @@ func ReadPortfolio(input io.Reader, native bool, app string) (*Portfolio, error)
 		}
 		p.Totals.Assets++
 		runs := map[string]run{}
+		scopes[a.ID] = runs
 		for _, r := range a.Runs {
 			runs[r.Engine] = r
 		}
@@ -111,11 +122,12 @@ func ReadPortfolio(input io.Reader, native bool, app string) (*Portfolio, error)
 			r, found := runs[engine]
 			if !found {
 				r.Status = "missing"
+				runs[engine] = r
 			}
 			if r.Status != "complete" {
 				p.Totals.Gaps++
 			}
-			p.Coverage = append(p.Coverage, RunCoverage{a.ID, a.Kind, a.App, engine, r.Version, r.Feed, r.Status, len(r.Observations)})
+			p.Coverage = append(p.Coverage, RunCoverage{Asset: a.ID, Kind: a.Kind, App: a.App, Engine: engine, Version: r.Version, Feed: r.Feed, Lineage: r.Lineage, Status: r.Status, Observations: len(r.Observations)})
 			for i, o := range r.Observations {
 				key := Identity{a.App, a.ID, a.Kind, o.Advisory, o.Component, o.Installed}
 				distinct[o.Advisory] = true
@@ -124,7 +136,7 @@ func ReadPortfolio(input io.Reader, native bool, app string) (*Portfolio, error)
 				if ordinal == 0 {
 					ordinal = i + 1
 				}
-				groups[key] = append(groups[key], Evidence{Engine: engine, Ordinal: ordinal, Proposal: o.Proposal, Severity: o.Severity, EPSS: o.EPSS, Disposition: o.Disposition})
+				groups[key] = append(groups[key], Evidence{Engine: engine, Status: r.Status, Ordinal: ordinal, Proposal: o.Proposal, Severity: o.Severity, EPSS: o.EPSS, Disposition: o.Disposition, Impact: o.Impact, Priority: o.Priority, Rationale: o.Rationale})
 			}
 		}
 	}
@@ -160,6 +172,7 @@ func ReadPortfolio(input io.Reader, native bool, app string) (*Portfolio, error)
 				f.Proposal = proposal
 			}
 		}
+		f.Overlap = p.Overlap.record(f, scopes[key.Asset])
 		p.Findings = append(p.Findings, f)
 	}
 	p.Actions = groupProposals(p.Findings)
