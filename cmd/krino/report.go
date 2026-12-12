@@ -18,6 +18,10 @@ func reportCmd(w io.Writer, args []string) error {
 	previous := fs.String("previous", "", "earlier input of the same type")
 	app := fs.String("application", "", "exact application label")
 	format := fs.String("format", "json", "json, html or csv")
+	policy := fs.String("coverage-policy", "", "trusted local krino.coverage/v1 inventory, enforces full coverage")
+	producer := fs.String("snapshot-key", "", "trusted snapshot producer Ed25519 public key in PEM format")
+	sig := fs.String("snapshot-signature", "", "binary detached Ed25519 signature for --snapshot")
+	priorSig := fs.String("previous-signature", "", "binary detached Ed25519 signature for --previous")
 	review := fs.String("review", "", "local signed krino.review/v1 decisions")
 	key := fs.String("review-key", "", "independently trusted Ed25519 public key in PEM format")
 	signature := fs.String("review-signature", "", "detached Ed25519 signature in binary format")
@@ -32,6 +36,19 @@ func reportCmd(w io.Writer, args []string) error {
 		return errors.New("report requires exactly one --snapshot FILE or --bundle FILE")
 	}
 	native := *bundle != ""
+	verified, reviewed := false, false
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "coverage-policy", "snapshot-key", "snapshot-signature", "previous-signature":
+			verified = true
+		case "review", "review-key", "review-signature":
+			reviewed = true
+		}
+	})
+	if verified && (native || *policy == "" || *producer == "" || *sig == "" || (*previous == "") != (*priorSig == "")) {
+		return errors.New("verified reporting requires --snapshot, --coverage-policy, --snapshot-key, --snapshot-signature and a --previous-signature for any comparison")
+	}
+	now := time.Now()
 	open := func(path string) (*os.File, error) {
 		info, err := os.Stat(path)
 		if err != nil {
@@ -42,23 +59,41 @@ func reportCmd(w io.Writer, args []string) error {
 		}
 		return os.Open(path)
 	}
-	read := func(path string) (*report.Portfolio, error) {
+	read := func(path, sigPath string) (*report.Portfolio, error) {
 		f, err := open(path)
 		if err != nil {
 			return nil, err
 		}
 		defer f.Close()
-		return report.ReadPortfolio(f, native, *app)
+		if !verified {
+			return report.ReadPortfolio(f, native, *app)
+		}
+		signature, err := open(sigPath)
+		if err != nil {
+			return nil, err
+		}
+		defer signature.Close()
+		pub, err := open(*producer)
+		if err != nil {
+			return nil, err
+		}
+		defer pub.Close()
+		inventory, err := open(*policy)
+		if err != nil {
+			return nil, err
+		}
+		defer inventory.Close()
+		return report.ReadVerifiedPortfolio(f, signature, pub, inventory, *app, now)
 	}
 	path := *snapshot
 	if native {
 		path = *bundle
 	}
-	p, err := read(path)
+	p, err := read(path, *sig)
 	if err != nil {
 		return err
 	}
-	if *review != "" || *signature != "" || *key != "" {
+	if reviewed {
 		var files [3]*os.File
 		for i, path := range []string{*review, *signature, *key} {
 			if path == "" {
@@ -71,12 +106,12 @@ func reportCmd(w io.Writer, args []string) error {
 			defer f.Close()
 			files[i] = f
 		}
-		if err := p.ApplyReview(files[0], files[1], files[2], time.Now()); err != nil {
+		if err := p.ApplyReview(files[0], files[1], files[2], now); err != nil {
 			return err
 		}
 	}
 	if *previous != "" {
-		old, err := read(*previous)
+		old, err := read(*previous, *priorSig)
 		if err != nil {
 			return fmt.Errorf("previous report: %w", err)
 		}
@@ -86,6 +121,9 @@ func reportCmd(w io.Writer, args []string) error {
 	}
 	if err := p.Write(w, *format); err != nil {
 		return err
+	}
+	if p.Authentication != nil && p.Authentication.Gaps > 0 {
+		return fmt.Errorf("incomplete coverage for %d runs across the full policy", p.Authentication.Gaps)
 	}
 	if *require && p.Totals.Gaps > 0 {
 		return fmt.Errorf("incomplete coverage for %d expected runs", p.Totals.Gaps)

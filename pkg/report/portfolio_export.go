@@ -44,7 +44,7 @@ func (p *Portfolio) writeCSV(w io.Writer) error {
 	// Keep rows rectangular, including coverage rows for empty or missing runs.
 	header := []string{"record", "snapshot_sha256", "captured_at", "incomplete_runs", "application", "asset", "kind", "engine", "status", "version", "feed", "advisory", "component", "installed", "ordinal", "disposition", "severity", "epss", "proposal", "conflict", "distinct_advisories", "instances", "assets", "observations", "note",
 		"lineage", "reporting_engines", "expected_engines", "complete_engines", "complete_reporting_engines", "all_declared_reported", "disagreements", "impact", "priority", "rationale",
-		"one_engine", "two_engines", "three_or_more_engines", "instances_with_disagreements", "reviewer", "key_sha256", "review_sha256", "issued_at", "expires_at", "checked_at", "verdict", "evidence_ref"}
+		"one_engine", "two_engines", "three_or_more_engines", "instances_with_disagreements", "reviewer", "key_sha256", "review_sha256", "issued_at", "expires_at", "checked_at", "verdict", "evidence_ref", "producer_key_sha256", "policy_sha256", "policy_incomplete_runs", "valid_until"}
 	if err := c.Write(header); err != nil {
 		return err
 	}
@@ -65,6 +65,17 @@ func (p *Portfolio) writeCSV(w io.Writer) error {
 	}
 	n := strconv.Itoa
 	row("summary", Identity{App: p.Scope}, map[string]string{"one_engine": n(p.Overlap.One), "two_engines": n(p.Overlap.Two), "three_or_more_engines": n(p.Overlap.More), "instances_with_disagreements": n(p.Overlap.Disagreements), "all_declared_reported": n(p.Overlap.AllReported), "note": p.Counting, "distinct_advisories": n(p.Totals.Advisories), "instances": n(p.Totals.Instances), "assets": n(p.Totals.Assets), "observations": n(p.Totals.Observations)})
+	authentication := func(kind string, v *Authentication) {
+		if v == nil {
+			return
+		}
+		row(kind, Identity{App: p.Scope}, map[string]string{
+			"producer_key_sha256": v.KeyDigest, "policy_sha256": v.PolicyDigest,
+			"policy_incomplete_runs": n(v.Gaps), "checked_at": v.Checked.Format(time.RFC3339Nano),
+			"valid_until": v.ValidUntil.Format(time.RFC3339Nano),
+		})
+	}
+	authentication("snapshot_authentication", p.Authentication)
 	for _, r := range p.Coverage {
 		row("coverage", Identity{App: r.App, Asset: r.Asset, Kind: r.Kind}, map[string]string{"engine": r.Engine, "status": r.Status, "version": r.Version, "feed": r.Feed, "lineage": r.Lineage, "observations": n(r.Observations)})
 	}
@@ -92,6 +103,7 @@ func (p *Portfolio) writeCSV(w io.Writer) error {
 		}
 	}
 	if h := p.History; h != nil {
+		authentication("previous_authentication", h.PreviousAuthentication)
 		row("comparison", Identity{App: p.Scope}, map[string]string{"note": "Previous SHA256 " + h.Digest + " at " + h.Captured.Format(time.RFC3339Nano) + ", previous gaps " + n(h.Previous.Gaps) + ", still observed " + n(h.Retained)})
 		for _, id := range h.Added {
 			row("newly_observed", id, map[string]string{})

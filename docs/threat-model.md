@@ -1,6 +1,6 @@
 # Krino threat model
 
-Revision 1 · 2026-12-11 · Engineering review required at each trust boundary change.
+Revision 2 · 2026-12-12 · Engineering review required at each trust boundary change.
 This model covers the local product and planned services. The
 [release matrix](release-readiness.md) tracks control evidence and exceptions.
 No service, control or certification is implied solely by its presence below.
@@ -38,8 +38,14 @@ and JOBS.
 drop an expected run, duplicate claims, claim a fix, supply hostile markup,
 or point to a different asset. Require scope from a trusted inventory, bind
 it to authenticated receipts and preserve original bytes in restricted
-storage. The current offline path checks only the supplied manifest. It caps
-input, separates coverage from evidence, escapes HTML and guards spreadsheet
+storage. The default offline path checks the supplied manifest. The optional
+[verified path](unified-reporting.md#verify-a-signed-snapshot-against-independent-coverage)
+pins an Ed25519 producer to operator-controlled scope and time limits. Protect
+the policy, key, invocation and clock independently of the worker. Full-policy
+gaps fail the gate even on a filtered view. Reviewer and producer keys must
+differ. Residual risks include dishonest signers, rollback of trusted policy,
+in-window replay, unverified feed contents and shared key custody. Both
+paths cap input, separate coverage from evidence, escape HTML and guard spreadsheet
 cells. Authorize the full export scope before use. Protect output files as
 sensitive data. Do not approve changes based on an export. See REPORT and EXPORT.
 

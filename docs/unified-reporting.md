@@ -53,7 +53,7 @@ Its resolution is unknown. No real scanner ran to produce this fixture.
 The default exit code describes report generation. Add `--require-complete` to
 emit the report and then return a failure for any current coverage gap. A successful
 gate means only that the declared runs reported completion. Verify the expected
-scope against an independent inventory before relying on it. If filtering returns
+scope against an independent inventory before relying on it. See [signed snapshot verification](#verify-a-signed-snapshot-against-independent-coverage). If filtering returns
 no assets, check the exact case of the application in both inputs. When a report
 fails, discard any partial output. Never redirect output over the source file.
 
@@ -177,3 +177,75 @@ of the signing key. Validate the reviewer identity, authority, independence,
 revocation status and referenced evidence separately. No review changes raw
 observations, disagreement counts, coverage gates or historical identities.
 Reviewed false positives are excluded from proposed fix totals.
+
+### Verify a signed snapshot against independent coverage
+
+Use this mode when the report producer must not decide which assets and
+engines count toward completion. Keep the coverage policy and producer key
+in a protected inventory controlled separately from the incoming evidence.
+Only a trusted operator should be able to change the policy, key paths or CLI
+arguments. The policy is a local trust anchor. Never accept a replacement
+policy or public key from the evidence directory. Authorize the full inventory
+before filtering. Outputs can disclose missing assets and total gap counts.
+
+```sh
+umask 077
+bin/krino report --snapshot incoming/current.json \
+  --snapshot-signature incoming/current.sig \
+  --snapshot-key trusted/producer.pem \
+  --coverage-policy trusted/coverage.json --format html > assessment.html
+```
+
+The producer signs the exact bytes of one `krino.snapshot/v1` file using
+Ed25519. Supply a detached 64-byte binary signature. The public key must be
+one canonical PKIX PUBLIC KEY PEM with LF endings. Check its identity out of
+band. Obtain the policy fingerprint using
+`openssl pkey -pubin -in trusted/producer.pem -outform DER | sha256sum`.
+The private signing key stays outside the report consumer.
+
+Use the following policy shape. Replace the placeholder fingerprint with
+64 lowercase hexadecimal characters. Set the dates, validity period,
+inventory and feed revisions from independent approvals.
+
+```json
+{
+  "schema": "krino.coverage/v1",
+  "producer_key_sha256": "<SHA-256 of the public key DER>",
+  "valid_from": "2026-12-12T00:00:00Z",
+  "expires_at": "2026-12-19T00:00:00Z",
+  "max_age_seconds": 86400,
+  "assets": [
+    {
+      "id": "billing-worker", "application": "Billing", "kind": "running_vm",
+      "engines": [
+        {"engine": "inventory", "version": "demo", "feed": "synthetic-3"}
+      ]
+    }
+  ]
+}
+```
+
+- The same JSON limits apply to policy and snapshot. Each policy asset has
+  1–16 distinct engines. Pin version, feed and optional lineage exactly.
+  The policy must cover all assets, including ones outside a selected view.
+- Use a trusted clock. Capture must fall at or after valid_from and no later
+  than verification. The earlier of policy expiry and capture plus the
+  positive maximum age is the exclusive deadline. Reverify the original
+  inputs before relying on a saved export.
+- Invalid signature, untrusted key, expiry, added scope, changed asset
+  identity or different version, feed or lineage on a completed run causes
+  failure before report output. Missing assets or engines become explicit
+  missing runs. Failed and partial observations remain visible.
+- Verified mode always returns failure **after** writing a report if any
+  current policy run is incomplete, including outside `--application`.
+  Check process status and inspect the report. The policy-wide gap count
+  is in `snapshot_authentication.policy_incomplete_runs` in JSON and the
+  corresponding CSV record. Filtered totals describe the selected view.
+- For comparison use `--previous` and `--previous-signature` together.
+  Both snapshots must still be valid under the same policy and key.
+  An optional signed review must use a separate key. Confirm actual
+  reviewer independence separately. Legacy bundles use the original mode.
+- An authenticated statement can still be wrong. The consumer checks
+  declared revision labels, without inspecting the feed contents or
+  proving worker execution. Keep immutable originals, track revocations
+  and prevent replay of older unexpired data outside this CLI.
