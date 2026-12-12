@@ -1,7 +1,7 @@
 package ingest
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"regexp"
 	"strings"
@@ -50,6 +50,9 @@ func trivy(raw []byte, a *asset.Asset) (*Report, error) {
 	idx := newIndex(a)
 	for _, res := range doc.Results {
 		for _, v := range res.Vulnerabilities {
+			if v.VulnerabilityID == "" {
+				return nil, fmt.Errorf("missing advisory identity")
+			}
 			if v.PkgName == "" {
 				r.Unmapped++
 				continue
@@ -128,6 +131,9 @@ func grype(raw []byte, a *asset.Asset) (*Report, error) {
 	idx := newIndex(a)
 	for _, m := range doc.Matches {
 		v := m.Vulnerability
+		if v.ID == "" {
+			return nil, fmt.Errorf("missing advisory identity")
+		}
 		if m.Artifact.Name == "" {
 			r.Unmapped++
 			continue
@@ -197,9 +203,15 @@ func sarif(raw []byte, a *asset.Asset) (*Report, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("decode SARIF: %w", err)
 	}
+	if len(doc.Runs) == 0 {
+		return nil, fmt.Errorf("missing SARIF run")
+	}
 	r := &Report{Format: "sarif"}
 	idx := newIndex(a)
 	for _, run := range doc.Runs {
+		if run.Results == nil || strings.TrimSpace(run.Tool.Driver.Name) == "" {
+			return nil, fmt.Errorf("missing SARIF results or producer")
+		}
 		if r.Engine == "" {
 			r.Engine = strings.ToLower(strings.Fields(run.Tool.Driver.Name + " sarif")[0])
 			r.Version = run.Tool.Driver.Version

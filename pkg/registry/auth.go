@@ -21,7 +21,7 @@ package registry
 
 import (
 	"encoding/base64"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -101,7 +101,10 @@ func (a Auth) Keychain() (authn.Keychain, []string, error) {
 	// look, so those paths are searched explicitly rather than left to chance.
 	for _, p := range podmanAuthPaths() {
 		auths, err := LoadDockerConfig(p)
-		if err != nil || len(auths) == 0 {
+		if err != nil && !os.IsNotExist(err) {
+			return nil, nil, fmt.Errorf("invalid ambient registry credential file: %w", err)
+		}
+		if len(auths) == 0 {
 			continue
 		}
 		chain = append(chain, fileKeychain{auths: auths})
@@ -138,7 +141,7 @@ func podmanAuthPaths() []string {
 // LoadDockerConfig reads a Docker config.json or Podman auth.json. Both use the
 // same "auths" shape, which is why one reader serves both.
 func LoadDockerConfig(path string) (map[string]authn.AuthConfig, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := readCredentials(path)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +159,7 @@ func parseDockerConfig(raw []byte) (map[string]authn.AuthConfig, error) {
 		} `json:"auths"`
 	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return nil, fmt.Errorf("not a docker config or podman auth file: %w", err)
+		return nil, fmt.Errorf("invalid Docker or Podman credential JSON")
 	}
 
 	out := map[string]authn.AuthConfig{}
@@ -172,11 +175,11 @@ func parseDockerConfig(raw []byte) (map[string]authn.AuthConfig, error) {
 		if entry.Auth != "" {
 			decoded, err := base64.StdEncoding.DecodeString(entry.Auth)
 			if err != nil {
-				return nil, fmt.Errorf("registry %s: auth field is not valid base64", host)
+				return nil, fmt.Errorf("registry auth field is not valid base64")
 			}
 			user, pass, ok := strings.Cut(string(decoded), ":")
 			if !ok {
-				return nil, fmt.Errorf("registry %s: auth field is not user:password", host)
+				return nil, fmt.Errorf("registry auth field is not user:password")
 			}
 			if ac.Username == "" {
 				ac.Username = user
@@ -188,7 +191,14 @@ func parseDockerConfig(raw []byte) (map[string]authn.AuthConfig, error) {
 		if ac == (authn.AuthConfig{}) {
 			continue // an entry with no credentials in it helps nobody
 		}
-		out[Normalize(host)] = ac
+		scope, err := credentialScope(host)
+		if err != nil {
+			return nil, err
+		}
+		if existing, ok := out[scope]; ok && existing != ac {
+			return nil, fmt.Errorf("ambiguous registry credentials")
+		}
+		out[scope] = ac
 	}
 	return out, nil
 }
@@ -198,7 +208,7 @@ func parseDockerConfig(raw []byte) (map[string]authn.AuthConfig, error) {
 // you — or the bare .dockerconfigjson payload, because both turn up in
 // practice and making someone extract one from the other is busywork.
 func LoadPullSecret(path string) (map[string]authn.AuthConfig, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := readCredentials(path)
 	if err != nil {
 		return nil, err
 	}
@@ -210,9 +220,9 @@ func LoadPullSecret(path string) (map[string]authn.AuthConfig, error) {
 
 	// Otherwise it should be a Secret. YAML is converted to JSON first, so one
 	// decoder handles both.
-	jsonRaw, err := yaml.YAMLToJSON(raw)
+	jsonRaw, err := yaml.YAMLToJSONStrict(raw)
 	if err != nil {
-		return nil, fmt.Errorf("not a docker config, and not parseable as YAML: %w", err)
+		return nil, fmt.Errorf("invalid dockerconfigjson or Kubernetes secret YAML")
 	}
 	var secret struct {
 		Kind       string            `json:"kind"`
@@ -221,7 +231,7 @@ func LoadPullSecret(path string) (map[string]authn.AuthConfig, error) {
 		StringData map[string]string `json:"stringData"`
 	}
 	if err := json.Unmarshal(jsonRaw, &secret); err != nil {
-		return nil, fmt.Errorf("not a Kubernetes secret: %w", err)
+		return nil, fmt.Errorf("invalid Kubernetes secret")
 	}
 
 	for _, key := range []string{".dockerconfigjson", ".dockercfg"} {
@@ -231,7 +241,7 @@ func LoadPullSecret(path string) (map[string]authn.AuthConfig, error) {
 		if v, ok := secret.Data[key]; ok {
 			decoded, err := base64.StdEncoding.DecodeString(v)
 			if err != nil {
-				return nil, fmt.Errorf("secret %s: %s is not valid base64", secret.Kind, key)
+				return nil, fmt.Errorf("secret field %s is not valid base64", key)
 			}
 			return parseDockerConfig(decoded)
 		}
@@ -269,9 +279,21 @@ type fileKeychain struct {
 }
 
 func (k fileKeychain) Resolve(target authn.Resource) (authn.Authenticator, error) {
-	if ac, ok := k.auths[Normalize(target.RegistryStr())]; ok {
-		cfg := ac
-		return authn.FromConfig(cfg), nil
+	host := target.RegistryStr()
+	suffix := strings.TrimPrefix(target.String(), host)
+	if suffix != "" && !strings.HasPrefix(suffix, "/") {
+		return nil, fmt.Errorf("invalid credential target")
+	}
+	scope := Normalize(strings.ToLower(host)) + suffix
+	for {
+		if ac, ok := k.auths[scope]; ok {
+			return authn.FromConfig(ac), nil
+		}
+		i := strings.LastIndexByte(scope, '/')
+		if i < 0 {
+			break
+		}
+		scope = scope[:i]
 	}
 	// No entry for this registry is not an error: the next keychain in the
 	// chain gets its turn.
