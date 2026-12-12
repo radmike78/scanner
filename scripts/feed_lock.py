@@ -169,12 +169,31 @@ def propose(root, prior):
     return pins
 
 
+def check_promotion(pins):
+    # CI checks the proposed merge tree against the first parent (base).
+    # The one allowed pre-lock parent is the actual PR #10 merge.
+    base = subprocess.check_output(["git", "rev-parse", "HEAD^1"], text=True).strip()
+    if base == "ada2d4873dde046662dc3ef333c3783e41460bee":
+        prior = None
+        require(timestamp(pins["trivy"]["updated"]) > timestamp("2026-12-12T07:06:32Z"))
+        require(timestamp(pins["grype"]["updated"]) > timestamp("2026-12-12T06:22:59Z") or
+                (pins["grype"]["updated"] == "2026-12-12T06:22:59Z" and
+                 pins["grype"]["archive"] == "2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf"))
+    else:
+        prior = decode(subprocess.check_output(
+            ["git", "show", base + ":internal/advisoryfixture/feeds.json"]))
+    validate(pins, dt.datetime.now(dt.UTC), prior)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["propose", "stage"])
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--check-parent", action="store_true")
     args = parser.parse_args()
     prior = decode(LOCK.read_bytes())
+    if args.check_parent:
+        check_promotion(prior)
     if args.mode == "propose":
         print(json.dumps(propose(args.directory, prior), indent=2))
     else:

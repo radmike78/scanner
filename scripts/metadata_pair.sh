@@ -20,7 +20,7 @@ fetch trivy.tgz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/
   60000000 c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
 fetch grype.tgz https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz \
   40000000 f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
-python3 -B scripts/feed_lock.py stage "$tmp/snapshots" > "$tmp/verified"
+python3 -B scripts/feed_lock.py stage "$tmp/snapshots" --check-parent > "$tmp/verified"
 mapfile -t archives < "$tmp/verified"
 [[ ${#archives[@]} == 2 ]]
 # Extract only selected data streams from the verified archives.

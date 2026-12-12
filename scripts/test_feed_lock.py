@@ -93,3 +93,11 @@ class FeedReviewTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 lock.stage(self.root, "trivy", pin)
         self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_parent_rollback_blocked(self):
+        with patch.object(lock.subprocess, "check_output",
+                          side_effect=["a" * 40, lock.LOCK.read_bytes()]):
+            candidate = copy.deepcopy(self.pins)
+            candidate["trivy"]["metadata"] = "b" * 64
+            with self.assertRaises(ValueError):
+                lock.check_promotion(candidate)
