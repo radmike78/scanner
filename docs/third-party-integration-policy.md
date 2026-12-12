@@ -20,3 +20,46 @@ Initial upstream repository license metadata reviewed 2026-12-11. This is not re
 | sigstore/cosign | Apache-2.0 | Optional signature verifier |
 
 No automatic download or redistribution until a version-specific review is recorded. Preserve notices and provide corresponding source where required. Process separation is not a blanket exemption from copyleft. Do not incorporate noncommercial content, proprietary rules or restricted feeds without permission. Maintain a release SBOM and third-party notices. Obtain legal review before commercial distribution.
+
+## CI-only review · Gitleaks 8.28.0 · 2026-12-12
+
+Reviewed the tagged [MIT license](https://github.com/gitleaks/gitleaks/blob/v8.28.0/LICENSE)
+and [module manifest](https://github.com/gitleaks/gitleaks/blob/v8.28.0/go.mod)
+including the Go git-diff parser, archive libraries and rule configuration
+dependencies. Use only the standalone upstream linux_x64 release in a
+read-only isolated CI checkout, with the built-in secret rules, redacted
+output and no upload to an analysis service. No action license, paid rules,
+credential validation requests or product runtime dependency. The upstream
+release API records the archive SHA-256 as
+`a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb`.
+Require exact hash verification before use. This pin does not verify a publisher
+signature. Do not ship the binary with Krino. Retain the MIT notice for
+copies. Full transitive notice and security clearance remain open before
+redistribution. Review the pin and upstream advisories before upgrades.
+
+## CI-only review · actions/upload-artifact 6.0.0 · 2026-12-12
+
+Reviewed GitHub's [MIT license](https://github.com/actions/upload-artifact/blob/b7c566a772e6b6bfb58ed0dc250532a479d7789f/LICENSE),
+action metadata, Node 24 package manifest and upload entry point at commit
+`b7c566a772e6b6bfb58ed0dc250532a479d7789f`. Uses the GitHub artifact,
+core, glob, GitHub and io packages. No runtime dependency, advisory feed
+or product redistribution. Keep only the generated module SBOM in the
+private repository's Actions storage for seven days on successful main
+pushes. No scanner reports, credentials, checkout or binary uploads.
+Review transitive dependencies and bundled code again before upgrades.
+
+## CI-only review · deployment and dependency checks · 2026-12-12
+
+- [Kustomize 5.8.3](https://github.com/kubernetes-sigs/kustomize/blob/kustomize/v5.8.3/kustomize/go.mod),
+  Apache-2.0. Reviewed the license and module manifest including API, kyaml,
+  config and Cobra. Render only the local manifests with default load
+  restrictions. No plugins, cluster credentials, Helm or apply operations.
+- [govulncheck 1.11.0](https://github.com/golang/vuln/blob/v1.11.0/go.mod),
+  Go BSD license. Reviewed the license and manifest including x/mod, x/tools,
+  x/telemetry and x/sync. Use the Go vulnerability database for published
+  dependency advisories. No remote upload of source or customer workloads.
+  Use a local database copy and disable telemetry collection in CI.
+
+Keep both tools outside the application module. Use exact module versions
+and the Go checksum database. Do not redistribute tools or advisory feeds
+with Krino. Transitive review and data redistribution rights remain open.
