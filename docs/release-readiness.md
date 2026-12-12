@@ -33,12 +33,12 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | UX | P0 | Merged CLI task search in be61e3a. Tested synthetic offline report. | Accessible homepage asking “What are you looking to do?”, four guided workflows, natural-language search, secondary all-tools page, onboarding, troubleshooting, defaults, advanced disclosure and accurate capability states. |
 | BENCH | P0 | Blocked on independent ground truth. Report-only measurements below. | Reproducible comparison of native, Trivy, Clair, Grype and combined results. Vulnerable/patched, vendor backport, multiple OS and language ecosystems, distroless, multi-architecture and varied sizes. Precision, recall, FP/FN, coverage, p50/p95 duration, CPU, peak memory, disk, network, cold/warm, sequential/concurrent. No consensus or count proxy for correctness. |
 | FEEDS | P0 | Tested feed/TestNeverSyncedIsNotCleanAndIsBlocking, TestFailingSourcesBackOffButAreRetriedWithinTheCap, reeval/TestFailedRefreshIsReported. T1 | Signed disconnected updates, rollback resistance, stale/offline source drills and authenticated lineage. |
-| INPUT | P0 | Tested TestPortfolioRejectsAmbiguity, FuzzPortfolio, verify/validate_test.go. T2/T3, ASVS 5.0 V1/V2/V5, CWE-20/78/400 | Complete isolated malicious archive, traversal, symlink, expansion bomb, unsafe deserialization, resource exhaustion, command injection, untrusted output and cache integrity cases. |
-| ACCESS | P0 | Tested integrate/TestSecretsAreReferencesNeverValues and TestASecretFileOthersCanReadIsRefused. T4, CWE-532/732 | Credential rotation, expiry, unavailable registry, redaction, network outage, unauthorized remediation and privilege escalation drills. |
+| INPUT | P0 | Tested 6bf0ebc input boundaries, TestPortfolioRejectsAmbiguity, FuzzPortfolio, verify/validate_test.go. T2/T3, ASVS 5.0 V1/V2/V5, CWE-20/78/400 | Complete isolated malicious archive, traversal, symlink, expansion bomb, unsafe deserialization, resource exhaustion, command injection, untrusted output and cache integrity cases. |
+| ACCESS | P0 | Tested 6bf0ebc credential scope and transport, integrate/TestSecretsAreReferencesNeverValues and TestASecretFileOthersCanReadIsRefused. T4, CWE-532/732 | Credential rotation, expiry, unavailable registry, redaction, network outage, unauthorized remediation and privilege escalation drills. |
 | SUPPLY | P0 | Blocked on pinned tool and feed clearance, private registry and signing identity. T1, SSDF PS.2/PS.3, SLSA | Digest-pinned minimal OCI builds, signed standalone binaries and images, provenance, SBOM, notices, offline verification, complete disconnected bundles. Check [third-party policy](third-party-integration-policy.md), transitive dependencies, trademarks, redistribution and data rights with human counsel. |
 | DEPLOY | P0 | Implemented Containerfile and Kustomize. Tested deploy/privileges_test.go. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
 | OPS | P0 | Not started for platform-wide service guarantees | Health/readiness probes, structured redacted logging, metrics, graceful shutdown, bounded recovery, secure defaults, safe upgrades and minimal dependencies. |
-| VERIFY | P1 | Merged 17f7467 via be61e3a. Tested 194673a. Exact manager output, runner limits, scoped summaries, interruption handling and CLI exit gates. T6 | Real manager and Podman validation, signed evidence, rootless candidate isolation, regression tests, authenticated human approvals, authorized rollback, fleet grouping and worker cleanup. |
+| VERIFY | P1 | Merged 17f7467 via be61e3a and 194673a via 74f61728314313e758fbb9a6325b4cb3a0b84327 (PR #3). Exact manager output, runner limits, scoped summaries, interruption handling and CLI exit gates. T6 | Real manager and Podman validation, signed evidence, rootless candidate isolation, regression tests, authenticated human approvals, authorized rollback, fleet grouping and worker cleanup. |
 | KUBE | P1 | Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Operator reconciliation, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
 | RUNTIME | P1 | Implemented runtimeevent and correlate. T6 | Isolated optional Falco integration, independent sensor permissions, runtime evidence validation, coverage and loss. |
 | INFRA | P1 | Existing asset model and synthetic Windows bundle | Linux/Windows host and VM support, supported offline disks, SSH/WinRM and vendor data. Validate modular VMware, Nutanix and OpenShift Virtualization integrations on disposable labs. |
@@ -49,6 +49,25 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | CONNECT | P2 | Implemented existing integrate and github modules. T4 | Optional ticketing, SIEM, automation, GitOps, CI/CD, registries, cloud, identity and virtualization connectors. Interoperate with CycloneDX, SPDX, SARIF, VEX and OSCAL without requiring replacement of customer systems. |
 | ASSURE | Release | Blocked. Engineering [threat model](threat-model.md), [security plan](security-test-plan.md) and partial control mapping only | Enumerate applicable OWASP Top 10:2025, API Top 10:2023, ASVS 5.0, NIST SSDF, MITRE CWE, SLSA and infrastructure controls with requirement IDs, tests, exceptions and owners. Include design, misconfiguration, cryptography, software integrity, supply chain, logging and exception handling. Run isolated authenticated DAST, adversarial testing and independent penetration assessment. |
 | REVIEW | Release | Blocked. [Architecture](architecture.md), [operating guide](running.md) and [deployment gates](deployment-release-gates.md) are inputs | Complete technical diligence package with architecture, API, dependency and license inventories, reproducible builds, benchmark and security evidence, installation, disconnected support, upgrades, rollback and operations. Require independent review, legal clearance and live infrastructure evidence. |
+
+## Registry, archive and saved report safeguards
+
+Code `6bf0ebc95f658a413d309b13b27e34ac3113770c` on `74f61728314313e758fbb9a6325b4cb3a0b84327`.
+Go 1.27.4 linux/amd64. Local tests used synthetic data and loopback fixtures.
+
+- Before the fix, TestRepositoryScope showed credentials escaping a namespace.
+  TestLayerBudgetAtBoundary accepted partial reads at 1,024 and 2,048 bytes.
+  TestRejectUnsafeLayerPaths accepted seven invalid entry names.
+- After the fix, `go mod verify`, `make lint`, `CGO_ENABLED=0 make build`,
+  `go test -count=1 ./...` and `go test -race -count=1 ./...` passed.
+  Both suites exercised 43 packages with tests.
+- TestCredentialTransportBoundary, TestRejectAmbiguousCredentials,
+  TestCredentialInputLimits, TestCompressedLayerOverBudget and TestReportBoundaries
+  cover synthetic T2/T4 cases. Saved imports are limited to 16 MiB, depth 64,
+  one million tokens and 100,000 JSON objects. The Trivy reader requires schema 2.
+- Open work includes actual registries, helpers and rotation, external engines,
+  worker isolation, aggregate budgets, archive interoperability and independent
+  security testing. These results do not establish end-to-end scanner coverage.
 
 ## Verification integrity evidence
 

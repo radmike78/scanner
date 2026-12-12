@@ -44,10 +44,23 @@ credential stored under any spelling is found when an image names another.
 
 **Internal certificate authorities.** `--ca-cert bundle.pem` adds your CA to the
 trust store, which is the right answer for a self-signed registry.
-`--insecure-skip-tls-verify` exists because expired and mismatched certificates
-exist, but a scan that used it warns on the way in and records a gap on the way
-out: *"the registry's identity was not established, so treat this inventory as
-unverified"*.
+The single-image CLI requires explicit `--anonymous` when certificate
+verification is disabled or the registry library selects HTTP. These pulls
+record an inventory gap. Supply a trusted HTTPS endpoint for authenticated
+use. Do not mix anonymous mode with credential flags.
+
+Credential files must be regular files up to 4 MiB. The single-image CLI
+limits password input on stdin to 64 KiB. Credential keys can specify an
+HTTPS authority or a hostname with an optional port and repository prefix.
+The most specific matching path wins within one file. Host aliases with
+conflicting credentials and malformed scopes are rejected. Fix invalid
+ambient Podman files before retrying. Review Docker helpers and integration
+policies separately.
+
+Archive handling rejects absolute or parent paths and invalid whiteouts.
+Both uncompressed layer bytes and logical member sizes are bounded by the
+per-layer limit. A limit violation fails the read. This does not bound
+aggregate memory or time across layers.
 
 **When authentication fails**, the error says which case it is rather than
 printing a bare `UNAUTHORIZED`: credentials rejected, credentials accepted but
