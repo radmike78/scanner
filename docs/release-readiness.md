@@ -156,3 +156,23 @@ Linux amd64, Go 1.27.4, GOMAXPROCS=4. Synthetic inputs only.
 - Still open are authenticated intelligence lineage, validation with real
   external results, independent review of evidence, custody and revocation of
   reviewer keys, risk calibration, isolated deployment and penetration testing.
+
+### Advisory remediation for the reporting branch
+
+Local Go advisory snapshot dated 2026-12-11 21:51:05 UTC, archive SHA-256
+`67c6de7baab4bbcd65ab825ad0d10bb57ad2e7cca45fa7219fb84b42f568aae2`.
+Used govulncheck v1.11.0 against a local copy with GOPROXY disabled.
+
+- `govulncheck -db file://$DB -C cmd/krino -scan=module` returned exit 3
+  on Go 1.27.4 (GO-2026-7037, 7038, 7039, 7049, 7051 and 7052).
+  `9d811eedb83c13ba98278968757654548d25e7fc` requires Go 1.27.5.
+  Linux amd64 download SHA-256 matched Go's published
+  `174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91`.
+- CLI module checks then passed. The broader
+  `govulncheck -db file://$DB -scan=package -test ./...` returned exit 3
+  for the x/net variants of GO-2026-7051 and GO-2026-7052.
+  Reviewed x/net v0.64.0's Go BSD license and module manifest.
+  `99d0acc44009da6b7a63f6ebcd53029ee8c460bb` updates this indirect
+  dependency. Both checks returned zero findings after the updates.
+  These are published dependency matches. Reachability was not assessed.
+  Recheck against a current database before release.
