@@ -31,6 +31,18 @@ th{color:#436174}summary small,footer,small{font-weight:400;color:#465e70}li{mar
 <div><dt>Fix conflicts</dt><dd>{{.Totals.Conflicts}}</dd></div>
 </dl>
 <p>{{.Counting}}</p>
+<section><h2>How many engines reported each instance?</h2>
+{{with .Overlap}}<dl>
+<div><dt>One engine</dt><dd>{{.One}}</dd></div>
+<div><dt>Two engines</dt><dd>{{.Two}}</dd></div>
+<div><dt>Three or more</dt><dd>{{.More}}</dd></div>
+</dl>
+<p>Of these instances, {{.AllReported}} appeared in every declared run with at least two engines and complete coverage. {{.Disagreements}} had conflicting claims.</p>
+<small>Counts include observations from interrupted runs. Engines can share intelligence and still disagree about a finding.</small>{{end}}</section>
+{{with .Review}}<section><h2>Signed false-positive decisions · {{.Decisions}}</h2>
+<p>{{.Reviewer}} · Issued {{.Issued}} · Expires {{.Expires}}</p>
+<p>Signature verified at {{.Checked}}. Confirm reviewer independence and the underlying evidence separately. Decisions are excluded from estimates. Original claims remain visible.</p>
+<small>Public key SHA-256 · {{.KeyDigest}}<br>Review SHA-256 · {{.DocumentDigest}}</small></section>{{end}}
 {{with .History}}<section><h2>Changes since {{.Captured.Format "02 Jan 2006 · 15:04:05 UTC"}}</h2>
 <p>{{len .Added}} newly observed · {{.Retained}} still observed · {{len .Absent}} no longer observed · {{.Previous.Gaps}} earlier coverage gaps</p>
 {{if .Added}}<details><summary>Newly observed</summary>{{template "identities" .Added}}</details>{{end}}
@@ -42,12 +54,18 @@ th{color:#436174}summary small,footer,small{font-weight:400;color:#465e70}li{mar
 <tbody>{{range .Actions}}<tr><td>{{.App}}</td><td>{{.Change}}</td><td>{{len .Advisories}}</td><td>{{.Instances}}</td><td>{{.Assets}}</td></tr>{{end}}</tbody>
 </table></div>{{else}}<p>No undisputed changes supplied.</p>{{end}}</section>
 <details {{if .Totals.Gaps}}open{{end}}><summary>Coverage by asset and engine</summary>
-<div class="scroll" tabindex="0" role="region" aria-label="Coverage"><table><thead><tr><th>Application</th><th>Asset</th><th>Engine</th><th>Feed revision</th><th>Status</th><th>Observations</th></tr></thead>
-<tbody>{{range .Coverage}}<tr><td>{{.App}}</td><td>{{.Asset}}<br><small>{{.Kind}}</small></td><td>{{.Engine}} {{.Version}}</td><td>{{or .Feed "Unknown"}}</td><td {{if ne .Status "complete"}}class="warn"{{end}}>{{.Status}}</td><td>{{.Observations}}</td></tr>{{end}}</tbody></table></div></details>
+<div class="scroll" tabindex="0" role="region" aria-label="Coverage"><table><thead><tr><th>Application</th><th>Asset</th><th>Engine</th><th>Feed revision / lineage</th><th>Status</th><th>Observations</th></tr></thead>
+<tbody>{{range .Coverage}}<tr><td>{{.App}}</td><td>{{.Asset}}<br><small>{{.Kind}}</small></td><td>{{.Engine}} {{.Version}}</td><td>{{or .Feed "Unknown"}}<br><small>{{or .Lineage "Lineage unknown"}}</small></td><td {{if ne .Status "complete"}}class="warn"{{end}}>{{.Status}}</td><td>{{.Observations}}</td></tr>{{end}}</tbody></table></div></details>
 <section><h2>Evidence by instance</h2>
 {{range .Findings}}<details><summary>{{.Advisory}} · {{.Component}} {{.Installed}} {{if .Conflict}}<span class="warn"> · Conflicting proposals</span>{{end}}<br>
-<small>{{.App}} / {{.Asset}} · Reporting engines {{len .Engines}}</small></summary>
-<ul>{{range .Evidence}}<li><b>{{.Engine}}</b> #{{.Ordinal}} · {{or .Disposition "Status unspecified"}} · Severity {{or .Severity "unknown"}} · EPSS {{if .EPSS}}{{.EPSS}}{{else}}unknown{{end}} · {{or .Proposal "No proposal supplied"}}</li>{{end}}</ul></details>
+<small>{{.App}} / {{.Asset}} · Reporting engines {{len .Engines}} of {{.Overlap.Expected}} · {{.Overlap.Complete}} runs complete{{if .Overlap.AllReported}} · All declared engines reported{{end}}</small>
+{{if .Decision}}<br>Signed false-positive decision{{end}}</summary>
+{{with .Decision}}<p>Review reason · {{.Reason}}<br>Evidence reference · {{.Reference}}</p>{{end}}
+{{with .Overlap}}<p>{{.CompleteReporting}} completed runs reported this instance.</p>
+{{with .SharedLineages}}<p>Shared intelligence lineage{{range .}} · {{.}}{{end}}</p>{{end}}
+{{with .Disagreements}}<p class="warn">Conflicting source claims{{range .}} · {{.}}{{end}}</p>{{end}}{{end}}
+<ul>{{range .Evidence}}<li><b>{{.Engine}}</b> #{{.Ordinal}} ({{.Status}}) · {{or .Disposition "Status unspecified"}} · Severity {{or .Severity "unknown"}} · EPSS {{if .EPSS}}{{.EPSS}}{{else}}unknown{{end}} · {{or .Proposal "No proposal supplied"}}
+{{if .Impact}}<br>Reported impact · {{.Impact}}{{end}}{{if .Priority}}<br>Source priority · {{.Priority}} · {{.Rationale}}{{end}}</li>{{end}}</ul></details>
 {{else}}<p>No observations supplied. Check the declared coverage.</p>{{end}}</section>
 <footer>Snapshot SHA-256 · {{.Digest}}<br>Krino report v1 · Keep this assessment private.</footer>
 </main></body></html>

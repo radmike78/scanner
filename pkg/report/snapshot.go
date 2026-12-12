@@ -37,6 +37,7 @@ type run struct {
 	Engine       string        `json:"engine"`
 	Version      string        `json:"version,omitempty"`
 	Feed         string        `json:"feed,omitempty"`
+	Lineage      string        `json:"lineage,omitempty"`
 	Status       string        `json:"status"`
 	Observations []Observation `json:"observations"`
 }
@@ -50,6 +51,9 @@ type Observation struct {
 	Proposal    string `json:"proposal,omitempty"`
 	Severity    string `json:"severity,omitempty"`
 	Disposition string `json:"disposition,omitempty"`
+	Impact      string `json:"impact,omitempty"`
+	Priority    string `json:"priority,omitempty"`
+	Rationale   string `json:"rationale,omitempty"`
 	ordinal     int
 	EPSS        *float64 `json:"epss,omitempty"`
 }
@@ -122,7 +126,7 @@ func (s *snapshot) validate() error {
 			expected[name] = true
 		}
 		for j, r := range a.Runs {
-			if !expected[r.Engine] || (r.Version != "" && !label(r.Version)) || (r.Feed != "" && !label(r.Feed)) {
+			if !expected[r.Engine] || (r.Version != "" && !label(r.Version)) || (r.Feed != "" && !label(r.Feed)) || (r.Lineage != "" && !label(r.Lineage)) {
 				return fmt.Errorf("invalid metadata, duplicate or unexpected engine at asset %d run %d", i, j)
 			}
 			delete(expected, r.Engine)
@@ -144,6 +148,9 @@ func (s *snapshot) validate() error {
 				return errors.New("too many observations")
 			}
 			for k, o := range r.Observations {
+				if (o.Impact != "" && !label(o.Impact)) || ((o.Priority != "" || o.Rationale != "") && (!label(o.Priority) || !label(o.Rationale))) {
+					return fmt.Errorf("invalid impact or unexplained priority at asset %d run %d observation %d", i, j, k)
+				}
 				switch o.Disposition {
 				case "", "affected", "not_affected", "fixed", "under_investigation", "suppressed", "unknown":
 				default:

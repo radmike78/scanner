@@ -42,7 +42,9 @@ func spreadsheetText(s string) string {
 func (p *Portfolio) writeCSV(w io.Writer) error {
 	c := csv.NewWriter(w)
 	// Keep rows rectangular, including coverage rows for empty or missing runs.
-	header := []string{"record", "snapshot_sha256", "captured_at", "incomplete_runs", "application", "asset", "kind", "engine", "status", "version", "feed", "advisory", "component", "installed", "ordinal", "disposition", "severity", "epss", "proposal", "conflict", "distinct_advisories", "instances", "assets", "observations", "note"}
+	header := []string{"record", "snapshot_sha256", "captured_at", "incomplete_runs", "application", "asset", "kind", "engine", "status", "version", "feed", "advisory", "component", "installed", "ordinal", "disposition", "severity", "epss", "proposal", "conflict", "distinct_advisories", "instances", "assets", "observations", "note",
+		"lineage", "reporting_engines", "expected_engines", "complete_engines", "complete_reporting_engines", "all_declared_reported", "disagreements", "impact", "priority", "rationale",
+		"one_engine", "two_engines", "three_or_more_engines", "instances_with_disagreements", "reviewer", "key_sha256", "review_sha256", "issued_at", "expires_at", "checked_at", "verdict", "evidence_ref"}
 	if err := c.Write(header); err != nil {
 		return err
 	}
@@ -62,20 +64,31 @@ func (p *Portfolio) writeCSV(w io.Writer) error {
 		failure = c.Write(record)
 	}
 	n := strconv.Itoa
-	row("summary", Identity{App: p.Scope}, map[string]string{"note": p.Counting, "distinct_advisories": n(p.Totals.Advisories), "instances": n(p.Totals.Instances), "assets": n(p.Totals.Assets), "observations": n(p.Totals.Observations)})
+	row("summary", Identity{App: p.Scope}, map[string]string{"one_engine": n(p.Overlap.One), "two_engines": n(p.Overlap.Two), "three_or_more_engines": n(p.Overlap.More), "instances_with_disagreements": n(p.Overlap.Disagreements), "all_declared_reported": n(p.Overlap.AllReported), "note": p.Counting, "distinct_advisories": n(p.Totals.Advisories), "instances": n(p.Totals.Instances), "assets": n(p.Totals.Assets), "observations": n(p.Totals.Observations)})
 	for _, r := range p.Coverage {
-		row("coverage", Identity{App: r.App, Asset: r.Asset, Kind: r.Kind}, map[string]string{"engine": r.Engine, "status": r.Status, "version": r.Version, "feed": r.Feed, "observations": n(r.Observations)})
+		row("coverage", Identity{App: r.App, Asset: r.Asset, Kind: r.Kind}, map[string]string{"engine": r.Engine, "status": r.Status, "version": r.Version, "feed": r.Feed, "lineage": r.Lineage, "observations": n(r.Observations)})
 	}
 	for _, a := range p.Actions {
 		row("proposal", Identity{App: a.App}, map[string]string{"proposal": a.Change, "distinct_advisories": n(len(a.Advisories)), "instances": n(a.Instances), "assets": n(a.Assets)})
 	}
 	for _, f := range p.Findings {
+		o := f.Overlap
+		if d := f.Decision; d != nil {
+			v := p.Review
+			row("signed_decision", f.Identity, map[string]string{
+				"verdict": d.Verdict, "evidence_ref": d.Reference, "note": d.Reason, "reviewer": v.Reviewer, "key_sha256": v.KeyDigest, "review_sha256": v.DocumentDigest,
+				"issued_at": v.Issued.Format(time.RFC3339Nano), "expires_at": v.Expires.Format(time.RFC3339Nano), "checked_at": v.Checked.Format(time.RFC3339Nano)})
+		}
 		for _, e := range f.Evidence {
 			epss := ""
 			if e.EPSS != nil {
 				epss = strconv.FormatFloat(*e.EPSS, 'f', -1, 64)
 			}
-			row("observation", f.Identity, map[string]string{"engine": e.Engine, "ordinal": n(e.Ordinal), "disposition": e.Disposition, "severity": e.Severity, "epss": epss, "proposal": e.Proposal, "conflict": strconv.FormatBool(f.Conflict)})
+			row("observation", f.Identity, map[string]string{
+				"reporting_engines": n(len(f.Engines)), "expected_engines": n(o.Expected), "complete_engines": n(o.Complete), "complete_reporting_engines": n(o.CompleteReporting),
+				"all_declared_reported": strconv.FormatBool(o.AllReported), "disagreements": strings.Join(o.Disagreements, ","),
+				"status": e.Status, "impact": e.Impact, "priority": e.Priority, "rationale": e.Rationale,
+				"engine": e.Engine, "ordinal": n(e.Ordinal), "disposition": e.Disposition, "severity": e.Severity, "epss": epss, "proposal": e.Proposal, "conflict": strconv.FormatBool(f.Conflict)})
 		}
 	}
 	if h := p.History; h != nil {

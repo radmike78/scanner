@@ -31,7 +31,7 @@ Support HTML/PDF summaries, CSV/JSON detailed exports, SARIF where applicable; e
 
 ## Offline assessment reports
 
-Build with Go 1.27.4 and `make build`. From the repository root, use a private
+Build with Go 1.27.5 and `make build`. From the repository root, use a private
 working directory for exports. These fixtures contain synthetic data only.
 The examples use local files and need no registry, container engine or service.
 
@@ -114,3 +114,66 @@ reference the original findings array. EPSS zero in a bundle is indistinguishabl
 from missing. Unmapped vulnerability records cause an error. The export omits
 raw descriptions and runtime payloads. Review all exported identifiers and
 proposal text before sharing. There is no automatic tenant isolation or DLP.
+
+### Interpreting overlapping claims
+
+Optional run field `lineage` identifies a declared upstream intelligence
+source. Optional observation field `impact` is a source claim. Supply
+`priority` and `rationale` together or omit both. Use the existing label
+limits. Include only explanations approved for export. Bundle documents
+do not opt in to exporting free-form score reasons.
+
+The one, two and three-or-more counts partition reported instances by
+distinct engine, including evidence from incomplete runs. The overlapping
+`all_declared_reported` count requires two or more declared engines and
+every expected run completing with an observation for the instance.
+This measures reporting overlap. Affectedness, severity, priority and
+proposal disagreements are separate. Missing observations imply no
+opinion. Review coverage even when every engine reported the instance.
+Shared lineage requires matching explicit labels on distinct reporting
+engines. Equal revision strings alone establish no common origin.
+CSV coverage rows carry the lineage for each engine.
+
+### Offline review of false positives
+
+Use a dedicated independent reviewer and obtain their trusted Ed25519
+public key out of band. Keep private keys outside Krino. An example
+review document follows. Replace the digest with the full report
+`snapshot_sha256` and use the exact six identity fields from each instance.
+
+```json
+{
+  "schema": "krino.review/v1",
+  "snapshot_sha256": "<64 lowercase hex characters>",
+  "reviewer": "Independent QA",
+  "issued_at": "2026-12-12T00:00:00Z",
+  "expires_at": "2026-12-19T00:00:00Z",
+  "decisions": [
+    {
+      "application": "Billing", "asset": "billing-image",
+      "kind": "container_image", "component": "/app/catalog",
+      "installed": "2.1", "advisory": "DEMO-102",
+      "verdict": "false_positive", "reason": "Synthetic fixture review",
+      "evidence_ref": "QA-EXAMPLE"
+    }
+  ]
+}
+```
+
+The reviewer signs the exact file bytes with Ed25519. Supply the original
+file (up to 1 MiB), the detached 64-byte binary signature and one canonical
+PKIX PUBLIC KEY PEM (LF line endings, up to 4096 bytes).
+
+```sh
+bin/krino report --snapshot testdata/portfolio.json \
+  --review review.json --review-signature review.sig --review-key reviewer.pem
+```
+
+Issue the review at or after snapshot capture. A future, expired, duplicated,
+unknown or out-of-scope decision rejects the entire review before output.
+Each report accepts one signed set. Recheck on use with a trusted clock and a
+current key. Retain the inputs separately. A signature establishes possession
+of the signing key. Validate the reviewer identity, authority, independence,
+revocation status and referenced evidence separately. No review changes raw
+observations, disagreement counts, coverage gates or historical identities.
+Reviewed false positives are excluded from proposed fix totals.
