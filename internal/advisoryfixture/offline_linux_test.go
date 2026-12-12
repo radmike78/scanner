@@ -5,6 +5,7 @@ package advisoryfixture
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -149,6 +150,18 @@ func TestOfflinePair(t *testing.T) {
 	if digest(meta) != pins.Trivy.Metadata || !fresh.UpdatedAt.Equal(pins.Trivy.Updated) || !fresh.NextUpdate.Equal(pins.Trivy.Expires) || fresh.UpdatedAt.After(time.Now()) || !time.Now().Before(fresh.NextUpdate) {
 		t.Fatal("Trivy fixture snapshot stale or changed, review and repin both snapshots")
 	}
+	built, err := time.Parse(time.RFC3339, pins.Grype.Updated)
+	must(t, err)
+	if built.After(time.Now()) {
+		t.Fatal("Grype build from the future")
+	}
+	until := built.Add(5 * 24 * time.Hour)
+	if fresh.NextUpdate.Before(until) {
+		until = fresh.NextUpdate
+	}
+	if !time.Now().Before(until) {
+		t.Fatal("expired feed")
+	}
 	db := loadDB(t)
 	for i, s := range samples {
 		a := s.inventory(t)
@@ -179,6 +192,31 @@ func TestOfflinePair(t *testing.T) {
 				}
 				must(t, err)
 			}
+		}
+		// Measure explicit one/three slot pairs above. Separately exercise the
+		// default admission policy and durable replay using an ephemeral test key.
+		dir := t.TempDir()
+		must(t, os.Chmod(dir, 0700))
+		var key [32]byte
+		_, err = rand.Read(key[:])
+		must(t, err)
+		info, err := os.Stat("testdata/" + s.version + ".json")
+		must(t, err)
+		for _, reopen := range []bool{false, true} {
+			store, err := evidencebatch.NewStore(dir, "fixed-pair", 1, key)
+			must(t, err)
+			results, policy, err := store.RunAdaptive(t.Context(), evidencebatch.Budget{CPU: 2000, Memory: 3328, Scratch: 32}, 3, info.Size(), until, tasks)
+			must(t, err)
+			if policy.Slots != 1 {
+				t.Fatal("expected serial admission for small records")
+			}
+			for _, r := range results {
+				if r.Cached != reopen || r.Status != "complete" {
+					t.Fatal("missing cache integrity or coverage")
+				}
+			}
+			reconcile(t, s, a, tasks, results)
+			t.Logf("adaptive slots=%d reason=%q reused=%t metadata=%s", policy.Slots, policy.Reason, reopen, s.version)
 		}
 	}
 	if data, err := os.ReadFile("/sys/fs/cgroup/memory.peak"); err == nil {

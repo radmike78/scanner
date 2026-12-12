@@ -1,0 +1,113 @@
+package evidencebatch
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSealedRestart(t *testing.T) {
+	dir := t.TempDir()
+	check(t, os.Chmod(dir, 0700))
+	var key [32]byte
+	_, err := rand.Read(key[:])
+	check(t, err)
+	until := time.Now().Add(time.Hour)
+	j := task("example")
+	j.Key.Subject = "sha256:" + strings.Repeat("a", 64)
+	j.Key.Feed = strings.Repeat("b", 64)
+	open := func(generation uint64) *Store {
+		s, err := NewStore(dir, "private", generation, key)
+		check(t, err)
+		return s
+	}
+	run := func(hit bool) {
+		t.Helper()
+		r, _, err := open(1).RunAdaptive(t.Context(), j.Need, 1, 10, until, []Task{j})
+		check(t, err)
+		if r[0].Cached != hit || string(r[0].Evidence) != "evidence" {
+			t.Fatal("wrong evidence", r)
+		}
+	}
+	run(false)
+	check(t, os.WriteFile(filepath.Join(dir, ".evidence.tmp"), []byte("interrupted"), 0600))
+	run(true)
+	j.Key.Feed = strings.Repeat("c", 64)
+	run(false)
+	until = until.Add(-time.Minute)
+	run(false)
+	path := filepath.Join(dir, fileName)
+	data, err := os.ReadFile(path)
+	check(t, err)
+	if bytes.Contains(data, []byte("evidence")) || bytes.Contains(data, []byte(j.Key.Subject)) {
+		t.Fatal("plaintext cache")
+	}
+	reject := func(s *Store) {
+		t.Helper()
+		if r, _, err := s.RunAdaptive(t.Context(), j.Need, 1, 10, until, []Task{j}); err == nil || r != nil {
+			t.Fatal("unsafe cache accepted")
+		}
+	}
+	reject(open(2))
+	other, err := NewStore(dir, "other", 1, key)
+	check(t, err)
+	reject(other)
+	data[len(data)-1] ^= 1
+	check(t, os.WriteFile(path, data, 0600))
+	reject(open(1))
+	check(t, open(1).Invalidate())
+	run(false)
+	check(t, os.Chmod(dir, 0755))
+	reject(open(1))
+	check(t, os.Chmod(dir, 0700))
+	check(t, os.Remove(path))
+	check(t, os.Symlink("missing", path))
+	reject(open(1))
+	check(t, os.Remove(path))
+	check(t, syscall.Mkfifo(path, 0600))
+	reject(open(1))
+	check(t, open(1).Invalidate())
+	until = time.Now().Add(-time.Second)
+	reject(open(1))
+}
+
+func TestPartialRestart(t *testing.T) {
+	dir := t.TempDir()
+	check(t, os.Chmod(dir, 0700))
+	var key [32]byte
+	_, err := rand.Read(key[:])
+	check(t, err)
+	s, err := NewStore(dir, "private", 1, key)
+	check(t, err)
+	jobs := []Task{task("first"), task("second")}
+	for i := range jobs {
+		jobs[i].Key.Subject = strings.Repeat("a", 64)
+		jobs[i].Key.Feed = strings.Repeat("b", 64)
+	}
+	jobs[1].Produce = func(context.Context) ([]byte, error) { return []byte("discard"), errors.New("failed") }
+	until := time.Now().Add(time.Hour)
+	out, _, err := s.RunAdaptive(t.Context(), jobs[0].Need, 1, 1, until, jobs)
+	if err == nil || out[0].Status != "complete" || out[1].Status != "failed" {
+		t.Fatal(out, err)
+	}
+	jobs[1].Produce = jobs[0].Produce
+	out, _, err = s.RunAdaptive(t.Context(), jobs[0].Need, 1, 1, until, jobs)
+	check(t, err)
+	if !out[0].Cached || out[1].Cached {
+		t.Fatal(out)
+	}
+}
