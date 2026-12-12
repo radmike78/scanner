@@ -7,6 +7,8 @@ case "$runtime" in
   podman)
     [[ $(id -u) != 0 && $(podman info --format '{{.Host.Security.Rootless}}') == true ]] ||
       { echo 'Rootless Podman required' >&2; exit 1; }
+    [[ $(podman info --format '{{.Host.CgroupsVersion}}') == v2 ]] ||
+      { echo 'Rootless cgroup v2 delegation required' >&2; exit 1; }
     ;;
   docker) ;;
   *) echo 'Expected podman or docker' >&2; exit 1 ;;

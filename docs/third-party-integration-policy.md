@@ -91,3 +91,29 @@ change, external fixture, feed or new redistribution. The scratch worker
 uses the Go standard library. Docker and Podman are operator-supplied test
 runtimes. Preserve applicable notices and review the actual toolchain and
 image before any distribution.
+
+## Fixed metadata comparison in private CI · 2026-12-12
+
+Expanded the reviewed use of Trivy 0.77.0 and Grype 0.122.1 (Apache-2.0,
+release archive pins above) to offline CycloneDX matching for two fixed test
+records. The CI job verifies archive and executable SHA-256 values, keeps
+license files during testing and removes the temporary context. No binaries
+or databases are shipped, published, cached between jobs or uploaded.
+No npm packages are downloaded. See scripts/metadata_pair.sh for exact pins.
+
+- The Trivy v2 DB OCI layer from the Aqua mirror and the Anchore Grype
+  v6.1.10 archive come from their public distribution endpoints. Verified
+  against the OCI manifest layer digest and Grype active listing checksum.
+  Digest checks do not establish publisher identity or grant redistribution
+  rights. Use the data only for the private regression. Both tools carry
+  overlapping GitHub advisory intelligence and other providers with
+  separate terms. Retain database age and integrity checks.
+- The native fixture records factual identifiers, version ranges, dates and
+  a CVSS vector from [OSV](https://osv.dev/vulnerability/GHSA-xvch-5gv4-984h)
+  for [GitHub's advisory](https://github.com/advisories/GHSA-xvch-5gv4-984h)
+  (GitHub Advisory Database, CC BY 4.0). Projection omits narrative, version
+  enumeration and links. No dependency code is included.
+- Refresh archive pins, imported metadata references and test expectations
+  together after review. Database access, provider-specific terms,
+  attribution, transitive dependencies, signature checks and commercial
+  redistribution require separate approval before distribution.

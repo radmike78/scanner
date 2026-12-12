@@ -23,20 +23,20 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | ID | Phase | Evidence and status | Open acceptance work or blocker |
 |---|---|---|---|
 | CI | P0 | Merged 40aece9, tested df800da Gitleaks, Go advisory, build identity, SBOM and manifest checks. Merged be61e3a, PR #1. Validation workflow, module integrity, vet, build, test, race and parser fuzz checks. SSDF PO.4/PW.7/PW.8 | Require checks through branch protection. Complete Gosec, Semgrep, container, authenticated web and API gates. Private CD with rollback. Retest every defect. |
-| ENGINE | P0 | Merged 8a8100a (PR #8), tested ee428d4 isolated startup only. Implemented native CLI and existing ingest readers. See [engine requirements](multi-engine-performance.md). | Complete and validate native, Trivy, Clair and Grype coverage, profiles, isolated local services, Java/.NET, other ecosystems, SBOM, secrets, malware and configuration. Require exact-version review before tool distribution. |
-| JOBS | P0 | Tested ee428d4 concurrent version checks, process isolation and resource controls. Workload scan orchestration remains unimplemented. T2/T5 | Resource-aware concurrency, shared acquisitions where valid, CPU/memory/disk/network limits, digest/platform keys, separate inventory and feed-aware caches, cancellation, deadlines, progress, backpressure, capped retries and crash recovery. Test interrupted jobs, partial failures, outages, pressure and cache poisoning. |
+| ENGINE | P0 | Tested 72fc8d7 offline CycloneDX pair only. Merged 8a8100a (PR #8), tested ee428d4 isolated startup only. Implemented native CLI and existing ingest readers. See [engine requirements](multi-engine-performance.md). | Complete and validate native, Trivy, Clair and Grype coverage, profiles, isolated local services, Java/.NET, other ecosystems, SBOM, secrets, malware and configuration. Require exact-version review before tool distribution. |
+| JOBS | P0 | Tested 72fc8d7 offline batch admission, cancellation, feed-keyed evidence reuse and partial results. Tested ee428d4 concurrent version checks, process isolation and resource controls. Workload scan orchestration remains unimplemented. T2/T5 | Resource-aware concurrency, shared acquisitions where valid, CPU/memory/disk/network limits, digest/platform keys, separate inventory and feed-aware caches, cancellation, deadlines, progress, backpressure, capped retries and crash recovery. Test interrupted jobs, partial failures, outages, pressure and cache poisoning. |
 | REPORT | P0 | Merged 4ea101b, tested ab26331 signed snapshots and independent inventory.  Merged 74aa072, tested 726f25f overlap, shared lineage and signed decisions. Merged a3eb2da (PR #2), tested 954cfce, report/portfolio_test.go and cmd/krino/report_test.go, T3. [Versioned interface and demo](unified-reporting.md#offline-assessment-reports) | Confirm all combinations of container, Kubernetes, VM, application, host and AI workloads. Validate advisory aliases, comparable coverage, shared lineage, stale data, verified false positives, disagreements and adjudication. Never infer a false positive from absence. |
 | ACTION | P0 | Merged a3eb2da. Tested TestPortfolioTotals and TestDispositionNeedsReview. Exact proposed change counts, source dispositions and conflicts. Existing plan and brief packages | Cross-application remediation optimization, dependencies, ownership, due dates, exceptions, approval history, expiry and closure/reopen proof. Keep observed evidence separate from inferred outcomes. |
 | RISK | P0 | Merged 74aa072, tested 726f25f export of source priority with required explanation and optional impact. Implemented prioritize, ssvc, brief and plan | Validate human explanations, missing inputs, CVSS, EPSS and dates, KEV, SSVC, reachability, runtime, exposure, privileges, business impact and blast radius. Require calibration evidence for forecasts. |
 | HISTORY | P0 | Merged a3eb2da. Tested TestPortfolioComparison. Implemented reeval, feed and runtimeevent | Continuous and incremental reassessment, drift and dependency mapping, evidence retention, immutable snapshots, saved filters and audit history. Verify regression reopening and failed coverage. |
 | EXPORT | P0 | Merged a3eb2da. Tested JSON, CSV, offline HTML, TestPortfolioExportSafety and TestPortfolioBundle. Existing SARIF path. T3, CWE-79/1236, ASVS 5.0 V1 | Reconcile executive, operations, technical and audit views. PDF, Excel, applicable SARIF, owner/environment/cluster/time filters, authorization, redaction, accessibility and print checks. |
 | UX | P0 | Merged CLI task search in be61e3a. Tested synthetic offline report. | Accessible homepage asking “What are you looking to do?”, four guided workflows, natural-language search, secondary all-tools page, onboarding, troubleshooting, defaults, advanced disclosure and accurate capability states. |
-| BENCH | P0 | Blocked on independent ground truth. Reporting and diagnostic startup measurements below. | Reproducible comparison of native, Trivy, Clair, Grype and combined results. Vulnerable/patched, vendor backport, multiple OS and language ecosystems, distroless, multi-architecture and varied sizes. Precision, recall, FP/FN, coverage, p50/p95 duration, CPU, peak memory, disk, network, cold/warm, sequential/concurrent. No consensus or count proxy for correctness. |
+| BENCH | P0 | Fixed metadata pair measured at 72fc8d7. Broad accuracy blocked on independent ground truth. Reporting and diagnostic startup measurements below. | Reproducible comparison of native, Trivy, Clair, Grype and combined results. Vulnerable/patched, vendor backport, multiple OS and language ecosystems, distroless, multi-architecture and varied sizes. Precision, recall, FP/FN, coverage, p50/p95 duration, CPU, peak memory, disk, network, cold/warm, sequential/concurrent. No consensus or count proxy for correctness. |
 | FEEDS | P0 | Merged 4ea101b, tested ab26331 completed-run revision and lineage checks.  Tested feed/TestNeverSyncedIsNotCleanAndIsBlocking, TestFailingSourcesBackOffButAreRetriedWithinTheCap, reeval/TestFailedRefreshIsReported. T1 | Signed disconnected updates, rollback resistance, stale/offline source drills and authenticated lineage. |
 | INPUT | P0 | Merged 4ea101b, tested ab26331 signed input boundaries.  Merged 8e62a51, tested 6bf0ebc input boundaries, TestPortfolioRejectsAmbiguity, FuzzPortfolio, verify/validate_test.go. T2/T3, ASVS 5.0 V1/V2/V5, CWE-20/78/400 | Complete isolated malicious archive, traversal, symlink, expansion bomb, unsafe deserialization, resource exhaustion, command injection, untrusted output and cache integrity cases. |
 | ACCESS | P0 | Merged 8e62a51, tested 6bf0ebc credential scope and transport, integrate/TestSecretsAreReferencesNeverValues and TestASecretFileOthersCanReadIsRefused. T4, CWE-532/732 | Credential rotation, expiry, unavailable registry, redaction, network outage, unauthorized remediation and privilege escalation drills. |
 | SUPPLY | P0 | Merged 40aece9, tested df800da CLI module inventory. Blocked on pinned tool and feed clearance, private registry and signing identity. T1, SSDF PS.2/PS.3, SLSA | Digest-pinned minimal OCI builds, signed standalone binaries and images, provenance, SBOM, notices, offline verification, complete disconnected bundles. Check [third-party policy](third-party-integration-policy.md), transitive dependencies, trademarks, redistribution and data rights with human counsel. |
-| DEPLOY | P0 | Validated offline worker on hosted Docker at 84844f9. Tested 8bef56f offline integrity reader and [worker overlays](../deploy/integrity/README.md). Implemented Containerfile and Kustomize. Merged 40aece9, tested df800da deploy/limits_test.go, deploy/privileges_test.go and both Kustomize renders. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
+| DEPLOY | P0 | Merged 537ccb5 (PR #9). Validated offline worker on hosted Docker at 84844f9. Tested 8bef56f offline integrity reader and [worker overlays](../deploy/integrity/README.md). Implemented Containerfile and Kustomize. Merged 40aece9, tested df800da deploy/limits_test.go, deploy/privileges_test.go and both Kustomize renders. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
 | OPS | P0 | Not started for platform-wide service guarantees | Health/readiness probes, structured redacted logging, metrics, graceful shutdown, bounded recovery, secure defaults, safe upgrades and minimal dependencies. |
 | VERIFY | P1 | Merged 17f7467 via be61e3a and 194673a via 74f61728314313e758fbb9a6325b4cb3a0b84327 (PR #3). Exact manager output, runner limits, scoped summaries, interruption handling and CLI exit gates. T6 | Real manager and Podman validation, signed evidence, rootless candidate isolation, regression tests, authenticated human approvals, authorized rollback, fleet grouping and worker cleanup. |
 | KUBE | P1 | Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Operator reconciliation, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
@@ -330,3 +330,104 @@ used Bubblewrap alone. No daemon socket or production credentials were mounted.
   See the [administrator prerequisites](../deploy/integrity/README.md).
 - **ENGINE and BENCH remain open.** No workload scans, ground truth,
   detection or scan performance results from this integrity check.
+
+## Fixed metadata comparison · ENGINE, JOBS, BENCH, DEPLOY
+
+PR #9 merged as `537ccb5c4715c0436426ea1249c9cfa0d4b61d37`.
+[Worker](https://github.com/radmike78/scanner/actions/runs/48979269350)
+and [Validation](https://github.com/radmike78/scanner/actions/runs/48979269352)
+passed on main.
+
+Tested `72fc8d7d61c0435efe064c857c05853e0dfb0d6b` on Linux amd64 with Go
+1.27.5. Passed `go mod verify`, `make lint`, `CGO_ENABLED=0 make build`,
+`python3 -B -m unittest discover -s scripts` (3 tests), build identity and
+linked SBOM checks, `go test -count=1 ./...` and `go test -race -count=1 ./...`
+(47 packages with tests each), `scripts/check_secrets.sh` and
+`scripts/dependency_checks.sh`. Go advisory database updated 2026-12-11
+21:51:05 UTC. Regular Go tests skip TestOfflinePair outside its closed lab.
+
+TestOfflinePair passed separately in a networkless Bubblewrap namespace
+with read-only fixtures and feeds, a 32 MiB temporary filesystem and two
+CPUs available. Real Trivy 0.77.0 and Grype 0.122.1 and Krino's native OSV
+matcher evaluated the same two single-component metadata documents. Trivy
+reported CVE-2021-44906 and Grype reported GHSA-xvch-5gv4-984h with the
+same CVE alias. Real Grype output exposed a string-valued SBOM file target.
+The reader now accepts that variant without opening the path and retains
+image object validation. The Trivy reader now preserves its version.
+
+The [published advisory](https://github.com/advisories/GHSA-xvch-5gv4-984h)
+specifies the 1.x boundary. For this advisory alone, all three matchers
+and their union each yielded TP 1 (1.2.5), TN 1 (1.2.6), FP 0 and FN 0.
+All draw on the same intelligence. This pair tests interoperability only.
+Krino used a single projected OSV entry. No independently labeled corpus,
+installed package, executable, inventory discovery or runtime validation.
+The portfolio retained three observations and a shared lineage under one
+instance. Trivy listed 1.2.6 and 0.2.4, Grype proposed 1.2.6. Preserve the
+conflict. The merged priority was schedule with unknown EPSS, reachability
+and exposure. Clair was unavailable and contributed one coverage gap even
+on the fixed record.
+
+| Metadata | Slots | Result cache miss, wall ms | CPU ms | Cache hit, wall µs |
+|---|---:|---:|---:|---:|
+| 1.2.5 | 1 | 1740.103 | 1776.789 | 7 |
+| 1.2.5 | 3 | 1642.345 | 1781.797 | 11 |
+| 1.2.6 | 3 | 1651.495 | 1756.791 | 5 |
+| 1.2.6 | 1 | 1713.928 | 1769.407 | 6 |
+
+One local measurement per cell. CPU includes the test process and waited
+children. Measurements cover batch execution and output validation. They
+exclude feed acquisition and import, native DB loading and final portfolio
+conversion. Hits replay in-memory evidence without starting tools. OS page
+caches were uncontrolled. No broad speedup, p95 or image performance claim.
+
+Private Actions workflow **Offline advisory regression** runs the fixed pair
+on changes to the harness or ingestion paths, and by manual dispatch. Requires
+a disposable Linux x64 hosted Docker runner, public release and feed read
+access, Go modules, sufficient disk for both databases and a 4 GiB container
+limit. No secrets or custom image input. The job fails closed when pinned
+data expires or becomes unavailable. Review and refresh pins before the
+Trivy metadata deadline of 2026-12-13 07:06:32 UTC and keep Grype age
+validation enabled. No release deployment depends on this test fixture.
+
+**Milestone open.** No full image inventory or workload adapters, Clair
+server or PostgreSQL validation, independent detection benchmark, durable
+worker cache or multi-host scheduling. No live rootless Podman, Kubernetes
+or OpenShift acceptance. Retain the private runner and cluster prerequisites
+in the [worker guide](../deploy/integrity/README.md).
+
+The initial hosted import [failed](https://github.com/radmike78/scanner/actions/runs/48981285358/job/150654519132)
+when SQLite exhausted temporary space and cleanup could not remove the
+fixture directory. `dcef0a192e7bffe299b64348e7990c1e691ea814` separates
+temporary disk for index creation, caps file size during import and
+corrects host-side cleanup. Matching retains only 32 MiB of scratch and
+read-only databases. Also tested both existing integrity Job renders against
+the worker's CPU, memory and scratch ceilings. The Podman harness requires
+cgroup v2 before building. Its runtime test remains pending.
+
+Follow-up on `3bc8d91ab760e9fbbcd1dbe39fdb35fd633d32dc` repeated the
+isolated test five times. The medians below supersede the single trial
+for comparison. Concurrent execution used more CPU and was slightly slower
+in these samples. No performance improvement demonstrated.
+
+| Metadata | Slots | Miss median ms | CPU median ms | Miss maximum ms | Hit median µs |
+|---|---:|---:|---:|---:|---:|
+| 1.2.5 | 1 | 1783.533 | 1857.746 | 1955.099 | 10 |
+| 1.2.5 | 3 | 1855.683 | 2030.605 | 2976.315 | 31 |
+| 1.2.6 | 1 | 1726.876 | 1761.595 | 1951.346 | 13 |
+| 1.2.6 | 3 | 1738.508 | 1890.363 | 3226.562 | 10 |
+
+All five repeats passed. The same two cases were reused, so the count of
+distinct labeled examples remains two. Local database directories occupied
+2,006,134,925 and 3,792,715,874 apparent bytes for Trivy and Grype
+respectively, including the imported indexes. No external network interface
+during matching. Setup traffic and local aggregate peak memory were not
+measured. No claim of disconnected production support.
+
+[Hosted job 150655378648](https://github.com/radmike78/scanner/actions/runs/48981556630/job/150655378648)
+passed on the same 3bc8d91 revision after the import fix. The private
+Docker test confirmed both boundaries and one coverage gap. Uncached
+single-slot and three-slot wall times were 1446.669 and 1396.068 ms
+for 1.2.5, 1441.328 and 1404.251 ms for 1.2.6. The comparison container
+reported a cgroup v2 high-water mark of 53,768,192 bytes across the whole
+suite. This omits the separate database import container and may exclude
+pages already charged to other cgroups. No per-engine RSS inference.

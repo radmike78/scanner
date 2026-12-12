@@ -156,3 +156,20 @@ func TestTheIndexDigestIsTheSameImage(t *testing.T) {
 		t.Errorf("warnings = %v: the report named the index of the image Krino scanned", r.Warnings)
 	}
 }
+
+func TestMetadataReportFormats(t *testing.T) {
+	raw := `{"source":{"type":"sbom-file","target":"/metadata.json"},"descriptor":{"name":"grype","version":"0.122.1"},"matches":[]}`
+	r, err := Parse([]byte(raw), image())
+	if err != nil || r.Digest != "" || r.Version != "0.122.1" {
+		t.Fatalf("file target: %+v %v", r, err)
+	}
+	for _, bad := range []string{strings.Replace(raw, "sbom-file", "image", 1), strings.Replace(raw, `"/metadata.json"`, `{}`, 1), strings.Replace(raw, `"/metadata.json"`, `null`, 1), strings.Replace(raw, "/metadata.json", "", 1)} {
+		if _, err := Parse([]byte(bad), image()); err == nil {
+			t.Fatal("unexpected target accepted")
+		}
+	}
+	r, err = Parse([]byte(`{"SchemaVersion":2,"Trivy":{"Version":"0.77.0"},"Results":[]}`), image())
+	if err != nil || r.Version != "0.77.0" {
+		t.Fatal("lost Trivy version")
+	}
+}

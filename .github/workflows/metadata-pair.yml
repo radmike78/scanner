@@ -1,0 +1,44 @@
+name: Offline advisory regression
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - internal/advisoryfixture/**
+      - internal/evidencebatch/**
+      - pkg/ingest/**
+      - scripts/metadata_pair.sh
+      - .github/workflows/metadata-pair.yml
+  push:
+    branches: [main]
+    paths:
+      - internal/advisoryfixture/**
+      - internal/evidencebatch/**
+      - pkg/ingest/**
+      - scripts/metadata_pair.sh
+      - .github/workflows/metadata-pair.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixed-metadata-pair:
+    if: github.repository == 'radmike78/scanner' && github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GOTOOLCHAIN: local
+      GOFLAGS: -mod=readonly
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify locked modules
+        run: |
+          go mod download
+          go mod verify
+          git diff --exit-code -- go.mod go.sum
+      - name: Match a fixed metadata pair in a disposable offline container
+        run: scripts/metadata_pair.sh
