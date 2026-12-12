@@ -81,3 +81,13 @@ to local diagnostics. Hashes check artifact identity. Publisher signature
 verification, transitive license and notice review, source modifications,
 trademarks, feed terms and legal clearance remain open before distribution.
 Retain upstream notices where supplied. Clairctl is the client component.
+
+## Disposable OCI fixture · 2026-12-12
+
+The test harness reuses the locked google/go-containerregistry v0.22.1
+module. Reviewed the module's Apache-2.0 LICENSE and go.mod. The in-memory
+registry and client are test dependencies only for this worker. No module
+change, external fixture, feed or new redistribution. The scratch worker
+uses the Go standard library. Docker and Podman are operator-supplied test
+runtimes. Preserve applicable notices and review the actual toolchain and
+image before any distribution.

@@ -22,3 +22,10 @@ export GOPROXY=off GOFLAGS=-mod=readonly
 "$tmp/govulncheck" -db "file://$tmp/db" -show version -C cmd/krino -scan=module
 "$tmp/govulncheck" -db "file://$tmp/db" -show version -scan=package -test ./...
 git diff --exit-code -- go.mod go.sum
+
+# Exercise both opt-in overlays with synthetic digest values. No cluster access.
+for platform in kubernetes openshift; do
+  PATH="$tmp:$PATH" scripts/render_integrity.sh "$platform" \
+    "sha256:$(printf 'a%.0s' {1..64})" "sha256:$(printf 'b%.0s' {1..64})" > "$tmp/$platform.yaml"
+done
+KRINO_RENDER_DIR="$tmp" go test -count=1 -run '^TestRenderedWorker$' ./deploy

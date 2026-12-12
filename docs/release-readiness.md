@@ -23,7 +23,7 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | ID | Phase | Evidence and status | Open acceptance work or blocker |
 |---|---|---|---|
 | CI | P0 | Merged 40aece9, tested df800da Gitleaks, Go advisory, build identity, SBOM and manifest checks. Merged be61e3a, PR #1. Validation workflow, module integrity, vet, build, test, race and parser fuzz checks. SSDF PO.4/PW.7/PW.8 | Require checks through branch protection. Complete Gosec, Semgrep, container, authenticated web and API gates. Private CD with rollback. Retest every defect. |
-| ENGINE | P0 | Tested ee428d4 isolated startup only. Implemented native CLI and existing ingest readers. See [engine requirements](multi-engine-performance.md). | Complete and validate native, Trivy, Clair and Grype coverage, profiles, isolated local services, Java/.NET, other ecosystems, SBOM, secrets, malware and configuration. Require exact-version review before tool distribution. |
+| ENGINE | P0 | Merged 8a8100a (PR #8), tested ee428d4 isolated startup only. Implemented native CLI and existing ingest readers. See [engine requirements](multi-engine-performance.md). | Complete and validate native, Trivy, Clair and Grype coverage, profiles, isolated local services, Java/.NET, other ecosystems, SBOM, secrets, malware and configuration. Require exact-version review before tool distribution. |
 | JOBS | P0 | Tested ee428d4 concurrent version checks, process isolation and resource controls. Workload scan orchestration remains unimplemented. T2/T5 | Resource-aware concurrency, shared acquisitions where valid, CPU/memory/disk/network limits, digest/platform keys, separate inventory and feed-aware caches, cancellation, deadlines, progress, backpressure, capped retries and crash recovery. Test interrupted jobs, partial failures, outages, pressure and cache poisoning. |
 | REPORT | P0 | Merged 4ea101b, tested ab26331 signed snapshots and independent inventory.  Merged 74aa072, tested 726f25f overlap, shared lineage and signed decisions. Merged a3eb2da (PR #2), tested 954cfce, report/portfolio_test.go and cmd/krino/report_test.go, T3. [Versioned interface and demo](unified-reporting.md#offline-assessment-reports) | Confirm all combinations of container, Kubernetes, VM, application, host and AI workloads. Validate advisory aliases, comparable coverage, shared lineage, stale data, verified false positives, disagreements and adjudication. Never infer a false positive from absence. |
 | ACTION | P0 | Merged a3eb2da. Tested TestPortfolioTotals and TestDispositionNeedsReview. Exact proposed change counts, source dispositions and conflicts. Existing plan and brief packages | Cross-application remediation optimization, dependencies, ownership, due dates, exceptions, approval history, expiry and closure/reopen proof. Keep observed evidence separate from inferred outcomes. |
@@ -36,7 +36,7 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | INPUT | P0 | Merged 4ea101b, tested ab26331 signed input boundaries.  Merged 8e62a51, tested 6bf0ebc input boundaries, TestPortfolioRejectsAmbiguity, FuzzPortfolio, verify/validate_test.go. T2/T3, ASVS 5.0 V1/V2/V5, CWE-20/78/400 | Complete isolated malicious archive, traversal, symlink, expansion bomb, unsafe deserialization, resource exhaustion, command injection, untrusted output and cache integrity cases. |
 | ACCESS | P0 | Merged 8e62a51, tested 6bf0ebc credential scope and transport, integrate/TestSecretsAreReferencesNeverValues and TestASecretFileOthersCanReadIsRefused. T4, CWE-532/732 | Credential rotation, expiry, unavailable registry, redaction, network outage, unauthorized remediation and privilege escalation drills. |
 | SUPPLY | P0 | Merged 40aece9, tested df800da CLI module inventory. Blocked on pinned tool and feed clearance, private registry and signing identity. T1, SSDF PS.2/PS.3, SLSA | Digest-pinned minimal OCI builds, signed standalone binaries and images, provenance, SBOM, notices, offline verification, complete disconnected bundles. Check [third-party policy](third-party-integration-policy.md), transitive dependencies, trademarks, redistribution and data rights with human counsel. |
-| DEPLOY | P0 | Implemented Containerfile and Kustomize. Merged 40aece9, tested df800da deploy/limits_test.go, deploy/privileges_test.go and both Kustomize renders. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
+| DEPLOY | P0 | Validated offline worker on hosted Docker at 84844f9. Tested 8bef56f offline integrity reader and [worker overlays](../deploy/integrity/README.md). Implemented Containerfile and Kustomize. Merged 40aece9, tested df800da deploy/limits_test.go, deploy/privileges_test.go and both Kustomize renders. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
 | OPS | P0 | Not started for platform-wide service guarantees | Health/readiness probes, structured redacted logging, metrics, graceful shutdown, bounded recovery, secure defaults, safe upgrades and minimal dependencies. |
 | VERIFY | P1 | Merged 17f7467 via be61e3a and 194673a via 74f61728314313e758fbb9a6325b4cb3a0b84327 (PR #3). Exact manager output, runner limits, scoped summaries, interruption handling and CLI exit gates. T6 | Real manager and Podman validation, signed evidence, rootless candidate isolation, regression tests, authenticated human approvals, authorized rollback, fleet grouping and worker cleanup. |
 | KUBE | P1 | Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Operator reconciliation, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
@@ -293,3 +293,40 @@ used Bubblewrap alone. No daemon socket or production credentials were mounted.
   needs an isolated registry, approved image fixtures, independent expected
   findings, a disposable Clair service with PostgreSQL, approved advisory
   data and dedicated resource accounting. No compatibility or release claim.
+
+## Worker isolation evidence · DEPLOY, JOBS, T2, T5
+
+- PR #8 merged as `8a8100ae055cd6a4d7c043070daa53b4d45d9f0a`.
+  Main Validation run [48935532086](https://github.com/radmike78/scanner/actions/runs/48935532086)
+  passed. Startup checks only.
+- Tested `8bef56f15bf2a4fb1f30f823ffe9995413f19bf6` with Go 1.27.5.
+  Passed `go mod verify`, `make lint`, `CGO_ENABLED=0 make build`,
+  `python3 -B -m unittest discover -s scripts` (3 tests), CLI build identity
+  and linked SBOM checks, `go test -count=1 ./...` and
+  `go test -race -count=1 ./...` (45 packages with tests each),
+  `scripts/check_secrets.sh` and `scripts/dependency_checks.sh` including
+  both worker renders and Go module and package checks against the
+  2026-12-11 21:51:05 UTC advisory snapshot.
+- TestRegistryIntegrity retrieved the generated text-only fixture by digest
+  from a disposable loopback registry. Missing and substituted bytes were
+  rejected. TestLocalBlobs exposed an in-tree symlink acceptance defect,
+  fixed with per-component no-follow opens. Cancellation, FIFO, structure
+  and size limits and control parsing passed.
+- **Validated on hosted Docker only.** PR #9 head
+  `84844f971e65464081c3a17ca34cd4b2c8ab7f2d`,
+  [disposable-oci job 150645451849](https://github.com/radmike78/scanner/actions/runs/48978498002/job/150645451849).
+  `scripts/worker_integration.sh docker` passed TestContainerWorker on
+  Ubuntu 24.04. Both UID 65532 and UID 12345 verified three objects at
+  `sha256:30e7cc1ee0cdf91ea71be7e1170aaa6e8014849e0bea1015dc7083dacdacab17`.
+  The altered layer produced a nonzero exit with no receipt. The manual
+  rootless Podman job was skipped. Both local renders were repeatable and
+  rejected short, zero, uppercase, tag-only and suffixed pins in both
+  positions (20 negative cases).
+- **Blocked locally.** `scripts/worker_integration.sh docker` correctly
+  refused to issue a receipt. Local rootless Docker exposed 2 CPUs and
+  8 GiB instead of 0.5 CPU and 128 MiB, with unlimited PIDs. A separate
+  Bubblewrap 0.12.0 probe could not create a nested namespace under the
+  dropped-capability profile. No local Podman or live cluster validation.
+  See the [administrator prerequisites](../deploy/integrity/README.md).
+- **ENGINE and BENCH remain open.** No workload scans, ground truth,
+  detection or scan performance results from this integrity check.

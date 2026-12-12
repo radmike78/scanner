@@ -1,0 +1,4 @@
+FROM scratch
+COPY krino-integrity /krino-integrity
+USER 65532:0
+ENTRYPOINT ["/krino-integrity"]
