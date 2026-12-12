@@ -1,0 +1,44 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: krino-integrity
+spec:
+  activeDeadlineSeconds: 120
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: krino-integrity
+    spec:
+      restartPolicy: Never
+      serviceAccountName: krino-integrity
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: integrity
+          image: ghcr.io/radmike78/krino-integrity@sha256:REQUIRED_WORKER_DIGEST
+          imagePullPolicy: IfNotPresent
+          args: ["sha256:REQUIRED_MANIFEST_DIGEST"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 100m, memory: 64Mi, ephemeral-storage: 8Mi}
+            limits: {cpu: 500m, memory: 128Mi, ephemeral-storage: 16Mi}
+          volumeMounts:
+            - name: artifact
+              mountPath: /input
+              readOnly: true
+      volumes:
+        - name: artifact
+          persistentVolumeClaim:
+            claimName: krino-immutable-input
+            readOnly: true
