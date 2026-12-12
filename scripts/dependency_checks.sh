@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Tools and advisory data stay outside the build, source tree and artifacts.
+set -euo pipefail
+umask 077
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export GOBIN="$tmp" GOTOOLCHAIN=local GOSUMDB=sum.golang.org
+(
+  cd "$tmp"
+  go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+  go install sigs.k8s.io/kustomize/kustomize/v5@v5.8.3
+)
+go version -m "$tmp/govulncheck" | grep -Fx $'\tmod\tgolang.org/x/vuln\tv1.11.0\th1:iRXbH7VKDQgmgSut6EX60AYCaBK9i5DWWe7jpwj7QWw='
+go version -m "$tmp/kustomize" | grep -Fx $'\tmod\tsigs.k8s.io/kustomize/kustomize/v5\tv5.8.3\th1:SJXKgCEb4Ru+8PrhwQ+ORAASc2rPWBneHjh4fKTXPWY='
+"$tmp/kustomize" build deploy > "$tmp/operator.yaml"
+"$tmp/kustomize" build deploy/admission > "$tmp/admission.yaml"
+test -s "$tmp/operator.yaml" && test -s "$tmp/admission.yaml" || exit 1
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+  --max-filesize 104857600 --max-time 120 --retry 2 -o "$tmp/db.zip" https://vuln.go.dev/vulndb.zip
+python3 -B scripts/advisories.py "$tmp/db.zip" "$tmp/db"
+export GOPROXY=off GOFLAGS=-mod=readonly
+"$tmp/govulncheck" -db "file://$tmp/db" -show version -C cmd/krino -scan=module
+"$tmp/govulncheck" -db "file://$tmp/db" -show version -scan=package -test ./...
+git diff --exit-code -- go.mod go.sum

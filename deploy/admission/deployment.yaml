@@ -52,8 +52,8 @@ spec:
           livenessProbe:
             httpGet: {path: /healthz, port: https, scheme: HTTPS}
           resources:
-            requests: {cpu: 50m, memory: 128Mi}
-            limits: {memory: 512Mi}
+            requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 64Mi}
+            limits: {cpu: 500m, memory: 512Mi, ephemeral-storage: 256Mi}
           securityContext: &restricted
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -72,8 +72,8 @@ spec:
             - --db=/var/lib/krino/db
             - --every=1h
           resources:
-            requests: {cpu: 100m, memory: 512Mi}
-            limits: {memory: 2Gi} # Red Hat's advisory data needs about 1 GB while loading
+            requests: {cpu: 100m, memory: 512Mi, ephemeral-storage: 512Mi}
+            limits: {cpu: "1", memory: 2Gi, ephemeral-storage: 3Gi} # Red Hat's advisory data needs about 1 GB while loading
           securityContext: *restricted
           volumeMounts:
             - {name: store, mountPath: /var/lib/krino/store}
@@ -86,7 +86,7 @@ spec:
         - name: db
           emptyDir: {sizeLimit: 2Gi}
         - name: tmp
-          emptyDir: {}
+          emptyDir: {sizeLimit: 256Mi}
         - name: tls
           secret: {secretName: krino-admit-tls}
         - name: registries
