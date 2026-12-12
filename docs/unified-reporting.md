@@ -31,7 +31,7 @@ Support HTML/PDF summaries, CSV/JSON detailed exports, SARIF where applicable; e
 
 ## Offline assessment reports
 
-Build with Go 1.27.4 and `make build`. From the repository root, use a private
+Build with Go 1.27.5 and `make build`. From the repository root, use a private
 working directory for exports. These fixtures contain synthetic data only.
 The examples use local files and need no registry, container engine or service.
 
