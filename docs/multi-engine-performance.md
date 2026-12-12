@@ -90,3 +90,69 @@ script separately when changing pins or sandbox behavior.
   `version_mismatch` against the pins. Check the host prerequisites for
   `unsupported` or `isolation_failed`. A failed, timed-out, cancelled or
   over-limit run gives a nonzero exit code.
+
+## Offline regression feed maintenance
+
+The versioned input is [feeds.json](../internal/advisoryfixture/feeds.json).
+Both the private archive staging step and the compiled regression test use
+this file. No feed URL, activation time or credentials come from a test
+subject. The read-only private Actions job review-pins runs every six hours
+and on manual dispatch from main. It writes a candidate into the private
+job summary. It has no push, release, signing or deployment permission.
+
+To reproduce the review from the repository root on Linux with Python
+3.12 and curl, use a dedicated directory under a trusted parent.
+
+```sh
+umask 077
+mkdir -p "$HOME/.cache/krino-fixture"
+python3 -B scripts/feed_lock.py propose "$HOME/.cache/krino-fixture" > candidate.json
+diff -u internal/advisoryfixture/feeds.json candidate.json
+```
+
+Only review output from a successful command. Check the two publishers,
+scope, checksums, dates and release terms. Submit a validated change to
+feeds.json via a private PR and require the full regression before merging.
+The scheduled check does not install, commit or approve the candidate.
+A publication race between registries must be retried after they converge.
+If the job fails, preserve the current lock. A stale locked feed blocks
+the comparison until a fresh candidate has passed review.
+
+For disconnected reuse of already approved archive bytes, run
+`python3 -B scripts/feed_lock.py stage "$HOME/.cache/krino-fixture"`
+in the same populated directory. Each hit rechecks ownership, mode,
+size and SHA-256. A missing archive requires the approved HTTPS service.
+Untrusted or corrupt files fail closed. Archive files are 0400 in a 0700
+directory. Retain old revisions only according to the operator's storage
+policy. Never share this cache with another account or writable worker.
+The CI container consumes database mounts read-only. CI staging is ephemeral.
+
+### Admission and evidence storage on Linux
+
+RunAdaptive checks the caller's ceiling against GOMAXPROCS, CPU quota,
+cgroup v2 memory headroom and free temporary storage. It samples Linux
+I/O pressure at admission and serializes work when the ten-second stall
+average reaches 10 percent, when capacity telemetry is incomplete, or
+when input size is at most 1 MiB. These are conservative starting points.
+The measured 159-byte records justify avoiding parallel overhead on those
+cases. No crossover has been established for large or heterogeneous inputs.
+Actual per-task reservations still govern admission and the runtime must
+enforce the hard limits. A pressure change during a batch does not preempt
+work already admitted.
+
+The optional Store retains at most one batch of completed evidence,
+16 entries with a maximum of 1 MiB per entry. Use a different 0700 directory
+and key per trust scope under a trusted local parent. Supply a random
+256-bit key and monotonic revocation generation from outside the cache.
+Include the build, profile and policy revisions in the version and
+configuration identities. The validity deadline must be the earliest
+authorized feed or policy expiration. Authenticate the feeds first.
+A digest or deadline change invalidates hits. Errors in authentication,
+storage or freshness block success. On revocation, advance the externally
+trusted generation and use Invalidate before reuse. A local file deletion
+alone cannot prevent restoration of an older valid ciphertext.
+
+The regression uses a disposable key to verify reopening across store
+instances. Production secret storage, multi-host locking, independent
+signatures, filesystem quotas and cross-machine rollback protection remain
+outside this test. No cache keys, evidence bodies or feed data are uploaded.

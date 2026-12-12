@@ -117,3 +117,16 @@ No npm packages are downloaded. See scripts/metadata_pair.sh for exact pins.
   together after review. Database access, provider-specific terms,
   attribution, transitive dependencies, signature checks and commercial
   redistribution require separate approval before distribution.
+
+## Private refresh review · 2026-12-12
+
+The refresh proposal uses the Python standard library and the runner's
+curl. No new product dependency. Review Trivy schema 2 at the fixed
+aquasecurity/trivy-db GHCR path using TLS and a short-lived public pull
+token. Require the same layer size and digest from the aquasec/trivy-db
+Google mirror. Checked the upstream publication workflow. The two registry
+observations concern the same producer. Grype uses the Anchore HTTPS
+active listing and checksum with the already reviewed schema v6.1.10.
+These checks authenticate the transport and pin content. Independent
+publisher signatures, transitive license review and redistribution rights
+remain open. Preserve the existing private regression scope.

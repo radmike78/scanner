@@ -20,17 +20,16 @@ fetch trivy.tgz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/
   60000000 c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
 fetch grype.tgz https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz \
   40000000 f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
-trivy=cd9e23a423f3a3427992d28189e6a77048219ef2ee41ca3fb07c05ef2581d054
-fetch db.tar.gz "https://mirror.gcr.io/v2/aquasec/trivy-db/blobs/sha256:$trivy" 160000000 "$trivy"
-fetch db.tar.zst https://grype.anchore.io/databases/v6/vulnerability-db_v6.1.10_2026-12-12T00:24:11Z_1797056579.tar.zst \
-  230000000 2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf
+python3 -B scripts/feed_lock.py stage "$tmp/snapshots" --check-parent > "$tmp/verified"
+mapfile -t archives < "$tmp/verified"
+[[ ${#archives[@]} == 2 ]]
 # Extract only selected data streams from the verified archives.
 for tool in trivy grype; do
   tar -xOzf "$tmp/$tool.tgz" "$tool" >"$tmp/build/$tool"
   tar -xOzf "$tmp/$tool.tgz" LICENSE >"$tmp/$tool.LICENSE"
 done
 for db in metadata.json trivy.db; do
-  tar -xOzf "$tmp/db.tar.gz" "$db" > "$tmp/trivy/db/$db"
+  tar -xOzf "$tmp/snapshots/${archives[0]}" "$db" > "$tmp/trivy/db/$db"
 done
 (
   cd "$tmp/build"
@@ -63,7 +62,7 @@ common=(--rm --pull=never --network=none --read-only --cap-drop=all --security-o
 test "$(df -B1 --output=avail "$tmp" | tail -1)" -gt 8589934592
 timeout 360s docker run "${common[@]}" --ulimit fsize=5368709120:5368709120 \
   -v "$tmp/import:/stage:rw" -e TMPDIR=/stage -e SQLITE_TMPDIR=/stage \
-  -v "$tmp/db.tar.zst:/db.tar.zst:ro" -v "$tmp/grype:/grype-data:rw" \
+  -v "$tmp/snapshots/${archives[1]}:/db.tar.zst:ro" -v "$tmp/grype:/grype-data:rw" \
   -e HOME=/tmp -e GRYPE_DB_CACHE_DIR=/grype-data -e GRYPE_CHECK_FOR_APP_UPDATE=false \
   -e GRYPE_DB_AUTO_UPDATE=false --entrypoint /grype "$image" db import /db.tar.zst
 du -sb "$tmp/grype" "$tmp/trivy"
