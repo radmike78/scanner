@@ -113,11 +113,16 @@ func TestThePlanIsActionsInTheRightOrder(t *testing.T) {
 }
 
 func TestATestedFixIsShownAndAFailureWins(t *testing.T) {
-	p := Build(Input{Findings: findings(), Graph: estate(), Now: now, Policy: DefaultPolicy(),
-		Verified: map[string]*verify.Result{
-			"CVE-2099-0001": {Verdict: verify.VerdictPass, Headline: "builds, starts, health check passes"},
-			"CVE-2099-0003": {Verdict: verify.VerdictFailed, Headline: "the service exits on start"},
-		}})
+	fs := findings()
+	verified := map[string]*verify.Result{}
+	for _, f := range fs {
+		key := EvidenceID(f, remediate.Candidate{})
+		verified[key] = &verify.Result{EvidenceID: key, FindingID: f.RuleID, Verdict: verify.VerdictPass}
+		if f.RuleID == "CVE-2099-0003" {
+			verified[key].Verdict = verify.VerdictFailed
+		}
+	}
+	p := Build(Input{Findings: fs, Graph: estate(), Now: now, Policy: DefaultPolicy(), Verified: verified})
 	if p.Actions[0].Tested != string(verify.VerdictFailed) {
 		t.Errorf("tested = %q: one failing test of a consolidated rebuild must show", p.Actions[0].Tested)
 	}
@@ -208,5 +213,37 @@ func TestUnfixedEssentialPackagesAreOneActionAndNeverRemoved(t *testing.T) {
 	title := p.Actions[0].Title
 	if !strings.Contains(title, "No fix yet for glibc") || strings.Contains(title, "remove it if") {
 		t.Errorf("title = %q", title)
+	}
+}
+
+func TestVerificationScopeAndPartialResults(t *testing.T) {
+	fs := findings()[:2]
+	results := map[string]*verify.Result{}
+	for i, f := range fs {
+		k := EvidenceID(f, remediate.Candidate{})
+		results[k] = &verify.Result{EvidenceID: k, FindingID: f.RuleID, Verdict: verify.VerdictPass}
+		if i == 0 {
+			if v, _ := tested(fs, results, nil); v != "inconclusive" {
+				t.Fatal("partial result", v)
+			}
+		}
+	}
+	if v, _ := tested(fs, results, nil); v != "pass" {
+		t.Fatal(v)
+	}
+	if v, _ := tested(fs, results, map[string]remediate.Candidate{fs[0].Key(): {Version: "changed"}}); v != "inconclusive" {
+		t.Fatal("different target accepted", v)
+	}
+	other := fs[0]
+	other.Asset = "different-asset"
+	if v, _ := tested([]finding.Finding{other}, results, nil); v != "" {
+		t.Fatal("pass crossed asset boundaries", v)
+	}
+	for _, v := range []verify.Verdict{verify.VerdictInconclusive, "unknown", verify.VerdictPassWithWarnings} {
+		results[EvidenceID(fs[1], remediate.Candidate{})].Verdict = v
+		got, _ := tested(fs, results, nil)
+		if got == "pass" || got == "" {
+			t.Fatal("partial evidence hidden", v)
+		}
 	}
 }

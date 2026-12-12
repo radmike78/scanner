@@ -36,9 +36,6 @@ func WriteText(w io.Writer, r *Result) error {
 				attribution = "caused by the change"
 			}
 			fmt.Fprintf(w, "  · %s (%s)\n", s.Meaning, attribution)
-			if s.Evidence != "" {
-				fmt.Fprintf(w, "    evidence: %s\n", firstLine(s.Evidence))
-			}
 			if s.Suggestion != "" {
 				fmt.Fprintf(w, "    %s\n", s.Suggestion)
 			}
@@ -49,29 +46,12 @@ func WriteText(w io.Writer, r *Result) error {
 		fmt.Fprintf(w, "\nBehaviour: %s\n", r.Baseline.Summary())
 	}
 
-	if r.Logs != "" && r.Verdict != VerdictPass {
-		fmt.Fprintln(w, "\nContainer output (tail):")
-		for _, line := range lastLines(r.Logs, 20) {
-			fmt.Fprintf(w, "  | %s\n", line)
-		}
+	// Never replay untrusted process output, which may contain credentials
+	// or terminal control sequences, to a developer's terminal or CI log.
+	if r.Verdict == VerdictPass || r.Verdict == VerdictPassWithWarnings {
+		fmt.Fprintln(w, "\nReview the candidate and its test evidence before proposing any change.")
+	} else {
+		fmt.Fprintln(w, "\nVerification did not pass. Do not apply this candidate.")
 	}
-
-	fmt.Fprintln(w, "\nThe Containerfile is written next to this report. It is the change that closes")
-	fmt.Fprintln(w, "the finding — review it, keep it, and open the pull request from it.")
 	return nil
-}
-
-func firstLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		return s[:i]
-	}
-	return s
-}
-
-func lastLines(s string, n int) []string {
-	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
-	if len(lines) <= n {
-		return lines
-	}
-	return lines[len(lines)-n:]
 }

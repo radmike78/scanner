@@ -2,6 +2,7 @@ package verify
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -57,6 +58,7 @@ type VersionCheck struct {
 
 // Result is everything the test found.
 type Result struct {
+	EvidenceID    string         `json:"evidence_id,omitempty"`
 	FindingID     string         `json:"finding_id"`
 	Image         string         `json:"image"`
 	Containerfile string         `json:"containerfile"`
@@ -86,11 +88,11 @@ func Run(ctx context.Context, s Spec, r Runner, workDir string) (*Result, error)
 	}
 	defer func() { res.Duration = time.Since(started) }()
 
-	if err := os.MkdirAll(workDir, 0o755); err != nil {
+	if err := os.MkdirAll(workDir, 0o700); err != nil {
 		return nil, err
 	}
 	cfPath := filepath.Join(workDir, "Containerfile")
-	if err := os.WriteFile(cfPath, []byte(res.Containerfile), 0o644); err != nil {
+	if err := writePrivate(cfPath, []byte(res.Containerfile)); err != nil {
 		return nil, err
 	}
 	res.step("Write Containerfile", cfPath, true, 0, "")
@@ -132,7 +134,11 @@ func Run(ctx context.Context, s Spec, r Runner, workDir string) (*Result, error)
 		Args:    []string{"build", "--pull=newer", "--file", cfPath, "--tag", s.Tag(), workDir},
 		Timeout: s.Timeout,
 	})
-	if err != nil || build.ExitCode != 0 {
+	if err != nil || build.ExitCode < 0 || ctx.Err() != nil {
+		res.interrupted("Build the candidate image", err)
+		return res, nil
+	}
+	if build.ExitCode != 0 {
 		res.step("Build the candidate image", "podman build", false, build.ExitCode, tail(build.Combined()))
 		res.Symptoms = Scan(build.Combined())
 		res.Logs = tail(build.Combined())
@@ -152,22 +158,25 @@ func Run(ctx context.Context, s Spec, r Runner, workDir string) (*Result, error)
 		}
 		argv := versionCheck(c)
 		if len(argv) == 0 {
-			continue
+			res.interrupted("Confirm package version", nil)
+			return res, nil
 		}
+		// Override the application entrypoint so the query is actually run.
+		args := append([]string{"run", "--rm", "--entrypoint=" + argv[0]}, safeRunFlags(s)...)
+		args = append(args, s.Tag())
 		out, err := r.Run(ctx, Command{
 			Name:    "podman",
-			Args:    append(append([]string{"run", "--rm"}, safeRunFlags(s)...), append([]string{s.Tag()}, argv...)...),
+			Args:    append(args, argv[1:]...),
 			Timeout: 2 * time.Minute,
 		})
 		if err != nil || out.ExitCode < 0 || ctx.Err() != nil {
-			res.step("Confirm package version", "could not obtain valid Podman evidence", false, -1, "")
-			res.finish(VerdictInconclusive, "verification interrupted during: Confirm package version")
+			res.interrupted("Confirm package version", err)
 			return res, nil
 		}
 		got := strings.TrimSpace(out.Stdout)
-		ok := out.ExitCode == 0 && strings.Contains(got, c.To)
-		res.Versions = append(res.Versions, VersionCheck{Package: c.Package, Want: c.To, Got: got, Verified: ok})
-		res.step(fmt.Sprintf("Confirm %s is %s", c.Package, c.To), got, ok, out.ExitCode, tail(out.Combined()))
+		ok := out.ExitCode == 0 && matchesVersion(c, got)
+		res.Versions = append(res.Versions, VersionCheck{Package: c.Package, Want: c.To, Got: tail(got), Verified: ok})
+		res.step(fmt.Sprintf("Confirm %s is %s", c.Package, c.To), "checked package manager output", ok, out.ExitCode, tail(out.Combined()))
 		if !ok {
 			res.finish(VerdictFailed, fmt.Sprintf("%s did not end up at %s in the built image, so nothing after this would mean anything", c.Package, c.To))
 			return res, nil
@@ -175,12 +184,26 @@ func Run(ctx context.Context, s Spec, r Runner, workDir string) (*Result, error)
 	}
 
 	// Start it, unprivileged.
-	name := "krino-fixtest-" + slug(s.FindingID)
-	_, _ = r.Run(ctx, Command{Name: "podman", Args: []string{"rm", "-f", "--ignore", name}, Timeout: time.Minute})
+	// A per-run name avoids removing another worker's container. Cleanup also
+	// runs if the client is interrupted after Podman created the container.
+	name := "krino-fixtest-" + strings.ToLower(rand.Text())
+	defer func() {
+		cleanup, err := r.Run(context.WithoutCancel(ctx), Command{Name: "podman", Args: []string{"rm", "-f", "--ignore", name}, Timeout: time.Minute})
+		if err != nil || cleanup.ExitCode != 0 {
+			res.step("Remove test container", "check cleanup of "+name, false, cleanup.ExitCode, "")
+			if res.Verdict == VerdictPass || res.Verdict == VerdictPassWithWarnings {
+				res.finish(VerdictInconclusive, "test container cleanup could not be confirmed")
+			}
+		}
+	}()
 	runArgs := append([]string{"run", "--detach", "--name", name}, safeRunFlags(s)...)
 	runArgs = append(runArgs, s.Tag())
 	start, err := r.Run(ctx, Command{Name: "podman", Args: runArgs, Timeout: 2 * time.Minute})
-	if err != nil || start.ExitCode != 0 {
+	if err != nil || start.ExitCode < 0 || ctx.Err() != nil {
+		res.interrupted("Start the container", err)
+		return res, nil
+	}
+	if start.ExitCode != 0 {
 		res.step("Start the container", "unprivileged, no added capabilities", false, start.ExitCode, tail(start.Combined()))
 		res.Symptoms = Scan(start.Combined())
 		res.Logs = tail(start.Combined())
@@ -188,10 +211,6 @@ func Run(ctx context.Context, s Spec, r Runner, workDir string) (*Result, error)
 		return res, nil
 	}
 	res.step("Start the container", "unprivileged: all capabilities dropped, no new privileges, read-only root", true, 0, "")
-	defer func() {
-		_, _ = r.Run(context.WithoutCancel(ctx), Command{Name: "podman", Args: []string{"rm", "-f", "--ignore", name}, Timeout: time.Minute})
-	}()
-
 	// Give the entrypoint time to fall over.
 	sleep(ctx, s.StartupGrace)
 	state, err := r.Run(ctx, Command{
@@ -201,11 +220,14 @@ func Run(ctx context.Context, s Spec, r Runner, workDir string) (*Result, error)
 	})
 	running, exitCode := parseState(state.Stdout)
 	if err != nil || state.ExitCode != 0 || exitCode < 0 || ctx.Err() != nil {
-		res.step("Stay up", "could not obtain valid Podman evidence", false, -1, "")
-		res.finish(VerdictInconclusive, "verification interrupted during: Stay up")
+		res.interrupted("Stay up", err)
 		return res, nil
 	}
-	logs, _ := r.Run(ctx, Command{Name: "podman", Args: []string{"logs", name}, Timeout: time.Minute})
+	logs, err := r.Run(ctx, Command{Name: "podman", Args: []string{"logs", name}, Timeout: time.Minute})
+	if err != nil || logs.ExitCode != 0 || ctx.Err() != nil {
+		res.interrupted("Read startup logs", err)
+		return res, nil
+	}
 	res.Logs = tail(logs.Combined())
 	res.Symptoms = Scan(logs.Combined())
 
@@ -224,12 +246,11 @@ func Run(ctx context.Context, s Spec, r Runner, workDir string) (*Result, error)
 			Timeout: s.Timeout,
 		})
 		if err != nil || out.ExitCode < 0 || ctx.Err() != nil {
-			res.step("Smoke test", "could not obtain valid Podman evidence", false, -1, "")
-			res.finish(VerdictInconclusive, "verification interrupted during: Smoke test")
+			res.interrupted("Smoke test", err)
 			return res, nil
 		}
 		ok := out.ExitCode == 0
-		res.step("Smoke test", strings.Join(s.SmokeTest, " "), ok, out.ExitCode, tail(out.Combined()))
+		res.step("Smoke test", "candidate self-test", ok, out.ExitCode, tail(out.Combined()))
 		res.Symptoms = append(res.Symptoms, Scan(out.Combined())...)
 		if !ok {
 			res.finish(verdictFor(res.Symptoms), "the smoke test failed against the candidate")
@@ -240,14 +261,23 @@ func Run(ctx context.Context, s Spec, r Runner, workDir string) (*Result, error)
 	}
 
 	// Compare with what the agent recorded for the image being replaced.
-	observed, observable := observe(ctx, r, name)
+	var observed Baseline
+	observable := false
+	if s.Baseline != nil {
+		observed, observable = observe(ctx, r, name)
+	}
+	if ctx.Err() != nil {
+		res.interrupted("Compare against the runtime baseline", ctx.Err())
+		return res, nil
+	}
 	res.Baseline = CompareBaseline(s.Baseline, observed)
 	switch {
 	case s.Baseline == nil:
 		res.stepSkipped("Compare against the runtime baseline", "no baseline recorded for this workload")
 	case !observable:
 		res.Baseline.Comparable = false
-		res.stepSkipped("Compare against the runtime baseline", "could not read the candidate's own behaviour (no shell in the image)")
+		res.interrupted("Compare against the runtime baseline", nil)
+		return res, nil
 	default:
 		res.step("Compare against the runtime baseline", res.Baseline.Summary(), res.Baseline.Empty(), 0, "")
 	}
@@ -322,7 +352,7 @@ func observe(ctx context.Context, r Runner, name string) (Baseline, bool) {
 		}
 	}
 	b.ListenPorts = sortedPorts(dedupePorts(b.ListenPorts))
-	return b, true
+	return b, len(b.Executables)+len(b.Libraries)+len(b.ListenPorts) > 0
 }
 
 // listenPort parses one /proc/net/tcp row, keeping only sockets in state 0A
@@ -389,6 +419,20 @@ func tail(s string) string {
 		return s
 	}
 	return "…" + s[len(s)-logTail:]
+}
+
+func (r *Result) interrupted(stage string, err error) {
+	detail := "could not obtain valid Podman evidence"
+	switch err {
+	case errOutputLimit:
+		detail = errOutputLimit.Error()
+	case context.DeadlineExceeded:
+		detail = "command timed out"
+	case context.Canceled:
+		detail = "command cancelled"
+	}
+	r.step(stage, detail, false, -1, "")
+	r.finish(VerdictInconclusive, stage+" — "+detail)
 }
 
 func (r *Result) step(name, detail string, ok bool, code int, output string) {

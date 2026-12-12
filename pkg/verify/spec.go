@@ -185,6 +185,9 @@ func (s *Spec) Normalize() error {
 			return fmt.Errorf("change %d: unknown kind %q", i, c.Kind)
 		}
 	}
+	if s.StartupGrace < 0 || s.Timeout < 0 {
+		return fmt.Errorf("startup grace and command timeout must not be negative")
+	}
 	if s.StartupGrace == 0 {
 		s.StartupGrace = 15 * time.Second
 	}
@@ -308,15 +311,19 @@ func installCommand(c Change) string {
 func versionCheck(c Change) []string {
 	switch c.Manager {
 	case ManagerDNF, ManagerYUM, ManagerMicroDNF:
-		return []string{"rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", c.Package}
+		format := "%{VERSION}-%{RELEASE}\n"
+		if strings.Contains(c.To, ":") {
+			format = "%{EPOCHNUM}:" + format
+		}
+		return []string{"rpm", "-q", "--qf", format, c.Package}
 	case ManagerAPK:
-		return []string{"apk", "info", "-v", c.Package}
+		return []string{"apk", "info", "--installed", "-v", c.Package}
 	case ManagerAPT:
-		return []string{"dpkg-query", "-W", "-f=${Version}", c.Package}
+		return []string{"dpkg-query", "-W", "-f=${db:Status-Status} ${Version}", c.Package}
 	case ManagerPip:
 		return []string{"pip", "show", c.Package}
 	case ManagerNPM:
-		return []string{"npm", "ls", "--depth=0", c.Package}
+		return []string{"npm", "ls", "--depth=0", "--json", c.Package}
 	case ManagerGem:
 		return []string{"gem", "list", "-e", c.Package}
 	}

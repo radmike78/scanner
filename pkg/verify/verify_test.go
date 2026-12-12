@@ -291,14 +291,21 @@ func TestTheContainerIsAlwaysRemoved(t *testing.T) {
 	if _, err := Run(context.Background(), spec(), f, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
+	var name string
 	var removals int
-	for _, c := range f.calls {
-		if strings.Contains(c, "rm -f --ignore") {
+	for _, call := range f.calls {
+		if rest, ok := strings.CutPrefix(call, "podman run --detach --name "); ok {
+			name = strings.Fields(rest)[0]
+		}
+		if strings.HasPrefix(call, "podman rm ") {
 			removals++
+			if name == "" || call != "podman rm -f --ignore "+name {
+				t.Fatalf("refusing unrelated cleanup %s", call)
+			}
 		}
 	}
-	if removals < 2 {
-		t.Fatalf("container not cleaned up before and after the run: %v", f.calls)
+	if removals != 1 {
+		t.Fatalf("expected cleanup for the test container only: %v", f.calls)
 	}
 }
 

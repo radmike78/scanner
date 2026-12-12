@@ -252,9 +252,12 @@ func loadResults(dir string) map[string]*verify.Result {
 			continue
 		}
 		var r verify.Result
-		if json.Unmarshal(raw, &r) == nil && r.FindingID != "" {
-			rr := r
-			out[r.FindingID] = &rr
+		if json.Unmarshal(raw, &r) == nil && r.FindingID != "" && r.EvidenceID != "" {
+			if _, exists := out[r.EvidenceID]; exists {
+				out[r.EvidenceID] = &verify.Result{Verdict: verify.VerdictInconclusive, Headline: "multiple records for this candidate require review"}
+				continue
+			}
+			out[r.EvidenceID] = &r
 		}
 	}
 	return out

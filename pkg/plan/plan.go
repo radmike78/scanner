@@ -23,6 +23,8 @@
 package plan
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -76,7 +78,7 @@ type Input struct {
 	Candidates map[string]remediate.Candidate
 	Owners     owner.Resolver
 	Ledger     urgent.Ledger
-	// Verified are fix-test results, keyed by the finding's rule id.
+	// Verified are fix-test results, keyed by EvidenceID.
 	Verified map[string]*verify.Result
 	Policy   Policy
 	Now      time.Time
@@ -400,7 +402,7 @@ func (g *group) action(in Input, idx map[string]*asset.Asset, lane map[string]ur
 		// nothing but the fix; that is a packaging policy, not a hope.
 		act.Risk = remediate.RiskLow
 	}
-	act.Tested, act.TestDetail = tested(g.findings, in.Verified)
+	act.Tested, act.TestDetail = tested(g.findings, in.Verified, in.Candidates)
 	if c := lf.Consensus; c != nil {
 		act.Scanners = c.Tier
 		if n := len(c.Adjudication); n > 0 {
@@ -527,24 +529,43 @@ func article(s string) string {
 	return "a"
 }
 
-// tested reports the fix-test verdict for an action. Any failing test of a
-// finding the action closes is reported over a passing one.
-func tested(fs []finding.Finding, results map[string]*verify.Result) (string, string) {
-	var verdict, detail string
+// EvidenceID prevents reuse across assets, installed packages and candidate
+// versions. It is a lookup key, not a signature or a production approval.
+func EvidenceID(f finding.Finding, c remediate.Candidate) string {
+	fields := []string{"krino.verification/v1", f.Asset, f.RuleID, f.FixedVersion, c.Version, c.BaseImage}
+	if p := f.Package; p != nil {
+		fields = append(fields, p.PackageID, p.Name, p.Type, p.Version)
+	}
+	raw, _ := json.Marshal(fields)
+	return fmt.Sprintf("%x", sha256.Sum256(raw))
+}
+
+// A partial set of passes cannot establish that a combined change was tested.
+func tested(fs []finding.Finding, results map[string]*verify.Result, candidates map[string]remediate.Candidate) (string, string) {
+	var worst *verify.Result
+	rank := map[verify.Verdict]int{verify.VerdictPass: 1, verify.VerdictPassWithWarnings: 2, verify.VerdictInconclusive: 3, verify.VerdictFailed: 4, verify.VerdictIncompatible: 5}
+	missing := false
 	for _, f := range fs {
-		r, ok := results[f.RuleID]
-		if !ok || r == nil {
+		key := EvidenceID(f, candidates[f.Key()])
+		r := results[key]
+		if r == nil {
+			missing = true
 			continue
 		}
-		v := string(r.Verdict)
-		if verdict == "" || r.Verdict == verify.VerdictFailed || r.Verdict == verify.VerdictIncompatible {
-			verdict, detail = v, r.Headline
+		if rank[r.Verdict] == 0 || r.FindingID != f.RuleID || r.EvidenceID != key {
+			r = &verify.Result{Verdict: verify.VerdictInconclusive, Headline: "invalid or ambiguous verification record"}
+		}
+		if worst == nil || rank[r.Verdict] > rank[worst.Verdict] {
+			worst = r
 		}
 	}
-	if verdict == "" {
+	if worst == nil {
 		return "", "not tested yet"
 	}
-	return verdict, detail
+	if missing && rank[worst.Verdict] < rank[verify.VerdictInconclusive] {
+		return string(verify.VerdictInconclusive), "only some findings have matching verification results"
+	}
+	return string(worst.Verdict), worst.Headline
 }
 
 func sortActions(as []Action, now time.Time) {
