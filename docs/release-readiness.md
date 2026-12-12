@@ -36,7 +36,7 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | INPUT | P0 | Merged 4ea101b, tested ab26331 signed input boundaries.  Merged 8e62a51, tested 6bf0ebc input boundaries, TestPortfolioRejectsAmbiguity, FuzzPortfolio, verify/validate_test.go. T2/T3, ASVS 5.0 V1/V2/V5, CWE-20/78/400 | Complete isolated malicious archive, traversal, symlink, expansion bomb, unsafe deserialization, resource exhaustion, command injection, untrusted output and cache integrity cases. |
 | ACCESS | P0 | Merged 8e62a51, tested 6bf0ebc credential scope and transport, integrate/TestSecretsAreReferencesNeverValues and TestASecretFileOthersCanReadIsRefused. T4, CWE-532/732 | Credential rotation, expiry, unavailable registry, redaction, network outage, unauthorized remediation and privilege escalation drills. |
 | SUPPLY | P0 | Merged 40aece9, tested df800da CLI module inventory. Blocked on pinned tool and feed clearance, private registry and signing identity. T1, SSDF PS.2/PS.3, SLSA | Digest-pinned minimal OCI builds, signed standalone binaries and images, provenance, SBOM, notices, offline verification, complete disconnected bundles. Check [third-party policy](third-party-integration-policy.md), transitive dependencies, trademarks, redistribution and data rights with human counsel. |
-| DEPLOY | P0 | Tested 8bef56f offline integrity reader and [worker overlays](../deploy/integrity/README.md). Implemented Containerfile and Kustomize. Merged 40aece9, tested df800da deploy/limits_test.go, deploy/privileges_test.go and both Kustomize renders. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
+| DEPLOY | P0 | Validated offline worker on hosted Docker at 84844f9. Tested 8bef56f offline integrity reader and [worker overlays](../deploy/integrity/README.md). Implemented Containerfile and Kustomize. Merged 40aece9, tested df800da deploy/limits_test.go, deploy/privileges_test.go and both Kustomize renders. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
 | OPS | P0 | Not started for platform-wide service guarantees | Health/readiness probes, structured redacted logging, metrics, graceful shutdown, bounded recovery, secure defaults, safe upgrades and minimal dependencies. |
 | VERIFY | P1 | Merged 17f7467 via be61e3a and 194673a via 74f61728314313e758fbb9a6325b4cb3a0b84327 (PR #3). Exact manager output, runner limits, scoped summaries, interruption handling and CLI exit gates. T6 | Real manager and Podman validation, signed evidence, rootless candidate isolation, regression tests, authenticated human approvals, authorized rollback, fleet grouping and worker cleanup. |
 | KUBE | P1 | Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Operator reconciliation, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
@@ -312,6 +312,16 @@ used Bubblewrap alone. No daemon socket or production credentials were mounted.
   rejected. TestLocalBlobs exposed an in-tree symlink acceptance defect,
   fixed with per-component no-follow opens. Cancellation, FIFO, structure
   and size limits and control parsing passed.
+- **Validated on hosted Docker only.** PR #9 head
+  `84844f971e65464081c3a17ca34cd4b2c8ab7f2d`,
+  [disposable-oci job 150645451849](https://github.com/radmike78/scanner/actions/runs/48978498002/job/150645451849).
+  `scripts/worker_integration.sh docker` passed TestContainerWorker on
+  Ubuntu 24.04. Both UID 65532 and UID 12345 verified three objects at
+  `sha256:30e7cc1ee0cdf91ea71be7e1170aaa6e8014849e0bea1015dc7083dacdacab17`.
+  The altered layer produced a nonzero exit with no receipt. The manual
+  rootless Podman job was skipped. Both local renders were repeatable and
+  rejected short, zero, uppercase, tag-only and suffixed pins in both
+  positions (20 negative cases).
 - **Blocked locally.** `scripts/worker_integration.sh docker` correctly
   refused to issue a receipt. Local rootless Docker exposed 2 CPUs and
   8 GiB instead of 0.5 CPU and 128 MiB, with unlimited PIDs. A separate
