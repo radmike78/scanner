@@ -22,21 +22,21 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 
 | ID | Phase | Evidence and status | Open acceptance work or blocker |
 |---|---|---|---|
-| CI | P0 | Tested df800da Gitleaks, Go advisory, build identity, SBOM and manifest checks. Merged be61e3a, PR #1. Validation workflow, module integrity, vet, build, test, race and parser fuzz checks. SSDF PO.4/PW.7/PW.8 | Require checks through branch protection. Complete Gosec, Semgrep, container, authenticated web and API gates. Private CD with rollback. Retest every defect. |
+| CI | P0 | Merged 40aece9, tested df800da Gitleaks, Go advisory, build identity, SBOM and manifest checks. Merged be61e3a, PR #1. Validation workflow, module integrity, vet, build, test, race and parser fuzz checks. SSDF PO.4/PW.7/PW.8 | Require checks through branch protection. Complete Gosec, Semgrep, container, authenticated web and API gates. Private CD with rollback. Retest every defect. |
 | ENGINE | P0 | Implemented native CLI and existing ingest readers. See [engine requirements](multi-engine-performance.md). | Complete and validate native, Trivy, Clair and Grype coverage, profiles, isolated local services, Java/.NET, other ecosystems, SBOM, secrets, malware and configuration. Require exact-version review before tool distribution. |
 | JOBS | P0 | Not started for coordinated independent workers. T2/T5 | Resource-aware concurrency, shared acquisitions where valid, CPU/memory/disk/network limits, digest/platform keys, separate inventory and feed-aware caches, cancellation, deadlines, progress, backpressure, capped retries and crash recovery. Test interrupted jobs, partial failures, outages, pressure and cache poisoning. |
-| REPORT | P0 | Merged 74aa072, tested 726f25f overlap, shared lineage and signed decisions. Merged a3eb2da (PR #2), tested 954cfce, report/portfolio_test.go and cmd/krino/report_test.go, T3. [Versioned interface and demo](unified-reporting.md#offline-assessment-reports) | Confirm all combinations of container, Kubernetes, VM, application, host and AI workloads. Validate advisory aliases, comparable coverage, shared lineage, stale data, verified false positives, disagreements and adjudication. Never infer a false positive from absence. |
+| REPORT | P0 | Tested ab26331 signed snapshots and independent inventory.  Merged 74aa072, tested 726f25f overlap, shared lineage and signed decisions. Merged a3eb2da (PR #2), tested 954cfce, report/portfolio_test.go and cmd/krino/report_test.go, T3. [Versioned interface and demo](unified-reporting.md#offline-assessment-reports) | Confirm all combinations of container, Kubernetes, VM, application, host and AI workloads. Validate advisory aliases, comparable coverage, shared lineage, stale data, verified false positives, disagreements and adjudication. Never infer a false positive from absence. |
 | ACTION | P0 | Merged a3eb2da. Tested TestPortfolioTotals and TestDispositionNeedsReview. Exact proposed change counts, source dispositions and conflicts. Existing plan and brief packages | Cross-application remediation optimization, dependencies, ownership, due dates, exceptions, approval history, expiry and closure/reopen proof. Keep observed evidence separate from inferred outcomes. |
 | RISK | P0 | Merged 74aa072, tested 726f25f export of source priority with required explanation and optional impact. Implemented prioritize, ssvc, brief and plan | Validate human explanations, missing inputs, CVSS, EPSS and dates, KEV, SSVC, reachability, runtime, exposure, privileges, business impact and blast radius. Require calibration evidence for forecasts. |
 | HISTORY | P0 | Merged a3eb2da. Tested TestPortfolioComparison. Implemented reeval, feed and runtimeevent | Continuous and incremental reassessment, drift and dependency mapping, evidence retention, immutable snapshots, saved filters and audit history. Verify regression reopening and failed coverage. |
 | EXPORT | P0 | Merged a3eb2da. Tested JSON, CSV, offline HTML, TestPortfolioExportSafety and TestPortfolioBundle. Existing SARIF path. T3, CWE-79/1236, ASVS 5.0 V1 | Reconcile executive, operations, technical and audit views. PDF, Excel, applicable SARIF, owner/environment/cluster/time filters, authorization, redaction, accessibility and print checks. |
 | UX | P0 | Merged CLI task search in be61e3a. Tested synthetic offline report. | Accessible homepage asking “What are you looking to do?”, four guided workflows, natural-language search, secondary all-tools page, onboarding, troubleshooting, defaults, advanced disclosure and accurate capability states. |
 | BENCH | P0 | Blocked on independent ground truth. Report-only measurements below. | Reproducible comparison of native, Trivy, Clair, Grype and combined results. Vulnerable/patched, vendor backport, multiple OS and language ecosystems, distroless, multi-architecture and varied sizes. Precision, recall, FP/FN, coverage, p50/p95 duration, CPU, peak memory, disk, network, cold/warm, sequential/concurrent. No consensus or count proxy for correctness. |
-| FEEDS | P0 | Tested feed/TestNeverSyncedIsNotCleanAndIsBlocking, TestFailingSourcesBackOffButAreRetriedWithinTheCap, reeval/TestFailedRefreshIsReported. T1 | Signed disconnected updates, rollback resistance, stale/offline source drills and authenticated lineage. |
-| INPUT | P0 | Merged 8e62a51, tested 6bf0ebc input boundaries, TestPortfolioRejectsAmbiguity, FuzzPortfolio, verify/validate_test.go. T2/T3, ASVS 5.0 V1/V2/V5, CWE-20/78/400 | Complete isolated malicious archive, traversal, symlink, expansion bomb, unsafe deserialization, resource exhaustion, command injection, untrusted output and cache integrity cases. |
+| FEEDS | P0 | Tested ab26331 completed-run revision and lineage checks.  Tested feed/TestNeverSyncedIsNotCleanAndIsBlocking, TestFailingSourcesBackOffButAreRetriedWithinTheCap, reeval/TestFailedRefreshIsReported. T1 | Signed disconnected updates, rollback resistance, stale/offline source drills and authenticated lineage. |
+| INPUT | P0 | Tested ab26331 signed input boundaries.  Merged 8e62a51, tested 6bf0ebc input boundaries, TestPortfolioRejectsAmbiguity, FuzzPortfolio, verify/validate_test.go. T2/T3, ASVS 5.0 V1/V2/V5, CWE-20/78/400 | Complete isolated malicious archive, traversal, symlink, expansion bomb, unsafe deserialization, resource exhaustion, command injection, untrusted output and cache integrity cases. |
 | ACCESS | P0 | Merged 8e62a51, tested 6bf0ebc credential scope and transport, integrate/TestSecretsAreReferencesNeverValues and TestASecretFileOthersCanReadIsRefused. T4, CWE-532/732 | Credential rotation, expiry, unavailable registry, redaction, network outage, unauthorized remediation and privilege escalation drills. |
-| SUPPLY | P0 | Tested df800da CLI module inventory. Blocked on pinned tool and feed clearance, private registry and signing identity. T1, SSDF PS.2/PS.3, SLSA | Digest-pinned minimal OCI builds, signed standalone binaries and images, provenance, SBOM, notices, offline verification, complete disconnected bundles. Check [third-party policy](third-party-integration-policy.md), transitive dependencies, trademarks, redistribution and data rights with human counsel. |
-| DEPLOY | P0 | Implemented Containerfile and Kustomize. Tested df800da deploy/limits_test.go, deploy/privileges_test.go and both Kustomize renders. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
+| SUPPLY | P0 | Merged 40aece9, tested df800da CLI module inventory. Blocked on pinned tool and feed clearance, private registry and signing identity. T1, SSDF PS.2/PS.3, SLSA | Digest-pinned minimal OCI builds, signed standalone binaries and images, provenance, SBOM, notices, offline verification, complete disconnected bundles. Check [third-party policy](third-party-integration-policy.md), transitive dependencies, trademarks, redistribution and data rights with human counsel. |
+| DEPLOY | P0 | Implemented Containerfile and Kustomize. Merged 40aece9, tested df800da deploy/limits_test.go, deploy/privileges_test.go and both Kustomize renders. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
 | OPS | P0 | Not started for platform-wide service guarantees | Health/readiness probes, structured redacted logging, metrics, graceful shutdown, bounded recovery, secure defaults, safe upgrades and minimal dependencies. |
 | VERIFY | P1 | Merged 17f7467 via be61e3a and 194673a via 74f61728314313e758fbb9a6325b4cb3a0b84327 (PR #3). Exact manager output, runner limits, scoped summaries, interruption handling and CLI exit gates. T6 | Real manager and Podman validation, signed evidence, rootless candidate isolation, regression tests, authenticated human approvals, authorized rollback, fleet grouping and worker cleanup. |
 | KUBE | P1 | Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Operator reconciliation, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
@@ -207,3 +207,45 @@ Code `df800daf8436fc8a77372d84c8ca4510f864b1b9` on the PR #5 head.
   `1ebcb88a2c845ecb6ff7bee7aeabdff9422cb0347f3d6875b241bd444b7e098f`.
   Private Actions retention still requires a main push. No signing or
   SLSA attestation. No waiver of the remaining release gates.
+
+## CI and deployment merge
+
+[PR #6](https://github.com/radmike78/scanner/pull/6) head
+`07e79a4c40417a5fe793d72644ae3b02abb9602d` passed
+[PR checks](https://github.com/radmike78/scanner/actions/runs/48928609865).
+Merged as `40aece91af64d67716c42d1cd0f3334e81f9bf84`.
+[Main validation](https://github.com/radmike78/scanner/actions/runs/48929046764)
+passed all three jobs. GitHub listed private artifact `krino-linked-modules`
+16597051802, ZIP SHA-256
+`30d64630e3fa031a2d0cfc8afb61165820e626ea96f04b6d3ddca3bd50a30347`.
+Retention is time-limited. Signing and provenance verification remain open.
+
+## Signed snapshot coverage checks
+
+Code `ab26331d2c68a5da01978ceaa86713832ca13dc2` on the PR #6 merge.
+Linux amd64, Go 1.27.5, GOMAXPROCS=4. See the
+[coverage contract](unified-reporting.md#verify-a-signed-snapshot-against-independent-coverage)
+and T3 trust boundary. These tests use only synthetic data.
+
+- The declared-only gate accepted a reduced input containing one complete
+  engine. TestTrustedScope restores the other six missing runs from protected
+  inventory. TestReportGateUsesFullPolicy checks exit status after filtering.
+- TestRejectInvalidPolicyOrEvidence, TestAuthenticatedInputs and
+  TestAuthenticatedComparison check time boundaries, altered bytes, key
+  separation, unapproved metadata and comparison consistency.
+- Passed `go mod verify`, `make lint`, `CGO_ENABLED=0 make build`,
+  `python3 -B -m unittest discover -s scripts` (3 tests), CLI build
+  evidence generation, `go test -count=1 ./...` and
+  `go test -race -count=1 ./...` (43 tested packages each), and
+  `scripts/check_secrets.sh`.
+- OpenSSL 3.5.7 detached Ed25519 signatures verified in the CLI. Exported
+  JSON, CSV and HTML retained the three original gaps, a reduced input
+  returned six, and one modified byte caused rejection with empty stdout.
+- 20 fresh CLI processes verified and aggregated 1,000 synthetic assets
+  with one completed run each, no observations, JSON captured by the parent.
+  Wall time measured with Python perf_counter_ns including startup and file
+  reads was 16.978 ms median, 21.517 ms nearest-rank p95. No scanner
+  performance, correctness or cache conclusions.
+- Open work includes independent key custody, revocation, replay protection,
+  authenticated feed contents, producer integrity and multi-tenant access
+  controls. Policy files require independent distribution and protection.
