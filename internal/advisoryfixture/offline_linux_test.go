@@ -35,17 +35,17 @@ func (w *bounded) Write(p []byte) (int, error) {
 
 // Only called inside the read-only, offline test image with pinned
 // executables, databases and two package-free JSON documents.
-func externalTask(engine string, s sample, a *asset.Asset) evidencebatch.Task {
+func externalTask(engine string, s sample, a *asset.Asset, pins feedLock) evidencebatch.Task {
 	path := "/testdata/" + s.version + ".json"
 	k := evidencebatch.Key{Subject: a.ID, Platform: "metadata", Config: "offline-cdx-v1", Engine: engine}
 	var args []string
 	switch engine {
 	case "trivy":
-		k.Feed = trivyFeed
+		k.Feed = pins.Trivy.Archive
 		k.Version = "0.77.0"
 		args = []string{"sbom", "--cache-dir", "/trivy-data", "--skip-db-update", "--skip-java-db-update", "--offline-scan", "--disable-telemetry", "--skip-version-check", "--format", "json", path}
 	case "grype":
-		k.Feed = grypeFeed
+		k.Feed = pins.Grype.Archive
 		k.Version = "0.122.1"
 		args = []string{"sbom:" + path, "-o", "json"}
 	default:
@@ -80,7 +80,7 @@ func externalTask(engine string, s sample, a *asset.Asset) evidencebatch.Task {
 				}
 				Source struct{ Type, Target string }
 			}
-			if json.Unmarshal(raw, &doc) != nil || !doc.Descriptor.DB.Status.Valid || doc.Descriptor.DB.Status.Built != "2026-12-12T06:22:59Z" || doc.Source.Type != "sbom-file" || doc.Source.Target != path {
+			if json.Unmarshal(raw, &doc) != nil || !doc.Descriptor.DB.Status.Valid || doc.Descriptor.DB.Status.Built != pins.Grype.Updated || doc.Source.Type != "sbom-file" || doc.Source.Target != path {
 				return nil, errors.New("wrong Grype data")
 			}
 		} else {
@@ -140,17 +140,19 @@ func TestOfflinePair(t *testing.T) {
 			t.Fatal("requires read-only inputs")
 		}
 	}
+	var pins feedLock
+	must(t, json.Unmarshal(locked, &pins))
 	meta, err := os.ReadFile("/trivy-data/db/metadata.json")
 	must(t, err)
 	var fresh struct{ NextUpdate, UpdatedAt time.Time }
 	must(t, json.Unmarshal(meta, &fresh))
-	if digest(meta) != "da1cde060b810352b3e7b1fa681231b495eee1f99a17fae064157feb2b45a6ac" || fresh.UpdatedAt.After(time.Now()) || !time.Now().Before(fresh.NextUpdate) {
+	if digest(meta) != pins.Trivy.Metadata || !fresh.UpdatedAt.Equal(pins.Trivy.Updated) || !fresh.NextUpdate.Equal(pins.Trivy.Expires) || fresh.UpdatedAt.After(time.Now()) || !time.Now().Before(fresh.NextUpdate) {
 		t.Fatal("Trivy fixture snapshot stale or changed, review and repin both snapshots")
 	}
 	db := loadDB(t)
 	for i, s := range samples {
 		a := s.inventory(t)
-		tasks := []evidencebatch.Task{externalTask("trivy", s, a), externalTask("grype", s, a), native(a, db)}
+		tasks := []evidencebatch.Task{externalTask("trivy", s, a, pins), externalTask("grype", s, a, pins), native(a, db)}
 		// Counterbalance order. Cold means no result cache, not a cold OS.
 		for _, slots := range [][]int{{1, 3}, {3, 1}}[i] {
 			var b evidencebatch.Batch

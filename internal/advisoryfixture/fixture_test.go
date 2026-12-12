@@ -31,8 +31,17 @@ var advisory []byte
 
 const cve = "CVE-2021-44906"
 const ghsa = "GHSA-xvch-5gv4-984h"
-const trivyFeed = "cd9e23a423f3a3427992d28189e6a77048219ef2ee41ca3fb07c05ef2581d054"
-const grypeFeed = "2d4bbda8d937495a62940a73ccc7a7f960424fa2067ca081289f533424c5fddf"
+
+//go:embed feeds.json
+var locked []byte
+
+type feedLock struct {
+	Trivy struct {
+		Archive, Metadata string
+		Updated, Expires  time.Time
+	}
+	Grype struct{ Archive, Updated string }
+}
 
 type sample struct {
 	version, hash string
