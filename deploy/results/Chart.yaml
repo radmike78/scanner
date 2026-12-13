@@ -1,0 +1,5 @@
+apiVersion: v2
+name: krino-results
+description: Isolated single-use saved-result import
+type: application
+version: 0.1.0

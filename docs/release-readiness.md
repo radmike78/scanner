@@ -32,20 +32,20 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | EXPORT | P0 | Tested 17c080a browser PDF and XLSX. Cross-reader and larger portfolio validation open. Merged a3eb2da. Tested JSON, CSV, offline HTML, TestPortfolioExportSafety and TestPortfolioBundle. Existing SARIF path. T3, CWE-79/1236, ASVS 5.0 V1 | Reconcile executive, operations, technical and audit views. PDF, Excel, applicable SARIF, owner/environment/cluster/time filters, authorization, redaction, accessibility and print checks. |
 | UX | P0 | Tested c092c2e shared change drill-down. Merged 00c940d (PR #15). Merged 4948b92 (PR #13). Tested 2aa0807 onboarding, keyboard navigation and application drill-down. Tested 17c080a [assessment workspace](assessment-console.md), task search and drill-down on synthetic inputs. Merged CLI task search in be61e3a. Tested synthetic offline report. | Accessible homepage asking “What are you looking to do?”, four guided workflows, natural-language search, secondary all-tools page, onboarding, troubleshooting, defaults, advanced disclosure and accurate capability states. |
 | BENCH | P0 | Fixed metadata pair measured at 72fc8d7. Broad accuracy blocked on independent ground truth. Reporting and diagnostic startup measurements below. | Reproducible comparison of native, Trivy, Clair, Grype and combined results. Vulnerable/patched, vendor backport, multiple OS and language ecosystems, distroless, multi-architecture and varied sizes. Precision, recall, FP/FN, coverage, p50/p95 duration, CPU, peak memory, disk, network, cold/warm, sequential/concurrent. No consensus or count proxy for correctness. |
-| FEEDS | P0 | Tested 22c521b2d9c0cb14ac25e8db9681bedba36956dc, Trivy valid through 2026-12-14 13:00:50 UTC exclusively. Verified publisher and mirror, staged archives with feed_lock.py stage DIR --check-parent, 9 Python tests plus go test -count=1 ./internal/advisoryfixture ./internal/evidencebatch passed. Grype unchanged. Merged 8cd984d (PR #14), Trivy and Grype refresh. Tested 1b9e6cd Trivy refresh. Tested a88a386 refresh review, snapshot reuse and 0e98440 parent comparison. Merged 4ea101b, tested ab26331 completed-run revision and lineage checks.  Tested feed/TestNeverSyncedIsNotCleanAndIsBlocking, TestFailingSourcesBackOffButAreRetriedWithinTheCap, reeval/TestFailedRefreshIsReported. T1 | Signed disconnected updates, rollback resistance, stale/offline source drills and authenticated lineage. |
+| FEEDS | P0 | Merged abf3f0c via PR #18. Tested 22c521b2d9c0cb14ac25e8db9681bedba36956dc, Trivy valid through 2026-12-14 13:00:50 UTC exclusively. Verified publisher and mirror, staged archives with feed_lock.py stage DIR --check-parent, 9 Python tests plus go test -count=1 ./internal/advisoryfixture ./internal/evidencebatch passed. Grype unchanged. Merged 8cd984d (PR #14), Trivy and Grype refresh. Tested 1b9e6cd Trivy refresh. Tested a88a386 refresh review, snapshot reuse and 0e98440 parent comparison. Merged 4ea101b, tested ab26331 completed-run revision and lineage checks.  Tested feed/TestNeverSyncedIsNotCleanAndIsBlocking, TestFailingSourcesBackOffButAreRetriedWithinTheCap, reeval/TestFailedRefreshIsReported. T1 | Signed disconnected updates, rollback resistance, stale/offline source drills and authenticated lineage. |
 | INPUT | P0 | Tested 240d6f0 bounded result imports, suppression handling and file publication. Merged 4ea101b, tested ab26331 signed input boundaries.  Merged 8e62a51, tested 6bf0ebc input boundaries, TestPortfolioRejectsAmbiguity, FuzzPortfolio, verify/validate_test.go. T2/T3, ASVS 5.0 V1/V2/V5, CWE-20/78/400 | Complete isolated malicious archive, traversal, symlink, expansion bomb, unsafe deserialization, resource exhaustion, command injection, untrusted output and cache integrity cases. |
 | ACCESS | P0 | Tested 76f618f CA-issued URI binding, overlapping pins, retirement and local leaf revocation. Tested 17c080a local mutual TLS, scoped roles and original JSON isolation. Merged 8e62a51, tested 6bf0ebc credential scope and transport, integrate/TestSecretsAreReferencesNeverValues and TestASecretFileOthersCanReadIsRefused. T4, CWE-532/732 | Credential rotation, expiry, unavailable registry, redaction, network outage, unauthorized remediation and privilege escalation drills. |
 | SUPPLY | P0 | Merged 40aece9, tested df800da CLI module inventory. Blocked on pinned tool and feed clearance, private registry and signing identity. T1, SSDF PS.2/PS.3, SLSA | Digest-pinned minimal OCI builds, signed standalone binaries and images, provenance, SBOM, notices, offline verification, complete disconnected bundles. Check [third-party policy](third-party-integration-policy.md), transitive dependencies, trademarks, redistribution and data rights with human counsel. |
-| DEPLOY | P0 | Tested 0d282ab [offline import overlays](../deploy/results/README.md) by rendering only. Merged 537ccb5 (PR #9). Validated offline worker on hosted Docker at 84844f9. Tested 8bef56f offline integrity reader and [worker overlays](../deploy/integrity/README.md). Implemented Containerfile and Kustomize. Merged 40aece9, tested df800da deploy/limits_test.go, deploy/privileges_test.go and both Kustomize renders. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
-| OPS | P0 | Tested 76f618f offline preflight and tenant review recovery. Tested 17c080a bounded local request handlers and review history recovery. Not started for platform-wide service guarantees | Health/readiness probes, structured redacted logging, metrics, graceful shutdown, bounded recovery, secure defaults, safe upgrades and minimal dependencies. |
+| DEPLOY | P0 | Tested 3ccce22 chart parity for offline result import only. Tested 0d282ab [offline import overlays](../deploy/results/README.md) by rendering only. Merged 537ccb5 (PR #9). Validated offline worker on hosted Docker at 84844f9. Tested 8bef56f offline integrity reader and [worker overlays](../deploy/integrity/README.md). Implemented Containerfile and Kustomize. Merged 40aece9, tested df800da deploy/limits_test.go, deploy/privileges_test.go and both Kustomize renders. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
+| OPS | P0 | Tested f1d94c9 tenant-only metrics, dedicated monitor role and fixed event logs. Tested 76f618f offline preflight and tenant review recovery. Tested 17c080a bounded local request handlers and review history recovery. Not started for platform-wide service guarantees | Health/readiness probes, structured redacted logging, metrics, graceful shutdown, bounded recovery, secure defaults, safe upgrades and minimal dependencies. |
 | VERIFY | P1 | Merged 17f7467 via be61e3a and 194673a via 74f61728314313e758fbb9a6325b4cb3a0b84327 (PR #3). Exact manager output, runner limits, scoped summaries, interruption handling and CLI exit gates. T6 | Real manager and Podman validation, signed evidence, rootless candidate isolation, regression tests, authenticated human approvals, authorized rollback, fleet grouping and worker cleanup. |
-| KUBE | P1 | Tested ddb349f offline NetworkPolicy coverage and cluster evidence projection. Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Operator reconciliation, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
+| KUBE | P1 | Merged 86f5c3e via PR #17. Tested ddb349f offline NetworkPolicy coverage and cluster evidence projection. Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Operator reconciliation, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
 | RUNTIME | P1 | Implemented runtimeevent and correlate. T6 | Isolated optional Falco integration, independent sensor permissions, runtime evidence validation, coverage and loss. |
 | INFRA | P1 | Tested ddb349f guest and host release, patch and inventory evidence. Existing asset model and synthetic Windows bundle | Linux/Windows host and VM support, supported offline disks, SSH/WinRM and vendor data. Validate modular VMware, Nutanix and OpenShift Virtualization integrations on disposable labs. |
 | AI | P2 | Tested ddb349f inert manifests, accelerator inventory and inference posture. Not started for complete AI assurance. T2 | AI discovery, GPU/CUDA, model artifacts and provenance, inference security and optional authorized testing. Require GPU lab and inert model fixtures. |
 | POLICY | P2 | Tested ddb349f normalized manual and automated control claims, exceptions, expiry and missing evidence. Tested 76f618f per-kind gap and fingerprint counts. No control verdicts. Tested assessment readiness indicators at 17c080a. Blocked on approved content and baselines | OpenSCAP, DISA STIG, CIS, NIST SP 800-53 and 800-171, CMMC, POA&M, OSCAL, XCCDF, OVAL and checklists. Independent authorization for regulated use. |
 | API | P2 | Tested 76f618f history scope and key redaction. Tested two-tenant certificate access and approval endpoints at 17c080a. Not started for enterprise platform. T4, ASVS 5.0 V4/V6/V7/V8, CWE-89/918/862 | OIDC, SAML, CAC/PIV, tenant isolation, RBAC, session and authentication bypass, object/property/function authorization, SSRF, SQL injection, API inventory, rate and business-flow limits, unsafe upstream consumption, audit logs and distributed workers. |
-| DATA | P2 | Tested 76f618f encrypted per-snapshot backup and isolated restore with trusted digest. Tested private single-writer local ledger at 17c080a. Not started for durable multi-tenant control plane. T5 | Versioned migrations, integrity and cryptography, backups, restore, disaster recovery, measured recovery objectives, offline operation and audit retention. |
+| DATA | P2 | Tested f1d94c9 review prefix checkpoints. Tested 76f618f encrypted per-snapshot backup and isolated restore with trusted digest. Tested private single-writer local ledger at 17c080a. Not started for durable multi-tenant control plane. T5 | Versioned migrations, integrity and cryptography, backups, restore, disaster recovery, measured recovery objectives, offline operation and audit retention. |
 | CONNECT | P2 | Implemented existing integrate and github modules. T4 | Optional ticketing, SIEM, automation, GitOps, CI/CD, registries, cloud, identity and virtualization connectors. Interoperate with CycloneDX, SPDX, SARIF, VEX and OSCAL without requiring replacement of customer systems. |
 | ASSURE | Release | Blocked. Engineering [threat model](threat-model.md), [security plan](security-test-plan.md) and partial control mapping only | Enumerate applicable OWASP Top 10:2025, API Top 10:2023, ASVS 5.0, NIST SSDF, MITRE CWE, SLSA and infrastructure controls with requirement IDs, tests, exceptions and owners. Include design, misconfiguration, cryptography, software integrity, supply chain, logging and exception handling. Run isolated authenticated DAST, adversarial testing and independent penetration assessment. |
 | REVIEW | Release | Blocked. [Architecture](architecture.md), [operating guide](running.md) and [deployment gates](deployment-release-gates.md) are inputs | Complete technical diligence package with architecture, API, dependency and license inventories, reproducible builds, benchmark and security evidence, installation, disconnected support, upgrades, rollback and operations. Require independent review, legal clearance and live infrastructure evidence. |
@@ -681,3 +681,52 @@ and local evidence flow only.
   (48 packages with tests) and
   `go test -race -count=1 ./pkg/kube ./pkg/integrate ./pkg/report ./internal/console ./cmd/krino`
   passed locally.
+
+## Operations, deployment and assurance increment · 2026-12-13
+
+- PR #17 merged at `86f5c3e2751fccc439de9721e0fdd01c50901b4e`.
+  Main [validation](https://github.com/radmike78/scanner/actions/runs/49138846327)
+  and [worker isolation](https://github.com/radmike78/scanner/actions/runs/49138846203)
+  passed. PR #18 merged at `abf3f0c1227d45d8f851430bb4aab2979b47d16a`
+  after [offline metadata matching](https://github.com/radmike78/scanner/actions/runs/49138220486)
+  passed. Live four-engine acceptance remains open.
+- ACCESS, DATA, OPS · `f1d94c9debd78362445bd1297594e78b9d4a3695`.
+  [Monitor isolation and checkpoints](assessment-console.md#monitoring-without-report-access).
+  `go test -race -count=3 ./internal/console ./cmd/krino`, `make lint`
+  and `CGO_ENABLED=0 make build` passed. Five disposable TLS identities
+  exercised the CLI. Missing anchored history and a mismatched checkpoint
+  failed, a matching restore retained eight events byte for byte and a
+  subsequent ninth event replayed. Chromium completed the eight-step
+  workflow. A local `go test ./internal/console -run '^$' -bench '^BenchmarkReadyLedger$' -benchmem`
+  measured 146.2 ns/op and zero allocations for the in-memory state probe
+  at 4,096 events. Excludes HTTP, scheduling and TLS.
+- DEPLOY · `3ccce2212df8fb163956426af17c3c19e0b7325b`.
+  `scripts/test_results_chart.sh` passed semantic parity with Kustomize
+  for Kubernetes and OpenShift controls and Jobs. Tested negative
+  configuration cases and Helm v4.3.3 strict lint. `GOPROXY=off scripts/test_result_import.sh docker`
+  passed locally on Docker 29.9.2 for complete, incomplete and rejected
+  input. No network, no added capabilities, no host scanner access.
+  The chart deploys only offline saved-result import. Full platform Helm,
+  signed private images, provenance and live restricted installations are open.
+- SUPPLY · `f4b715ad180fd644f7d1efb1d54136c6de28921f`.
+  `govulncheck -mode=binary` identified GO-2026-7052, 7051, 7049, 7039,
+  7038, 7037 and 5932 in the stock Helm v4.3.3 Linux binary with the
+  2026-12-11 21:51:05 UTC advisory archive. The new CI gate builds a
+  separately pinned tool, verifies modules and scans that binary before
+  rendering. [Inventory and limits](third-party-integration-policy.md#private-manifest-tests--2026-12-13).
+  Check the CI result for the exact revision before accepting the tool.
+- ASSURE · T2, T4, T5, T6. TestConsoleTLS, TestArchive, TestCheckpointPrefix,
+  TestResultImportChart and FuzzPortfolio cover scoped monitoring, denied
+  report and decision access, redaction, ledger integrity, guarded
+  deployment and bounded input. Partial OWASP Top 10:2025 A01/A02/A03/A08/A09,
+  API Top 10:2023 API1/3/4/5, ASVS 5.0 V4/V8/V13/V16, CWE-200/345/532/862,
+  SSDF PW.4/PW.8 and PS.2. No SLSA level, full standard or compliance claim.
+  Independently protected checkpoints cover only the anchored prefix.
+  Remote IdP, disaster recovery, key custody, audit retention, worker
+  recovery, licensed content, independent penetration testing and legal
+  clearance remain open.
+- `34fe662d946e6853c3b4926521e5b49acca3fbed` extends the portfolio
+  fuzzer. A local 15s run ended during baseline collection. A subsequent
+  `go test ./pkg/report -run '^$' -fuzz '^FuzzPortfolio$' -fuzztime 2500x -parallel 1`
+  completed 2,500 executions including the 193-case baseline, with no
+  failed invariant.

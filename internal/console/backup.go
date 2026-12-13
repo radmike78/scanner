@@ -32,7 +32,17 @@ func Archive(configPath, tenantID, operation, archivePath, keyPath, expected str
 		return 0, err
 	}
 	defer lock.Close()
-	server, err := configure(c)
+	target := ""
+	if operation == "check" || operation == "restore" {
+		target = tenantID
+	}
+	var anchor *Checkpoint
+	for _, t := range c.Tenants {
+		if t.ID == tenantID {
+			anchor = t.Checkpoint
+		}
+	}
+	server, err := configureState(c, target)
 	if err != nil {
 		return 0, err
 	}
@@ -85,7 +95,7 @@ func Archive(configPath, tenantID, operation, archivePath, keyPath, expected str
 		// Replay into an isolated projection. Never append to current state.
 		restored := &workspace{id: ws.id, portfolio: ws.portfolio}
 		restored.initProjection()
-		if restored.replay(raw) != nil {
+		if restored.replay(raw) != nil || !restored.matches(anchor) {
 			return 0, errArchive
 		}
 		if operation == "restore" {

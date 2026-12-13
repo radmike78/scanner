@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -34,14 +35,16 @@ type member struct {
 }
 
 type tenant struct {
-	RequireURI bool     `json:"require_uri,omitempty"`
-	ID         string   `json:"id"`
-	Results    string   `json:"results,omitempty"`
-	Snapshot   string   `json:"snapshot,omitempty"`
-	Members    []member `json:"members"`
+	Checkpoint *Checkpoint `json:"checkpoint,omitempty"`
+	RequireURI bool        `json:"require_uri,omitempty"`
+	ID         string      `json:"id"`
+	Results    string      `json:"results,omitempty"`
+	Snapshot   string      `json:"snapshot,omitempty"`
+	Members    []member    `json:"members"`
 }
 
 type config struct {
+	LogEvents   bool     `json:"log_events,omitempty"`
 	Revoked     []string `json:"revoked_cert_sha256,omitempty"`
 	Schema      string   `json:"schema"`
 	Port        int      `json:"port"`
@@ -56,6 +59,7 @@ type principal struct {
 	ws *workspace
 }
 type service struct {
+	logger     *slog.Logger
 	revoked    map[string]bool
 	identities map[string]bool
 	host       string
@@ -153,6 +157,13 @@ func loadWorkspace(t tenant, state string) (*workspace, error) {
 }
 
 func configure(c config) (*http.Server, error) {
+	return configureState(c, "")
+}
+
+// For an offline archive operation, the target may be an empty recovery
+// directory. In that case the archive itself must satisfy the checkpoint
+// before publishing. Serving and preflight never permit missing state.
+func configureState(c config, recoveryTarget string) (*http.Server, error) {
 	if c.Schema != "krino.console/v1" || len(c.Tenants) < 1 || len(c.Tenants) > 8 || c.Port < 1024 || c.Port > 65535 {
 		return nil, errConfig
 	}
@@ -180,6 +191,9 @@ func configure(c config) (*http.Server, error) {
 		return nil, errConfig
 	}
 	srv := &service{host: net.JoinHostPort("127.0.0.1", strconv.Itoa(c.Port)), users: make(map[string]principal), slots: make(chan struct{}, 4)}
+	if c.LogEvents {
+		srv.logger = eventLog(os.Stderr)
+	}
 	srv.revoked = map[string]bool{}
 	srv.identities = map[string]bool{}
 	for _, digest := range c.Revoked {
@@ -198,10 +212,13 @@ func configure(c config) (*http.Server, error) {
 		if err != nil {
 			return nil, err
 		}
+		if (tenant.ID != recoveryTarget || len(ws.events) > 0) && !ws.matches(tenant.Checkpoint) {
+			return nil, errStore
+		}
 		actors := map[string]bool{}
 		for _, m := range tenant.Members {
 			switch m.Role {
-			case "analyst", "approver", "viewer", "custodian":
+			case "analyst", "approver", "viewer", "custodian", "monitor":
 			default:
 				return nil, errConfig
 			}
@@ -296,14 +313,37 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		deny(403)
 		return
 	}
+	ws := user.ws
+	probe := r.URL.Path == "/health" || r.URL.Path == "/ready"
+	metrics := r.URL.Path == "/metrics"
+	if user.Role == "monitor" && (!probe && !metrics || r.Method != "GET") || metrics && user.Role != "monitor" {
+		deny(403)
+		return
+	}
 	select {
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()
 	default:
+		ws.counts.busy.Add(1)
 		deny(503)
 		return
 	}
-	ws := user.ws
+	if r.Method == "GET" && (probe || metrics) {
+		n, ready := ws.probe()
+		if !ready {
+			deny(503)
+			return
+		}
+		if probe {
+			w.WriteHeader(204)
+			return
+		}
+		h.Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		if ws.metrics(w, n, chain[0].NotAfter) != nil {
+			panic(http.ErrAbortHandler)
+		}
+		return
+	}
 	events, ready := ws.history()
 	if !ready {
 		deny(503)
@@ -326,15 +366,22 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		event, err := ws.decide(user.member, d)
 		if err == errStore {
+			ws.counts.storageFailures.Add(1)
+			s.event("review_store_failure")
 			deny(503)
 			return
 		}
 		if err != nil {
+			ws.counts.conflicts.Add(1)
 			deny(409)
 			return
 		}
+		ws.counts.committed.Add(1)
+		s.event("review_committed")
 		h.Set("Content-Type", "application/json")
-		json.MarshalWrite(w, event)
+		if json.MarshalWrite(w, event) != nil {
+			panic(http.ErrAbortHandler)
+		}
 		return
 	}
 	if r.Method != "GET" {
@@ -353,8 +400,6 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err := json.MarshalWrite(w, ledger{"krino.history/v1", ws.id, ws.portfolio.Digest, events}); err != nil {
 			panic(http.ErrAbortHandler)
 		}
-	case "/ready", "/health":
-		w.WriteHeader(204)
 	case "/assessment.xlsx", "/assessment.csv", "/assessment.json":
 		format := strings.TrimPrefix(r.URL.Path, "/assessment.")
 		h.Set("Content-Type", map[string]string{"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "json": "application/json", "csv": "text/csv; charset=utf-8"}[format])

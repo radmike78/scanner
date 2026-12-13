@@ -50,7 +50,10 @@ type ledger struct {
 	Events []Event `json:"events"`
 }
 
+const maxEvents = 4096
+
 type workspace struct {
+	counts      counters
 	id, path    string
 	portfolio   *report.Portfolio
 	sources     map[string][]byte
@@ -67,7 +70,7 @@ var errTransition = errors.New("invalid decision")
 var errStore = errors.New("review store unavailable")
 
 func (ws *workspace) allowed(e Event, role string) bool {
-	if e.Index < 0 || e.Index >= len(ws.portfolio.Findings) || len(ws.events) >= 4096 || !idPattern.MatchString(e.Actor) || e.At.IsZero() || len(e.Reason) > 256 || e.Reason == "" || strings.TrimSpace(e.Reason) != e.Reason || strings.IndexFunc(e.Reason, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+	if e.Index < 0 || e.Index >= len(ws.portfolio.Findings) || len(ws.events) >= maxEvents || !idPattern.MatchString(e.Actor) || e.At.IsZero() || len(e.Reason) > 256 || e.Reason == "" || strings.TrimSpace(e.Reason) != e.Reason || strings.IndexFunc(e.Reason, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
 		return false
 	}
 	f := ws.portfolio.Findings[e.Index]

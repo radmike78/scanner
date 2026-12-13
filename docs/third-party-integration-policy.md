@@ -141,3 +141,30 @@ This change adds no runtime dependency, service, copied scanner code or
 redistributed database. Synthetic compatibility tests cover a strict subset.
 Live service compatibility, database terms and rights to store or redistribute
 upstream content still require separate review.
+
+## Private manifest tests · 2026-12-13
+
+Kubernetes label matching reuses the project's existing Apache-2.0
+apimachinery v0.37.3. The CLI now links its selector support, klog/v2,
+k8s.io/utils and go-logr/logr. Their source trees contain Apache-2.0
+licenses. Review notices and transitive obligations with counsel before
+distribution. No third-party model content or benchmark policy data is
+included.
+
+Helm is a test tool only. The project does not bundle it, distribute a
+modified binary, load untrusted charts or access a remote cluster for
+rendering. Inspect the separate scripts/helm module and checksums for the
+development dependency inventory. Upstream Helm v4.3.3 carries Apache-2.0.
+A local binary check of the upstream Linux amd64 artifact reported seven
+advisories in Go 1.27.4, x/net v0.62.0 and x/crypto v0.58.0. The upstream
+binary is ineligible for CI. Local rendering comparisons with upstream
+v3.20.2 and v4.3.3 used only the checked-in synthetic chart. Neither
+artifact is a deployment recommendation.
+
+The private test build uses Go 1.27.5, the Go checksum database, Helm module
+v4.3.3, x/net v0.64.0 and x/crypto v0.61.0. Verify the locked graph and use
+the same validated Go advisory archive as the application to check the
+resulting binary before chart execution. Stop on any failed check. The
+script isolates plugin, config and cache paths. Do not use this private
+test build for cluster administration. Transitive license review, release
+signing and approved customer toolchains remain separate release gates.

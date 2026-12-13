@@ -59,3 +59,45 @@ scripts/render_results.sh openshift "$KRINO_DIGEST" > results-openshift.yaml
    and retained volumes according to the site's data retention policy.
 
 Rendering and Docker checks cannot establish live cluster or Podman behavior.
+
+## Helm rendering for the offline import Job
+
+The local chart reads the same ServiceAccount, NetworkPolicy and Job as
+Kustomize. It has no subcharts or hooks. There is no published chart or
+image. Only use an independently reviewed, patched Helm toolchain in an
+isolated environment with plugins disabled and no cluster credentials.
+Select exactly one platform and the existing dedicated namespace.
+The examples render local files only.
+
+```sh
+umask 077
+helm template krino-results deploy/results --namespace krino-results \
+  --set platform=openshift > controls.yaml
+```
+
+Have the namespace administrator apply the controls and confirm network
+enforcement and token isolation first. Confirm the approved image digest
+and exclusive private input and empty output claims. Then render the Job
+with the same controls for the administrator to review.
+
+```sh
+helm template krino-results deploy/results --namespace krino-results \
+  --set platform=openshift --set runJob=true \
+  --set-string digest="$KRINO_DIGEST" > import.yaml
+```
+
+For restricted Kubernetes use `platform=kubernetes` in both steps. Never
+switch to the Kubernetes setting to avoid an OpenShift admission failure.
+Treat the Job as single use. Do not automatically redeploy it during GitOps
+resync, upgrade or rollback. A completed Job can disappear after its TTL.
+Preserve the original report, output, exit status, manifests and digest
+before removing any disposable volume. For a retry, review the previous
+attempt and use a fresh output volume. Do not loosen the SCC or grant
+volume-management permissions to this service account.
+
+With reviewed Helm and Kustomize on PATH, `scripts/test_results_chart.sh`
+compares the parsed objects for both platforms, checks the controls-only
+default, checks the pod security settings and rejects invalid digests,
+unexpected values, namespace changes and ambiguous activation. The dummy
+digest in the test must never be deployed. Live admission, storage,
+isolation, arbitrary UID and recovery tests still require the target lab.

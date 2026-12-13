@@ -134,7 +134,7 @@ bin/krino console --config /srv/krino/config/console.json
 Visit https://127.0.0.1:9443/ with an assigned client certificate. TLS 1.3
 and a unique pinned client key are mandatory. Assignment is server-side.
 No browser selector, request parameter or role header can switch tenants.
-Roles share normalized evidence and review history within the assigned
+The four interactive roles share normalized evidence and review history within the assigned
 tenant. Grant the entire tenant's read scope only to authorized personnel.
 
 | Role | Additional permission |
@@ -150,6 +150,29 @@ not authorize execution or closure. A fresh assessment has a separate queue.
 Never reuse actor IDs. The optional enterprise certificate settings below
 are independent of application filters. No online revocation check, OIDC,
 SAML, identity provisioning or cross-host session service is included.
+
+### Monitoring without report access
+
+Assign a separate client certificate and the **monitor** role to a local
+scraper in each tenant. This role can only GET /ready, /health and /metrics.
+It cannot read the console, exports, source reports, decisions or history.
+No interactive role can access /metrics. All calls still require the same
+TLS 1.3 certificate, pin, origin, validity, tenant and admission checks.
+
+The Prometheus text response contains assessment capture and scraper
+certificate expiry times in Unix seconds, incomplete scanner runs, review
+events and capacity. Busy responses, rejected transitions, committed events
+and store failures are tenant-local counters that reset on restart. These
+signals omit identifiers, paths, credentials and review content. A blocked
+store or saturated service returns 503. Alert on missed scrapes, rising
+failure counts, approaching capacity, stale assessments and expiring pins.
+Use a protected local collector. Do not forward the client key.
+
+Set top-level `"log_events": true` for JSON events on standard error
+about committed decisions and store failures. This is off by default.
+Records omit tenant, actor, client, targets and reasons. They support
+operational investigation, while the private ledger remains the decision
+record. Protect and rotate stderr separately.
 
 ### Local interface and recovery
 
@@ -175,7 +198,7 @@ SAML, identity provisioning or cross-host session service is included.
   To restore, stop the service, verify the trusted backup and revision,
   restore matching data and permissions, then check readiness and compare
   event history with the independent record. Treat missing files as a
-  potential loss. A missing log looks like a new queue. Corrupt or mismatched
+  potential loss. Without an external checkpoint, a missing log looks like a new queue. Corrupt or mismatched
   logs prevent startup. Local records are neither tamper-proof nor protected
   from rollback by a privileged host administrator.
 
@@ -253,14 +276,35 @@ and revocation with the enterprise PKI administrator.
    cutover, promote the new pin to `spki_sha256` and remove both rotation
    fields. Keep the same actor ID and URI across the change.
 
+## Independent review checkpoints
+
+Stop the console. Verify the event history with independent records.
+Run `bin/krino console-state --config "$CONFIG" --tenant demo checkpoint`
+to emit the event count and SHA-256 of the canonical ledger including the
+tenant ID, snapshot digest and private key fingerprints. Protect this JSON
+in an independently controlled revision register. Install the returned object
+as `checkpoint` on that tenant in a separately protected configuration.
+Preflight, service startup, archive checking and restoration then verify
+that prefix. A valid later append is allowed. A missing, truncated, altered
+or foreign prefix fails validation. Test restoration in an empty directory
+using the original checkpoint and separately trusted encrypted archive hash.
+For multiple missing histories, recover one tenant at a time with its own
+recovery configuration, then preflight the complete original configuration.
+
+Repeat after accepted changes. Later unanchored events can still be lost or
+modified. A checkpoint in attacker-writable configuration offers no protection
+against replacing that configuration. Never issue a replacement checkpoint
+to bypass a mismatch. Retain each snapshot and its checkpoint together.
+A new assessment starts a different ledger.
+
 ## Offline upgrades and encrypted recovery
 
 Stop the service first. Run as the state owner. Use trusted absolute paths
 and verify the new binary's digest and provenance through a separate trusted
 channel. Preflight acquires the service lock and validates current server
 credentials, identity configuration, saved evidence and active review
-ledgers. It binds no port and writes no state. It cannot detect a missing
-log or prove that a restored version is the newest.
+ledgers. It binds no port and writes no state. An optional checkpoint detects missing or altered anchored events. Later
+events require comparison to independent records.
 
 ```sh
 bin/krino console-state --config "$CONFIG" preflight

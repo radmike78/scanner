@@ -1,0 +1,29 @@
+{{- if ne .Release.Namespace "krino-results" -}}
+{{- fail "Use the dedicated krino-results namespace" -}}
+{{- end -}}
+{{- if not (has .Values.platform (list "kubernetes" "openshift")) -}}
+{{- fail "Choose kubernetes or openshift" -}}
+{{- end -}}
+{{- if not (kindIs "bool" .Values.runJob) -}}
+{{- fail "runJob must be a boolean" -}}
+{{- end -}}
+{{- range $raw := splitList "\n---" (.Files.Get "base/controls.yaml") }}
+{{- $obj := fromYaml $raw }}
+{{- $_ := set $obj.metadata "namespace" $.Release.Namespace }}
+---
+{{ toYaml $obj }}
+{{- end }}
+{{- if .Values.runJob }}
+{{- if or (not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.digest)) (regexMatch "^sha256:0{64}$" .Values.digest) }}
+{{- fail "A nonzero SHA-256 image digest is required" }}
+{{- end }}
+{{- $job := fromYaml (.Files.Get "base/job.yaml") }}
+{{- $_ := set $job.metadata "namespace" .Release.Namespace }}
+{{- $container := index $job.spec.template.spec.containers 0 }}
+{{- $_ := set $container "image" (replace "sha256:REQUIRED_IMAGE_DIGEST" .Values.digest $container.image) }}
+{{- if eq .Values.platform "openshift" }}
+{{- $_ := set $job.spec.template.metadata "annotations" (dict "openshift.io/required-scc" "restricted-v2") }}
+{{- end }}
+---
+{{ toYaml $job }}
+{{- end }}
