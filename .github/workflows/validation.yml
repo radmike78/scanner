@@ -72,6 +72,7 @@ jobs:
         run: scripts/test_platform.sh docker
       - run: make test
       - run: go test -race ./...
+      - run: go test ./internal/platform -run '^$' -fuzz '^FuzzArchive$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/report -run '^$' -fuzz '^FuzzResultImport$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/report -run '^$' -fuzz '^FuzzPortfolio$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/report -run '^$' -fuzz '^FuzzCollection$' -fuzztime 15s -parallel 2

@@ -195,3 +195,48 @@ signature via regular owner-only files in the read-only intake directory.
 A torn pair fails verification and is retried on the next invocation. Verify
 the units with systemd-analyze, test a one-shot invocation and check streams
 before enabling the timer. Stop the timer during database maintenance.
+
+## Audit and review checkpoints
+
+The interactive audit command returns at most 256 records per call. Use the
+full archive workflow for retention. Keep archives encrypted at rest and
+store their checkpoints in a separate immutable location with access logging
+and the retention period approved by your records administrator. Use a
+trusted local filesystem with hard links and directory sync. Choose new
+absolute paths in private directories. Never redirect to an existing anchor.
+
+```sh
+umask 077
+set -C
+bin/krino-platform audit-backup --config "$MANAGER" --output "$FIRST" --initial > "$ANCHOR1"
+bin/krino-platform verify-audit --input "$FIRST" --checkpoint "$ANCHOR1"
+bin/krino-platform audit-backup --config "$MANAGER" --output "$NEXT" --prior "$ANCHOR1" > "$ANCHOR2"
+bin/krino-platform verify-audit --input "$NEXT" --checkpoint "$ANCHOR2"
+bin/krino-platform review-checkpoint --config "$CONSOLE_DB" --console-config "$CONSOLE_TLS" --job "$JOB" > "$REVIEW_ANCHOR"
+```
+
+Drain all writers including timers, workers and consoles before capturing
+a retention point. Sequence values can be allocated before commit. Make
+the first export only once under supervision. The second pair of commands
+is for a later retention point. Every subsequent backup must check the
+independent prior checkpoint. Never replace a failed comparison with a new
+initial checkpoint. On failure quarantine the candidate and investigate
+late transactions, missing rows, tenant mapping and changes to stored data.
+
+Each export uses one repeatable-read transaction and reads all pages for
+one tenant. Its first line contains the schema and tenant. Remaining lines
+are JSON events ordered by sequence with gaps permitted between tenants.
+The size limit is 1 GiB and the transaction budget is five minutes. Exceeding
+either fails the export. No row pruning occurs. Monitor capacity in advance.
+An export is usable only after successful command exit and offline verification.
+Repeat after database restore using the last independently trusted checkpoint.
+The checkpoint contains an unsigned digest. Anyone able to replace both
+files can forge an archive. Keep database administrators separate from
+records custodians.
+
+Audit rows record review appends. The distinct review checkpoint binds
+the complete decisions, subjects and actors to a tenant and assessment
+digest. Configure its JSON as the tenant checkpoint in the private console
+configuration and retain it separately. Existing prefixes must verify
+before a new one is emitted. A database backup remains necessary for
+evidence, decisions, policy receipts and workload state.
