@@ -3,6 +3,7 @@ package deploy
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -72,5 +73,36 @@ func TestResultImportJob(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestResultImportChart(t *testing.T) {
+	dir := os.Getenv("KRINO_RENDER_DIR")
+	if dir == "" {
+		t.Skip("requires rendered Helm comparison")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "reference-kubernetes.yaml")); os.IsNotExist(err) {
+		t.Skip("Kustomize-only validation")
+	}
+	for _, platform := range []string{"kubernetes", "openshift"} {
+		read := func(prefix string) map[string]object {
+			result := map[string]object{}
+			for _, obj := range load(t, filepath.Join(dir, prefix+"-"+platform+".yaml")) {
+				kind := obj["kind"].(string)
+				if result[kind] != nil {
+					t.Fatal("duplicate object", kind)
+				}
+				result[kind] = obj
+			}
+			return result
+		}
+		want := read("reference")
+		if len(want) != 3 || !reflect.DeepEqual(read("results"), want) {
+			t.Fatal(platform, "Helm and Kustomize differ")
+		}
+		delete(want, "Job")
+		if !reflect.DeepEqual(read("controls"), want) {
+			t.Fatal(platform, "unexpected resources before job activation")
+		}
 	}
 }
