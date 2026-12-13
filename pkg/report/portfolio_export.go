@@ -23,10 +23,12 @@ func (p *Portfolio) Write(w io.Writer, format string) error {
 		return json.NewEncoder(w).Encode(p)
 	case "html":
 		return portfolioTemplate.Execute(w, p)
+	case "xlsx":
+		return p.writeWorkbook(w)
 	case "csv":
 		return p.writeCSV(w)
 	default:
-		return errors.New("report format must be json, html or csv")
+		return errors.New("report format must be json, html, csv or xlsx")
 	}
 }
 
@@ -41,11 +43,25 @@ func spreadsheetText(s string) string {
 
 func (p *Portfolio) writeCSV(w io.Writer) error {
 	c := csv.NewWriter(w)
+	if err := p.writeRecords(func(record []string) error {
+		for i, v := range record {
+			record[i] = spreadsheetText(v)
+		}
+		return c.Write(record)
+	}); err != nil {
+		return err
+	}
+	c.Flush()
+	return c.Error()
+}
+
+// Keep the audit fields and record ordering identical across tabular formats.
+func (p *Portfolio) writeRecords(write func([]string) error) error {
 	// Keep rows rectangular, including coverage rows for empty or missing runs.
 	header := []string{"record", "snapshot_sha256", "captured_at", "incomplete_runs", "application", "asset", "kind", "engine", "status", "version", "feed", "advisory", "component", "installed", "ordinal", "disposition", "severity", "epss", "proposal", "conflict", "distinct_advisories", "instances", "assets", "observations", "note",
 		"lineage", "reporting_engines", "expected_engines", "complete_engines", "complete_reporting_engines", "all_declared_reported", "disagreements", "impact", "priority", "rationale",
 		"one_engine", "two_engines", "three_or_more_engines", "instances_with_disagreements", "reviewer", "key_sha256", "review_sha256", "issued_at", "expires_at", "checked_at", "verdict", "evidence_ref", "producer_key_sha256", "policy_sha256", "policy_incomplete_runs", "valid_until", "source_sha256", "source_advisory"}
-	if err := c.Write(header); err != nil {
+	if err := write(header); err != nil {
 		return err
 	}
 	var failure error
@@ -58,10 +74,7 @@ func (p *Portfolio) writeCSV(w io.Writer) error {
 		for _, name := range header[len(record):] {
 			record = append(record, fields[name])
 		}
-		for i, v := range record {
-			record[i] = spreadsheetText(v)
-		}
-		failure = c.Write(record)
+		failure = write(record)
 	}
 	n := strconv.Itoa
 	row("summary", Identity{App: p.Scope}, map[string]string{"one_engine": n(p.Overlap.One), "two_engines": n(p.Overlap.Two), "three_or_more_engines": n(p.Overlap.More), "instances_with_disagreements": n(p.Overlap.Disagreements), "all_declared_reported": n(p.Overlap.AllReported), "note": p.Counting, "distinct_advisories": n(p.Totals.Advisories), "instances": n(p.Totals.Instances), "assets": n(p.Totals.Assets), "observations": n(p.Totals.Observations)})
@@ -112,9 +125,5 @@ func (p *Portfolio) writeCSV(w io.Writer) error {
 			row("no_longer_observed", id, map[string]string{})
 		}
 	}
-	if failure != nil {
-		return failure
-	}
-	c.Flush()
-	return c.Error()
+	return failure
 }

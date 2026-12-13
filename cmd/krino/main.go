@@ -59,6 +59,8 @@ func run(args []string) error {
 		return fmt.Errorf("a subcommand is required")
 	}
 	switch args[0] {
+	case "console":
+		return serveConsole(args[1:])
 	case "engine-check":
 		return engineCheck(os.Stdout, os.Stderr, args[1:])
 	case "import-results":
@@ -126,9 +128,10 @@ func usage() {
 func writeUsage(w io.Writer) {
 	fmt.Fprint(w, `krino — scan container images, rank what matters, and test the fix
 
+  krino console   --config ABSOLUTE_PATH    (Linux loopback, mutual TLS)
   krino engine-check [--tools-dir ABSOLUTE_PATH] [--parallel N] [--progress]  (local version diagnostics only)
   krino import-results --input FILE [--output NEW_FILE] [--require-complete]
-  krino report    (--snapshot FILE | --bundle FILE) [--previous FILE] [--application NAME] [--format json|html|csv] [--require-complete]
+  krino report    (--snapshot FILE | --bundle FILE) [--previous FILE] [--application NAME] [--format json|html|csv|xlsx|dashboard] [--require-complete]
   krino tasks     [QUERY | --all]
   krino scan      --cluster NAME [--output FILE] [--skip-namespace NS]... [--max-images N]
   krino scan --registry NAME --store DIR [--enforce] [--fail-on deny]

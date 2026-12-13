@@ -94,3 +94,28 @@ isolation and recovery. Preserve restricted evidence, suspend unsafe exports
 or changes, rotate affected identities and reconcile from authenticated inputs.
 Require an owner, rationale, scope, compensating control and expiry for any
 exception. No risk exceptions are approved in this revision.
+
+## Saved assessment workspace · 2026-12-13
+
+T3 extends to offline dashboard scripts, browser printing and spreadsheets.
+Trusted code alone receives a CSP hash. Embedded portfolio JSON is escaped
+and inserted as text. The file carries its own policy so an attacker who
+can rewrite the file can replace the policy too. Protect distribution and
+verify original evidence separately. Excel data is inline text. A downloaded
+original from the service may contain sensitive vendor fields. Authorize
+custodians separately. Never serve original content inline.
+
+T4 covers the optional Linux loopback service. A private client CA plus a
+unique key pin selects one tenant and role. No anonymous route, token or
+client-controlled tenant selector exists. Check the certificate lifetime
+on requests, host, origin on writes, revision, snapshot, finding and role.
+A trusted administrator can misassign identity or input data. Compromise of
+the shared process affects all loaded data. A certificate alone cannot verify
+that two distinct people control two keys. Require independent provisioning,
+OS isolation and short lifetimes. The service needs restart for key changes.
+
+T5 covers a bounded, owner-private review log with atomic replacement and
+exclusive directory locking. A privileged local writer can delete, roll back
+or rewrite it. Use independently protected backups and an external audit sink
+before production. Decisions cannot invoke workload actions across T6.
+See [operations and limits](assessment-console.md).
