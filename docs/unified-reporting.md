@@ -249,3 +249,72 @@ inventory and feed revisions from independent approvals.
   declared revision labels, without inspecting the feed contents or
   proving worker execution. Keep immutable originals, track revocations
   and prevent replay of older unexpired data outside this CLI.
+
+## Import saved scanner results
+
+Use `krino import-results` to turn embedded, previously saved JSON reports into
+an unsigned `krino.snapshot/v1`. It reads one local regular file. It never runs
+a scanner, reads an image, follows report URLs or requests credentials.
+The [synthetic example](../testdata/results.json) includes two applications.
+
+```sh
+umask 077
+bin/krino import-results --input testdata/results.json --output snapshot.json
+bin/krino report --snapshot snapshot.json --format html > report.html
+bin/krino report --snapshot snapshot.json --format csv > report.csv
+bin/krino report --snapshot snapshot.json --application 'Demo checkout' --require-complete --format json
+```
+
+There are six observations of three instances across two advisory IDs. All
+four sources report one instance but disagree on the proposed fix. Two
+instances have only one reporting source. Demo billing has three gaps
+(timeout, unavailable and missing). A single source cannot establish a false
+positive. The checkout filter by itself says nothing about billing coverage.
+
+### Exchange contract for krino.results/v1
+
+- The root contains `schema`, RFC 3339 `captured_at` and a nonempty `assets`
+  array. Each asset has a unique `id` (nonzero manifest digest, `sha256:`
+  followed by 64 lowercase hex digits), `application`, nonempty `components`
+  and `runs`. Use a specific platform manifest. Registry tags, config hashes
+  and multi-platform index digests are not interchangeable.
+- Each component has a unique occurrence `id`, normalized package `type`,
+  `name`, `version` and optional unique `clair_id`. Use the package types
+  defined in pkg/ingest, e.g. deb for Debian and golang with no leading v
+  on the version. The triple (type, name, version) must identify one
+  occurrence. Ambiguous repeated installations are unsupported in v1.
+- Declare at most one run per `engine`. All four engines below count toward
+  coverage, including omitted runs. A `complete` run needs `version`, `feed`
+  (specific revision) and an embedded `report` object. Optional `lineage`
+  identifies shared upstream intelligence. The importer checks embedded
+  Trivy and Grype version labels when present.
+- Other `status` values are `partial`, `stale`, `failed`, `timed_out`,
+  `cancelled` and `unknown`. These can include conforming observations.
+  Omit the report for `unavailable`, `unsupported` or `not_selected`.
+  Unknown exchange fields, duplicate keys, conflicting identities, unmapped
+  findings and malformed reports fail the entire import before publication.
+  Additional vendor fields such as descriptions and URLs are ignored.
+
+| Engine | Accepted embedded object and limitations |
+|---|---|
+| krino | Object with matching `asset` and snapshot `observations` array. Component ID and installed version must match inventory. Priority needs a rationale. Use the existing bundle reader for legacy bundles. |
+| trivy | SchemaVersion 2 container_image, matching Metadata.RepoDigests and package Results with Class os-pkgs or lang-pkgs, Type and a vulnerability array or populated Packages. Negative and investigation claims remain visible. A fixed version describes a candidate. Nonempty ModifiedFindings is unsupported. |
+| grype | Image report with grype descriptor, source.target.manifestDigest or repoDigests, and matches array. All digests must agree. Only an explicit unambiguous related CVE can replace a GHSA grouping key. Multiple alternative fixes and nonempty ignoredMatches are unsupported. |
+| clair | ClairCore VulnerabilityReport subset with matching manifest_hash, packages, vulnerabilities and package_vulnerabilities maps. Map IDs must match object IDs. Every linked package needs a matching clair_id, name and version. Duplicate, dangling or orphan advisory references fail. Uses normalized_severity and fixed_in_version. |
+
+Input and normalized output are each limited to 4 MiB, 200,000 JSON tokens
+and depth 32. Limits include 1,000 assets and 10,000 observations. Use
+`report.ImportResults(reader, writer)` to return the gap count and error in Go.
+The CLI writes stdout by default. For a private file use `--output` in a
+trusted directory supporting hard links. It publishes mode 0600 on Linux
+without replacing an existing destination. Use a read-only source directory.
+With `--require-complete`, a valid incomplete snapshot is written for review
+and then the process exits nonzero. Never treat file existence as success.
+
+Each `source_sha256` fingerprints the exact embedded report object bytes,
+including internal whitespace. `source_advisory` preserves the original vendor
+ID when grouped under an alias. Retain immutable originals separately with
+access controls. A fingerprint cannot authenticate origin, establish freshness
+or prove that a scanner ran. Check the inventory, feed and original evidence
+independently before signing. Use verified portfolio mode for policy-wide
+coverage. See the [restricted import Job](../deploy/results/README.md).

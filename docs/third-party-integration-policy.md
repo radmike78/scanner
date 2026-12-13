@@ -130,3 +130,14 @@ active listing and checksum with the already reviewed schema v6.1.10.
 These checks authenticate the transport and pin content. Independent
 publisher signatures, transitive license review and redistribution rights
 remain open. Preserve the existing private regression scope.
+
+### Offline results compatibility
+
+The [v1 exchange](unified-reporting.md#import-saved-scanner-results) reuses
+the existing Trivy and Grype JSON readers. Its Clair mapping follows the
+[VulnerabilityReport data model](https://github.com/quay/claircore/blob/v1.5.48/vulnerabilityreport.go)
+referenced by [Clair v4.9.0](https://github.com/quay/clair/blob/v4.9.0/go.mod).
+This change adds no runtime dependency, service, copied scanner code or
+redistributed database. Synthetic compatibility tests cover a strict subset.
+Live service compatibility, database terms and rights to store or redistribute
+upstream content still require separate review.

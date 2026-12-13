@@ -34,6 +34,7 @@ type workload struct {
 }
 
 type run struct {
+	SourceHash   string        `json:"source_sha256,omitempty"`
 	Engine       string        `json:"engine"`
 	Version      string        `json:"version,omitempty"`
 	Feed         string        `json:"feed,omitempty"`
@@ -45,17 +46,18 @@ type run struct {
 // Observation records one claim. A component ID must distinguish installations
 // at different locations. A missing proposal conveys no opinion about a fix.
 type Observation struct {
-	Advisory    string `json:"advisory"`
-	Component   string `json:"component"`
-	Installed   string `json:"installed"`
-	Proposal    string `json:"proposal,omitempty"`
-	Severity    string `json:"severity,omitempty"`
-	Disposition string `json:"disposition,omitempty"`
-	Impact      string `json:"impact,omitempty"`
-	Priority    string `json:"priority,omitempty"`
-	Rationale   string `json:"rationale,omitempty"`
-	ordinal     int
-	EPSS        *float64 `json:"epss,omitempty"`
+	SourceAdvisory string `json:"source_advisory,omitempty"`
+	Advisory       string `json:"advisory"`
+	Component      string `json:"component"`
+	Installed      string `json:"installed"`
+	Proposal       string `json:"proposal,omitempty"`
+	Severity       string `json:"severity,omitempty"`
+	Disposition    string `json:"disposition,omitempty"`
+	Impact         string `json:"impact,omitempty"`
+	Priority       string `json:"priority,omitempty"`
+	Rationale      string `json:"rationale,omitempty"`
+	ordinal        int
+	EPSS           *float64 `json:"epss,omitempty"`
 }
 
 const maxSnapshotBytes = 4 << 20
@@ -112,6 +114,7 @@ func decodeSnapshot(raw []byte, native bool) (*snapshot, string, error) {
 	return &s, fmt.Sprintf("%x", sha256.Sum256(raw)), nil
 }
 
+var sourceHash = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var engineName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
 func label(s string) bool {
@@ -137,7 +140,7 @@ func (s *snapshot) validate() error {
 			expected[name] = true
 		}
 		for j, r := range a.Runs {
-			if !expected[r.Engine] || (r.Version != "" && !label(r.Version)) || (r.Feed != "" && !label(r.Feed)) || (r.Lineage != "" && !label(r.Lineage)) {
+			if (r.SourceHash != "" && !sourceHash.MatchString(r.SourceHash)) || !expected[r.Engine] || (r.Version != "" && !label(r.Version)) || (r.Feed != "" && !label(r.Feed)) || (r.Lineage != "" && !label(r.Lineage)) {
 				return fmt.Errorf("invalid metadata, duplicate or unexpected engine at asset %d run %d", i, j)
 			}
 			delete(expected, r.Engine)
@@ -167,7 +170,7 @@ func (s *snapshot) validate() error {
 				default:
 					return fmt.Errorf("unknown disposition at asset %d run %d observation %d", i, j, k)
 				}
-				if !label(o.Advisory) || !label(o.Component) || !label(o.Installed) || (o.Proposal != "" && !label(o.Proposal)) || (o.Severity != "" && !label(o.Severity)) || (o.EPSS != nil && (*o.EPSS < 0 || *o.EPSS > 1)) {
+				if (o.SourceAdvisory != "" && !label(o.SourceAdvisory)) || !label(o.Advisory) || !label(o.Component) || !label(o.Installed) || (o.Proposal != "" && !label(o.Proposal)) || (o.Severity != "" && !label(o.Severity)) || (o.EPSS != nil && (*o.EPSS < 0 || *o.EPSS > 1)) {
 					return fmt.Errorf("invalid observation at asset %d run %d observation %d", i, j, k)
 				}
 			}
