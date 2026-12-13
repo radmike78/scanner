@@ -154,19 +154,11 @@ func importResultsCmd(w io.Writer, args []string) error {
 	if fs.NArg() != 0 || *path == "" {
 		return errors.New("import-results requires --input FILE")
 	}
-	info, err := os.Lstat(*path)
-	if err != nil || !info.Mode().IsRegular() {
-		return errors.New("expected regular results file")
-	}
-	f, err := openResults(*path)
+	f, err := regularInput(*path)
 	if err != nil {
-		return errors.New("cannot open results file")
+		return err
 	}
 	defer f.Close()
-	got, err := f.Stat()
-	if err != nil || !got.Mode().IsRegular() || !os.SameFile(info, got) {
-		return errors.New("results file changed")
-	}
 	var buf bytes.Buffer
 	if *destination != "" {
 		w = &buf
@@ -204,4 +196,51 @@ func saveSnapshot(path string, data []byte) error {
 		return err
 	}
 	return os.Link(f.Name(), path)
+}
+
+func regularInput(path string) (*os.File, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("expected regular results file")
+	}
+	f, err := openResults(path)
+	if err != nil {
+		return nil, errors.New("cannot open results file")
+	}
+
+	got, err := f.Stat()
+	if err != nil || !got.Mode().IsRegular() || !os.SameFile(info, got) {
+		f.Close()
+		return nil, errors.New("results file changed")
+	}
+
+	return f, nil
+}
+
+func attachCmd(args []string) error {
+	fs := flag.NewFlagSet("attach-evidence", flag.ContinueOnError)
+	base := fs.String("snapshot", "", "unsigned inventory snapshot")
+	input := fs.String("input", "", "krino.collection/v1 evidence")
+	dest := fs.String("output", "", "new private file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 || *dest == "" || *base == "" || *input == "" {
+		return errors.New("attach-evidence requires --snapshot FILE --input FILE --output NEW_FILE")
+	}
+	s, err := regularInput(*base)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	f, err := regularInput(*input)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	data, err := report.CollectEvidence(s, f)
+	if err != nil {
+		return err
+	}
+	return saveSnapshot(*dest, data)
 }
