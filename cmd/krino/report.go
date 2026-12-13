@@ -219,8 +219,10 @@ func regularInput(path string) (*os.File, error) {
 
 func attachCmd(args []string) error {
 	fs := flag.NewFlagSet("attach-evidence", flag.ContinueOnError)
+	format := fs.String("format", "collection", "collection, xccdf, oval, ckl, oscal or poam")
+	asset := fs.String("asset", "", "exact target asset ID required for controls")
 	base := fs.String("snapshot", "", "unsigned inventory snapshot")
-	input := fs.String("input", "", "krino.collection/v1 evidence")
+	input := fs.String("input", "", "local collection or saved control evidence")
 	dest := fs.String("output", "", "new private file")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -238,7 +240,18 @@ func attachCmd(args []string) error {
 		return err
 	}
 	defer f.Close()
-	data, err := report.CollectEvidence(s, f)
+	var data []byte
+	if *format == "collection" {
+		if *asset != "" {
+			return errors.New("collection includes asset identities")
+		}
+		data, err = report.CollectEvidence(s, f)
+	} else {
+		if *asset == "" {
+			return errors.New("saved controls require --asset")
+		}
+		data, err = report.AttachControls(s, f, *format, *asset)
+	}
 	if err != nil {
 		return err
 	}
