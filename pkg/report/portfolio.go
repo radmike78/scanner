@@ -12,6 +12,7 @@ import (
 const counting = "Vulnerability observations only. An instance is one reported advisory on one installed component of one asset, including disputed or suppressed claims. Proposals are estimates. Agreement does not establish correctness. Absence does not establish remediation."
 
 type Portfolio struct {
+	Checks         []Check         `json:"workload_checks,omitempty"`
 	Shared         []SharedChange  `json:"shared_changes,omitempty"`
 	Order          []ReviewStep    `json:"review_order,omitempty"`
 	ScopedOrder    bool            `json:"review_order_withheld,omitempty"`
@@ -78,8 +79,9 @@ type Identity struct {
 }
 
 type Instance struct {
-	Risk     Priority  `json:"review_priority"`
-	Decision *Decision `json:"signed_decision,omitempty"`
+	WorkloadSignals []string  `json:"workload_signals,omitempty"`
+	Risk            Priority  `json:"review_priority"`
+	Decision        *Decision `json:"signed_decision,omitempty"`
 	Identity
 	Overlap  Overlap    `json:"overlap"`
 	Engines  []string   `json:"reporting_engines"`
@@ -118,6 +120,17 @@ func ReadPortfolio(input io.Reader, native bool, app string) (*Portfolio, error)
 
 func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 	p := &Portfolio{Schema: "krino.report/v1", Scope: app, Counting: counting, Digest: digest, Captured: s.Captured.UTC()}
+	checks, err := s.assess(app)
+	if err != nil {
+		return nil, err
+	}
+	p.Checks = checks
+	signals := map[string][]string{}
+	for _, c := range checks {
+		if c.Status == "review" && (c.Topic == "Host access" || c.Topic == "Network exposure" || c.Topic == "RBAC" || c.Topic == "Public inference" || c.Topic == "Inference authentication") {
+			signals[c.Asset] = append(signals[c.Asset], c.Topic)
+		}
+	}
 	groups := map[Identity][]Evidence{}
 	scopes := map[string]map[string]run{}
 	distinct := map[string]bool{}
@@ -163,7 +176,7 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 		return cmp.Or(cmp.Compare(a.App, b.App), cmp.Compare(a.Asset, b.Asset), cmp.Compare(a.Engine, b.Engine))
 	})
 	for _, key := range slices.SortedFunc(maps.Keys(groups), compareIdentity) {
-		f := Instance{Identity: key, Evidence: groups[key]}
+		f := Instance{WorkloadSignals: signals[key.Asset], Identity: key, Evidence: groups[key]}
 		engines, proposals := map[string]bool{}, map[string]bool{}
 		review := false
 		for _, e := range f.Evidence {

@@ -244,17 +244,24 @@ type Platform struct {
 // MSRC feed rather than a package database and distro advisories.
 func (p Platform) IsWindows() bool { return p.OS == "windows" }
 
+// NetworkSelection counts matching policies, without asserting effective protection.
+type NetworkSelection struct {
+	Ingress int `json:"ingress"`
+	Egress  int `json:"egress"`
+}
+
 // Workload is the Kubernetes/OpenShift placement of a live asset. It drives
 // exposure scoring, so it is deliberately part of the core model rather than an
 // annotation bag.
 type Workload struct {
-	Cluster        string `json:"cluster,omitempty"`
-	Namespace      string `json:"namespace,omitempty"`
-	Kind           string `json:"kind,omitempty"` // Pod, VirtualMachineInstance
-	Name           string `json:"name,omitempty"`
-	UID            string `json:"uid,omitempty"`
-	Node           string `json:"node,omitempty"`
-	ServiceAccount string `json:"service_account,omitempty"`
+	NetworkSelection *NetworkSelection `json:"network_selection,omitempty"`
+	Cluster          string            `json:"cluster,omitempty"`
+	Namespace        string            `json:"namespace,omitempty"`
+	Kind             string            `json:"kind,omitempty"` // Pod, VirtualMachineInstance
+	Name             string            `json:"name,omitempty"`
+	UID              string            `json:"uid,omitempty"`
+	Node             string            `json:"node,omitempty"`
+	ServiceAccount   string            `json:"service_account,omitempty"`
 
 	// Exposure is how reachable this workload is. Resolved from Service and
 	// Ingress/Route objects by the control plane, not guessed by the agent.

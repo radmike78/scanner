@@ -124,6 +124,30 @@ def check(browser, width, document, mixed, outputs):
     assert button("Catalog · catalog-api · DEMO-123").evaluate("b => b === document.activeElement")
     if outputs and width == 1280:
         page.screenshot(path=outputs / "coordination.png", full_page=True)
+    page.set_content(export("testdata/workloads.json", "dashboard").decode())
+    button("All tools").click()
+    button("Workload and control evidence").click()
+    assert page.locator("main").get_by_text("26 evidence records", exact=True).is_visible()
+    assert page.get_by_role("status").inner_text() == "26 evidence records"
+    page.get_by_label("Evidence application").select_option("Forecast")
+    page.get_by_label("Needs review").check()
+    assert page.locator("main").get_by_text("6 evidence records", exact=True).is_visible()
+    assert page.get_by_role("status").inner_text() == "6 evidence records"
+    model = page.locator("details", has_text="Model artifact · forecast")
+    model.locator("summary").click()
+    assert model.get_by_text("signature claim unsigned", exact=False).is_visible()
+    assert page.get_by_text("expired", exact=True).is_visible()
+    assert page.get_by_text("Not assessed", exact=True).is_visible()
+    fits()
+    if outputs and width in (390, 1280):
+        page.screenshot(path=outputs / f"workloads-{width}.png", full_page=True)
+    model.get_by_role("button", name="Review associated findings").click()
+    assert page.locator("button.finding").count() == 1
+    page.locator("button.finding").click()
+    assert page.get_by_text("workload concerns", exact=False).is_visible()
+    page.keyboard.press("Escape")
+    button("Show all workloads").click()
+    assert page.locator("button.finding").count() == 3
     assert not errors, errors
     page.close()
     print(width, "PASS offline navigation, coverage, evidence and layout")

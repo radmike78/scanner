@@ -1,0 +1,315 @@
+package report
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/radmike78/scanner/pkg/asset"
+)
+
+// Posture is optional saved evidence. It never contributes to advisory counts,
+// scanner agreement or independent verification of a remediation.
+type Posture struct {
+	Cluster  *ClusterEvidence  `json:"kubernetes,omitempty"`
+	Host     *HostEvidence     `json:"host,omitempty"`
+	AI       *AIEvidence       `json:"ai,omitempty"`
+	Controls []ControlEvidence `json:"controls,omitempty"`
+}
+type ClusterEvidence struct {
+	Cluster    string                  `json:"cluster,omitempty"`
+	Namespace  string                  `json:"namespace,omitempty"`
+	Exposure   string                  `json:"exposure,omitempty"`
+	Network    *asset.NetworkSelection `json:"network_selection,omitempty"`
+	RBACRisks  *int                    `json:"rbac_risks,omitempty"`
+	HostAccess *bool                   `json:"host_access,omitempty"`
+}
+type HostEvidence struct {
+	OS       string `json:"os"`
+	Platform string `json:"platform"`
+	Release  string `json:"release,omitempty"`
+	Packages *int   `json:"packages,omitempty"`
+	Patch    string `json:"patch_status,omitempty"`
+	Advisory string `json:"vendor_advisory,omitempty"`
+}
+type AIEvidence struct {
+	GPU            string          `json:"gpu,omitempty"`
+	Driver         string          `json:"driver,omitempty"`
+	CUDA           string          `json:"cuda,omitempty"`
+	Public         *bool           `json:"public_inference,omitempty"`
+	Authentication *bool           `json:"authentication,omitempty"`
+	Models         []ModelEvidence `json:"models"`
+}
+type ModelEvidence struct {
+	Name       string `json:"name"`
+	Format     string `json:"format"`
+	Digest     string `json:"sha256,omitempty"`
+	Signature  string `json:"signature,omitempty"`
+	Provenance string `json:"provenance_sha256,omitempty"`
+}
+type ControlEvidence struct {
+	Framework string `json:"framework"`
+	ID        string `json:"id"`
+	Method    string `json:"method"`
+	Result    string `json:"result"`
+	Digest    string `json:"evidence_sha256,omitempty"`
+	Until     string `json:"until,omitempty"`
+}
+type Check struct {
+	App    string `json:"application"`
+	Asset  string `json:"asset"`
+	Kind   string `json:"kind"`
+	Topic  string `json:"topic"`
+	Status string `json:"status"`
+	Detail string `json:"detail"`
+	Action string `json:"recommendation"`
+}
+
+func nativePosture(a asset.Asset) *Posture {
+	if w := a.Workload; w != nil && a.Kind == asset.KindRunningContainer {
+		c := &ClusterEvidence{Cluster: w.Cluster, Namespace: w.Namespace, Exposure: string(w.Exposure), Network: w.NetworkSelection}
+		if w.Privileged || w.HostPID || w.HostNetwork || len(w.HostPath) > 0 {
+			v := true
+			c.HostAccess = &v
+		}
+		if w.Identity != nil && w.Identity.Known {
+			n := len(w.Identity.Risks)
+			c.RBACRisks = &n
+		}
+		return &Posture{Cluster: c}
+	}
+	if (a.Kind == asset.KindRunningVM || a.Kind == asset.KindVMDisk || a.Kind == asset.KindNode) && (a.Platform.OS == "windows" || a.Platform.OS == "linux") {
+		p := a.Platform
+		h := &HostEvidence{OS: p.OS, Platform: "unspecified", Release: strings.TrimSpace(p.Distro + " " + p.DistroVersion)}
+		if p.IsWindows() && p.Build != "" {
+			h.Release = p.Build + "." + strconv.Itoa(p.UBR)
+		}
+		if len(a.Packages) > 0 {
+			count := len(a.Packages)
+			h.Packages = &count
+		}
+		return &Posture{Host: h}
+	}
+	return nil
+}
+
+func validDigest(s string) bool   { return sourceHash.MatchString(s) && s != strings.Repeat("0", 64) }
+func optionalLabel(s string) bool { return s == "" || label(s) }
+func supplied(s string) string {
+	if s == "" {
+		return "unknown"
+	}
+	return s
+}
+
+var invalidPosture = errors.New("invalid workload profile, control evidence or evidence limits")
+
+type assessment struct {
+	workload workload
+	checks   []Check
+}
+
+func (a *assessment) add(topic, status, detail, action string) {
+	w := a.workload
+	a.checks = append(a.checks, Check{w.App, w.ID, w.Kind, topic, status, detail, action})
+}
+
+func (s *snapshot) assess(scope string) ([]Check, error) {
+	var out []Check
+	count := 0
+	for _, w := range s.Assets {
+		p := w.Posture
+		if p == nil {
+			continue
+		}
+		a := assessment{workload: w}
+		if p.Cluster != nil && !a.cluster(p.Cluster) || p.Host != nil && !a.host(p.Host) || p.AI != nil && !a.ai(p.AI) || !a.controls(p.Controls, s.Captured) || len(a.checks) == 0 {
+			return nil, invalidPosture
+		}
+		count += len(a.checks)
+		if count > 10000 {
+			return nil, invalidPosture
+		}
+		if scope == "" || scope == w.App {
+			out = append(out, a.checks...)
+		}
+	}
+	return out, nil
+}
+
+func (a *assessment) cluster(c *ClusterEvidence) bool {
+	if !slices.Contains([]string{"kubernetes", "openshift", "k8s", "running_container"}, a.workload.Kind) || !optionalLabel(c.Cluster) || !optionalLabel(c.Namespace) || !slices.Contains([]string{"", "none", "local", "cluster", "internet"}, c.Exposure) {
+		return false
+	}
+	status := "reported"
+	if c.Cluster == "" || c.Namespace == "" {
+		status = "missing"
+	}
+	a.add("Cluster placement", status, supplied(c.Cluster)+" / "+supplied(c.Namespace), "Confirm the inventory scope and namespace.")
+	if c.Exposure == "internet" {
+		a.add("Network exposure", "review", "Internet route reported", "Confirm ingress authentication and allowed clients.")
+	} else {
+		a.add("Network exposure", presence(c.Exposure), supplied(c.Exposure), "Verify service and route inventory.")
+	}
+	if c.Network == nil {
+		a.add("Network policies", "missing", "No directional selection evidence", "Request namespace policies and workload labels.")
+	} else {
+		n := c.Network
+		if n.Ingress < 0 || n.Egress < 0 || n.Ingress > 4096 || n.Egress > 4096 {
+			return false
+		}
+		status = "reported"
+		if n.Ingress == 0 || n.Egress == 0 {
+			status = "review"
+		}
+		a.add("Network policies", status, fmt.Sprintf("Matching policies in export · ingress %d · egress %d", n.Ingress, n.Egress), "Check rule unions and network provider enforcement separately.")
+	}
+	if c.RBACRisks == nil {
+		a.add("RBAC", "missing", "No grant assessment", "Review role bindings and service account scope.")
+	} else {
+		if *c.RBACRisks < 0 {
+			return false
+		}
+		status = "reported"
+		if *c.RBACRisks > 0 {
+			status = "review"
+		}
+		a.add("RBAC", status, fmt.Sprintf("%d flagged grants in supplied assessment", *c.RBACRisks), "Review the service account and reduce unnecessary grants.")
+	}
+	a.flag("Host access", c.HostAccess, "Review privileged mode, host namespaces and mounts.")
+	return true
+}
+
+func presence(v string) string {
+	if v == "" {
+		return "missing"
+	}
+	return "reported"
+}
+func (a *assessment) flag(name string, v *bool, action string) {
+	if v == nil {
+		a.add(name, "missing", "Unknown", action)
+	} else if *v {
+		a.add(name, "review", "Reported enabled", action)
+	} else {
+		a.add(name, "reported", "Reported disabled", action)
+	}
+}
+
+func (a *assessment) host(h *HostEvidence) bool {
+	if !slices.Contains([]string{"host", "physical", "node", "vm", "running_vm", "vm_disk", "virtual_machine", "linux_host", "windows_host"}, a.workload.Kind) ||
+		!slices.Contains([]string{"windows", "linux"}, h.OS) || !slices.Contains([]string{"vmware", "nutanix", "openshift_virtualization", "physical", "unspecified"}, h.Platform) ||
+		!optionalLabel(h.Release) || !optionalLabel(h.Advisory) || !slices.Contains([]string{"", "current", "pending", "unsupported"}, h.Patch) {
+		return false
+	}
+	if a.workload.Kind == "linux_host" && h.OS != "linux" || a.workload.Kind == "windows_host" && h.OS != "windows" {
+		return false
+	}
+	a.add("Operating system", presence(h.Release), h.Platform+" · "+h.OS+" · "+supplied(h.Release), "Confirm edition, architecture and vendor support window.")
+	if h.Packages == nil || *h.Packages == 0 {
+		a.add("Package inventory", "missing", "No components supplied", "Obtain package or servicing inventory.")
+	} else {
+		if *h.Packages < 0 {
+			return false
+		}
+		a.add("Package inventory", "reported", strconv.Itoa(*h.Packages)+" supplied entries", "Check inventory completeness against the host or disk snapshot.")
+	}
+	status := presence(h.Patch)
+	if h.Patch == "pending" || h.Patch == "unsupported" {
+		status = "review"
+	}
+	if h.Patch == "current" && h.Advisory == "" {
+		status = "missing"
+	}
+	a.add("Vendor patch status", status, supplied(h.Patch)+" · advisory "+supplied(h.Advisory), "Confirm vendor backports or superseding updates before scheduling a change.")
+	return true
+}
+
+func (a *assessment) ai(e *AIEvidence) bool {
+	if !slices.Contains([]string{"ai", "ai_workload", "ai_model", "ai_inference"}, a.workload.Kind) || !optionalLabel(e.GPU) || !optionalLabel(e.Driver) || !optionalLabel(e.CUDA) || len(e.Models) > 128 {
+		return false
+	}
+	status := "reported"
+	if e.GPU == "" || e.Driver == "" || e.CUDA == "" {
+		status = "missing"
+	}
+	a.add("Accelerator inventory", status, supplied(e.GPU)+" · driver "+supplied(e.Driver)+" · CUDA "+supplied(e.CUDA), "Compare with approved vendor advisories and package findings.")
+	a.flag("Public inference", e.Public, "Review network scope and restrict public access.")
+	if e.Authentication == nil {
+		a.add("Inference authentication", "missing", "Unknown", "Obtain service authentication evidence.")
+	} else if !*e.Authentication {
+		a.add("Inference authentication", "review", "Reported disabled", "Require authenticated access before serving requests.")
+	} else {
+		a.add("Inference authentication", "reported", "Reported enabled", "Validate authorization separately.")
+	}
+	if len(e.Models) == 0 {
+		a.add("Model inventory", "missing", "No artifacts listed", "Collect an inert artifact manifest.")
+	}
+	seen := map[string]bool{}
+	for _, m := range e.Models {
+		if !label(m.Name) || seen[m.Name] || !label(m.Format) || m.Digest != "" && !validDigest(m.Digest) || m.Provenance != "" && !validDigest(m.Provenance) || !slices.Contains([]string{"", "verified", "invalid", "unsigned"}, m.Signature) || m.Digest == "" && (m.Signature == "verified" || m.Provenance != "") {
+			return false
+		}
+		seen[m.Name] = true
+		status = "reported"
+		if m.Digest == "" || m.Provenance == "" || m.Signature == "" {
+			status = "missing"
+		}
+		if m.Signature == "invalid" || m.Signature == "unsigned" || slices.Contains([]string{"pickle", "pkl", "joblib", "pytorch_pickle"}, strings.ToLower(m.Format)) {
+			status = "review"
+		}
+		a.add("Model artifact · "+m.Name, status, m.Format+" · SHA-256 "+supplied(m.Digest)+" · signature claim "+supplied(m.Signature)+" · provenance SHA-256 "+supplied(m.Provenance), "Keep artifacts inert. Verify provenance, signature and safe loading policy independently.")
+	}
+	return true
+}
+
+func (a *assessment) controls(items []ControlEvidence, at time.Time) bool {
+	if len(items) > 256 {
+		return false
+	}
+	seen := map[[2]string]bool{}
+	for _, c := range items {
+		k := [2]string{c.Framework, c.ID}
+		if seen[k] || !label(c.ID) || !slices.Contains([]string{"DISA STIG", "CIS", "OpenSCAP", "NIST SP 800-53", "NIST SP 800-171", "CMMC"}, c.Framework) {
+			return false
+		}
+		seen[k] = true
+		status := c.Method
+		switch c.Method {
+		case "automated", "manual":
+			status += "_" + c.Result
+			if !slices.Contains([]string{"pass", "fail", "inconclusive"}, c.Result) || !validDigest(c.Digest) || c.Until != "" {
+				return false
+			}
+		case "exception":
+			end, err := time.Parse(time.DateOnly, c.Until)
+			if err != nil || end.Year() < 1 || !validDigest(c.Digest) || c.Result != "" {
+				return false
+			}
+			if !at.Before(end.AddDate(0, 0, 1)) {
+				status = "expired"
+			}
+		case "missing", "independent_review":
+			if c.Result != "" || c.Until != "" || c.Digest != "" {
+				return false
+			}
+		default:
+			return false
+		}
+		detail := c.Method
+		if c.Result != "" {
+			detail += " · " + c.Result
+		}
+		if c.Until != "" {
+			detail += " through " + c.Until + " UTC at capture"
+		}
+		if c.Digest != "" {
+			detail += " · evidence SHA-256 " + c.Digest
+		}
+		a.add(c.Framework+" · "+c.ID, status, detail, "Review the original evidence and applicability. No certification is inferred.")
+	}
+	return true
+}

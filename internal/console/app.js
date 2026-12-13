@@ -569,6 +569,7 @@
       ['High and urgent', 'Disagreements', 'Single source', ...order],
       draw,
     );
+    if (mode?.asset) main.append(note('Workload filter', mode.asset), link('Show all workloads', () => go('risks')));
     if (mode?.app) app.value = mode.app;
     if (mode === 'priority') filter.value = 'High and urgent';
     if (mode === 'dispute') filter.value = 'Disagreements';
@@ -578,6 +579,7 @@
       if (typeof limit !== 'number') limit = 50;
       const set = list.filter(
         (f) =>
+          (!mode?.asset || f.asset === mode.asset) &&
           (!app.value || app.value === f.application) &&
           [
             f.advisory,
@@ -991,6 +993,7 @@
     }
     draw(50);
     main.append(panel);
+    checks(main, false, true);
   }
   function coverage(kind) {
     page(
@@ -1094,6 +1097,41 @@
       ),
     );
   }
+  function checks(target, print = false, review = false) {
+    const items = p.workload_checks || [];
+    if (!items.length) return;
+    const box = el('section', 'box stack', h2('Workload and control evidence'),
+      text('Supplied evidence at capture. Manual decisions and exceptions do not establish compliance. Review flagged results with workload owners.'));
+    const rows = el('div', '');
+    const needsReview = (c) => !['reported', 'automated_pass'].includes(c.status);
+    const byAsset = new Set(list.map((f) => f.asset));
+    const app = select('Evidence application', [...new Set(items.map(c => c.application))].sort(), () => draw());
+    const type = select('Evidence type', [...new Set(items.map(c => c.kind))].sort(), () => draw());
+    const pending = el('input', '');
+    pending.type = 'checkbox';
+    pending.checked = review;
+    pending.onchange = () => draw();
+    if (!print) box.append(el('div', 'filters', app, type, el('label', '', pending, ' Needs review')));
+    function draw(limit = 50) {
+      const selected = items.filter(c => (!app.value || c.application === app.value) &&
+        (!type.value || type.value === c.kind) && (!pending.checked || needsReview(c)));
+      const title = quantity(selected.length, 'evidence record');
+      rows.replaceChildren(el('strong', '', title));
+      if (!print) announce(title);
+      for (const c of selected.slice(0, print ? selected.length : limit)) {
+        const d = el(print ? 'section' : 'details', '',
+          el(print ? 'h3' : 'summary', '', c.application + ' · ' + c.asset + ' · ' + c.topic + ' ',
+            badge(c.status.replaceAll('_', ' '), needsReview(c) ? 'gap' : '')),
+          text(c.detail), text(c.recommendation));
+        if (!print && byAsset.has(c.asset)) d.append(link('Review associated findings', () => go('risks', {asset:c.asset})));
+        rows.append(d);
+      }
+      if (!print && selected.length > limit) rows.append(link('Show more evidence', () => draw(limit + 50)));
+    }
+    draw();
+    box.append(rows);
+    target.append(box);
+  }
   function compliance() {
     page(
       'Assessment readiness',
@@ -1123,13 +1161,16 @@
       box.append(kv(label, value));
     box.append(link('Inspect run status', () => go('inventory')));
     main.append(box, readiness());
+    checks(main);
   }
   function tools() {
     page('All tools', 'Choose a task or inspect a workload group in this assessment.');
     main.append(el('div', 'cards', ...Tasks.map(task)));
     const box = el('section', 'box stack', h2('Workload groups'));
+    if (p.workload_checks?.length) box.append(link('Workload and control evidence', () => go('compliance')));
     for (const [name, re] of [
-      ['Kubernetes', /^(kubernetes|k8s)(_|$)/],
+      ['Kubernetes', /^(kubernetes|k8s|openshift|running_container)(_|$)/],
+      ['Hosts', /^(host|physical|node|linux_host|windows_host)$/],
       ['Virtual machines', /(^|_)vm($|_)|^virtual_machine$/],
       ['AI workloads', /^ai(_|$)/],
       ['Containers', /^container(_|$)/],
@@ -1200,6 +1241,7 @@
         ),
       );
     changePlan(paper, true);
+    checks(paper, true);
     if (list.length) paper.append(el('h2', 'newpage', 'Findings and evidence'));
     for (const f of list) {
       const group = el(
