@@ -94,7 +94,7 @@ func worksheet(z *zip.Writer, number int, records func(func([]string) error) err
 	}
 	w.WriteString("</sheetData>")
 	if number == 2 {
-		fmt.Fprintf(w, `<autoFilter ref="A1:BA%d"/>`, count)
+		fmt.Fprintf(w, `<autoFilter ref="A1:BH%d"/>`, count)
 	}
 	w.WriteString("</worksheet>")
 	return w.Flush()

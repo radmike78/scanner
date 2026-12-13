@@ -88,6 +88,8 @@ func (c *OverlapCounts) record(f Instance, runs map[string]run) Overlap {
 	if f.Conflict {
 		o.Disagreements = append(o.Disagreements, "proposal")
 	}
+	_, conflicts := describe(f.Evidence)
+	o.Disagreements = append(o.Disagreements, conflicts...)
 	if len(o.Disagreements) > 0 {
 		c.Disagreements++
 	}

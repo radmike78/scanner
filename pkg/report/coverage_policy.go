@@ -105,7 +105,7 @@ func (c *coveragePolicy) reconcile(s *snapshot) (int, error) {
 			return 0, errors.New("asset metadata differs from policy")
 		}
 		delete(input, a.ID)
-		scoped := workload{ID: a.ID, Kind: a.Kind, App: a.App, Runs: got.Runs}
+		scoped := workload{ID: a.ID, Kind: a.Kind, App: a.App, Requires: got.Requires, Runs: got.Runs}
 		engines := map[string]requiredEngine{}
 		for _, e := range a.Engines {
 			if _, dup := engines[e.Engine]; dup || !engineName.MatchString(e.Engine) || !label(e.Version) || !label(e.Feed) || (e.Lineage != "" && !label(e.Lineage)) {

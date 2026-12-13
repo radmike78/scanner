@@ -4,7 +4,6 @@
   const {
     Portfolio: p,
     Tasks,
-    Priority,
     Subjects,
     Session: s,
   } = JSON.parse($('#data').content.textContent);
@@ -16,7 +15,9 @@
     ...f,
     id,
     engines: f.reporting_engines,
-    ...Priority[id],
+    Level: f.review_priority.level,
+    Severity: f.review_priority.severity,
+    Reasons: f.review_priority.reasons,
   }));
   const order = ['Urgent', 'High', 'Review', 'Routine', 'Reviewed'];
   list.sort(
@@ -608,7 +609,7 @@
         'box',
         el('summary', '', 'How priorities work'),
         text(
-          'Urgent means critical severity, an immediate source recommendation or EPSS of at least 50%. High means high severity or EPSS of at least 10%. Lower-severity claims with gaps, disputes or unknown severity need review. Signed false positives are listed as reviewed. Remaining claims are routine. This review order uses supplied claims and cannot establish actual exposure, reachability or business impact.',
+          'Urgent means critical severity, an immediate source recommendation or EPSS of at least 50%. High means high severity or EPSS of at least 10%. KEV, SSVC act, CVSS ≥ 9 or public active code with high impact also trigger urgent review. Exposure, activity, elevated privileges, broad impact, SSVC attend or CVSS ≥ 7 raise priority to at least high. Lower-severity claims with gaps, disputes or unknown severity need review. Signed false positives are listed as reviewed. Remaining claims are routine. This review order uses supplied claims and cannot establish actual exposure, reachability or business impact.',
         ),
       ),
     );
@@ -636,6 +637,8 @@
       ['Source SHA-256', r.source_sha256],
     ])
       if (v) d.append(kv(k, v));
+    for (const [name, value] of Object.entries(e.context || {}))
+      d.append(kv(name.replaceAll('_', ' '), String(value).replaceAll('_', ' ')));
     if (s.Role === 'custodian' && s.Originals && r.source_sha256)
       d.append(download('/source/' + r.source_sha256, 'Download original JSON'));
     return d;
@@ -855,6 +858,39 @@
     update();
     return box;
   }
+  function changePlan(target, print) {
+    if (p.shared_changes?.length) {
+      const box = el('section', 'box stack', h2('Shared changes'),
+        text('Ranked by urgent instances, then potential reach. These estimates overlap the application totals. Confirm compatibility before testing.'));
+      for (const a of p.shared_changes) {
+        const body = el(print ? 'section' : 'details', '',
+          el(print ? 'h3' : 'summary', '', a.change + ' · ' + quantity(a.instances, 'instance') +
+            ' · ' + a.urgent + ' urgent'),
+          text(a.component + ' ' + a.installed + ' · ' + quantity(a.assets, 'workload') +
+            ' · ' + (a.advisories.length === 1 ? '1 distinct advisory' : a.advisories.length + ' distinct advisories')),
+          text(a.applications.join(' · ')));
+        if (!print) body.addEventListener('toggle', () => {
+          if (!body.open || body.querySelector('button')) return;
+          for (const f of list)
+            if (f.proposal === a.change && f.component === a.component && f.installed === a.installed &&
+                !f.overlap.disagreements?.length && f.overlap.complete_engines === f.overlap.expected_engines)
+              body.append(link(f.application + ' · ' + f.asset + ' · ' + f.advisory, () => detail(f)));
+        });
+        box.append(body);
+      }
+      target.append(box);
+    }
+    if (p.review_order_withheld) target.append(text('Use the full portfolio for review prerequisites.'));
+    if (p.review_order?.length) {
+      const steps = el(print ? 'section' : 'details', 'box',
+        el(print ? 'h2' : 'summary', '', 'Review prerequisites'),
+        text('Check earlier waves first. Each workload still needs separate review.'));
+      for (const r of p.review_order)
+        steps.append(kv('Wave ' + r.wave + ' · ' + r.application,
+          r.asset + (r.requires?.length ? ' after ' + r.requires.join(', ') : '')));
+      target.append(steps);
+    }
+  }
   function remediation() {
     page(
       'Remediation',
@@ -867,6 +903,7 @@
           'A certificate-authenticated session is required to request or approve testing.',
         ),
       );
+    changePlan(main, false);
     const proposals = p.proposals || [];
     const box = el('section', 'box stack', h2('Corrective actions'));
     for (const a of proposals.slice(0, 50))
@@ -1162,6 +1199,7 @@
             (r.source_sha256 || ''),
         ),
       );
+    changePlan(paper, true);
     if (list.length) paper.append(el('h2', 'newpage', 'Findings and evidence'));
     for (const f of list) {
       const group = el(

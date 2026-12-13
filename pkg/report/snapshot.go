@@ -26,6 +26,7 @@ type snapshot struct {
 }
 
 type workload struct {
+	Requires []string `json:"review_after,omitempty"`
 	ID       string   `json:"id"`
 	Kind     string   `json:"kind"`
 	App      string   `json:"application"`
@@ -46,16 +47,17 @@ type run struct {
 // Observation records one claim. A component ID must distinguish installations
 // at different locations. A missing proposal conveys no opinion about a fix.
 type Observation struct {
-	SourceAdvisory string `json:"source_advisory,omitempty"`
-	Advisory       string `json:"advisory"`
-	Component      string `json:"component"`
-	Installed      string `json:"installed"`
-	Proposal       string `json:"proposal,omitempty"`
-	Severity       string `json:"severity,omitempty"`
-	Disposition    string `json:"disposition,omitempty"`
-	Impact         string `json:"impact,omitempty"`
-	Priority       string `json:"priority,omitempty"`
-	Rationale      string `json:"rationale,omitempty"`
+	Context        *RiskContext `json:"context,omitempty"`
+	SourceAdvisory string       `json:"source_advisory,omitempty"`
+	Advisory       string       `json:"advisory"`
+	Component      string       `json:"component"`
+	Installed      string       `json:"installed"`
+	Proposal       string       `json:"proposal,omitempty"`
+	Severity       string       `json:"severity,omitempty"`
+	Disposition    string       `json:"disposition,omitempty"`
+	Impact         string       `json:"impact,omitempty"`
+	Priority       string       `json:"priority,omitempty"`
+	Rationale      string       `json:"rationale,omitempty"`
 	ordinal        int
 	EPSS           *float64 `json:"epss,omitempty"`
 }
@@ -162,6 +164,9 @@ func (s *snapshot) validate() error {
 				return errors.New("too many observations")
 			}
 			for k, o := range r.Observations {
+				if o.Context != nil && !o.Context.valid() {
+					return errors.New("invalid observation risk context")
+				}
 				if (o.Impact != "" && !label(o.Impact)) || ((o.Priority != "" || o.Rationale != "") && (!label(o.Priority) || !label(o.Rationale))) {
 					return fmt.Errorf("invalid impact or unexplained priority at asset %d run %d observation %d", i, j, k)
 				}
@@ -213,6 +218,16 @@ func fromBundle(b *bundle.Bundle) (snapshot, error) {
 			o.Disposition = string(f.VEX.Status)
 		} else if f.Score != nil && f.Score.Action == finding.ActionSuppress {
 			o.Disposition = "suppressed"
+		}
+		ctx := RiskContext{Runtime: string(f.Reachability)}
+		if f.Threat.KEV {
+			ctx.KEV = "listed"
+		}
+		if f.Threat.CVSSBase > 0 {
+			ctx.CVSS = &f.Threat.CVSSBase
+		}
+		if ctx != (RiskContext{}) {
+			o.Context = &ctx
 		}
 		if f.Threat.EPSS != 0 {
 			o.EPSS = &f.Threat.EPSS

@@ -313,7 +313,7 @@ func TestReviewOrderAndEscaping(t *testing.T) {
 		level string
 	}{{"low", 0, "Routine"}, {"critical", 0, "Urgent"}, {"medium", .15, "High"}, {"low", .7, "Urgent"}, {"", 0, "Review"}} {
 		f := report.Instance{Evidence: []report.Evidence{{Severity: tc.s, EPSS: &tc.epss}}}
-		if got := rank(f); got.Level != tc.level || len(got.Reasons) < 2 {
+		if got := report.Rank(f); got.Level != tc.level || len(got.Reasons) < 2 {
 			t.Fatal(fmt.Sprint(got))
 		}
 	}

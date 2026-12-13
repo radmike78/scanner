@@ -54,6 +54,10 @@ th{color:#436174}summary small,footer,small{font-weight:400;color:#465e70}li{mar
 {{if .Added}}<details><summary>Newly observed</summary>{{template "identities" .Added}}</details>{{end}}
 {{if .Absent}}<details><summary>No longer observed · closure unverified</summary>{{template "identities" .Absent}}</details>{{end}}
 {{with .PreviousAuthentication}}<p>Earlier snapshot signed by the same producer and checked against the same policy · {{.Gaps}} full-policy gaps.</p>{{end}}<small>Previous SHA-256 · {{.Digest}}</small></section>{{end}}
+{{if .Shared}}<section><h2>Shared changes</h2><p>Review only. These instances also appear in application estimates.</p>
+{{range .Shared}}<p><b>{{.Change}}</b> · {{.Component}} {{.Installed}} · {{.Instances}} instances · {{.Urgent}} urgent · {{len .Advisories}} distinct advisories · {{.Assets}} assets{{range .Applications}} · {{.}}{{end}}</p>{{end}}</section>{{end}}
+{{if .ScopedOrder}}<p>Use the full portfolio for review prerequisites.</p>{{end}}
+{{if .Order}}<details><summary>Review prerequisites</summary>{{range .Order}}<p>Wave {{.Wave}} · {{.App}} · {{.Asset}}{{range .Requires}} · after {{.}}{{end}}</p>{{end}}</details>{{end}}
 <section><h2>Proposed changes</h2><p>Ordered by potential reach. Verify each change before applying it. Conflicts and explicit dispositions other than affected require review and are excluded from estimates.</p>
 {{if .Actions}}<div class="scroll" tabindex="0" role="region" aria-label="Proposed changes"><table>
 <thead><tr><th>Application</th><th>Change</th><th>Advisories</th><th>Instances</th><th>Assets</th></tr></thead>
@@ -66,12 +70,12 @@ th{color:#436174}summary small,footer,small{font-weight:400;color:#465e70}li{mar
 {{range .Findings}}<details><summary>{{.Advisory}} · {{.Component}} {{.Installed}} {{if .Conflict}}<span class="warn"> · Conflicting proposals</span>{{end}}<br>
 <small>{{.App}} / {{.Asset}} · Reporting engines {{len .Engines}} of {{.Overlap.Expected}} · {{.Overlap.Complete}} runs complete{{if .Overlap.AllReported}} · All declared engines reported{{end}}</small>
 {{if .Decision}}<br>Signed false-positive decision{{end}}</summary>
-{{with .Decision}}<p>Review reason · {{.Reason}}<br>Evidence reference · {{.Reference}}</p>{{end}}
+<p><b>{{.Risk.Level}}</b>{{range .Risk.Reasons}} {{.}}{{end}}</p>{{with .Decision}}<p>Review reason · {{.Reason}}<br>Evidence reference · {{.Reference}}</p>{{end}}
 {{with .Overlap}}<p>{{.CompleteReporting}} completed runs reported this instance.</p>
 {{with .SharedLineages}}<p>Shared intelligence lineage{{range .}} · {{.}}{{end}}</p>{{end}}
 {{with .Disagreements}}<p class="warn">Conflicting source claims{{range .}} · {{.}}{{end}}</p>{{end}}{{end}}
 <ul>{{range .Evidence}}<li><b>{{.Engine}}</b> #{{.Ordinal}} ({{.Status}}){{with .SourceAdvisory}} · Source ID {{.}}{{end}} · {{or .Disposition "Status unspecified"}} · Severity {{or .Severity "unknown"}} · EPSS {{if .EPSS}}{{.EPSS}}{{else}}unknown{{end}} · {{or .Proposal "No proposal supplied"}}
-{{if .Impact}}<br>Reported impact · {{.Impact}}{{end}}{{if .Priority}}<br>Source priority · {{.Priority}} · {{.Rationale}}{{end}}</li>{{end}}</ul></details>
+{{with .Context}}<br>{{.}}{{end}}{{if .Impact}}<br>Reported impact · {{.Impact}}{{end}}{{if .Priority}}<br>Source priority · {{.Priority}} · {{.Rationale}}{{end}}</li>{{end}}</ul></details>
 {{else}}<p>No observations supplied. Check the declared coverage.</p>{{end}}</section>
 <footer>Snapshot SHA-256 · {{.Digest}}<br>Krino report v1 · Keep this assessment private.</footer>
 </main></body></html>
