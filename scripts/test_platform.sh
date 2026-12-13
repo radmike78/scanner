@@ -7,6 +7,7 @@ if ! command -v initdb >/dev/null; then
 fi
 tmp=$(mktemp -d /tmp/krino-pg.XXXXXXXX)
 trap 'if [[ -e "$tmp/data/postmaster.pid" ]]; then pg_ctl -D "$tmp/data" -m immediate -w stop >/dev/null; fi; rm -rf -- "$tmp"' EXIT
+mkdir "$tmp/socket"
 initdb -D "$tmp/data" --no-locale -E UTF8 --auth-local=peer --auth-host=reject --username=bootstrap >/dev/null
 printf 'local all all peer map=lab\n' > "$tmp/data/pg_hba.conf"
 for role in bootstrap migration app_a read_a work_a work_b app_b work_c review_a review_b; do
@@ -25,7 +26,7 @@ ssl_cert_file = '$tmp/server.pem'
 ssl_key_file = '$tmp/server.key'
 ssl_min_protocol_version = 'TLSv1.2'
 password_encryption = 'scram-sha-256'
-unix_socket_directories = '$tmp'
+unix_socket_directories = '$tmp/socket'
 unix_socket_permissions = 0700
 shared_buffers = '16MB'
 max_connections = 24
@@ -33,7 +34,7 @@ log_statement = 'none'
 log_min_error_statement = 'panic'
 CONF
 pg_ctl -D "$tmp/data" -w -l "$tmp/server.log" start >/dev/null || { tail -10 "$tmp/server.log"; exit 1; }
-export PGHOST="$tmp" PGPORT="$port" PGUSER=bootstrap PGDATABASE=postgres
+export PGHOST="$tmp/socket" PGPORT="$port" PGUSER=bootstrap PGDATABASE=postgres
 openssl rand -hex 32 >"$tmp/password"
 LAB_SECRET="$(cat "$tmp/password")" psql -Xq -v ON_ERROR_STOP=1 <<'SQL'
 CREATE ROLE migration LOGIN;
@@ -49,12 +50,12 @@ CREATE ROLE work_c LOGIN;
 CREATE DATABASE platform OWNER migration;
 CREATE DATABASE recovered OWNER migration;
 SQL
-export KRINO_TEST_SOCKET="$tmp"
+export KRINO_TEST_SOCKET="$PGHOST"
 go test -count=1 -race ./internal/platform -run '^TestPostgres' -v
 # Exercise separate CLI processes, validated historical reads and disaster recovery.
 CGO_ENABLED=0 go build -trimpath -mod=readonly -o "$tmp/platform" ./cmd/krino-platform
 for user in app_a read_a work_a migration review_a review_b; do
-  printf '{"host":"%s","database":"platform","user":"%s","port":%d}\n' "$tmp" "$user" "$port" >"$tmp/$user"
+  printf '{"host":"%s","database":"platform","user":"%s","port":%d}\n' "$PGHOST" "$user" "$port" >"$tmp/$user"
 done
 for pair in review_a:blue review_b:green; do
   "$tmp/platform" enroll --config "$tmp/migration" --login "${pair%:*}" --tenant "${pair#*:}" --role console
@@ -73,7 +74,11 @@ chmod 600 "$tmp/results"
 rev=$(sha256sum "$tmp/results" | cut -d' ' -f1)
 "$tmp/platform" submit --config "$tmp/app_a" --input "$tmp/results" --format results --revision "$rev" >"$tmp/receipt"
 id=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["job"])' <"$tmp/receipt")
-"$tmp/platform" worker --config "$tmp/work_a" --cpu 500 --memory 256 --once
+case "${1:-local}" in
+  docker) scripts/test_platform_container.sh "$PGHOST" "$port" ;;
+  local) "$tmp/platform" worker --config "$tmp/work_a" --cpu 500 --memory 256 --once ;;
+  *) exit 2 ;;
+esac
 "$tmp/platform" snapshot --config "$tmp/read_a" --job "$id" >"$tmp/snapshot"
 "$tmp/platform" report --config "$tmp/read_a" --job "$id" --format dashboard >"$tmp/dashboard"
 grep -q 'Demo checkout' "$tmp/dashboard"
