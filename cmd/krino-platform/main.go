@@ -48,7 +48,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("krino-platform "+op, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	config := fs.String("config", "", "absolute path to private connection file")
-	var login, tenant, role, path, feed, job, format, previous string
+	var login, tenant, role, path, feed, job, format, previous, consolePath string
 	var after int64
 	var need platform.Budget
 	var ttl, attempts, cache int
@@ -63,7 +63,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "enroll":
 		fs.StringVar(&login, "login", "", "existing PostgreSQL login")
 		fs.StringVar(&tenant, "tenant", "", "tenant identifier")
-		fs.StringVar(&role, "role", "", "manager, worker or reader")
+		fs.StringVar(&role, "role", "", "manager, worker, reader or console")
 	case "submit":
 		fs.StringVar(&path, "input", "", "private saved assessment file")
 		fs.StringVar(&format, "format", "snapshot", "snapshot or results")
@@ -73,7 +73,10 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		fs.IntVar(&cache, "cache", 0, "max age in seconds for complete saved result reuse")
 	case "worker":
 		fs.BoolVar(&once, "once", false, "process at most one job and drain")
-	case "inventory", "cancel", "snapshot", "report":
+	case "console", "inventory", "cancel", "snapshot", "report":
+		if op == "console" {
+			fs.StringVar(&consolePath, "console-config", "", "private TLS and role config")
+		}
 		fs.StringVar(&job, "job", "", "job UUID")
 		if op == "report" {
 			fs.StringVar(&format, "format", "json", "json, html, xlsx, csv or dashboard")
@@ -82,7 +85,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "audit":
 		fs.Int64Var(&after, "after", 0, "last sequence received")
 	default:
-		return failure("expected migrate, enroll, ready, submit, worker, cancel, reap, history, inventory, fleet, audit, snapshot or report")
+		return failure("expected migrate, enroll, ready, console, submit, worker, cancel, reap, history, inventory, fleet, audit, snapshot or report")
 	}
 	if err := fs.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(os.Stderr)
@@ -135,6 +138,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		}
 		_, err = out.Write(data)
 		return err
+	case "console":
+		backend, err := s.Reviews(ctx, job)
+		if err != nil {
+			return err
+		}
+		return console.ServeBackend(ctx, consolePath, backend)
 	case "snapshot", "report":
 		body, p, err := s.Evidence(ctx, job)
 		if err != nil {
