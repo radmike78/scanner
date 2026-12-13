@@ -26,45 +26,51 @@ import (
 )
 
 type member struct {
-	URI    string `json:"uri,omitempty"`
-	Next   string `json:"next_spki_sha256,omitempty"`
-	Retire string `json:"retire_at,omitempty"`
-	ID     string `json:"id"`
-	Role   string `json:"role"`
-	Key    string `json:"spki_sha256"`
+	Subject string `json:"federated_subject,omitempty"`
+	URI     string `json:"uri,omitempty"`
+	Next    string `json:"next_spki_sha256,omitempty"`
+	Retire  string `json:"retire_at,omitempty"`
+	ID      string `json:"id"`
+	Role    string `json:"role"`
+	Key     string `json:"spki_sha256"`
 }
 
 type tenant struct {
-	Checkpoint *Checkpoint `json:"checkpoint,omitempty"`
-	RequireURI bool        `json:"require_uri,omitempty"`
-	ID         string      `json:"id"`
-	Results    string      `json:"results,omitempty"`
-	Snapshot   string      `json:"snapshot,omitempty"`
-	Members    []member    `json:"members"`
+	RequireFederation bool        `json:"require_federation,omitempty"`
+	Checkpoint        *Checkpoint `json:"checkpoint,omitempty"`
+	RequireURI        bool        `json:"require_uri,omitempty"`
+	ID                string      `json:"id"`
+	Results           string      `json:"results,omitempty"`
+	Snapshot          string      `json:"snapshot,omitempty"`
+	Members           []member    `json:"members"`
 }
 
 type config struct {
-	LogEvents   bool     `json:"log_events,omitempty"`
-	Revoked     []string `json:"revoked_cert_sha256,omitempty"`
-	Schema      string   `json:"schema"`
-	Port        int      `json:"port"`
-	Certificate string   `json:"certificate"`
-	Key         string   `json:"key"`
-	CA          string   `json:"client_ca"`
-	State       string   `json:"state"`
-	Tenants     []tenant `json:"tenants"`
+	ClientCRL   *crlFile    `json:"client_crl,omitempty"`
+	Federation  *federation `json:"federation,omitempty"`
+	LogEvents   bool        `json:"log_events,omitempty"`
+	Revoked     []string    `json:"revoked_cert_sha256,omitempty"`
+	Schema      string      `json:"schema"`
+	Port        int         `json:"port"`
+	Certificate string      `json:"certificate"`
+	Key         string      `json:"key"`
+	CA          string      `json:"client_ca"`
+	State       string      `json:"state"`
+	Tenants     []tenant    `json:"tenants"`
 }
 type principal struct {
 	member
 	ws *workspace
 }
 type service struct {
-	logger     *slog.Logger
-	revoked    map[string]bool
-	identities map[string]bool
-	host       string
-	users      map[string]principal
-	slots      chan struct{}
+	revocations *revocations
+	verifier    *verifier
+	logger      *slog.Logger
+	revoked     map[string]bool
+	identities  map[string]bool
+	host        string
+	users       map[string]principal
+	slots       chan struct{}
 }
 
 var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`)
@@ -194,6 +200,19 @@ func configureState(c config, recoveryTarget string) (*http.Server, error) {
 	if c.LogEvents {
 		srv.logger = eventLog(os.Stderr)
 	}
+	if c.ClientCRL != nil {
+		srv.revocations, err = loadRevocations(*c.ClientCRL, ca, time.Now())
+		if err != nil {
+			return nil, errConfig
+		}
+	}
+	if c.Federation != nil {
+		srv.verifier, err = newVerifier(*c.Federation)
+		if err != nil {
+			return nil, errConfig
+		}
+	}
+	subjects := map[string]bool{}
 	srv.revoked = map[string]bool{}
 	srv.identities = map[string]bool{}
 	for _, digest := range c.Revoked {
@@ -224,6 +243,15 @@ func configureState(c config, recoveryTarget string) (*http.Server, error) {
 			}
 			if !idPattern.MatchString(m.ID) || actors[m.ID] || !keyPattern.MatchString(m.Key) || srv.users[m.Key].ws != nil {
 				return nil, errConfig
+			}
+			if tenant.RequireFederation && m.Subject == "" {
+				return nil, errConfig
+			}
+			if m.Subject != "" {
+				if srv.verifier == nil || !identifier(m.Subject) || subjects[m.Subject] {
+					return nil, errConfig
+				}
+				subjects[m.Subject] = true
 			}
 			actors[m.ID] = true
 			if err := srv.enroll(ws, m, tenant.RequireURI); err != nil {
@@ -305,7 +333,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	user, ok := s.identify(chain[0], now)
-	if !ok {
+	if !ok || !s.revocations.allows(chain, now) || !s.verifier.allows(r.Header, user.Subject, chain[0].Raw, now) {
 		deny(403)
 		return
 	}

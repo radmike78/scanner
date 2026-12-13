@@ -341,3 +341,63 @@ replacement process. Keep the previous verified binary, configuration and
 state together until recovery is accepted. Older releases may reject newer
 events. Do not downgrade against a changed ledger, discard later events or
 disable verification to recover service.
+
+## Managed client federation
+
+A managed HTTPS client can require an additional certificate-bound OAuth
+access token on **every** request, including monitoring requests. The
+listener stays on loopback with mutual TLS. Existing SPKI, URI SAN, local
+revocation, role, tenant and request checks still apply. The built-in browser
+has no interactive login flow for this profile.
+
+Configure a top-level `federation` object with one exact HTTPS `issuer`,
+`audience`, `client_id` and `ed25519_keys` mapping key IDs to unpadded
+base64url 32-byte public keys. Obtain them over a separately authenticated
+administrative channel. Never store an issuer private key or bearer token
+in the console configuration. The service does no discovery or key fetches.
+Configure a member's exact `federated_subject` to require a token. A subject
+may map to just one member across all tenants. Set `require_federation`
+to true on a tenant to reject configurations containing any unbound
+member. Unbound certificate-only clients must omit Authorization.
+
+The accepted access token profile is deliberately narrow.
+
+- One Authorization Bearer header of at most 4096 bytes. Compact JWS
+  with exactly alg EdDSA, typ at+jwt and a provisioned kid.
+- Exact string iss, aud, client_id and sub. A nonempty jti, scope krino,
+  integer iat and exp with at most 300 seconds lifetime, optional nbf.
+  Synchronize clocks. There is no expiration grace period.
+- cnf contains x5t#S256, the unpadded base64url SHA-256 of the client
+  certificate DER. Use the actual presented certificate during rotation.
+  Tokens are reusable with that certificate during their validity.
+- Extra claims and JOSE parameters are rejected. Roles always come from
+  private local configuration. Supply access tokens only within the
+  requesting process. Keep them out of files, URLs, command lines and logs.
+
+For an issuer rotation, add the new public key under a distinct ID,
+run configuration preflight, restart, validate both key IDs,
+then retire the old ID and restart after its last token has expired.
+For compromise, retire the key immediately. Up to eight keys are allowed.
+Provisioning, issuer compatibility, key custody, OIDC browser login,
+SAML and smart card acceptance need separate enterprise testing.
+
+## Offline client certificate revocation
+
+Optional top-level `client_crl` contains an absolute private file `path`
+and the administrator-approved lowercase `sha256` of the exact DER CRL.
+Obtain the digest separately and protect the configuration against rollback.
+This profile requires a single direct client CA in client_ca with CRL
+signing usage and a subject key identifier. Supply a full signed CRL of
+at most 1 MiB with issuer, authority key ID, number, thisUpdate and
+nextUpdate. Delta, indirect, partitioned and unsupported extensions are
+rejected. A client chain must contain just the leaf and that trusted CA.
+Local certificate fingerprint revocations continue to apply.
+
+Before nextUpdate, independently verify a newer list and number, stage
+it privately under a new name, update the pinned digest, preflight and
+restart. No online CRL or OCSP service is contacted. The in-memory list
+is checked on each request. Expiry denies access including on open
+connections. A stale or invalid configured list blocks startup and offline
+state commands until replaced. Preserve the current trust material in
+disaster recovery procedures. Test issuance, overlap, revocation and
+recovery against a dedicated lab CA before enabling this setting.
