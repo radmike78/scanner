@@ -3,15 +3,9 @@ kind: Kustomization
 
 # The base install: Krino's CRDs, the operator, and nothing privileged.
 #
-# NOT INSTALLABLE YET. The operator's control loops are not implemented and no
-# image is published, so the operator pod will not start. These manifests are
-# here to define — and let a platform team review — the access Krino will run
-# with. See deploy/README.md.
-#
-# What this base grants is listed in operator/rbac.yaml: read-only inventory
-# across the cluster, and Jobs only inside krino-system. Nothing that can read
-# a secret, run privileged, or grant access is included. Those are in
-# deploy/grants/, and each one is a separate decision for an administrator.
+# Inventory and exception status only. Replace the development reference
+# with an approved private digest before lab installation. See README.md
+# for revoking permissions from the earlier draft.
 resources:
   - operator/namespace.yaml
   - operator/rbac.yaml

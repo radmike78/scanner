@@ -6,31 +6,33 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
 
-// BreakGlass is the annotation that admits an object whatever its images'
-// scans say. Its value is the reason, which is recorded in the API
+// BreakGlass requests a group-authorized exception. Its value is the reason, which is recorded in the API
 // server's audit log and returned as a warning.
 const BreakGlass = "krino.dev/break-glass"
 
 // Webhook answers Kubernetes AdmissionReview requests.
 type Webhook struct {
-	Index    *Index
-	Policy   Policy
-	Resolver Resolver
+	BreakGlassGroup string
+	Index           *Index
+	Policy          Policy
+	Resolver        Resolver
 	// Exempt namespaces are admitted without checks (kube-system, the
 	// webhook's own namespace). The webhook configuration should exclude
 	// them too, so the API server does not call out for them at all.
 	Exempt map[string]bool
-	// CheckOwnedPods also checks pods a controller created. Off by default:
+	// CheckOwnedPods also checks pods a controller created. Always on during enforcement. Off by default in audit mode:
 	// the controller's template was checked when it was created or its
 	// images changed, and re-checking its pods would let a CVE published
 	// later block a scale-up or a node drain of something already running.
@@ -103,6 +105,9 @@ func (r *RegistryResolver) Resolve(ctx context.Context, image string) (string, e
 		c.digest = desc.Digest.String()
 	}
 	r.mu.Lock()
+	if len(r.cache) >= 4096 {
+		clear(r.cache)
+	}
 	r.cache[key] = c
 	r.mu.Unlock()
 	return c.digest, c.err
@@ -118,6 +123,9 @@ type review struct {
 }
 
 type request struct {
+	UserInfo struct {
+		Groups []string `json:"groups"`
+	} `json:"userInfo"`
 	UID  string `json:"uid"`
 	Kind struct {
 		Group, Version, Kind string
@@ -150,7 +158,8 @@ func (w *Webhook) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in review
-	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&in); err != nil || in.Request == nil {
+	body, err := io.ReadAll(http.MaxBytesReader(rw, r.Body, 8<<20))
+	if err != nil || json.Unmarshal(body, &in) != nil || in.APIVersion != "admission.k8s.io/v1" || in.Kind != "AdmissionReview" || in.Response != nil || in.Request == nil || in.Request.UID == "" {
 		http.Error(rw, "not an AdmissionReview", http.StatusBadRequest)
 		return
 	}
@@ -263,12 +272,15 @@ func (w *Webhook) Review(ctx context.Context, req *request) *response {
 	}
 	imgs, ann, owned, err := images(req.Kind.Kind, req.Object)
 	if err != nil {
-		// A malformed object is the API server's to reject; this webhook
-		// says nothing rather than guess.
-		logf("could not read the object: %v", err)
+		if w.Policy.Enforce {
+			resp.Allowed = false
+			resp.Status = &status{Code: http.StatusBadRequest, Message: "Cannot evaluate workload images"}
+		} else {
+			resp.Warnings = []string{"krino: could not evaluate workload images"}
+		}
 		return resp
 	}
-	if req.Kind.Kind == "Pod" && owned && !w.CheckOwnedPods {
+	if req.Kind.Kind == "Pod" && owned && !w.CheckOwnedPods && !w.Policy.Enforce {
 		return resp
 	}
 	if req.Operation == "UPDATE" {
@@ -297,7 +309,7 @@ func (w *Webhook) Review(ctx context.Context, req *request) *response {
 		var v Verdict
 		if err != nil {
 			v = Evaluate(img, "", nil, w.Policy, now())
-			v.Reasons = []string{"its digest could not be resolved (" + shortErr(err) + "), so its scan cannot be found"}
+			v.Reasons = []string{"its digest could not be resolved, so its scan cannot be found"}
 		} else {
 			v = Evaluate(img, digest, w.Index.Lookup(digest), w.Policy, now())
 		}
@@ -309,7 +321,8 @@ func (w *Webhook) Review(ctx context.Context, req *request) *response {
 			warned = append(warned, msg)
 		}
 	}
-	if reason := strings.TrimSpace(ann[BreakGlass]); reason != "" && (len(refused) > 0 || len(warned) > 0) {
+	authorized := w.BreakGlassGroup != "" && slices.Contains(req.UserInfo.Groups, w.BreakGlassGroup)
+	if reason := strings.TrimSpace(ann[BreakGlass]); authorized && reason != "" && len(reason) <= 256 && strings.IndexFunc(reason, unicode.IsControl) < 0 && (len(refused) > 0 || len(warned) > 0) {
 		resp.AuditAnnotations = map[string]string{"break-glass": reason, "would-refuse": strings.Join(append(refused, warned...), " | ")}
 		resp.Warnings = append(resp.Warnings, "krino: admitted under break-glass ("+reason+"); recorded in the audit log")
 		logf("break-glass %q: %s", reason, strings.Join(append(refused, warned...), " | "))
@@ -321,8 +334,11 @@ func (w *Webhook) Review(ctx context.Context, req *request) *response {
 	if len(refused) > 0 {
 		sort.Strings(refused)
 		resp.Allowed = false
-		resp.Status = &status{Code: http.StatusForbidden, Message: "krino refused " + strings.Join(refused, " | ") +
-			". Fix the image, or, if it must run now, annotate the object " + BreakGlass + `: "<reason>"`}
+		msg := "krino refused " + strings.Join(refused, " | ") + ". Fix the image or contact a policy administrator."
+		if authorized {
+			msg += " For an emergency, supply a reason in " + BreakGlass + "."
+		}
+		resp.Status = &status{Code: http.StatusForbidden, Message: msg}
 		logf("refused: %s", strings.Join(refused, " | "))
 		return resp
 	}
@@ -331,12 +347,4 @@ func (w *Webhook) Review(ctx context.Context, req *request) *response {
 		logf("admitted with warnings: %s", strings.Join(warned, " | "))
 	}
 	return resp
-}
-
-func shortErr(err error) string {
-	s := err.Error()
-	if len(s) > 160 {
-		s = s[:160] + "…"
-	}
-	return s
 }

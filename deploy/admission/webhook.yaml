@@ -30,7 +30,7 @@ webhooks:
     rules:
       - apiGroups: [""]
         apiVersions: [v1]
-        resources: [pods, replicationcontrollers]
+        resources: [pods, pods/ephemeralcontainers, replicationcontrollers]
         operations: [CREATE, UPDATE]
       - apiGroups: [apps]
         apiVersions: [v1]

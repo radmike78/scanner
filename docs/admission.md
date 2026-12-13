@@ -94,7 +94,7 @@ beside the webhook runs.
 | Creating a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, CronJob, ReplicationController | Yes | This is the moment a workload's images are chosen |
 | Updating one of them | Only images the update introduces | Scaling, relabelling or restarting an existing workload is not a new deployment of its images |
 | Creating a bare Pod (no controller) | Yes | |
-| Pods created by a controller | No (`--check-owned-pods` to change) | Their template was checked; re-checking would let a CVE published later block a scale-up or a node drain of something already running |
+| Pods created by a controller | Always in enforcement, optional in audit with `--check-owned-pods` | Include ephemeral container updates. Test scale-up and drains in audit before enforcing |
 | `kube-system`, `krino-system` | Never sent | A webhook that can block the control plane, or itself, can lock a cluster out |
 
 Tags are resolved to digests (five-second timeout, cached for five
@@ -115,8 +115,13 @@ without a restart.
 
 ### Break-glass
 
-An urgent deployment of a failing image is admitted when the object, or its
-pod template, carries the annotation `krino.dev/break-glass` with a reason:
+Emergency admission is disabled by default, including on upgrade. An
+administrator can set `--break-glass-group=incident-responders` to require
+an exact group in the API server's AdmissionReview userInfo. Restrict
+group membership and impersonation separately. A reason on the object
+or template is required, with at most 256 bytes and no control characters.
+The API server evaluates each admission independently. Controllers do
+not inherit a deployer's group. Test downstream pod creation in audit mode.
 
 ```yaml
 metadata:
@@ -126,9 +131,7 @@ metadata:
 
 It is admitted with a warning, and the API server's audit log records the
 reason and what would have been refused (audit annotations
-`images.krino.dev/break-glass` and `images.krino.dev/would-refuse`). Who may
-set the annotation is a Kubernetes RBAC question; restrict it with your
-policy engine if needed.
+`images.krino.dev/break-glass` and `images.krino.dev/would-refuse`). The annotation alone confers no permission. The older lab observation below predates group enforcement.
 
 ### Installing it
 

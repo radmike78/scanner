@@ -686,8 +686,8 @@ kubectl apply -k deploy/admission                 # the webhook, by a cluster ad
   clean.
 - The webhook starts in audit mode (admitted, with a warning `kubectl`
   prints); `--enforce` refuses.
-- `krino.dev/break-glass: "<reason>"` on a workload admits it anyway, and
-  the reason goes in the API server's audit log.
+- `krino.dev/break-glass: "<reason>"` requires membership in the configured
+  emergency group. Overrides are disabled by default.
 - It needs no Kubernetes permission.
 
 Details, the policy flags and what each registry needs: [admission.md](admission.md).
