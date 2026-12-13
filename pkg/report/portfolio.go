@@ -37,6 +37,7 @@ type Counts struct {
 }
 
 type RunCoverage struct {
+	SourceHash   string `json:"source_sha256,omitempty"`
 	Asset        string `json:"asset"`
 	Kind         string `json:"kind"`
 	App          string `json:"application"`
@@ -49,16 +50,17 @@ type RunCoverage struct {
 }
 
 type Evidence struct {
-	Status      string   `json:"run_status"`
-	Impact      string   `json:"impact,omitempty"`
-	Priority    string   `json:"priority,omitempty"`
-	Rationale   string   `json:"rationale,omitempty"`
-	Engine      string   `json:"engine"`
-	Ordinal     int      `json:"ordinal"`
-	Proposal    string   `json:"proposal,omitempty"`
-	Severity    string   `json:"severity,omitempty"`
-	Disposition string   `json:"disposition,omitempty"`
-	EPSS        *float64 `json:"epss,omitempty"`
+	SourceAdvisory string   `json:"source_advisory,omitempty"`
+	Status         string   `json:"run_status"`
+	Impact         string   `json:"impact,omitempty"`
+	Priority       string   `json:"priority,omitempty"`
+	Rationale      string   `json:"rationale,omitempty"`
+	Engine         string   `json:"engine"`
+	Ordinal        int      `json:"ordinal"`
+	Proposal       string   `json:"proposal,omitempty"`
+	Severity       string   `json:"severity,omitempty"`
+	Disposition    string   `json:"disposition,omitempty"`
+	EPSS           *float64 `json:"epss,omitempty"`
 }
 
 // Identity uses structural equality. Delimiters in package IDs are data.
@@ -133,7 +135,7 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 			if r.Status != "complete" {
 				p.Totals.Gaps++
 			}
-			p.Coverage = append(p.Coverage, RunCoverage{Asset: a.ID, Kind: a.Kind, App: a.App, Engine: engine, Version: r.Version, Feed: r.Feed, Lineage: r.Lineage, Status: r.Status, Observations: len(r.Observations)})
+			p.Coverage = append(p.Coverage, RunCoverage{SourceHash: r.SourceHash, Asset: a.ID, Kind: a.Kind, App: a.App, Engine: engine, Version: r.Version, Feed: r.Feed, Lineage: r.Lineage, Status: r.Status, Observations: len(r.Observations)})
 			for i, o := range r.Observations {
 				key := Identity{a.App, a.ID, a.Kind, o.Advisory, o.Component, o.Installed}
 				distinct[o.Advisory] = true
@@ -142,7 +144,7 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 				if ordinal == 0 {
 					ordinal = i + 1
 				}
-				groups[key] = append(groups[key], Evidence{Engine: engine, Status: r.Status, Ordinal: ordinal, Proposal: o.Proposal, Severity: o.Severity, EPSS: o.EPSS, Disposition: o.Disposition, Impact: o.Impact, Priority: o.Priority, Rationale: o.Rationale})
+				groups[key] = append(groups[key], Evidence{SourceAdvisory: o.SourceAdvisory, Engine: engine, Status: r.Status, Ordinal: ordinal, Proposal: o.Proposal, Severity: o.Severity, EPSS: o.EPSS, Disposition: o.Disposition, Impact: o.Impact, Priority: o.Priority, Rationale: o.Rationale})
 			}
 		}
 	}

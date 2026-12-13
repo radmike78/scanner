@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/radmike78/scanner/pkg/report"
@@ -129,4 +131,71 @@ func reportCmd(w io.Writer, args []string) error {
 		return fmt.Errorf("incomplete coverage for %d expected runs", p.Totals.Gaps)
 	}
 	return nil
+}
+
+// importResultsCmd has no engine, registry, credential or execution options.
+func importResultsCmd(w io.Writer, args []string) error {
+	fs := flag.NewFlagSet("import-results", flag.ContinueOnError)
+	destination := fs.String("output", "", "new private snapshot file (default stdout)")
+	path := fs.String("input", "", "local krino.results/v1 file to normalize to krino.snapshot/v1")
+	require := fs.Bool("require-complete", false, "return failure after export for incomplete coverage")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if fs.NArg() != 0 || *path == "" {
+		return errors.New("import-results requires --input FILE")
+	}
+	info, err := os.Lstat(*path)
+	if err != nil || !info.Mode().IsRegular() {
+		return errors.New("expected regular results file")
+	}
+	f, err := openResults(*path)
+	if err != nil {
+		return errors.New("cannot open results file")
+	}
+	defer f.Close()
+	got, err := f.Stat()
+	if err != nil || !got.Mode().IsRegular() || !os.SameFile(info, got) {
+		return errors.New("results file changed")
+	}
+	var buf bytes.Buffer
+	if *destination != "" {
+		w = &buf
+	}
+	gaps, err := report.ImportResults(f, w)
+	if err != nil {
+		return err
+	}
+	if *destination != "" {
+		if err := saveSnapshot(*destination, buf.Bytes()); err != nil {
+			return errors.New("cannot publish snapshot to new private file")
+		}
+	}
+	if *require && gaps > 0 {
+		return fmt.Errorf("incomplete coverage for %d expected runs", gaps)
+	}
+	return nil
+}
+
+// Publish a complete file without replacing the input, an earlier snapshot
+// or a symlink. The output directory must be trusted and support hard links.
+func saveSnapshot(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".krino-snapshot-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Link(f.Name(), path)
 }

@@ -44,7 +44,7 @@ func (p *Portfolio) writeCSV(w io.Writer) error {
 	// Keep rows rectangular, including coverage rows for empty or missing runs.
 	header := []string{"record", "snapshot_sha256", "captured_at", "incomplete_runs", "application", "asset", "kind", "engine", "status", "version", "feed", "advisory", "component", "installed", "ordinal", "disposition", "severity", "epss", "proposal", "conflict", "distinct_advisories", "instances", "assets", "observations", "note",
 		"lineage", "reporting_engines", "expected_engines", "complete_engines", "complete_reporting_engines", "all_declared_reported", "disagreements", "impact", "priority", "rationale",
-		"one_engine", "two_engines", "three_or_more_engines", "instances_with_disagreements", "reviewer", "key_sha256", "review_sha256", "issued_at", "expires_at", "checked_at", "verdict", "evidence_ref", "producer_key_sha256", "policy_sha256", "policy_incomplete_runs", "valid_until"}
+		"one_engine", "two_engines", "three_or_more_engines", "instances_with_disagreements", "reviewer", "key_sha256", "review_sha256", "issued_at", "expires_at", "checked_at", "verdict", "evidence_ref", "producer_key_sha256", "policy_sha256", "policy_incomplete_runs", "valid_until", "source_sha256", "source_advisory"}
 	if err := c.Write(header); err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func (p *Portfolio) writeCSV(w io.Writer) error {
 	}
 	authentication("snapshot_authentication", p.Authentication)
 	for _, r := range p.Coverage {
-		row("coverage", Identity{App: r.App, Asset: r.Asset, Kind: r.Kind}, map[string]string{"engine": r.Engine, "status": r.Status, "version": r.Version, "feed": r.Feed, "lineage": r.Lineage, "observations": n(r.Observations)})
+		row("coverage", Identity{App: r.App, Asset: r.Asset, Kind: r.Kind}, map[string]string{"engine": r.Engine, "status": r.Status, "version": r.Version, "feed": r.Feed, "lineage": r.Lineage, "source_sha256": r.SourceHash, "observations": n(r.Observations)})
 	}
 	for _, a := range p.Actions {
 		row("proposal", Identity{App: a.App}, map[string]string{"proposal": a.Change, "distinct_advisories": n(len(a.Advisories)), "instances": n(a.Instances), "assets": n(a.Assets)})
@@ -99,7 +99,7 @@ func (p *Portfolio) writeCSV(w io.Writer) error {
 				"reporting_engines": n(len(f.Engines)), "expected_engines": n(o.Expected), "complete_engines": n(o.Complete), "complete_reporting_engines": n(o.CompleteReporting),
 				"all_declared_reported": strconv.FormatBool(o.AllReported), "disagreements": strings.Join(o.Disagreements, ","),
 				"status": e.Status, "impact": e.Impact, "priority": e.Priority, "rationale": e.Rationale,
-				"engine": e.Engine, "ordinal": n(e.Ordinal), "disposition": e.Disposition, "severity": e.Severity, "epss": epss, "proposal": e.Proposal, "conflict": strconv.FormatBool(f.Conflict)})
+				"source_advisory": e.SourceAdvisory, "engine": e.Engine, "ordinal": n(e.Ordinal), "disposition": e.Disposition, "severity": e.Severity, "epss": epss, "proposal": e.Proposal, "conflict": strconv.FormatBool(f.Conflict)})
 		}
 	}
 	if h := p.History; h != nil {

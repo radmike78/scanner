@@ -61,7 +61,7 @@ th{color:#436174}summary small,footer,small{font-weight:400;color:#465e70}li{mar
 </table></div>{{else}}<p>No undisputed changes supplied.</p>{{end}}</section>
 <details {{if .Totals.Gaps}}open{{end}}><summary>Coverage by asset and engine</summary>
 <div class="scroll" tabindex="0" role="region" aria-label="Coverage"><table><thead><tr><th>Application</th><th>Asset</th><th>Engine</th><th>Feed revision / lineage</th><th>Status</th><th>Observations</th></tr></thead>
-<tbody>{{range .Coverage}}<tr><td>{{.App}}</td><td>{{.Asset}}<br><small>{{.Kind}}</small></td><td>{{.Engine}} {{.Version}}</td><td>{{or .Feed "Unknown"}}<br><small>{{or .Lineage "Lineage unknown"}}</small></td><td {{if ne .Status "complete"}}class="warn"{{end}}>{{.Status}}</td><td>{{.Observations}}</td></tr>{{end}}</tbody></table></div></details>
+<tbody>{{range .Coverage}}<tr><td>{{.App}}</td><td>{{.Asset}}<br><small>{{.Kind}}</small></td><td>{{.Engine}} {{.Version}}{{with .SourceHash}}<br><small>Source SHA-256 · {{.}}</small>{{end}}</td><td>{{or .Feed "Unknown"}}<br><small>{{or .Lineage "Lineage unknown"}}</small></td><td {{if ne .Status "complete"}}class="warn"{{end}}>{{.Status}}</td><td>{{.Observations}}</td></tr>{{end}}</tbody></table></div></details>
 <section><h2>Evidence by instance</h2>
 {{range .Findings}}<details><summary>{{.Advisory}} · {{.Component}} {{.Installed}} {{if .Conflict}}<span class="warn"> · Conflicting proposals</span>{{end}}<br>
 <small>{{.App}} / {{.Asset}} · Reporting engines {{len .Engines}} of {{.Overlap.Expected}} · {{.Overlap.Complete}} runs complete{{if .Overlap.AllReported}} · All declared engines reported{{end}}</small>
@@ -70,7 +70,7 @@ th{color:#436174}summary small,footer,small{font-weight:400;color:#465e70}li{mar
 {{with .Overlap}}<p>{{.CompleteReporting}} completed runs reported this instance.</p>
 {{with .SharedLineages}}<p>Shared intelligence lineage{{range .}} · {{.}}{{end}}</p>{{end}}
 {{with .Disagreements}}<p class="warn">Conflicting source claims{{range .}} · {{.}}{{end}}</p>{{end}}{{end}}
-<ul>{{range .Evidence}}<li><b>{{.Engine}}</b> #{{.Ordinal}} ({{.Status}}) · {{or .Disposition "Status unspecified"}} · Severity {{or .Severity "unknown"}} · EPSS {{if .EPSS}}{{.EPSS}}{{else}}unknown{{end}} · {{or .Proposal "No proposal supplied"}}
+<ul>{{range .Evidence}}<li><b>{{.Engine}}</b> #{{.Ordinal}} ({{.Status}}){{with .SourceAdvisory}} · Source ID {{.}}{{end}} · {{or .Disposition "Status unspecified"}} · Severity {{or .Severity "unknown"}} · EPSS {{if .EPSS}}{{.EPSS}}{{else}}unknown{{end}} · {{or .Proposal "No proposal supplied"}}
 {{if .Impact}}<br>Reported impact · {{.Impact}}{{end}}{{if .Priority}}<br>Source priority · {{.Priority}} · {{.Rationale}}{{end}}</li>{{end}}</ul></details>
 {{else}}<p>No observations supplied. Check the declared coverage.</p>{{end}}</section>
 <footer>Snapshot SHA-256 · {{.Digest}}<br>Krino report v1 · Keep this assessment private.</footer>

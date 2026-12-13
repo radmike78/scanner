@@ -1,0 +1,220 @@
+{
+  "schema": "krino.results/v1",
+  "captured_at": "2026-12-12T09:00:00Z",
+  "assets": [
+    {
+      "id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "application": "Demo checkout",
+      "components": [
+        {
+          "id": "os/demo-lib",
+          "type": "deb",
+          "name": "demo-lib",
+          "version": "1.0",
+          "clair_id": "7"
+        },
+        {
+          "id": "os/demo-data",
+          "type": "deb",
+          "name": "demo-data",
+          "version": "2.0",
+          "clair_id": "8"
+        }
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "version": "demo-1",
+          "feed": "krino-synthetic-v1",
+          "lineage": "example-advisories",
+          "status": "complete",
+          "report": {
+            "asset": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "observations": [
+              {
+                "component": "os/demo-lib",
+                "installed": "1.0",
+                "advisory": "CVE-2099-90001",
+                "severity": "high",
+                "proposal": "Review deb package demo-lib at 1.1",
+                "priority": "schedule",
+                "rationale": "A vendor fix is recorded. Runtime reachability is unknown.",
+                "impact": "Synthetic business service",
+                "epss": 0.012
+              }
+            ]
+          }
+        },
+        {
+          "engine": "trivy",
+          "version": "0.77.0",
+          "feed": "trivy-synthetic-v1",
+          "lineage": "example-advisories",
+          "status": "complete",
+          "report": {
+            "SchemaVersion": 2,
+            "Trivy": {
+              "Version": "0.77.0"
+            },
+            "ArtifactType": "container_image",
+            "Metadata": {
+              "RepoDigests": [
+                "example.invalid/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              ]
+            },
+            "Results": [
+              {
+                "Target": "synthetic",
+                "Class": "os-pkgs",
+                "Type": "debian",
+                "Vulnerabilities": [
+                  {
+                    "VulnerabilityID": "CVE-2099-90001",
+                    "PkgName": "demo-lib",
+                    "InstalledVersion": "1.0",
+                    "FixedVersion": "1.1",
+                    "Status": "fixed",
+                    "Severity": "HIGH"
+                  },
+                  {
+                    "VulnerabilityID": "DEMO-ONLY-2",
+                    "PkgName": "demo-data",
+                    "InstalledVersion": "2.0",
+                    "Status": "affected",
+                    "Severity": "LOW"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "engine": "grype",
+          "version": "0.122.1",
+          "feed": "grype-synthetic-v1",
+          "lineage": "example-advisories",
+          "status": "complete",
+          "report": {
+            "descriptor": {
+              "name": "grype",
+              "version": "0.122.1"
+            },
+            "source": {
+              "type": "image",
+              "target": {
+                "manifestDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            },
+            "matches": [
+              {
+                "vulnerability": {
+                  "id": "GHSA-DEMO-0000-0001",
+                  "severity": "High",
+                  "fix": {
+                    "versions": [
+                      "1.1"
+                    ],
+                    "state": "fixed"
+                  }
+                },
+                "relatedVulnerabilities": [
+                  {
+                    "id": "CVE-2099-90001"
+                  }
+                ],
+                "artifact": {
+                  "type": "deb",
+                  "name": "demo-lib",
+                  "version": "1.0"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "engine": "clair",
+          "version": "4.9.0",
+          "feed": "clair-synthetic-v1",
+          "lineage": "synthetic-vendor",
+          "status": "complete",
+          "report": {
+            "manifest_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "packages": {
+              "7": {
+                "id": "7",
+                "name": "demo-lib",
+                "version": "1.0",
+                "kind": "binary"
+              },
+              "8": {
+                "id": "8",
+                "name": "demo-data",
+                "version": "2.0",
+                "kind": "binary"
+              }
+            },
+            "vulnerabilities": {
+              "42": {
+                "id": "42",
+                "name": "CVE-2099-90001",
+                "normalized_severity": "High",
+                "fixed_in_version": "1.2"
+              }
+            },
+            "package_vulnerabilities": {
+              "7": [
+                "42"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "application": "Demo billing",
+      "components": [
+        {
+          "id": "os/demo-lib",
+          "type": "deb",
+          "name": "demo-lib",
+          "version": "1.0",
+          "clair_id": "7"
+        }
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "version": "demo-1",
+          "feed": "krino-synthetic-v1",
+          "lineage": "example-advisories",
+          "status": "complete",
+          "report": {
+            "asset": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "observations": [
+              {
+                "component": "os/demo-lib",
+                "installed": "1.0",
+                "advisory": "CVE-2099-90001",
+                "severity": "high",
+                "proposal": "Review deb package demo-lib at 1.1",
+                "priority": "schedule",
+                "rationale": "A vendor fix is recorded. Runtime reachability is unknown.",
+                "impact": "Synthetic business service",
+                "epss": 0.012
+              }
+            ]
+          }
+        },
+        {
+          "engine": "trivy",
+          "status": "timed_out"
+        },
+        {
+          "engine": "grype",
+          "status": "unavailable"
+        }
+      ]
+    }
+  ]
+}
