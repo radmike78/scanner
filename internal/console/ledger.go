@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,7 @@ func subject(f report.Instance) string {
 }
 
 type Event struct {
+	fields
 	Key     string    `json:"key,omitempty"`
 	Subject string    `json:"subject"`
 	Index   int       `json:"index"`
@@ -32,6 +34,7 @@ type Event struct {
 }
 
 type decision struct {
+	fields
 	Subject  string `json:"subject"`
 	Index    *int   `json:"index"`
 	Revision *int   `json:"revision"`
@@ -48,13 +51,16 @@ type ledger struct {
 }
 
 type workspace struct {
-	id, path  string
-	portfolio *report.Portfolio
-	sources   map[string][]byte
-	mu        sync.Mutex
-	events    []Event
-	last      map[int]Event
-	blocked   bool
+	id, path    string
+	portfolio   *report.Portfolio
+	sources     map[string][]byte
+	mu          sync.Mutex
+	events      []Event
+	last        map[int]Event
+	blocked     bool
+	assignments map[int]Event
+	analysts    []string
+	originals   map[string]bool
 }
 
 var errTransition = errors.New("invalid decision")
@@ -68,36 +74,39 @@ func (ws *workspace) allowed(e Event, role string) bool {
 	if e.Subject != subject(f) || !keyPattern.MatchString(e.Key) || f.Proposal == "" || f.Conflict || f.Decision != nil {
 		return false
 	}
-	prev := ws.last[e.Index]
-	switch e.Action {
-	case "request":
-		return role == "analyst" && (prev.Action == "" || prev.Action == "reject")
-	case "approve", "reject":
-		return role == "approver" && prev.Action == "request" && prev.Actor != e.Actor && prev.Key != e.Key
-	}
-	return false
+	return ws.transition(e, role)
 }
 
-func (ws *workspace) restore() error {
+func (ws *workspace) initProjection() {
 	ws.last = make(map[int]Event)
+	ws.assignments = make(map[int]Event)
+	ws.originals = map[string]bool{}
+	for _, r := range ws.portfolio.Coverage {
+		ws.originals[r.SourceHash] = true
+	}
+}
+func (ws *workspace) restore() error {
+	ws.initProjection()
 	raw, err := privateFile(ws.path, 8<<20)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
+	if err != nil {
+		return errStore
+	}
+	return ws.replay(raw)
+}
+func (ws *workspace) replay(raw []byte) error {
 	var doc ledger
-	if err != nil || json.Unmarshal(raw, &doc, json.RejectUnknownMembers(true)) != nil || doc.Schema != "krino.review-log/v1" || doc.Digest != ws.portfolio.Digest || doc.Tenant != ws.id || len(doc.Events) == 0 {
+	if json.Unmarshal(raw, &doc, json.RejectUnknownMembers(true)) != nil || doc.Schema != "krino.review-log/v1" || doc.Digest != ws.portfolio.Digest || doc.Tenant != ws.id || len(doc.Events) == 0 {
 		return errStore
 	}
 	for _, e := range doc.Events {
-		role := "approver"
-		if e.Action == "request" {
-			role = "analyst"
-		}
-		if !ws.allowed(e, role) {
+		if !ws.allowed(e, roleFor(e)) {
 			return errStore
 		}
 		ws.events = append(ws.events, e)
-		ws.last[e.Index] = e
+		ws.record(e)
 	}
 	return nil
 }
@@ -123,7 +132,10 @@ func (ws *workspace) decide(m member, d decision) (Event, error) {
 	if d.Index == nil || d.Revision == nil || *d.Revision != len(ws.events) || d.Digest != ws.portfolio.Digest {
 		return Event{}, errTransition
 	}
-	e := Event{m.Key, d.Subject, *d.Index, d.Action, d.Reason, m.ID, time.Now().UTC()}
+	if d.Action == "assign" && !slices.Contains(ws.analysts, d.Owner) {
+		return Event{}, errTransition
+	}
+	e := Event{d.fields, m.Key, d.Subject, *d.Index, d.Action, d.Reason, m.ID, time.Now().UTC()}
 	if !ws.allowed(e, m.Role) {
 		return Event{}, errTransition
 	}
@@ -157,7 +169,7 @@ func (ws *workspace) decide(m member, d decision) (Event, error) {
 		return Event{}, errStore
 	}
 	ws.events = next
-	ws.last[e.Index] = e
+	ws.record(e)
 	e.Key = ""
 	return e, nil
 }

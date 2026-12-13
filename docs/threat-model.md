@@ -119,3 +119,22 @@ exclusive directory locking. A privileged local writer can delete, roll back
 or rewrite it. Use independently protected backups and an external audit sink
 before production. Decisions cannot invoke workload actions across T6.
 See [operations and limits](assessment-console.md).
+
+## Lifecycle and recovery · 2026-12-13
+
+T4 includes tenant-local owners, exception requests, closure claims and
+certificate rollover. Membership is derived from the verified TLS client
+key, optional exact URI SAN and server-side configuration. Key retirement
+uses the trusted server clock. Review both old and new credentials during
+a rotation. A local deny list needs a restart and independent PKI revocation.
+A compromised issuer, administrator or shared workstation remains a risk.
+Never infer independence of people from possession of separate certificates.
+
+T5 includes recovery media. Archive encryption and authentication bind
+tenant and snapshot. Independently retain the expected ciphertext digest
+and event count to detect substitution with an earlier valid backup.
+An attacker controlling both the archive and trusted register can replay
+older records. Current local logs remain dependent on OS protections.
+A recorded SHA-256 cannot prove the content, availability or authenticity
+of external closure evidence. Require independent review and separate
+evidence retention. No review event crosses the T6 execution boundary.

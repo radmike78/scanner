@@ -210,6 +210,10 @@ func TestConsoleTLS(t *testing.T) {
 	post("analyst", command(0, 2, "request"), 200)
 	post("approver", command(0, 3, "approve"), 200)
 	post("approver", command(0, 4, "approve"), 409)
+	audit := get("viewer", "/history.json", 200)
+	if !strings.Contains(audit, "Synthetic review") || strings.Contains(audit, c.Tenants[0].Members[1].Key) || strings.Contains(get("other", "/history.json", 200), "Synthetic review") {
+		t.Fatal("unscoped history export")
+	}
 	if strings.Contains(get("other", "/", 200), "Synthetic review") {
 		t.Fatal("foreign history")
 	}

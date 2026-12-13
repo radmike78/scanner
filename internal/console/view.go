@@ -27,6 +27,8 @@ type Session struct {
 	Role      string
 	Actor     string
 	History   []Event
+	Analysts  []string
+	Expires   string
 }
 
 type Priority struct {

@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"errors"
-	"github.com/radmike78/scanner/internal/console"
+	"flag"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/radmike78/scanner/internal/console"
 )
 
 func serveConsole(args []string) error {
@@ -16,4 +19,37 @@ func serveConsole(args []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	return console.Serve(ctx, args[1])
+}
+
+func consoleState(args []string) error {
+	fs := flag.NewFlagSet("console-state", flag.ContinueOnError)
+	cfg := fs.String("config", "", "private console configuration")
+	tenant := fs.String("tenant", "", "tenant identifier")
+	archive := fs.String("archive", "", "absolute archive path")
+	expected := fs.String("expect-sha256", "", "independently retained SHA-256 of the encrypted archive, mandatory for restore")
+	key := fs.String("key", "", "private 32-byte backup key file")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	if fs.NArg() != 1 {
+		return errors.New("expected console-state flags followed by preflight, backup, check or restore")
+	}
+	switch fs.Arg(0) {
+	case "preflight":
+		if fs.NFlag() != 1 || *cfg == "" {
+			return errors.New("preflight requires only --config")
+		}
+		return console.Preflight(*cfg)
+	case "backup", "check", "restore":
+	default:
+		return errors.New("unsupported state operation")
+	}
+	n, err := console.Archive(*cfg, *tenant, fs.Arg(0), *archive, *key, *expected)
+	if err == nil {
+		fmt.Printf("Review events verified: %d\n", n)
+	}
+	return err
 }
