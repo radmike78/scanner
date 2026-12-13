@@ -129,3 +129,6 @@ echo "Verified multi-page audit retention, no overwrite and rejection of modifie
 if [[ ${2:-} == benchmark ]]; then
   python3 -B scripts/measure_queue.py
 fi
+if [[ ${1:-local} == docker ]]; then
+  scripts/test_platform_console.sh "$tmp" "$id" "$port"
+fi

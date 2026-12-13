@@ -967,3 +967,14 @@ includes drain. RSS samples exclude the database and can double count
 shared pages. Two samples per mode cannot determine an optimal worker
 count. This measures queue processing only. Real scanner accuracy, CPU,
 aggregate memory, disk, network and cold and warm comparisons remain open.
+
+Packaged service acceptance on private Docker 29.9.2 at
+`7c11bc451f070e6f30fd41685252c0378e91adbb` passed using disposable
+test certificates, a local peer-auth database socket and an isolated
+network namespace. The init process staged owner-only credentials. A
+separate HTTPS client checked two successive non-root console containers
+for mTLS readiness, health, metrics, original approval history, dashboard,
+JSON and Excel downloads. Anonymous clients and unauthorized viewer and
+monitor operations were denied. This drill now runs at the end of
+`scripts/test_platform.sh docker`. Cluster Secret projections, remote
+managed PostgreSQL and Podman still need authorized infrastructure.
