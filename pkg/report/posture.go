@@ -14,12 +14,14 @@ import (
 // Posture is optional saved evidence. It never contributes to advisory counts,
 // scanner agreement or independent verification of a remediation.
 type Posture struct {
-	Cluster  *ClusterEvidence  `json:"kubernetes,omitempty"`
-	Host     *HostEvidence     `json:"host,omitempty"`
-	AI       *AIEvidence       `json:"ai,omitempty"`
-	Controls []ControlEvidence `json:"controls,omitempty"`
+	Collection string            `json:"collection_sha256,omitempty"`
+	Cluster    *ClusterEvidence  `json:"kubernetes,omitempty"`
+	Host       *HostEvidence     `json:"host,omitempty"`
+	AI         *AIEvidence       `json:"ai,omitempty"`
+	Controls   []ControlEvidence `json:"controls,omitempty"`
 }
 type ClusterEvidence struct {
+	Inventory  *PodInventory           `json:"inventory,omitempty"`
 	Cluster    string                  `json:"cluster,omitempty"`
 	Namespace  string                  `json:"namespace,omitempty"`
 	Exposure   string                  `json:"exposure,omitempty"`
@@ -28,20 +30,22 @@ type ClusterEvidence struct {
 	HostAccess *bool                   `json:"host_access,omitempty"`
 }
 type HostEvidence struct {
-	OS       string `json:"os"`
-	Platform string `json:"platform"`
-	Release  string `json:"release,omitempty"`
-	Packages *int   `json:"packages,omitempty"`
-	Patch    string `json:"patch_status,omitempty"`
-	Advisory string `json:"vendor_advisory,omitempty"`
+	Machine  *MachineInventory `json:"machine,omitempty"`
+	OS       string            `json:"os"`
+	Platform string            `json:"platform"`
+	Release  string            `json:"release,omitempty"`
+	Packages *int              `json:"packages,omitempty"`
+	Patch    string            `json:"patch_status,omitempty"`
+	Advisory string            `json:"vendor_advisory,omitempty"`
 }
 type AIEvidence struct {
-	GPU            string          `json:"gpu,omitempty"`
-	Driver         string          `json:"driver,omitempty"`
-	CUDA           string          `json:"cuda,omitempty"`
-	Public         *bool           `json:"public_inference,omitempty"`
-	Authentication *bool           `json:"authentication,omitempty"`
-	Models         []ModelEvidence `json:"models"`
+	Inventory      *InferenceInventory `json:"inventory,omitempty"`
+	GPU            string              `json:"gpu,omitempty"`
+	Driver         string              `json:"driver,omitempty"`
+	CUDA           string              `json:"cuda,omitempty"`
+	Public         *bool               `json:"public_inference,omitempty"`
+	Authentication *bool               `json:"authentication,omitempty"`
+	Models         []ModelEvidence     `json:"models"`
 }
 type ModelEvidence struct {
 	Name       string `json:"name"`
@@ -129,6 +133,12 @@ func (s *snapshot) assess(scope string) ([]Check, error) {
 		if p.Cluster != nil && !a.cluster(p.Cluster) || p.Host != nil && !a.host(p.Host) || p.AI != nil && !a.ai(p.AI) || !a.controls(p.Controls, s.Captured) || len(a.checks) == 0 {
 			return nil, invalidPosture
 		}
+		if p.Collection != "" {
+			if !validDigest(p.Collection) {
+				return nil, invalidPosture
+			}
+			a.add("Collection evidence", "reported", p.Collection, "Retain the exact source collection and verify its origin separately.")
+		}
 		count += len(a.checks)
 		if count > 10000 {
 			return nil, invalidPosture
@@ -180,7 +190,7 @@ func (a *assessment) cluster(c *ClusterEvidence) bool {
 		a.add("RBAC", status, fmt.Sprintf("%d flagged grants in supplied assessment", *c.RBACRisks), "Review the service account and reduce unnecessary grants.")
 	}
 	a.flag("Host access", c.HostAccess, "Review privileged mode, host namespaces and mounts.")
-	return true
+	return a.podInventory(c)
 }
 
 func presence(v string) string {
@@ -225,7 +235,7 @@ func (a *assessment) host(h *HostEvidence) bool {
 		status = "missing"
 	}
 	a.add("Vendor patch status", status, supplied(h.Patch)+" · advisory "+supplied(h.Advisory), "Confirm vendor backports or superseding updates before scheduling a change.")
-	return true
+	return a.machine(h)
 }
 
 func (a *assessment) ai(e *AIEvidence) bool {
@@ -263,7 +273,7 @@ func (a *assessment) ai(e *AIEvidence) bool {
 		}
 		a.add("Model artifact · "+m.Name, status, m.Format+" · SHA-256 "+supplied(m.Digest)+" · signature claim "+supplied(m.Signature)+" · provenance SHA-256 "+supplied(m.Provenance), "Keep artifacts inert. Verify provenance, signature and safe loading policy independently.")
 	}
-	return true
+	return a.inference(e)
 }
 
 func (a *assessment) controls(items []ControlEvidence, at time.Time) bool {
