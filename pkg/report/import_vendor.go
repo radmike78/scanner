@@ -26,7 +26,8 @@ func sameManifest(id, digest string, repos []string) bool {
 	return true
 }
 
-func trivyImage(id string, raw []byte) bool {
+func trivyImage(id string, raw []byte) ([]string, bool) {
+	var dispositions []string
 	var doc struct {
 		ArtifactType string `json:"ArtifactType"`
 		Metadata     struct {
@@ -39,23 +40,43 @@ func trivyImage(id string, raw []byte) bool {
 				Name    string `json:"Name"`
 				Version string `json:"Version"`
 			} `json:"Packages"`
-			Vulnerabilities []struct{} `json:"Vulnerabilities"`
+			Vulnerabilities []struct {
+				Status string `json:"Status"`
+			} `json:"Vulnerabilities"`
+			Modified []struct{} `json:"ModifiedFindings"`
 		} `json:"Results"`
 	}
 	if json.Unmarshal(raw, &doc) != nil || doc.ArtifactType != "container_image" || len(doc.Results) == 0 || !sameManifest(id, "", doc.Metadata.RepoDigests) {
-		return false
+		return nil, false
 	}
 	for _, res := range doc.Results {
+		// Suppressions need a separate review trail. Never turn them
+		// into an empty completed run by dropping them.
+		if len(res.Modified) != 0 {
+			return nil, false
+		}
+		for _, v := range res.Vulnerabilities {
+			status := strings.ReplaceAll(strings.ToLower(v.Status), "-", "_")
+			switch status {
+			case "", "fixed", "will_not_fix", "fix_deferred", "end_of_life":
+				// A published fix does not prove the installation was fixed.
+				status = ""
+			case "affected", "not_affected", "unknown", "under_investigation":
+			default:
+				return nil, false
+			}
+			dispositions = append(dispositions, status)
+		}
 		for _, p := range res.Packages {
 			if !label(p.Name) || !label(p.Version) {
-				return false
+				return nil, false
 			}
 		}
 		if (res.Class != "os-pkgs" && res.Class != "lang-pkgs") || !label(res.Type) || (res.Vulnerabilities == nil && len(res.Packages) == 0) {
-			return false
+			return nil, false
 		}
 	}
-	return true
+	return dispositions, true
 }
 
 var exactCVE = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
@@ -75,6 +96,7 @@ func grypeImage(id string, raw []byte) bool {
 				RepoDigests    []string `json:"repoDigests"`
 			} `json:"target"`
 		} `json:"source"`
+		Ignored []struct{} `json:"ignoredMatches"`
 		Matches []struct {
 			Vulnerability struct {
 				ID  string `json:"id"`
@@ -85,7 +107,7 @@ func grypeImage(id string, raw []byte) bool {
 			Related []advisory `json:"relatedVulnerabilities"`
 		} `json:"matches"`
 	}
-	if json.Unmarshal(raw, &doc) != nil || doc.Descriptor.Name != "grype" || doc.Source.Type != "image" || !sameManifest(id, doc.Source.Target.ManifestDigest, doc.Source.Target.RepoDigests) {
+	if json.Unmarshal(raw, &doc) != nil || len(doc.Ignored) != 0 || doc.Descriptor.Name != "grype" || doc.Source.Type != "image" || !sameManifest(id, doc.Source.Target.ManifestDigest, doc.Source.Target.RepoDigests) {
 		return false
 	}
 	aliases := map[string]string{}
@@ -113,15 +135,22 @@ func grypeImage(id string, raw []byte) bool {
 }
 
 func (idx componentIndex) vendor(id string, src resultRun) ([]Observation, error) {
-	if (src.Engine == "trivy" && !trivyImage(id, src.Report)) || (src.Engine == "grype" && !grypeImage(id, src.Report)) {
+	var dispositions []string
+	var valid bool
+	if src.Engine == "trivy" {
+		dispositions, valid = trivyImage(id, src.Report)
+	} else {
+		valid = grypeImage(id, src.Report)
+	}
+	if !valid {
 		return nil, errors.New("incompatible image evidence, ambiguous values or manifest mismatch")
 	}
 	r, err := ingest.Parse(src.Report, &asset.Asset{ID: id, Source: asset.Source{Digest: id}})
-	if err != nil || r.Engine != src.Engine || r.Unmapped != 0 || len(r.Warnings) != 0 || (r.Version != "" && r.Version != src.Version) {
+	if err != nil || (src.Engine == "trivy" && len(r.Findings) != len(dispositions)) || r.Engine != src.Engine || r.Unmapped != 0 || len(r.Warnings) != 0 || (r.Version != "" && r.Version != src.Version) {
 		return nil, errors.New("invalid report, conflicting engine version or unmapped evidence")
 	}
 	out := make([]Observation, 0, len(r.Findings))
-	for _, f := range r.Findings {
+	for i, f := range r.Findings {
 		p := f.Package
 		if p == nil {
 			return nil, errors.New("missing reported component")
@@ -134,7 +163,10 @@ func (idx componentIndex) vendor(id string, src resultRun) ([]Observation, error
 		if r.Engine == "grype" && strings.HasPrefix(f.ID, "GHSA-") && exactCVE.MatchString(f.RuleID) {
 			o.Advisory = f.RuleID
 		}
-		if f.FixState == finding.FixStateFixed {
+		if r.Engine == "trivy" {
+			o.Disposition = dispositions[i]
+		}
+		if f.FixState == finding.FixStateFixed && o.Disposition == "" {
 			o.Proposal = proposed(c, f.FixedVersion)
 		}
 		out = append(out, o)

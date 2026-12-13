@@ -182,3 +182,43 @@ func TestClairReferencesAndPrivacy(t *testing.T) {
 		t.Fatal("unsafe export")
 	}
 }
+
+func TestExternalDispositions(t *testing.T) {
+	raw := string(sample(t, "results"))
+	for _, change := range [][2]string{
+		{`"matches":`, `"ignoredMatches":[{}],"matches":`},
+		{`"Class":`, `"ModifiedFindings":[{}],"Class":`},
+		{`"Status": "fixed"`, `"Status":"unsupported-state"`},
+	} {
+		bad := strings.Replace(raw, change[0], change[1], 1)
+		if _, err := ImportResults(strings.NewReader(bad), io.Discard); err == nil {
+			t.Fatal("silently accepted unrepresented evidence")
+		}
+	}
+	raw = strings.Replace(raw, `"Status": "fixed"`, `"Status":"not_affected"`, 1)
+	raw = strings.Replace(raw, `"priority":`, `"disposition":"affected","priority":`, 1)
+	var out bytes.Buffer
+	if _, err := ImportResults(strings.NewReader(raw), &out); err != nil {
+		t.Fatal(err)
+	}
+	f := readSample(t, out.Bytes(), "Demo checkout").Findings[0]
+	if f.Proposal != "" || f.Decision != nil || !strings.Contains(strings.Join(f.Overlap.Disagreements, ","), "affectedness") {
+		t.Fatal("lost affectedness dispute")
+	}
+	for _, e := range f.Evidence {
+		if e.Engine == "trivy" && (e.Disposition != "not_affected" || e.Proposal != "") {
+			t.Fatal("misread negative claim")
+		}
+	}
+}
+
+func BenchmarkResultImport(b *testing.B) {
+	data := sample(b, "results")
+	b.SetBytes(int64(len(data)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if gaps, err := ImportResults(bytes.NewReader(data), io.Discard); err != nil || gaps != 3 {
+			b.Fatal(err, gaps)
+		}
+	}
+}
