@@ -23,6 +23,10 @@ For a signed input use the [verified reporting flags](unified-reporting.md).
 Signature status reflects the verification time. A report is a snapshot and
 does not update when a review expires or a key is revoked.
 
+- Choose **Start here** for guided coverage, findings and review steps.
+  The Applications section opens a filtered finding list or the incomplete
+  runs for that application. The bar shows the fraction of its instances
+  ranked high or urgent, independent of coverage. Inspect both together.
 - Press / to search for tasks. Try “How do I review my risks?”.
   Search uses local keywords. Open All tools to review workload groups.
 - Scan a workload explains how to import already saved data. Live scanning is
@@ -36,7 +40,7 @@ does not update when a review expires or a key is revoked.
   correctness. Original report bytes require the separate custodian role.
 - Verify a fix opens the review queue. Compare proposed actions by advisory
   and affected instance count. A conflicting fix cannot enter testing review.
-  Only the authenticated service can record review decisions.
+  Only the authenticated service can record review decisions. See [case management](#case-management).
 - Check compliance shows evidence readiness. Kubernetes, VM and AI views
   filter saved workload kinds, count gaps and present review reminders.
   No cluster, disk, model or compliance test runs in this view. Missing
@@ -47,7 +51,7 @@ does not update when a review expires or a key is revoked.
   workbook contains an overview and a filterable Evidence sheet. Cells are
   inline text, including version strings and untrusted formula-like content.
   Use JSON for automated analysis. Exported reports exclude the local
-  testing review history and raw report objects.
+  review history and raw report objects. A separate authenticated history export is available.
 
 The example should show three instances, two high-priority reviews, one
 disagreement and five of eight runs complete. The CLI still exits nonzero
@@ -136,17 +140,16 @@ tenant. Grant the entire tenant's read scope only to authorized personnel.
 | Role | Additional permission |
 |---|---|
 | viewer | None |
-| analyst | Request review of a proposed change with a reason |
-| approver | Approve testing or request changes with a reason, using a distinct identity and key |
+| analyst | Set a tenant analyst as owner and a deadline, request testing, request an exception, submit evidence or reopen a case |
+| approver | Review testing, exceptions and closure evidence with a distinct identity and key, or reopen a case |
 | custodian | Download exact embedded source objects by SHA-256, including vendor fields omitted from the normalized view |
 
 Separate the analyst and approver as people. Restrict custodian assignments
-and inspect the source data classification first. Approvals record a human
-decision to test. They never authorize deployment, execution or closure.
-A rejection permits resubmission. A fresh assessment has a separate queue.
-Do not reuse actor IDs. For renewal or revocation, stop the process, replace
-the affected pins and certificates and restart. No online revocation check
-or identity-provider integration is included.
+and inspect the source data classification first. Testing approval does
+not authorize execution or closure. A fresh assessment has a separate queue.
+Never reuse actor IDs. The optional enterprise certificate settings below
+are independent of application filters. No online revocation check, OIDC,
+SAML, identity provisioning or cross-host session service is included.
 
 ### Local interface and recovery
 
@@ -157,7 +160,7 @@ or identity-provider integration is included.
 - POST /decision requires a same-origin Origin, X-Krino-Intent set to
   review and application/json. The UI sends the snapshot digest, revision
   (event count), zero-based portfolio index, subject (identity and proposal
-  hash), action (request, approve or reject) and a printable reason up to
+  hash), action, action-specific fields below and a printable reason up to
   256 bytes. Never put secrets in reasons. There is no generic edit endpoint.
   A 409 requires reloading and checking the current review history. A 503
   indicates saturation or a storage failure. Never retry a write blindly.
@@ -190,3 +193,107 @@ data with the browser offline. The Go suite starts a disposable loopback
 TLS server with ephemeral credentials and two synthetic tenants. Live
 enterprise PKI, cluster and independent security gates remain in the
 [release matrix](release-readiness.md).
+
+## Case management
+
+Open Remediation in an authenticated session. Select the affected instance.
+Each decision requires a reason. Keep sensitive content in the authorized
+external system of record. All dates use YYYY-MM-DD and include the full
+day in UTC. The server clock controls transitions. Refresh the page to
+see other reviewers' decisions, new deadlines and expired exceptions.
+
+| Step | Rules enforced by the service |
+|---|---|
+| assign | An analyst sets `owner` to a current analyst ID in the same tenant and `due` to today or later. Reassignment is blocked for pending decisions and closed cases. |
+| request / approve / reject | Preserve the existing testing workflow. If assigned, only the owner may request testing. Only a different approver may decide it. |
+| exception / grant / decline | An assigned owner requests a temporary exception with `until`. The approver must repeat that date. A pending request or grant expires automatically after that UTC date. The original deadline stays visible. A grant pauses testing requests without suppressing the finding. |
+| evidence / return / close | After testing approval the assigned owner records `evidence`, the lowercase SHA-256 of a separate retained closure artifact. A different approver checks the artifact independently, then re-enters its hash to close or returns the claim for correction. The source, subject and snapshot hashes cannot substitute for new evidence. |
+| reopen | An analyst or approver may reopen a closed case, rescind a temporary grant or withdraw an exception or testing request. A fresh testing decision is required. |
+
+Only undisputed proposals can enter this workflow. It neither runs tests
+on workloads nor reads an external evidence URL. The service checks the
+recorded hash, role, actor, key, subject and revision. It cannot establish
+what the referenced artifact proves. **Closed by review** records a human
+attestation. It never changes vulnerability status, counts, coverage,
+signed false-positive decisions or release gates. The assessment retains
+the original evidence. Review deadlines and overdue cases independently.
+
+Use the history disclosure on the case or Export → Review history (JSON).
+Authenticated GET /history.json supplies the tenant, snapshot SHA-256 and
+chronological `krino.history/v1` events with reason, actor, timestamp,
+index, subject hash and applicable fields. Key fingerprints are omitted.
+Use the matching assessment JSON and its original ordering to resolve
+indices. This export is sensitive and unsigned. Preserve it in independently
+controlled storage. Use the encrypted archive below for recovery.
+
+## Enterprise certificate binding and rotation
+
+The existing private client CA and SPKI pin remain mandatory. A member
+can additionally require an exact URI subject alternative name with
+`"uri": "spiffe://identity.example.invalid/people/reviewer"`. Use
+`"require_uri": true` on a tenant to require URI bindings for every member.
+The allowed identifier syntax is a lowercase spiffe or https scheme and
+host, then a case-sensitive path of simple segments. No query, fragment,
+empty or dot segments, ports or escapes. The certificate must have one
+URI SAN matching the configured value. There is no discovery or network
+lookup. This is local mapping of CA-issued identities. Confirm issuance
+and revocation with the enterprise PKI administrator.
+
+1. Stage a replacement key on the same member with `next_spki_sha256`
+   and an RFC 3339 `retire_at` for the original key. Both pins must be
+   unique across the service. The replacement works immediately. The old
+   key stops working at the boundary, including on existing connections.
+2. For a compromised certificate add its lowercase DER certificate SHA-256
+   to the top-level `revoked_cert_sha256` array. Compute with
+   `openssl x509 -in client.pem -outform DER | openssl dgst -sha256`.
+   This denies that leaf only. Remove compromised keys entirely and revoke
+   them through the issuer. Never use an overlap for compromised keys.
+3. Stop the service, run preflight, restart with the reviewed configuration
+   and test each assignment. Configuration changes require restart. After
+   cutover, promote the new pin to `spki_sha256` and remove both rotation
+   fields. Keep the same actor ID and URI across the change.
+
+## Offline upgrades and encrypted recovery
+
+Stop the service first. Run as the state owner. Use trusted absolute paths
+and verify the new binary's digest and provenance through a separate trusted
+channel. Preflight acquires the service lock and validates current server
+credentials, identity configuration, saved evidence and active review
+ledgers. It binds no port and writes no state. It cannot detect a missing
+log or prove that a restored version is the newest.
+
+```sh
+bin/krino console-state --config "$CONFIG" preflight
+bin/krino console-state --config "$CONFIG" --tenant demo --key "$KEY" --archive "$ARCHIVE" backup
+sha256sum "$ARCHIVE"
+```
+
+Use a dedicated, randomly generated 32-byte binary AES key in a private
+file. Provision it through managed secret storage and keep it separate
+from the backup, service credentials and state. Retain the encrypted
+archive's SHA-256 in an independently trusted version register with its
+tenant, snapshot digest, expected event count and date. Do not recompute
+the trusted expected digest from a potentially altered restore source.
+Backup uses AES-256-GCM with a random nonce and binds the archive version,
+tenant and exact normalized snapshot digest. Each archive contains one
+nonempty active review ledger, including its audit key fingerprints.
+Protect original inputs, prior snapshots, configuration and secrets through
+separate backup procedures. The destination must be new and support hard
+links and sync. No automatic retention or backup scheduling is included.
+
+```sh
+bin/krino console-state --config "$CONFIG" --tenant demo --key "$KEY" --archive "$ARCHIVE" --expect-sha256 "$TRUSTED_HASH" check
+bin/krino console-state --config "$RECOVERY_CONFIG" --tenant demo --key "$KEY" --archive "$ARCHIVE" --expect-sha256 "$TRUSTED_HASH" restore
+bin/krino console-state --config "$RECOVERY_CONFIG" preflight
+```
+
+Use a new private state directory in the recovery configuration, with
+matching tenant IDs and inputs. Check authenticates and replays the log in
+memory. Restore requires the trusted SHA-256 and refuses to overwrite a log.
+After any failure inspect the destination before retrying, especially on a
+storage sync error. Compare event counts and history to independent records
+before accepting writes. Test client certificates and readiness on the
+replacement process. Keep the previous verified binary, configuration and
+state together until recovery is accepted. Older releases may reject newer
+events. Do not downgrade against a changed ledger, discard later events or
+disable verification to recover service.
