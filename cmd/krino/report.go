@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/radmike78/scanner/internal/console"
 	"github.com/radmike78/scanner/pkg/report"
 )
 
@@ -19,7 +20,7 @@ func reportCmd(w io.Writer, args []string) error {
 	bundle := fs.String("bundle", "", "local Krino bundle")
 	previous := fs.String("previous", "", "earlier input of the same type")
 	app := fs.String("application", "", "exact application label")
-	format := fs.String("format", "json", "json, html or csv")
+	format := fs.String("format", "json", "json, html, csv, xlsx or dashboard")
 	policy := fs.String("coverage-policy", "", "trusted local krino.coverage/v1 inventory, enforces full coverage")
 	producer := fs.String("snapshot-key", "", "trusted snapshot producer Ed25519 public key in PEM format")
 	sig := fs.String("snapshot-signature", "", "binary detached Ed25519 signature for --snapshot")
@@ -121,7 +122,12 @@ func reportCmd(w io.Writer, args []string) error {
 			return err
 		}
 	}
-	if err := p.Write(w, *format); err != nil {
+	if *format == "dashboard" {
+		err = console.Render(w, p, console.Session{})
+	} else {
+		err = p.Write(w, *format)
+	}
+	if err != nil {
 		return err
 	}
 	if p.Authentication != nil && p.Authentication.Gaps > 0 {

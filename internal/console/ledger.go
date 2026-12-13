@@ -1,0 +1,163 @@
+package console
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/radmike78/scanner/pkg/report"
+)
+
+func subject(f report.Instance) string {
+	data, _ := json.Marshal(struct {
+		ID       report.Identity
+		Proposal string
+	}{f.Identity, f.Proposal})
+	return hashHex(data)
+}
+
+type Event struct {
+	Key     string    `json:"key,omitempty"`
+	Subject string    `json:"subject"`
+	Index   int       `json:"index"`
+	Action  string    `json:"action"`
+	Reason  string    `json:"reason"`
+	Actor   string    `json:"actor"`
+	At      time.Time `json:"at"`
+}
+
+type decision struct {
+	Subject  string `json:"subject"`
+	Index    *int   `json:"index"`
+	Revision *int   `json:"revision"`
+	Action   string `json:"action"`
+	Reason   string `json:"reason"`
+	Digest   string `json:"digest"`
+}
+
+type ledger struct {
+	Schema string  `json:"schema"`
+	Tenant string  `json:"tenant"`
+	Digest string  `json:"digest"`
+	Events []Event `json:"events"`
+}
+
+type workspace struct {
+	id, path  string
+	portfolio *report.Portfolio
+	sources   map[string][]byte
+	mu        sync.Mutex
+	events    []Event
+	last      map[int]Event
+	blocked   bool
+}
+
+var errTransition = errors.New("invalid decision")
+var errStore = errors.New("review store unavailable")
+
+func (ws *workspace) allowed(e Event, role string) bool {
+	if e.Index < 0 || e.Index >= len(ws.portfolio.Findings) || len(ws.events) >= 4096 || !idPattern.MatchString(e.Actor) || e.At.IsZero() || len(e.Reason) > 256 || e.Reason == "" || strings.TrimSpace(e.Reason) != e.Reason || strings.IndexFunc(e.Reason, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		return false
+	}
+	f := ws.portfolio.Findings[e.Index]
+	if e.Subject != subject(f) || !keyPattern.MatchString(e.Key) || f.Proposal == "" || f.Conflict || f.Decision != nil {
+		return false
+	}
+	prev := ws.last[e.Index]
+	switch e.Action {
+	case "request":
+		return role == "analyst" && (prev.Action == "" || prev.Action == "reject")
+	case "approve", "reject":
+		return role == "approver" && prev.Action == "request" && prev.Actor != e.Actor && prev.Key != e.Key
+	}
+	return false
+}
+
+func (ws *workspace) restore() error {
+	ws.last = make(map[int]Event)
+	raw, err := privateFile(ws.path, 8<<20)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	var doc ledger
+	if err != nil || json.Unmarshal(raw, &doc, json.RejectUnknownMembers(true)) != nil || doc.Schema != "krino.review-log/v1" || doc.Digest != ws.portfolio.Digest || doc.Tenant != ws.id || len(doc.Events) == 0 {
+		return errStore
+	}
+	for _, e := range doc.Events {
+		role := "approver"
+		if e.Action == "request" {
+			role = "analyst"
+		}
+		if !ws.allowed(e, role) {
+			return errStore
+		}
+		ws.events = append(ws.events, e)
+		ws.last[e.Index] = e
+	}
+	return nil
+}
+
+func (ws *workspace) history() ([]Event, bool) {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	events := append([]Event(nil), ws.events...)
+	for i := range events {
+		events[i].Key = ""
+	}
+	return events, !ws.blocked
+}
+
+// Single writer per state directory. Commit to a private temporary file,
+// fsync, rename, and fail closed on an uncertain directory sync.
+func (ws *workspace) decide(m member, d decision) (Event, error) {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	if ws.blocked {
+		return Event{}, errStore
+	}
+	if d.Index == nil || d.Revision == nil || *d.Revision != len(ws.events) || d.Digest != ws.portfolio.Digest {
+		return Event{}, errTransition
+	}
+	e := Event{m.Key, d.Subject, *d.Index, d.Action, d.Reason, m.ID, time.Now().UTC()}
+	if !ws.allowed(e, m.Role) {
+		return Event{}, errTransition
+	}
+	next := append(ws.events, e)
+	data, err := json.Marshal(ledger{"krino.review-log/v1", ws.id, d.Digest, next})
+	if err != nil || len(data) > 8<<20 {
+		return Event{}, errStore
+	}
+	dir := filepath.Dir(ws.path)
+	tmp, err := os.CreateTemp(dir, ".review-*")
+	if err != nil {
+		return Event{}, errStore
+	}
+	defer os.Remove(tmp.Name())
+	if _, err = tmp.Write(data); err == nil {
+		err = tmp.Sync()
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil || os.Rename(tmp.Name(), ws.path) != nil {
+		return Event{}, errStore
+	}
+	fd, err := os.Open(dir)
+	if err == nil {
+		err = fd.Sync()
+		fd.Close()
+	}
+	if err != nil {
+		ws.blocked = true
+		return Event{}, errStore
+	}
+	ws.events = next
+	ws.last[e.Index] = e
+	e.Key = ""
+	return e, nil
+}

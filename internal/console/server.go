@@ -1,0 +1,339 @@
+package console
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/radmike78/scanner/pkg/report"
+)
+
+type member struct {
+	ID   string `json:"id"`
+	Role string `json:"role"`
+	Key  string `json:"spki_sha256"`
+}
+
+type tenant struct {
+	ID       string   `json:"id"`
+	Results  string   `json:"results,omitempty"`
+	Snapshot string   `json:"snapshot,omitempty"`
+	Members  []member `json:"members"`
+}
+
+type config struct {
+	Schema      string   `json:"schema"`
+	Port        int      `json:"port"`
+	Certificate string   `json:"certificate"`
+	Key         string   `json:"key"`
+	CA          string   `json:"client_ca"`
+	State       string   `json:"state"`
+	Tenants     []tenant `json:"tenants"`
+}
+type principal struct {
+	member
+	ws *workspace
+}
+type service struct {
+	host  string
+	users map[string]principal
+	slots chan struct{}
+}
+
+var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`)
+var keyPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+var errConfig = errors.New("invalid private console configuration, evidence or state")
+
+// Administrator-owned absolute paths only. Never derive input paths from HTTP.
+func privateFile(path string, limit int64) ([]byte, error) {
+	if !filepath.IsAbs(path) {
+		return nil, errConfig
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > limit {
+		return nil, errConfig
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	got, err := f.Stat()
+	if err != nil || !os.SameFile(info, got) || got.Mode().Perm()&0077 != 0 {
+		return nil, errConfig
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		return nil, errConfig
+	}
+	return data, nil
+}
+
+func hashHex(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
+
+func loadWorkspace(t tenant, state string) (*workspace, error) {
+	if !idPattern.MatchString(t.ID) || (t.Results == "") == (t.Snapshot == "") || len(t.Members) == 0 {
+		return nil, errConfig
+	}
+	ws := &workspace{id: t.ID, sources: make(map[string][]byte)}
+	path := t.Results
+	if path == "" {
+		path = t.Snapshot
+	}
+	raw, err := privateFile(path, 4<<20)
+	if err != nil {
+		return nil, errConfig
+	}
+	if t.Results != "" {
+		var b bytes.Buffer
+		if _, err := report.ImportResults(bytes.NewReader(raw), &b); err != nil {
+			return nil, errConfig
+		}
+		// Only validated, embedded report objects can be downloaded. Ignore
+		// filenames, URLs, selectors and credentials in source metadata.
+		var doc struct {
+			Assets []struct {
+				Runs []struct {
+					Report jsontext.Value `json:"report"`
+				} `json:"runs"`
+			} `json:"assets"`
+		}
+		if json.Unmarshal(raw, &doc) != nil {
+			return nil, errConfig
+		}
+		for _, a := range doc.Assets {
+			for _, r := range a.Runs {
+				if r.Report != nil {
+					ws.sources[hashHex(r.Report)] = r.Report
+				}
+			}
+		}
+		raw = b.Bytes()
+	}
+	ws.portfolio, err = report.ReadPortfolio(bytes.NewReader(raw), false, "")
+	if err != nil {
+		return nil, errConfig
+	}
+	ws.path = filepath.Join(state, t.ID+"."+ws.portfolio.Digest+".json")
+	if err := ws.restore(); err != nil {
+		return nil, err
+	}
+	return ws, nil
+}
+
+func configure(c config) (*http.Server, error) {
+	if c.Schema != "krino.console/v1" || len(c.Tenants) < 1 || len(c.Tenants) > 8 || c.Port < 1024 || c.Port > 65535 {
+		return nil, errConfig
+	}
+	cert, err := privateFile(c.Certificate, 65536)
+	if err != nil {
+		return nil, errConfig
+	}
+	key, err := privateFile(c.Key, 65536)
+	if err != nil {
+		return nil, errConfig
+	}
+	pair, err := tls.X509KeyPair(cert, key)
+	if err != nil {
+		return nil, errConfig
+	}
+	if pair.Leaf == nil || pair.Leaf.VerifyHostname("127.0.0.1") != nil || time.Now().Before(pair.Leaf.NotBefore) || time.Now().After(pair.Leaf.NotAfter) {
+		return nil, errConfig
+	}
+	ca, err := privateFile(c.CA, 65536)
+	if err != nil {
+		return nil, errConfig
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca) {
+		return nil, errConfig
+	}
+	srv := &service{host: net.JoinHostPort("127.0.0.1", strconv.Itoa(c.Port)), users: make(map[string]principal), slots: make(chan struct{}, 4)}
+	ids := map[string]bool{}
+	for _, tenant := range c.Tenants {
+		if ids[tenant.ID] || len(tenant.Members) > 128 {
+			return nil, errConfig
+		}
+		ids[tenant.ID] = true
+		ws, err := loadWorkspace(tenant, c.State)
+		if err != nil {
+			return nil, err
+		}
+		actors := map[string]bool{}
+		for _, m := range tenant.Members {
+			switch m.Role {
+			case "analyst", "approver", "viewer", "custodian":
+			default:
+				return nil, errConfig
+			}
+			if !idPattern.MatchString(m.ID) || actors[m.ID] || !keyPattern.MatchString(m.Key) || srv.users[m.Key].ws != nil {
+				return nil, errConfig
+			}
+			actors[m.ID] = true
+			srv.users[m.Key] = principal{m, ws}
+		}
+	}
+	return &http.Server{Addr: srv.host, Handler: srv, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192,
+		TLSConfig: &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool, SessionTicketsDisabled: true},
+		ErrorLog:  log.New(io.Discard, "", 0)}, nil
+}
+
+// Serve exposes no unauthenticated route, including health and readiness.
+func Serve(ctx context.Context, path string) error {
+	raw, err := privateFile(path, 128<<10)
+	var c config
+	if err != nil || json.Unmarshal(raw, &c, json.RejectUnknownMembers(true)) != nil {
+		return errConfig
+	}
+	lock, err := lockState(c.State)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	server, err := configure(c)
+	if err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp4", server.Addr)
+	if err != nil {
+		return errors.New("cannot bind private console")
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		<-ctx.Done()
+		deadline, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+		defer cancel()
+		if server.Shutdown(deadline) != nil {
+			server.Close()
+		}
+	}()
+	err = server.ServeTLS(ln, "", "")
+	if errors.Is(err, http.ErrServerClosed) {
+		<-done
+		return nil
+	}
+	return errors.New("console stopped unexpectedly")
+}
+
+func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Security-Policy", policy(true)+"; frame-ancestors 'none'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	deny := func(code int) { http.Error(w, http.StatusText(code), code) }
+	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 || r.Host != s.host || r.URL.RawQuery != "" || r.URL.RawPath != "" || r.URL.IsAbs() {
+		deny(403)
+		return
+	}
+	chain := r.TLS.VerifiedChains[0]
+	now := time.Now()
+	for _, cert := range chain {
+		if now.Before(cert.NotBefore) || !now.Before(cert.NotAfter) {
+			deny(403)
+			return
+		}
+	}
+	user, ok := s.users[hashHex(chain[0].RawSubjectPublicKeyInfo)]
+	if !ok {
+		deny(403)
+		return
+	}
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "none" && site != "same-origin" {
+		deny(403)
+		return
+	}
+	select {
+	case s.slots <- struct{}{}:
+		defer func() { <-s.slots }()
+	default:
+		deny(503)
+		return
+	}
+	ws := user.ws
+	events, ready := ws.history()
+	if !ready {
+		deny(503)
+		return
+	}
+	if r.URL.Path == "/decision" {
+		if r.Method != "POST" || user.Role != "analyst" && user.Role != "approver" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != "https://"+s.host || r.Header.Get("X-Krino-Intent") != "review" || r.Header.Get("Content-Type") != "application/json" {
+			deny(403)
+			return
+		}
+		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2048))
+		if err != nil {
+			deny(413)
+			return
+		}
+		var d decision
+		if json.Unmarshal(b, &d, json.RejectUnknownMembers(true)) != nil {
+			deny(400)
+			return
+		}
+		event, err := ws.decide(user.member, d)
+		if err == errStore {
+			deny(503)
+			return
+		}
+		if err != nil {
+			deny(409)
+			return
+		}
+		h.Set("Content-Type", "application/json")
+		json.MarshalWrite(w, event)
+		return
+	}
+	if r.Method != "GET" {
+		deny(405)
+		return
+	}
+	switch r.URL.Path {
+	case "/":
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		if err := Render(w, ws.portfolio, Session{len(ws.sources) > 0, ws.id, user.Role, user.ID, events}); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+	case "/ready", "/health":
+		w.WriteHeader(204)
+	case "/assessment.xlsx", "/assessment.csv", "/assessment.json":
+		format := strings.TrimPrefix(r.URL.Path, "/assessment.")
+		h.Set("Content-Type", map[string]string{"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "json": "application/json", "csv": "text/csv; charset=utf-8"}[format])
+		h.Set("Content-Disposition", "attachment; filename=assessment."+format)
+		if ws.portfolio.Write(w, format) != nil {
+			panic(http.ErrAbortHandler)
+		}
+	default:
+		key, ok := strings.CutPrefix(r.URL.Path, "/source/")
+		if !ok || user.Role != "custodian" || !keyPattern.MatchString(key) || ws.sources[key] == nil {
+			deny(404)
+			return
+		}
+		h.Set("Content-Disposition", "attachment; filename=source-"+key+".json")
+		h.Set("Content-Type", "application/octet-stream")
+		w.Write(ws.sources[key])
+	}
+}
