@@ -60,7 +60,7 @@ func (p *Portfolio) writeRecords(write func([]string) error) error {
 	// Keep rows rectangular, including coverage rows for empty or missing runs.
 	header := []string{"record", "snapshot_sha256", "captured_at", "incomplete_runs", "application", "asset", "kind", "engine", "status", "version", "feed", "advisory", "component", "installed", "ordinal", "disposition", "severity", "epss", "proposal", "conflict", "distinct_advisories", "instances", "assets", "observations", "note",
 		"lineage", "reporting_engines", "expected_engines", "complete_engines", "complete_reporting_engines", "all_declared_reported", "disagreements", "impact", "priority", "rationale",
-		"one_engine", "two_engines", "three_or_more_engines", "instances_with_disagreements", "reviewer", "key_sha256", "review_sha256", "issued_at", "expires_at", "checked_at", "verdict", "evidence_ref", "producer_key_sha256", "policy_sha256", "policy_incomplete_runs", "valid_until", "source_sha256", "source_advisory"}
+		"one_engine", "two_engines", "three_or_more_engines", "instances_with_disagreements", "reviewer", "key_sha256", "review_sha256", "issued_at", "expires_at", "checked_at", "verdict", "evidence_ref", "producer_key_sha256", "policy_sha256", "policy_incomplete_runs", "valid_until", "source_sha256", "source_advisory", "review_priority", "review_reasons", "risk_context", "application_count", "urgent_instances", "review_wave", "prerequisite"}
 	if err := write(header); err != nil {
 		return err
 	}
@@ -95,6 +95,24 @@ func (p *Portfolio) writeRecords(write func([]string) error) error {
 	for _, a := range p.Actions {
 		row("proposal", Identity{App: a.App}, map[string]string{"proposal": a.Change, "distinct_advisories": n(len(a.Advisories)), "instances": n(a.Instances), "assets": n(a.Assets)})
 	}
+	for _, a := range p.Shared {
+		row("shared_change", Identity{Component: a.Component, Installed: a.Installed}, map[string]string{"proposal": a.Change, "application_count": n(len(a.Applications)), "urgent_instances": n(a.Urgent), "instances": n(a.Instances), "assets": n(a.Assets), "distinct_advisories": n(len(a.Advisories))})
+		for _, app := range a.Applications {
+			row("shared_application", Identity{App: app, Component: a.Component, Installed: a.Installed}, map[string]string{"proposal": a.Change})
+		}
+	}
+	if p.ScopedOrder {
+		row("review_order_withheld", Identity{App: p.Scope}, map[string]string{"note": "Use the full portfolio for prerequisites."})
+	}
+	for _, step := range p.Order {
+		deps := step.Requires
+		if len(deps) == 0 {
+			deps = []string{""}
+		}
+		for _, dep := range deps {
+			row("review_step", Identity{App: step.App, Asset: step.Asset}, map[string]string{"review_wave": n(step.Wave), "prerequisite": dep})
+		}
+	}
 	for _, f := range p.Findings {
 		o := f.Overlap
 		if d := f.Decision; d != nil {
@@ -108,7 +126,12 @@ func (p *Portfolio) writeRecords(write func([]string) error) error {
 			if e.EPSS != nil {
 				epss = strconv.FormatFloat(*e.EPSS, 'f', -1, 64)
 			}
+			context := ""
+			if e.Context != nil {
+				context = e.Context.String()
+			}
 			row("observation", f.Identity, map[string]string{
+				"review_priority": f.Risk.Level, "review_reasons": strings.Join(f.Risk.Reasons, " "), "risk_context": context,
 				"reporting_engines": n(len(f.Engines)), "expected_engines": n(o.Expected), "complete_engines": n(o.Complete), "complete_reporting_engines": n(o.CompleteReporting),
 				"all_declared_reported": strconv.FormatBool(o.AllReported), "disagreements": strings.Join(o.Disagreements, ","),
 				"status": e.Status, "impact": e.Impact, "priority": e.Priority, "rationale": e.Rationale,

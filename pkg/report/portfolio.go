@@ -12,6 +12,9 @@ import (
 const counting = "Vulnerability observations only. An instance is one reported advisory on one installed component of one asset, including disputed or suppressed claims. Proposals are estimates. Agreement does not establish correctness. Absence does not establish remediation."
 
 type Portfolio struct {
+	Shared         []SharedChange  `json:"shared_changes,omitempty"`
+	Order          []ReviewStep    `json:"review_order,omitempty"`
+	ScopedOrder    bool            `json:"review_order_withheld,omitempty"`
 	Authentication *Authentication `json:"snapshot_authentication,omitempty"`
 	Review         *Review         `json:"signed_review,omitempty"`
 	Schema         string          `json:"schema"`
@@ -50,17 +53,18 @@ type RunCoverage struct {
 }
 
 type Evidence struct {
-	SourceAdvisory string   `json:"source_advisory,omitempty"`
-	Status         string   `json:"run_status"`
-	Impact         string   `json:"impact,omitempty"`
-	Priority       string   `json:"priority,omitempty"`
-	Rationale      string   `json:"rationale,omitempty"`
-	Engine         string   `json:"engine"`
-	Ordinal        int      `json:"ordinal"`
-	Proposal       string   `json:"proposal,omitempty"`
-	Severity       string   `json:"severity,omitempty"`
-	Disposition    string   `json:"disposition,omitempty"`
-	EPSS           *float64 `json:"epss,omitempty"`
+	Context        *RiskContext `json:"context,omitempty"`
+	SourceAdvisory string       `json:"source_advisory,omitempty"`
+	Status         string       `json:"run_status"`
+	Impact         string       `json:"impact,omitempty"`
+	Priority       string       `json:"priority,omitempty"`
+	Rationale      string       `json:"rationale,omitempty"`
+	Engine         string       `json:"engine"`
+	Ordinal        int          `json:"ordinal"`
+	Proposal       string       `json:"proposal,omitempty"`
+	Severity       string       `json:"severity,omitempty"`
+	Disposition    string       `json:"disposition,omitempty"`
+	EPSS           *float64     `json:"epss,omitempty"`
 }
 
 // Identity uses structural equality. Delimiters in package IDs are data.
@@ -74,6 +78,7 @@ type Identity struct {
 }
 
 type Instance struct {
+	Risk     Priority  `json:"review_priority"`
 	Decision *Decision `json:"signed_decision,omitempty"`
 	Identity
 	Overlap  Overlap    `json:"overlap"`
@@ -144,7 +149,7 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 				if ordinal == 0 {
 					ordinal = i + 1
 				}
-				groups[key] = append(groups[key], Evidence{SourceAdvisory: o.SourceAdvisory, Engine: engine, Status: r.Status, Ordinal: ordinal, Proposal: o.Proposal, Severity: o.Severity, EPSS: o.EPSS, Disposition: o.Disposition, Impact: o.Impact, Priority: o.Priority, Rationale: o.Rationale})
+				groups[key] = append(groups[key], Evidence{Context: o.Context, SourceAdvisory: o.SourceAdvisory, Engine: engine, Status: r.Status, Ordinal: ordinal, Proposal: o.Proposal, Severity: o.Severity, EPSS: o.EPSS, Disposition: o.Disposition, Impact: o.Impact, Priority: o.Priority, Rationale: o.Rationale})
 			}
 		}
 	}
@@ -181,9 +186,20 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 			}
 		}
 		f.Overlap = p.Overlap.record(f, scopes[key.Asset])
+		f.Risk = Rank(f)
 		p.Findings = append(p.Findings, f)
 	}
 	p.Actions = groupProposals(p.Findings)
+	p.Shared = sharedChanges(p.Findings)
+	order, err := s.reviewOrder()
+	if err != nil {
+		return nil, err
+	}
+	if app == "" {
+		p.Order = order
+	} else {
+		p.ScopedOrder = len(order) > 0
+	}
 	return p, nil
 }
 

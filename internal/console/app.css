@@ -909,3 +909,11 @@ h1[tabindex='-1']:focus {
     transition: none !important;
   }
 }
+details > .link {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}

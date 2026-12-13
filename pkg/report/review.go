@@ -87,9 +87,11 @@ func (p *Portfolio) ApplyReview(document, signature, trustedKey io.Reader, now t
 		f := &p.Findings[targets[i]]
 		f.Decision = &item.Decision
 		f.Proposal = ""
+		f.Risk = Rank(*f)
 	}
 	p.Review = &Review{Reviewer: d.Reviewer, KeyDigest: fingerprint, DocumentDigest: fmt.Sprintf("%x", sha256.Sum256(raw)), Issued: d.Issued.UTC(), Expires: d.Expires.UTC(), Checked: now.UTC(), Decisions: len(d.Decisions)}
 	p.Actions = groupProposals(p.Findings)
+	p.Shared = sharedChanges(p.Findings)
 	return nil
 }
 

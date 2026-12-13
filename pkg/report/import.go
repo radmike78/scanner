@@ -19,6 +19,7 @@ type resultDocument struct {
 	Assets   []resultAsset `json:"assets"`
 }
 type resultAsset struct {
+	Requires   []string    `json:"review_after,omitempty"`
 	ID         string      `json:"id"`
 	App        string      `json:"application"`
 	Components []component `json:"components"`
@@ -84,7 +85,7 @@ func ImportResults(input io.Reader, output io.Writer) (int, error) {
 		if err != nil {
 			return 0, fmt.Errorf("asset %d: %w", i, err)
 		}
-		w := workload{ID: a.ID, Kind: "container", App: a.App, Expected: []string{"krino", "trivy", "grype", "clair"}}
+		w := workload{Requires: a.Requires, ID: a.ID, Kind: "container", App: a.App, Expected: []string{"krino", "trivy", "grype", "clair"}}
 		gaps += len(w.Expected)
 		for j, r := range a.Runs {
 			item, err := idx.normalize(a.ID, r, maxObservations-total)
@@ -103,6 +104,9 @@ func ImportResults(input io.Reader, output io.Writer) (int, error) {
 		s.Assets = append(s.Assets, w)
 	}
 	if err := s.validate(); err != nil {
+		return 0, err
+	}
+	if _, err := s.reviewOrder(); err != nil {
 		return 0, err
 	}
 	data, err := json.Marshal(s)

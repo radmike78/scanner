@@ -318,3 +318,58 @@ access controls. A fingerprint cannot authenticate origin, establish freshness
 or prove that a scanner ran. Check the inventory, feed and original evidence
 independently before signing. Use verified portfolio mode for policy-wide
 coverage. See the [restricted import Job](../deploy/results/README.md).
+
+### Risk evidence and joint remediation review
+
+Run this example in a private output directory using the built CLI.
+
+```sh
+bin/krino report --snapshot testdata/coordination.json --format dashboard > review.html
+```
+
+Open Remediation and expand Shared changes. The same component, installed
+version and proposed change must match exactly in at least two applications.
+A shared estimate counts each instance once and each advisory once across
+applications. It overlaps application estimates. A missing or incomplete
+run on the asset, a disagreement, a negative or uncertain disposition,
+suppression or a signed false-positive review excludes that instance from
+coordination. Sort by urgent instances, total instances, then distinct
+advisories. Verify package identity, target compatibility, ownership and
+evidence separately. These are candidates for shared testing. They do not
+prove a single deployment can remediate every instance.
+
+An asset in a snapshot or saved-results document may specify
+`review_after` as up to 32 unique asset IDs from that document. Earlier
+review waves precede dependent workloads. Unknown IDs, cycles and duplicate
+dependencies fail validation. Filtered reports omit the entire order. The
+order is advisory, never an execution or approval grant.
+
+Snapshot observations and native saved observations accept an optional
+`context` object. Omit unknown fields. The following values describe
+source assertions at capture time.
+
+| Field | Accepted values |
+|---|---|
+| cvss | Number from 0 through 10 |
+| kev | listed, not_listed |
+| ssvc | track, track_star, attend, act |
+| exposure | public, internal, isolated |
+| reachability | reachable, unreachable |
+| runtime | unobserved, installed_only, loaded, executed, network_exposed |
+| privileges | standard, elevated, privileged |
+| business_impact | low, moderate, high, critical |
+| blast_radius | local, service, cluster, enterprise |
+
+The report records mismatched context as disagreement. The dashboard,
+JSON, HTML, PDF print view and tabular exports share a review priority.
+Source severity and EPSS retain their existing thresholds. KEV listing,
+SSVC act or CVSS at least 9 raise priority to urgent. A single observation
+can also support urgent review if it reports public exposure, execution
+or reachability, and high potential impact together. Here high potential
+impact means critical business impact, privileged execution or cluster
+or enterprise blast radius. A high or critical business impact, public
+exposure, elevated or privileged execution, reachable or active code,
+cluster or enterprise impact, SSVC attend or CVSS at least 7 warrants
+at least high priority. Loaded code alone does not establish execution.
+Priority reflects supplied evidence, without calibrated probability or
+independent verification. Preserve evidence for missing and disputed claims.
