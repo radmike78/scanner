@@ -57,7 +57,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	var after int64
 	var need platform.Budget
 	var ttl, attempts, cache int
-	var once bool
+	var once, initial bool
+	var prior string
 	if op == "track" || op == "renew" || op == "current" {
 		fs.StringVar(&stream, "stream", "", "tenant schedule name")
 		fs.StringVar(&policyPath, "policy", "", "private approved coverage policy")
@@ -96,8 +97,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		fs.IntVar(&cache, "cache", 0, "max age in seconds for complete saved result reuse")
 	case "worker":
 		fs.BoolVar(&once, "once", false, "process at most one job and drain")
-	case "console", "inventory", "cancel", "snapshot", "report":
-		if op == "console" {
+	case "console", "review-checkpoint", "inventory", "cancel", "snapshot", "report":
+		if op == "console" || op == "review-checkpoint" {
 			fs.StringVar(&consolePath, "console-config", "", "private TLS and role config")
 		}
 		fs.StringVar(&job, "job", "", "job UUID")
@@ -105,17 +106,34 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			fs.StringVar(&format, "format", "json", "json, html, xlsx, csv or dashboard")
 			fs.StringVar(&previous, "previous", "", "earlier job UUID")
 		}
+	case "audit-backup":
+		fs.StringVar(&path, "output", "", "new private absolute archive path")
+		fs.StringVar(&prior, "prior", "", "independently retained previous checkpoint")
+		fs.BoolVar(&initial, "initial", false, "first export only, no prior checkpoint")
+	case "verify-audit":
+		fs.StringVar(&path, "input", "", "absolute archive path")
+		fs.StringVar(&prior, "checkpoint", "", "independently retained checkpoint")
 	case "audit":
 		fs.Int64Var(&after, "after", 0, "last sequence received")
 	default:
-		return failure("expected migrate, enroll, ready, track, renew, current, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, snapshot or report")
+		return failure("expected migrate, enroll, ready, track, renew, current, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, audit-backup, verify-audit, review-checkpoint, snapshot or report")
 	}
 	if err := fs.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(os.Stderr)
 		fs.PrintDefaults()
 		return err
-	} else if err != nil || fs.NArg() != 0 || *config == "" {
+	} else if err != nil || fs.NArg() != 0 || op != "verify-audit" && *config == "" {
 		return failure("invalid options")
+	}
+	if op == "verify-audit" {
+		if *config != "" {
+			return failure("offline verification takes no login")
+		}
+		a, err := platform.ReadAnchor(prior)
+		if err != nil {
+			return err
+		}
+		return platform.VerifyAudit(path, a)
 	}
 	s, err := platform.Open(ctx, *config)
 	if err != nil {
@@ -196,9 +214,34 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		}
 		_, err = out.Write(data)
 		return err
-	case "console":
+	case "audit-backup":
+		if initial == (prior != "") {
+			return failure("select initial or prior checkpoint")
+		}
+		var expected *platform.Anchor
+		if prior != "" {
+			a, err := platform.ReadAnchor(prior)
+			if err != nil {
+				return err
+			}
+			expected = &a
+		}
+		result, err := s.AuditArchive(ctx, path, expected)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(result)
+	case "console", "review-checkpoint":
 		backend, err := s.Reviews(ctx, job)
 		if err != nil {
+			return err
+		}
+		if op == "review-checkpoint" {
+			cp, err := console.ExportDatabaseCheckpoint(consolePath, backend)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(out, cp)
 			return err
 		}
 		return console.ServeBackend(ctx, consolePath, backend)

@@ -119,6 +119,25 @@ func TestDatabaseConsole(t *testing.T) {
 	if len(restarted.events) != 2 || restarted.last[0].Action != "approve" {
 		t.Fatal("lost review")
 	}
+	path := filepath.Join(t.TempDir(), "console.json")
+	save := func() { data, err := json.Marshal(c); must(t, err); must(t, os.WriteFile(path, data, 0600)) }
+	save()
+	raw, err := ExportDatabaseCheckpoint(path, backend)
+	must(t, err)
+	var anchor Checkpoint
+	must(t, json.Unmarshal([]byte(raw), &anchor))
+	if anchor.Events != 2 {
+		t.Fatal("bad checkpoint count")
+	}
+	c.Tenants[0].Checkpoint = &anchor
+	save()
+	_, err = ExportDatabaseCheckpoint(path, backend)
+	must(t, err)
+	anchor.SHA256 = "invalid"
+	save()
+	if _, err = ExportDatabaseCheckpoint(path, backend); err == nil {
+		t.Fatal("accepted wrong prior checkpoint")
+	}
 	db.Close()
 	request("monitor", "/ready", nil, 503)
 	request("viewer", "/", nil, 503)

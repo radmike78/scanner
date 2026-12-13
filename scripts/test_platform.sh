@@ -84,7 +84,23 @@ esac
 grep -q 'Demo checkout' "$tmp/dashboard"
 export KRINO_TEST_JOB="$id" KRINO_TEST_CONFIG_DIR="$tmp"
 go test -count=1 -race ./internal/console -run '^TestDatabaseConsole$' -v
+"$tmp/platform" audit-backup --config "$tmp/app_a" --output "$tmp/first.audit" --initial >"$tmp/first.anchor"
 scripts/test_renewal.sh "$tmp"
+# Force pagination and interleave a foreign tenant in this isolated fixture.
+psql -Xq -v ON_ERROR_STOP=1 -d platform <<'SQL'
+INSERT INTO krino.audit(tenant,action) SELECT 'blue','fixture' FROM generate_series(1,525);
+INSERT INTO krino.audit(tenant,action) VALUES ('green','must_not_export');
+SQL
+"$tmp/platform" audit-backup --config "$tmp/app_a" --output "$tmp/full.audit" --prior "$tmp/first.anchor" >"$tmp/full.anchor"
+test "$(grep -c '"action":"fixture"' "$tmp/full.audit")" = 525
+if grep -q must_not_export "$tmp/full.audit"; then exit 1; fi
+"$tmp/platform" verify-audit --input "$tmp/full.audit" --checkpoint "$tmp/full.anchor"
+if "$tmp/platform" audit-backup --config "$tmp/read_a" --output "$tmp/denied" --initial 2>"$tmp/error"; then exit 1; fi
+test ! -e "$tmp/denied"
+if "$tmp/platform" audit-backup --config "$tmp/app_a" --output "$tmp/first.audit" --initial 2>"$tmp/error"; then exit 1; fi
+"$tmp/platform" verify-audit --input "$tmp/first.audit" --checkpoint "$tmp/first.anchor"
+sed '400s/fixture/changed/' "$tmp/full.audit" >"$tmp/edited"
+if "$tmp/platform" verify-audit --input "$tmp/edited" --checkpoint "$tmp/full.anchor" 2>"$tmp/error"; then exit 1; fi
 "$tmp/platform" audit --config "$tmp/app_a" >"$tmp/log"
 pg_dump -Fc --file "$tmp/backup" platform
 pg_restore --exit-on-error --single-transaction -d recovered "$tmp/backup"
@@ -99,3 +115,14 @@ echo "PostgreSQL assessment, dashboard and isolated restore verified"
 "$tmp/platform" current --config "$tmp/recovered-read_a" --stream payments --policy "$tmp/scope" --key "$tmp/producer.pem" >"$tmp/rechecked"
 grep -q '"snapshot_authentication"' "$tmp/rechecked"
 echo "Reverified signed assessment after restore"
+
+"$tmp/platform" audit-backup --config "$tmp/recovered-app_a" --output "$tmp/restored.audit" --prior "$tmp/full.anchor" >"$tmp/restored.anchor"
+cmp "$tmp/restored.audit" "$tmp/full.audit"
+cmp "$tmp/restored.anchor" "$tmp/full.anchor"
+# Alter only the disposable recovery copy as the lab DBA.
+psql -Xq -v ON_ERROR_STOP=1 -d recovered <<'SQL'
+UPDATE krino.audit SET action='changed' WHERE seq=(SELECT max(seq) FROM krino.audit WHERE tenant='blue');
+SQL
+if "$tmp/platform" audit-backup --config "$tmp/recovered-app_a" --output "$tmp/rejected" --prior "$tmp/full.anchor" 2>"$tmp/error"; then exit 1; fi
+test ! -e "$tmp/rejected"
+echo "Verified multi-page audit retention, no overwrite and rejection of modified archives and database rows"

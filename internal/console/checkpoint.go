@@ -44,7 +44,25 @@ func ExportCheckpoint(path, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, user := range server.Handler.(*service).users {
+	return exportPrefix(server.Handler.(*service), id)
+}
+
+// ExportDatabaseCheckpoint verifies the configured prior prefix and all
+// transitions using the same trusted identity and assessment as the console.
+func ExportDatabaseCheckpoint(path string, backend ReviewBackend) (string, error) {
+	c, err := readConfig(path)
+	if err != nil {
+		return "", err
+	}
+	server, err := configureBackend(c, backend)
+	if err != nil {
+		return "", err
+	}
+	return exportPrefix(server.Handler.(*service), c.Tenants[0].ID)
+}
+
+func exportPrefix(s *service, id string) (string, error) {
+	for _, user := range s.users {
 		ws := user.ws
 		if ws.id != id {
 			continue
