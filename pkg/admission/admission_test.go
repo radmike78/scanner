@@ -83,7 +83,7 @@ func call(t *testing.T, w *Webhook, kind, op, ns string, obj, old string) respon
 		old = "null"
 	}
 	body, _ := json.Marshal(map[string]any{"apiVersion": "admission.k8s.io/v1", "kind": "AdmissionReview", "request": map[string]any{
-		"uid": "u1", "kind": map[string]string{"group": "apps", "version": "v1", "kind": kind}, "operation": op,
+		"userInfo": map[string]any{"groups": []string{"responders"}}, "uid": "u1", "kind": map[string]string{"group": "apps", "version": "v1", "kind": kind}, "operation": op,
 		"namespace": ns, "name": "x", "object": json.RawMessage(obj), "oldObject": json.RawMessage(old)}})
 	rec := httptest.NewRecorder()
 	w.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/validate", bytes.NewReader(body)))
@@ -113,7 +113,7 @@ func TestWebhook(t *testing.T) {
 	}
 	// A tag that resolves to a multi-arch index finds the scan of its image.
 	r := call(t, w, "Deployment", "CREATE", "shop", deployment("reg/app:bad", ""), "")
-	if r.Allowed || r.Status == nil || r.Status.Code != 403 || !strings.Contains(r.Status.Message, "CVE-2024-3094") || !strings.Contains(r.Status.Message, BreakGlass) {
+	if r.Allowed || r.Status == nil || r.Status.Code != 403 || !strings.Contains(r.Status.Message, "CVE-2024-3094") || strings.Contains(r.Status.Message, BreakGlass) {
 		t.Fatalf("vulnerable: %+v", r)
 	}
 	if r := call(t, w, "Deployment", "CREATE", "shop", deployment("reg/app:ok", ""), ""); !r.Allowed {
@@ -127,11 +127,11 @@ func TestWebhook(t *testing.T) {
 	if r := call(t, w, "Deployment", "UPDATE", "shop", deployment("reg/app:bad", ""), deployment("reg/app:bad", "")); !r.Allowed {
 		t.Fatalf("scale refused: %+v", r.Status)
 	}
-	// A pod its controller created is not re-checked; a bare pod is.
+	// Enforcement never trusts a controller reference alone.
 	owned := `{"metadata":{"ownerReferences":[{"controller":true}]},"spec":{"containers":[{"image":"reg/app:bad"}]}}`
 	bare := `{"metadata":{},"spec":{"containers":[{"image":"reg/app:bad"}]}}`
-	if r := call(t, w, "Pod", "CREATE", "shop", owned, ""); !r.Allowed {
-		t.Fatal("owned pod refused")
+	if r := call(t, w, "Pod", "CREATE", "shop", owned, ""); r.Allowed {
+		t.Fatal("owned pod bypassed enforcement")
 	}
 	if r := call(t, w, "Pod", "CREATE", "shop", bare, ""); r.Allowed {
 		t.Fatal("bare pod admitted")
@@ -140,6 +140,20 @@ func TestWebhook(t *testing.T) {
 	cron := `{"metadata":{},"spec":{"jobTemplate":{"spec":{"template":{"metadata":{},"spec":{"containers":[{"image":"reg/app:bad"}]}}}}}}`
 	if r := call(t, w, "CronJob", "CREATE", "shop", cron, ""); r.Allowed {
 		t.Fatal("cronjob admitted")
+	}
+	for _, group := range []string{"", "other", "responder"} {
+		w.BreakGlassGroup = group
+		r = call(t, w, "Deployment", "CREATE", "shop", deployment("reg/app:bad", `"krino.dev/break-glass":"INC-4211"`), "")
+		if r.Allowed || r.AuditAnnotations["break-glass"] != "" {
+			t.Fatal("unauthorized override")
+		}
+	}
+	w.BreakGlassGroup = "responders"
+	for _, reason := range []string{"   ", `x\ny`, strings.Repeat("a", 257)} {
+		r = call(t, w, "Deployment", "CREATE", "shop", deployment("reg/app:bad", `"krino.dev/break-glass":"`+reason+`"`), "")
+		if r.Allowed {
+			t.Fatal("invalid reason")
+		}
 	}
 	// Break-glass admits, says so, and leaves a record in the audit log.
 	r = call(t, w, "Deployment", "CREATE", "shop", deployment("reg/app:bad", `"krino.dev/break-glass":"INC-4211 outage fix"`), "")

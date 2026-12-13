@@ -242,3 +242,39 @@ func TestAdmissionInstallGrantsNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestOperatorIsNamespaceStatusOnly(t *testing.T) {
+	seen := map[string]bool{}
+	for _, o := range baseObjects(t) {
+		switch o["kind"] {
+		case "ClusterRole", "ClusterRoleBinding":
+			t.Fatal("inventory must be namespace bound")
+		case "Role":
+			if o["metadata"].(object)["namespace"] != "krino-system" {
+				t.Fatal("unexpected namespace")
+			}
+			for _, r := range o["rules"].([]any) {
+				rule := r.(object)
+				for _, resource := range strs(rule["resources"]) {
+					want, group := "list", "krino.dev"
+					switch resource {
+					case "pods":
+						group = ""
+					case "scans", "exceptions":
+					case "scans/status", "exceptions/status":
+						want = "patch"
+					default:
+						t.Fatal(resource)
+					}
+					if v, g := strs(rule["verbs"]), strs(rule["apiGroups"]); len(v) != 1 || v[0] != want || len(g) != 1 || g[0] != group {
+						t.Fatal(rule)
+					}
+					seen[resource] = true
+				}
+			}
+		}
+	}
+	if len(seen) != 5 {
+		t.Fatal(seen)
+	}
+}

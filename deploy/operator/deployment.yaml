@@ -8,6 +8,7 @@ metadata:
     app.kubernetes.io/component: operator
 spec:
   replicas: 1
+  strategy: {type: Recreate}
   selector:
     matchLabels:
       app.kubernetes.io/name: krino
@@ -29,7 +30,7 @@ spec:
           # Set by the images block in deploy/kustomization.yaml, so the
           # registry, tag and digest are declared in exactly one place.
           image: krino
-          args: [operator, --leader-elect]
+          args: [operator, --interval=1m]
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

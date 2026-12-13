@@ -32,7 +32,10 @@ import (
 // Config is how to reach one cluster.
 type Config struct {
 	Server string
-	CAData []byte
+	// Controller clients constrain page sizes and reject redirects.
+	ResponseLimit   int64
+	RejectRedirects bool
+	CAData          []byte
 	// Insecure skips server certificate verification. It is never set by
 	// default; Unverified reports when it was used.
 	Insecure bool
@@ -91,7 +94,11 @@ func New(cfg Config) (*Client, error) {
 	if cfg.Timeout == 0 {
 		cfg.Timeout = 30 * time.Second
 	}
-	return &Client{cfg: cfg, http: &http.Client{Transport: tr, Timeout: cfg.Timeout}}, nil
+	hc := &http.Client{Transport: tr, Timeout: cfg.Timeout}
+	if cfg.RejectRedirects {
+		hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
+	return &Client{cfg: cfg, http: hc}, nil
 }
 
 // Unverified reports whether the server's identity was not checked.
@@ -166,6 +173,9 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 	req.Header.Set("User-Agent", "krino")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+		if method == http.MethodPatch {
+			req.Header.Set("Content-Type", "application/merge-patch+json")
+		}
 	}
 	tok, err := c.bearer(ctx)
 	if err != nil {
@@ -179,7 +189,14 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 		return err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
+	limit := c.cfg.ResponseLimit
+	if limit <= 0 || limit > 256<<20 {
+		limit = 256 << 20
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if int64(len(raw)) > limit {
+		return errors.New("API response exceeded byte budget")
+	}
 	if err != nil {
 		return err
 	}

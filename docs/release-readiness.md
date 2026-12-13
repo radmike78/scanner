@@ -39,7 +39,7 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | DEPLOY | P0 | Tested 3ccce22 chart parity for offline result import only. Tested 0d282ab [offline import overlays](../deploy/results/README.md) by rendering only. Merged 537ccb5 (PR #9). Validated offline worker on hosted Docker at 84844f9. Tested 8bef56f offline integrity reader and [worker overlays](../deploy/integrity/README.md). Implemented Containerfile and Kustomize. Merged 40aece9, tested df800da deploy/limits_test.go, deploy/privileges_test.go and both Kustomize renders. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
 | OPS | P0 | Tested f1d94c9 tenant-only metrics, dedicated monitor role and fixed event logs. Tested 76f618f offline preflight and tenant review recovery. Tested 17c080a bounded local request handlers and review history recovery. Not started for platform-wide service guarantees | Health/readiness probes, structured redacted logging, metrics, graceful shutdown, bounded recovery, secure defaults, safe upgrades and minimal dependencies. |
 | VERIFY | P1 | Merged 17f7467 via be61e3a and 194673a via 74f61728314313e758fbb9a6325b4cb3a0b84327 (PR #3). Exact manager output, runner limits, scoped summaries, interruption handling and CLI exit gates. T6 | Real manager and Podman validation, signed evidence, rootless candidate isolation, regression tests, authenticated human approvals, authorized rollback, fleet grouping and worker cleanup. |
-| KUBE | P1 | Merged 86f5c3e via PR #17. Tested ddb349f offline NetworkPolicy coverage and cluster evidence projection. Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Operator reconciliation, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
+| KUBE | P1 | Tested 3fc60d7 namespace inventory reconciliation, expiry and group-authorized admission. Merged 86f5c3e via PR #17. Tested ddb349f offline NetworkPolicy coverage and cluster evidence projection. Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Live controller acceptance, scheduling and worker handoff, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
 | RUNTIME | P1 | Implemented runtimeevent and correlate. T6 | Isolated optional Falco integration, independent sensor permissions, runtime evidence validation, coverage and loss. |
 | INFRA | P1 | Tested ddb349f guest and host release, patch and inventory evidence. Existing asset model and synthetic Windows bundle | Linux/Windows host and VM support, supported offline disks, SSH/WinRM and vendor data. Validate modular VMware, Nutanix and OpenShift Virtualization integrations on disposable labs. |
 | AI | P2 | Tested ddb349f inert manifests, accelerator inventory and inference posture. Not started for complete AI assurance. T2 | AI discovery, GPU/CUDA, model artifacts and provenance, inference security and optional authorized testing. Require GPU lab and inert model fixtures. |
@@ -730,3 +730,20 @@ and local evidence flow only.
   `go test ./pkg/report -run '^$' -fuzz '^FuzzPortfolio$' -fuzztime 2500x -parallel 1`
   completed 2,500 executions including the 193-case baseline, with no
   failed invariant.
+
+- KUBE, ACCESS, DEPLOY · `3fc60d7113ac33bb7187d3bc9bb9b2ebe96492ca`
+  based on PR #19 merge `7745fdb2a3ea3fa6e5b8581062984581271652c2`.
+  Local `make lint`, `CGO_ENABLED=0 make build`, `go test -count=1 ./...`
+  (48 packages with tests), `go test -race -count=3 ./pkg/operator ./pkg/admission ./pkg/kubeclient ./deploy`
+  and Kustomize builds of deploy and deploy/admission passed. Feed archive
+  staging with `python3 -B scripts/feed_lock.py stage /tmp/krino11/archives --check-parent`
+  passed. Loopback TLS covered status write conflicts, pagination, token
+  rotation, cancellation, partial failure and recovery. Fixed metadata-only
+  override authorization, enforced checks on owned pods and removed unused
+  cluster and Job grants. `go test ./pkg/operator -bench PodInventory -benchmem`
+  measured 45,659 ns per in-memory selection of 1,000 pods, 0 allocations,
+  linux/amd64. Excludes API calls, scanner execution and live load. An
+  administrator must revoke any previous cluster binding, pin a private
+  image, and exercise CRD admission, projected credentials, disruption,
+  exception expiry and dry-run rollout on Kubernetes and restricted-v2.
+  No leader election, job scheduling, runtime collection or live scan claim.
