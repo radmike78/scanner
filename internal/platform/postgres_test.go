@@ -32,10 +32,8 @@ func database(t *testing.T, user string) *Store {
 func TestPostgres(t *testing.T) {
 	ctx := t.Context()
 	owner := database(t, "migration")
-	for range 2 {
-		if err := owner.Migrate(ctx); err != nil {
-			t.Fatal(err)
-		}
+	if err := owner.migrate(ctx, 3); err != nil {
+		t.Fatal(err)
 	}
 	for _, p := range [][3]string{{"app_a", "blue", "manager"}, {"read_a", "blue", "reader"}, {"app_b", "green", "manager"}, {"work_a", "blue", "worker"}, {"work_b", "blue", "worker"}, {"work_c", "green", "worker"}} {
 		if err := owner.Enroll(ctx, p[0], p[1], p[2]); err != nil {
@@ -46,12 +44,24 @@ func TestPostgres(t *testing.T) {
 		t.Fatal("rebound existing identity")
 	}
 	a := database(t, "app_a")
+	if _, _, err := a.Ready(ctx); err == nil {
+		t.Fatal("old schema marked ready")
+	}
+	for range 2 {
+		if err := owner.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := owner.migrate(ctx, 3); err == nil {
+		t.Fatal("downgrade accepted")
+	}
 	if tenant, kind, err := a.Ready(ctx); err != nil || tenant != "blue" || kind != "manager" {
 		t.Fatal(tenant, kind, err)
 	}
 	if _, err := a.db.ExecContext(ctx, "DELETE FROM krino.audit"); err == nil {
 		t.Fatal("runtime can delete audit")
 	}
+	verifyRenewals(t, a)
 	verifyJobs(t, a)
 	// Roll back a deliberately altered checksum after confirming the migration gate.
 	if _, err := owner.db.ExecContext(ctx, "UPDATE krino.migrations SET checksum=decode('00','hex') WHERE v=2"); err != nil {

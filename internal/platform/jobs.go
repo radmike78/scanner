@@ -215,6 +215,8 @@ func (s *Store) List(ctx context.Context, kind, id string, after int64) ([]byte,
 	var rows *sql.Rows
 	var err error
 	switch kind {
+	case "streams":
+		rows, err = s.db.QueryContext(ctx, "SELECT * FROM krino.stream_status()")
 	case "history":
 		rows, err = s.db.QueryContext(ctx, "SELECT * FROM krino.history()")
 	case "fleet":

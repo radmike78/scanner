@@ -137,3 +137,25 @@ func (c *coveragePolicy) reconcile(s *snapshot) (int, error) {
 	s.Assets = assets
 	return gaps, nil
 }
+
+// CoverageWindow validates an administrator-protected policy before switching
+// scheduled intake to a new set of producers, feeds and required workloads.
+// A matching signature on each delivered assessment is checked separately.
+func CoverageWindow(raw []byte, now time.Time) (time.Time, time.Time, error) {
+	var c coveragePolicy
+	if len(raw) > maxSnapshotBytes || checkComplexity(raw) != nil || json.Unmarshal(raw, &c, json.RejectUnknownMembers(true)) != nil ||
+		c.Schema != "krino.coverage/v1" || len(c.Assets) < 1 || len(c.Assets) > 1000 || len(c.KeyDigest) != 64 ||
+		c.From.IsZero() || now.Before(c.From) || !now.Before(c.Expires) || c.Expires.UTC().Year() > 9999 ||
+		c.MaxAge <= 0 || c.MaxAge > (1<<63-1)/int64(time.Second) {
+		return time.Time{}, time.Time{}, errors.New("invalid or inactive coverage policy")
+	}
+	for _, ch := range c.KeyDigest {
+		if !(ch >= 'a' && ch <= 'f' || ch >= '0' && ch <= '9') {
+			return time.Time{}, time.Time{}, errors.New("invalid producer key digest")
+		}
+	}
+	if _, err := c.reconcile(&snapshot{}); err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	return c.From, c.Expires, nil
+}

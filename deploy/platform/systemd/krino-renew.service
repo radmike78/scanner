@@ -1,0 +1,29 @@
+[Unit]
+Description=Verify and queue signed Krino assessment evidence
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=krino-renew
+Group=krino-renew
+UMask=0077
+ExecStartPre=/usr/local/bin/krino-platform track --config /etc/krino/manager.json --stream managed --policy /etc/krino/coverage.json --interval 3600
+ExecStart=/usr/local/bin/krino-platform renew --config /etc/krino/manager.json --stream managed --policy /etc/krino/coverage.json --key /etc/krino/producer.pem --input /var/lib/krino/incoming/snapshot.json --signature /var/lib/krino/incoming/snapshot.sig
+TimeoutStartSec=45
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+MemoryMax=384M
+CPUQuota=50%
+TasksMax=32

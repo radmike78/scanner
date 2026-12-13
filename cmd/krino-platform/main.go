@@ -52,17 +52,35 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(io.Discard)
 	config := fs.String("config", "", "absolute path to private connection file")
 	var login, tenant, role, path, feed, job, format, previous, consolePath string
+	var stream, policyPath, keyPath, sigPath string
+	var interval int
 	var after int64
 	var need platform.Budget
 	var ttl, attempts, cache int
 	var once bool
-	if op == "worker" || op == "submit" {
+	if op == "track" || op == "renew" || op == "current" {
+		fs.StringVar(&stream, "stream", "", "tenant schedule name")
+		fs.StringVar(&policyPath, "policy", "", "private approved coverage policy")
+		if op != "track" {
+			fs.StringVar(&keyPath, "key", "", "private path to trusted producer public key")
+		}
+	}
+	if op == "worker" || op == "submit" || op == "renew" {
 		fs.IntVar(&need.CPU, "cpu", 250, "CPU millicores")
 		fs.IntVar(&need.Memory, "memory", 128, "memory MiB")
 		fs.IntVar(&need.Scratch, "scratch", 0, "scratch MiB")
 	}
 	switch op {
-	case "migrate", "history", "fleet", "reap":
+	case "migrate", "history", "fleet", "reap", "streams":
+	case "track":
+		fs.IntVar(&interval, "interval", 3600, "maximum seconds between captures")
+	case "renew":
+		fs.StringVar(&path, "input", "", "private signed snapshot")
+		fs.StringVar(&sigPath, "signature", "", "private path to detached signature")
+		fs.IntVar(&ttl, "timeout", 3600, "maximum job lifetime in seconds")
+		fs.IntVar(&attempts, "attempts", 3, "maximum attempts")
+	case "current":
+		fs.StringVar(&format, "format", "json", "json, html, xlsx, csv or dashboard")
 	case "ready":
 		fs.StringVar(&role, "role", "", "require a particular database role")
 	case "enroll":
@@ -90,7 +108,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "audit":
 		fs.Int64Var(&after, "after", 0, "last sequence received")
 	default:
-		return failure("expected migrate, enroll, ready, console, submit, worker, cancel, reap, history, inventory, fleet, audit, snapshot or report")
+		return failure("expected migrate, enroll, ready, track, renew, current, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, snapshot or report")
 	}
 	if err := fs.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(os.Stderr)
@@ -116,6 +134,41 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	switch op {
 	case "ready":
 		return nil
+	case "track", "renew", "current":
+		policy, err := platform.Private(policyPath, 4<<20)
+		if err != nil {
+			return err
+		}
+		if op == "track" {
+			return s.Track(ctx, stream, policy, interval)
+		}
+		key, err := platform.Private(keyPath, 4096)
+		if err != nil {
+			return err
+		}
+		if op == "current" {
+			p, err := s.Current(ctx, stream, policy, key)
+			if err != nil {
+				return err
+			}
+			if format == "dashboard" {
+				return console.Render(out, p, console.Session{})
+			}
+			return p.Write(out, format)
+		}
+		raw, err := platform.Private(path, 4<<20)
+		if err != nil {
+			return err
+		}
+		sig, err := platform.Private(sigPath, 64)
+		if err != nil {
+			return err
+		}
+		rec, err := s.Renew(ctx, stream, policy, key, sig, platform.Request{Format: "snapshot", Source: raw, Need: need, Timeout: ttl, Attempts: attempts})
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(rec)
 	case "submit":
 		raw, err := platform.Private(path, 4<<20)
 		if err != nil {
@@ -136,7 +189,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return nil
 	case "reap":
 		return s.Reap(ctx)
-	case "fleet", "audit", "history", "inventory":
+	case "fleet", "audit", "history", "inventory", "streams":
 		data, err := s.List(ctx, op, job, after)
 		if err != nil {
 			return err
