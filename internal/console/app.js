@@ -757,7 +757,11 @@
     const choice = el('select');
     for (const [value, label] of options) choice.add(new Option(label, value));
     const form = el('div', 'stack');
-    const field = (label, control) => el('label', 'field', label, control);
+    const field = (label, control) => {
+      // The visible, wrapping label must also be the accessible name.
+      control.removeAttribute('aria-label');
+      return el('label', 'field', label, control);
+    };
     function update() {
       const action = choice.value;
       const reason = input('Describe the decision without secrets');
