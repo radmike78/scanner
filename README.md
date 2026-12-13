@@ -12,6 +12,13 @@ Find it, judge it, fix it, and prove the fix works before anyone merges it.
 and how to read the results. The rest of this page and the design documents
 explain how it works and why.
 
+## Open the assessment dashboard
+
+Run `make build`, then `bin/krino report --snapshot testdata/portfolio.json --format dashboard > dashboard.html`.
+Open the local file and choose **Review risks**. See the [workspace guide](docs/assessment-console.md)
+for saved results, Excel and printable reports, and the optional certificate-authenticated
+Linux review service.
+
 ## Try the offline report
 
 Run `make build`, then `bin/krino report --snapshot testdata/portfolio.json --format html > assessment.html`.
