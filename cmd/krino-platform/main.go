@@ -45,6 +45,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return failure("expected a command")
 	}
 	op := args[0]
+	if op == "stage" && len(args) == 2 {
+		return stageCredentials("/projected", "/run/krino", args[1])
+	}
 	fs := flag.NewFlagSet("krino-platform "+op, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	config := fs.String("config", "", "absolute path to private connection file")
@@ -59,7 +62,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		fs.IntVar(&need.Scratch, "scratch", 0, "scratch MiB")
 	}
 	switch op {
-	case "migrate", "ready", "history", "fleet", "reap":
+	case "migrate", "history", "fleet", "reap":
+	case "ready":
+		fs.StringVar(&role, "role", "", "require a particular database role")
 	case "enroll":
 		fs.StringVar(&login, "login", "", "existing PostgreSQL login")
 		fs.StringVar(&tenant, "tenant", "", "tenant identifier")
@@ -105,7 +110,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if op == "enroll" {
 		return s.Enroll(ctx, login, tenant, role)
 	}
-	if _, _, err = s.Ready(ctx); err != nil {
+	if _, kind, err := s.Ready(ctx); err != nil || op == "ready" && role != "" && role != kind {
 		return failure("schema version or membership")
 	}
 	switch op {

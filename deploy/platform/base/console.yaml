@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: krino-console
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: krino-console
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: krino-console
+    spec:
+      serviceAccountName: krino-console
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: stage
+          image: ghcr.io/radmike78/krino-platform@sha256:REQUIRED_IMAGE_DIGEST
+          imagePullPolicy: IfNotPresent
+          args: ["stage", "console"]
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi, ephemeral-storage: 4Mi}
+            limits: {cpu: 200m, memory: 64Mi, ephemeral-storage: 8Mi}
+          volumeMounts:
+            - {name: projected, mountPath: /projected, readOnly: true}
+            - {name: credentials, mountPath: /run/krino}
+      containers:
+        - name: console
+          image: ghcr.io/radmike78/krino-platform@sha256:REQUIRED_IMAGE_DIGEST
+          imagePullPolicy: IfNotPresent
+          args: ["console", "--config", "/run/krino/db.json", "--job", "REQUIRED_JOB", "--console-config", "/run/krino/console.json"]
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 500m, memory: 256Mi, ephemeral-storage: 8Mi}
+            limits: {cpu: 500m, memory: 512Mi, ephemeral-storage: 16Mi}
+          readinessProbe:
+            exec:
+              command: ["/krino-platform", "ready", "--config", "/run/krino/db.json", "--role", "console"]
+            timeoutSeconds: 8
+            periodSeconds: 15
+            failureThreshold: 2
+          volumeMounts:
+            - {name: credentials, mountPath: /run/krino, readOnly: true}
+      volumes:
+        - name: projected
+          secret:
+            secretName: krino-console
+            defaultMode: 292
+        - name: credentials
+          emptyDir: {medium: Memory, sizeLimit: 2Mi}

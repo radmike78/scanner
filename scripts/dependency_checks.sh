@@ -46,3 +46,4 @@ KRINO_RENDER_DIR="$tmp" go test -count=1 -run '^TestResultImportJob$' ./deploy
 
 "$tmp/govulncheck" -db "file://$tmp/db" -mode=binary -show version "$tmp/helm"
 PATH="$tmp:$PATH" scripts/test_results_chart.sh
+PATH="$tmp:$PATH" scripts/test_platform_chart.sh

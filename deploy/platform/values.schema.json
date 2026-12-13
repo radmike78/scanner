@@ -1,0 +1,12 @@
+{
+  "$schema":"https://json-schema.org/draft-07/schema#",
+  "type":"object",
+  "additionalProperties":false,
+  "required":["platform","digest","databaseIP","job"],
+  "properties":{
+    "platform":{"type":"string","enum":["kubernetes","openshift"]},
+    "digest":{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},
+    "databaseIP":{"type":"string","format":"ipv4"},
+    "job":{"type":"string","pattern":"^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"}
+  }
+}

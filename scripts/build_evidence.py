@@ -16,7 +16,7 @@ def command(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
-def check_build(info, revision, toolchain, sums):
+def check_build(info, revision, toolchain, sums, name="krino"):
     settings = {item["Key"]: item["Value"] for item in info["Settings"]}
     required = {
         "vcs": "git", "vcs.revision": revision, "vcs.modified": "false",
@@ -24,7 +24,7 @@ def check_build(info, revision, toolchain, sums):
     }
     if len(settings) != len(info["Settings"]) or not required.items() <= settings.items():
         raise ValueError("wrong checkout, dirty tree or unexpected build configuration")
-    if (info["Path"] != PROJECT + "/cmd/krino" or info["Main"]["Path"] != PROJECT
+    if (info["Path"] != PROJECT + "/cmd/" + name or info["Main"]["Path"] != PROJECT
             or "Replace" in info["Main"] or info["GoVersion"] != toolchain):
         raise ValueError("unexpected application or toolchain")
     modules = {"stdlib": {"Version": toolchain}}
@@ -42,7 +42,7 @@ def check_build(info, revision, toolchain, sums):
     return modules
 
 
-def inventory(modules, revision, digest):
+def inventory(modules, revision, digest, app_name="krino"):
     components = []
     for name, dep in sorted(modules.items()):
         version = dep["Version"]
@@ -53,8 +53,8 @@ def inventory(modules, revision, digest):
             component["properties"] = [{"name": "go:module:h1", "value": dep["Sum"]}]
         components.append(component)
     app = {
-        "type": "application", "name": "krino", "version": revision,
-        "bom-ref": "krino-" + revision, "hashes": [{"alg": "SHA-256", "content": digest}],
+        "type": "application", "name": app_name, "version": revision,
+        "bom-ref": app_name + "-" + revision, "hashes": [{"alg": "SHA-256", "content": digest}],
     }
     return {
         "bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
@@ -66,18 +66,20 @@ def inventory(modules, revision, digest):
     }
 
 
-def main(output):
+def main(output, name="krino"):
+    if name not in ("krino", "krino-platform"):
+        raise ValueError("unexpected binary")
     revision = command("git", "rev-parse", "HEAD")
     if command("git", "status", "--porcelain", "--untracked-files=normal"):
         raise ValueError("build evidence requires a clean checkout")
     toolchain = "go" + json.loads(command("go", "mod", "edit", "-json"))["Go"]
-    binary = Path("bin/krino")
+    binary = Path("bin") / name
     info = json.loads(command("go", "version", "-m", "-json", str(binary)))
     sums = {tuple(line.split()) for line in Path("go.sum").read_text().splitlines()}
-    modules = check_build(info, revision, toolchain, sums)
+    modules = check_build(info, revision, toolchain, sums, name)
     with binary.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    data = inventory(modules, revision, digest)
+    data = inventory(modules, revision, digest, name)
     output.write_text(json.dumps(data, indent=2) + "\n")
     print(f"Verified build metadata for {revision} and {len(modules)-1} linked modules")
     print(f"CLI SHA-256 {digest}")

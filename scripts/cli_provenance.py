@@ -79,10 +79,15 @@ def build(directory):
 
 
 def verify(directory, revision, key):
+    expected = statement(revision, digest(directory / "krino"), digest(directory / BOM))
+    verify_signature(directory, PROVENANCE, key, expected)
+
+
+def verify_signature(directory, name, key, expected):
     # Only the pinned public key and expected revision are trust inputs.
     # Neither paths nor algorithms are read from untrusted evidence.
-    evidence = directory / PROVENANCE
-    signature = directory / (PROVENANCE + ".sig")
+    evidence = directory / name
+    signature = directory / (name + ".sig")
     if any(p.is_symlink() or not p.is_file() or p.stat().st_size > 16384
            for p in [evidence, signature, key]) or signature.stat().st_size != 64:
         raise ValueError("invalid evidence, signature or public key")
@@ -91,7 +96,6 @@ def verify(directory, revision, key):
     # RFC 8410 SubjectPublicKeyInfo with id-Ed25519 and 32 key bytes.
     if len(spki) != 44 or not spki.startswith(bytes.fromhex("302a300506032b6570032100")):
         raise ValueError("expected Ed25519 public key")
-    expected = statement(revision, digest(directory / "krino"), digest(directory / BOM))
     if evidence.read_bytes() != expected:
         raise ValueError("unexpected statement, revision or artifact digest")
     # Use the exact bytes compared above, without reopening the statement.

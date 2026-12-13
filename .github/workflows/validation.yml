@@ -64,10 +64,12 @@ jobs:
         run: |
           python3 -B -m unittest discover -s scripts
           python3 -B scripts/cli_provenance.py build "$RUNNER_TEMP"
+          mkdir -m 700 "$RUNNER_TEMP/platform"
+          python3 -B scripts/platform_image.py build "$RUNNER_TEMP/platform"
       - name: Verify operator and admission deployment restrictions
         run: go test -count=1 ./deploy
       - name: Exercise PostgreSQL tenant isolation, job recovery and restore
-        run: scripts/test_platform.sh
+        run: scripts/test_platform.sh docker
       - run: make test
       - run: go test -race ./...
       - run: go test ./pkg/report -run '^$' -fuzz '^FuzzResultImport$' -fuzztime 15s -parallel 2
@@ -85,5 +87,7 @@ jobs:
           path: |
             ${{ runner.temp }}/krino.cdx.json
             ${{ runner.temp }}/krino.intoto.json
+            ${{ runner.temp }}/platform/krino-platform.cdx.json
+            ${{ runner.temp }}/platform/krino-platform.intoto.json
           if-no-files-found: error
           retention-days: 7

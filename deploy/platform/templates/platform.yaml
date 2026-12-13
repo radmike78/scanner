@@ -1,0 +1,26 @@
+{{- if or (ne .Release.Namespace "krino-platform") (not (has .Values.platform (list "kubernetes" "openshift"))) }}
+{{- fail "Select the dedicated krino-platform namespace and platform" }}
+{{- end }}
+{{- if or (not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.digest)) (regexMatch "^sha256:0{64}$" .Values.digest) }}
+{{- fail "Provide the approved nonzero SHA-256 digest" }}
+{{- end }}
+{{- if not (regexMatch "^(10[.][0-9]{1,3}|172[.](1[6-9]|2[0-9]|3[01])|192[.]168)[.][0-9]{1,3}[.][0-9]{1,3}$" .Values.databaseIP) }}
+{{- fail "Select one private PostgreSQL IPv4 address" }}
+{{- end }}
+{{- range $part := splitList "." .Values.databaseIP }}
+{{- if or (gt (atoi $part) 255) (ne (toString (atoi $part)) $part) }}{{ fail "Invalid IP" }}{{ end }}
+{{- end }}
+{{- if not (regexMatch "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$" .Values.job) }}
+{{- fail "Select an assessment UUID" }}
+{{- end }}
+{{- range $path := list "base/controls.yaml" "base/worker.yaml" "base/console.yaml" }}
+{{- range $raw := splitList "\n---" ($.Files.Get $path) }}
+{{- $doc := $raw | replace "sha256:REQUIRED_IMAGE_DIGEST" $.Values.digest | replace "REQUIRED_DB_IP" $.Values.databaseIP | replace "REQUIRED_JOB" $.Values.job | fromYaml }}
+{{- $_ := set $doc.metadata "namespace" $.Release.Namespace }}
+{{- if and (eq $doc.kind "Deployment") (eq $.Values.platform "openshift") }}
+{{- $_ := set $doc.spec.template.metadata "annotations" (dict "openshift.io/required-scc" "restricted-v2") }}
+{{- end }}
+---
+{{ toYaml $doc }}
+{{- end }}
+{{- end }}
