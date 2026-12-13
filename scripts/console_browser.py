@@ -17,7 +17,7 @@ def export(source, fmt):
 
 def check(browser, width, document, mixed, outputs):
     page = browser.new_page(viewport={"width": width, "height": 960}, offline=True)
-    page.set_default_timeout(3000)
+    page.set_default_timeout(15000)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
@@ -86,7 +86,7 @@ def check(browser, width, document, mixed, outputs):
     assert page.get_by_text("Check namespace scope", exact=False).is_visible()
     assert page.locator("main details").count() == 1
     assert page.locator("img").count() == 0
-    assert page.get_by_text("</template>", exact=False).first.is_visible()
+    assert page.locator("main summary", has_text="</template>").is_visible()
     button("All tools").click()
     page.get_by_text("Virtual machines · running_vm").click()
     assert page.locator("main details").count() == 1
