@@ -236,6 +236,8 @@ func TestPortfolioExportSafety(t *testing.T) {
 
 func FuzzPortfolio(f *testing.F) {
 	f.Add(sample(f, "portfolio"))
+	f.Add(sample(f, "workloads"))
+	f.Add(sample(f, "coordination"))
 	f.Add([]byte("{}"))
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		p, err := ReadPortfolio(bytes.NewReader(raw), false, "")
@@ -248,6 +250,28 @@ func FuzzPortfolio(f *testing.F) {
 		}
 		if sum != p.Totals.Observations || p.Totals.Instances > sum || p.Totals.Advisories > p.Totals.Instances {
 			t.Fatal("inconsistent counts")
+		}
+		waves := map[string]int{}
+		for _, step := range p.Order {
+			if step.Wave < 1 || waves[step.Asset] != 0 {
+				t.Fatal("invalid review wave")
+			}
+			waves[step.Asset] = step.Wave
+			for _, dep := range step.Requires {
+				if waves[dep] < 1 || waves[dep] >= step.Wave {
+					t.Fatal("invalid prerequisite ordering")
+				}
+			}
+		}
+		shared := 0
+		for _, a := range p.Shared {
+			shared += a.Instances
+			if a.Urgent > a.Instances || len(a.Applications) < 2 || len(a.Advisories) > a.Instances || a.Assets > a.Instances {
+				t.Fatal("invalid shared estimate")
+			}
+		}
+		if shared > p.Totals.Instances || len(p.Checks) > 10000 {
+			t.Fatal("assessment count overflow")
 		}
 		if err := p.Write(io.Discard, "json"); err != nil {
 			t.Fatal(err)
