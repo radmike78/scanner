@@ -18,6 +18,14 @@ test -s "$tmp/operator.yaml" && test -s "$tmp/admission.yaml" || exit 1
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
   --max-filesize 104857600 --max-time 120 --retry 2 -o "$tmp/db.zip" https://vuln.go.dev/vulndb.zip
 python3 -B scripts/advisories.py "$tmp/db.zip" "$tmp/db"
+# The chart renderer is a separate development tool. Build from the locked
+# module graph with the project toolchain, then check it before executing.
+(
+  cd scripts/helm
+  CGO_ENABLED=0 go build -mod=readonly -o "$tmp/helm" helm.sh/helm/v4/cmd/helm
+  go mod verify
+)
+git diff --exit-code -- scripts/helm/go.mod scripts/helm/go.sum
 export GOPROXY=off GOFLAGS=-mod=readonly
 "$tmp/govulncheck" -db "file://$tmp/db" -show version -C cmd/krino -scan=module
 "$tmp/govulncheck" -db "file://$tmp/db" -show version -scan=package -test ./...
@@ -35,3 +43,6 @@ for platform in kubernetes openshift; do
     "sha256:$(printf 'd%.0s' {1..64})" > "$tmp/results-$platform.yaml"
 done
 KRINO_RENDER_DIR="$tmp" go test -count=1 -run '^TestResultImportJob$' ./deploy
+
+"$tmp/govulncheck" -db "file://$tmp/db" -mode=binary -show version "$tmp/helm"
+PATH="$tmp:$PATH" scripts/test_results_chart.sh

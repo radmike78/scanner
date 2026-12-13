@@ -4,6 +4,9 @@ set -euo pipefail
 umask 077
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
+# Disregard user plugins, cached repositories and Kubernetes credentials.
+export HELM_PLUGINS="$out/plugins" HELM_CACHE_HOME="$out/cache"
+export HELM_CONFIG_HOME="$out/config" HELM_DATA_HOME="$out/data" KUBECONFIG="$out/no-kubeconfig"
 chart=deploy/results
 digest="sha256:$(printf 'd%.0s' {1..64})"
 render() {
