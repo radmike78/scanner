@@ -39,12 +39,12 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | DEPLOY | P0 | Tested 0d282ab [offline import overlays](../deploy/results/README.md) by rendering only. Merged 537ccb5 (PR #9). Validated offline worker on hosted Docker at 84844f9. Tested 8bef56f offline integrity reader and [worker overlays](../deploy/integrity/README.md). Implemented Containerfile and Kustomize. Merged 40aece9, tested df800da deploy/limits_test.go, deploy/privileges_test.go and both Kustomize renders. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
 | OPS | P0 | Tested 76f618f offline preflight and tenant review recovery. Tested 17c080a bounded local request handlers and review history recovery. Not started for platform-wide service guarantees | Health/readiness probes, structured redacted logging, metrics, graceful shutdown, bounded recovery, secure defaults, safe upgrades and minimal dependencies. |
 | VERIFY | P1 | Merged 17f7467 via be61e3a and 194673a via 74f61728314313e758fbb9a6325b4cb3a0b84327 (PR #3). Exact manager output, runner limits, scoped summaries, interruption handling and CLI exit gates. T6 | Real manager and Podman validation, signed evidence, rootless candidate isolation, regression tests, authenticated human approvals, authorized rollback, fleet grouping and worker cleanup. |
-| KUBE | P1 | Tested workload evidence view only at 17c080a. Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Operator reconciliation, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
+| KUBE | P1 | Tested ddb349f offline NetworkPolicy coverage and cluster evidence projection. Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Operator reconciliation, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
 | RUNTIME | P1 | Implemented runtimeevent and correlate. T6 | Isolated optional Falco integration, independent sensor permissions, runtime evidence validation, coverage and loss. |
-| INFRA | P1 | Tested saved VM evidence filtering at 17c080a. Existing asset model and synthetic Windows bundle | Linux/Windows host and VM support, supported offline disks, SSH/WinRM and vendor data. Validate modular VMware, Nutanix and OpenShift Virtualization integrations on disposable labs. |
-| AI | P2 | Tested saved AI coverage view at 17c080a. Not started for complete AI assurance. T2 | AI discovery, GPU/CUDA, model artifacts and provenance, inference security and optional authorized testing. Require GPU lab and inert model fixtures. |
-| POLICY | P2 | Tested 76f618f per-kind gap and fingerprint counts. No control verdicts. Tested assessment readiness indicators at 17c080a. Blocked on approved content and baselines | OpenSCAP, DISA STIG, CIS, applicable federal compliance reporting and OSCAL evidence. Independent authorization for regulated use. |
-| API | P2 | Tested 76f618f history scope and key redaction. Tested two-tenant certificate access and approval endpoints at 17c080a. Not started for enterprise platform. T4, ASVS 5.0 V4/V6/V7/V8, CWE-89/918/862 | Enterprise identity, tenant isolation, RBAC, session and authentication bypass, object/property/function authorization, SSRF, SQL injection, API inventory, rate and business-flow limits, unsafe upstream consumption, audit logs and distributed workers. |
+| INFRA | P1 | Tested ddb349f guest and host release, patch and inventory evidence. Existing asset model and synthetic Windows bundle | Linux/Windows host and VM support, supported offline disks, SSH/WinRM and vendor data. Validate modular VMware, Nutanix and OpenShift Virtualization integrations on disposable labs. |
+| AI | P2 | Tested ddb349f inert manifests, accelerator inventory and inference posture. Not started for complete AI assurance. T2 | AI discovery, GPU/CUDA, model artifacts and provenance, inference security and optional authorized testing. Require GPU lab and inert model fixtures. |
+| POLICY | P2 | Tested ddb349f normalized manual and automated control claims, exceptions, expiry and missing evidence. Tested 76f618f per-kind gap and fingerprint counts. No control verdicts. Tested assessment readiness indicators at 17c080a. Blocked on approved content and baselines | OpenSCAP, DISA STIG, CIS, NIST SP 800-53 and 800-171, CMMC, POA&M, OSCAL, XCCDF, OVAL and checklists. Independent authorization for regulated use. |
+| API | P2 | Tested 76f618f history scope and key redaction. Tested two-tenant certificate access and approval endpoints at 17c080a. Not started for enterprise platform. T4, ASVS 5.0 V4/V6/V7/V8, CWE-89/918/862 | OIDC, SAML, CAC/PIV, tenant isolation, RBAC, session and authentication bypass, object/property/function authorization, SSRF, SQL injection, API inventory, rate and business-flow limits, unsafe upstream consumption, audit logs and distributed workers. |
 | DATA | P2 | Tested 76f618f encrypted per-snapshot backup and isolated restore with trusted digest. Tested private single-writer local ledger at 17c080a. Not started for durable multi-tenant control plane. T5 | Versioned migrations, integrity and cryptography, backups, restore, disaster recovery, measured recovery objectives, offline operation and audit retention. |
 | CONNECT | P2 | Implemented existing integrate and github modules. T4 | Optional ticketing, SIEM, automation, GitOps, CI/CD, registries, cloud, identity and virtualization connectors. Interoperate with CycloneDX, SPDX, SARIF, VEX and OSCAL without requiring replacement of customer systems. |
 | ASSURE | Release | Blocked. Engineering [threat model](threat-model.md), [security plan](security-test-plan.md) and partial control mapping only | Enumerate applicable OWASP Top 10:2025, API Top 10:2023, ASVS 5.0, NIST SSDF, MITRE CWE, SLSA and infrastructure controls with requirement IDs, tests, exceptions and owners. Include design, misconfiguration, cryptography, software integrity, supply chain, logging and exception handling. Run isolated authenticated DAST, adversarial testing and independent penetration assessment. |
@@ -646,3 +646,38 @@ and local evidence flow only.
   remediation proof, large-portfolio tests, live scanner and deployment
   acceptance, accessibility and security review. The active feed lock
   retains its 14 December 07:11:10 UTC Trivy freshness deadline.
+
+## Workload and control evidence increment · 2026-12-13
+
+- PR #16 merged as `7fc13a0ee587ae0452490a7c4950466e3507eb0b`.
+  [Validation](https://github.com/radmike78/scanner/actions/runs/49137141797)
+  and [worker isolation](https://github.com/radmike78/scanner/actions/runs/49137141730)
+  passed on main. The manual rootless Podman job was skipped.
+- KUBE, INFRA, AI, POLICY · `ddb349f3ba91576775cd6ecfa8a2966f9acb7f37`
+  implements [offline checks](unified-reporting.md#offline-workload-and-control-evidence)
+  and finding drill-down. Five synthetic assets produced 26 independent
+  posture and control records, three advisory instances and five incomplete
+  scanner runs. The Excel Evidence sheet matched CSV across 41 rows and
+  60 columns. Only inert model descriptions entered the process.
+- T2, T3, T6 · Fixed matching an absent service label to an empty value.
+  Reject duplicate keys, oversized cluster inputs, deeply nested lists,
+  invalid policy selectors, ambiguous model claims, cross-kind metadata
+  and invalid controls outside a presentation filter. Network selections
+  do not assert CNI enforcement. Existing Kubernetes label library reused.
+  No additional Go modules or third-party executables required.
+- `go test ./pkg/report ./pkg/kube -count=1 -bench '^BenchmarkWorkloadEvidence$'`
+  passed. One linux/amd64 run measured 730,012 ns/op, 57,131 B/op and
+  403 allocations/op parsing the five-asset synthetic portfolio.
+  `python3 -B scripts/console_browser.py --outputs DIR` passed at 320,
+  390, 768 and 1280 pixels after distinguishing the visible heading and
+  live status in the browser assertion. No live throughput claim.
+- External gates include controlled Kubernetes and OpenShift inventories,
+  operator reconciliation, admission lifecycle, RBAC and network enforcement,
+  Falco isolation, hypervisor and offline disk labs, GPU test hardware,
+  independent model provenance review, licensed policy content and
+  independently adjudicated compliance evidence. POA&M, OSCAL, XCCDF,
+  OVAL and checklist interchange remain open. No authorization claim.
+- `make lint`, `CGO_ENABLED=0 make build`, `go test -count=1 ./...`
+  (48 packages with tests) and
+  `go test -race -count=1 ./pkg/kube ./pkg/integrate ./pkg/report ./internal/console ./cmd/krino`
+  passed locally.
