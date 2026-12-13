@@ -83,7 +83,10 @@ func verifyRenewals(t *testing.T, manager *Store) {
 		t.Fatal("older capture")
 	}
 	next := policy(-20, "new")
-	must(manager.Track(ctx, "billing", next, 60))
+	// The updated policy remains in the database for the entire restore
+	// drill. Keep its status stable while the separate worker-loss test
+	// waits out real leases and the container is built and exercised.
+	must(manager.Track(ctx, "billing", next, 3600))
 	if manager.Track(ctx, "billing", p, 60) == nil {
 		t.Fatal("policy rollback")
 	}
