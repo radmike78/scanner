@@ -33,6 +33,11 @@ func must(t *testing.T, err error) {
 
 func fixture(t *testing.T) (config, map[string]*http.Client) {
 	t.Helper()
+	return fixtureWithRevocation(t, nil)
+}
+
+func fixtureWithRevocation(t *testing.T, revoked *big.Int) (config, map[string]*http.Client) {
+	t.Helper()
 	dir := t.TempDir()
 	state := filepath.Join(dir, "state")
 	must(t, os.Mkdir(state, 0700))
@@ -50,6 +55,9 @@ func fixture(t *testing.T) (config, map[string]*http.Client) {
 	root, key, err := ed25519.GenerateKey(rand.Reader)
 	must(t, err)
 	ca := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign}
+	if revoked != nil {
+		ca.KeyUsage |= x509.KeyUsageCRLSign
+	}
 	der, err := x509.CreateCertificate(rand.Reader, ca, ca, root, key)
 	must(t, err)
 	ca, err = x509.ParseCertificate(der)
@@ -106,6 +114,12 @@ func fixture(t *testing.T) (config, map[string]*http.Client) {
 			m.Role = "viewer"
 		}
 		c.Tenants[target].Members = append(c.Tenants[target].Members, m)
+	}
+	if revoked != nil {
+		list := &x509.RevocationList{Number: big.NewInt(1), ThisUpdate: now.Add(-time.Minute), NextUpdate: now.Add(time.Hour), RevokedCertificateEntries: []x509.RevocationListEntry{{SerialNumber: revoked, RevocationTime: now.Add(-time.Minute)}}}
+		raw, err := x509.CreateRevocationList(rand.Reader, list, ca, key)
+		must(t, err)
+		c.ClientCRL = &crlFile{Path: save("client.crl", raw), Digest: hashHex(raw)}
 	}
 	return c, clients
 }
