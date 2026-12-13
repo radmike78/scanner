@@ -52,10 +52,9 @@ bin/krino-platform audit --config "$MANAGER" --after 0
 ```
 
 Use a new private destination for each export. JOB is the UUID returned by
-submit. Use `--previous UUID` on report for historical comparison. Supply
-snapshot.json to the [existing console](assessment-console.md) to review
-remediation against the exact digest. The console ledger still has its
-own backup and integrity requirements.
+submit. Use `--previous UUID` on report for historical comparison. A disconnected
+[file-backed console](assessment-console.md) still works with snapshot.json.
+Keep file-ledger backups separate from the database.
 
 The manager controls intake, cancellation, fleet inspection and audit.
 A reader can retrieve all assessments in its tenant. Treat each worker as
@@ -83,6 +82,35 @@ replacing it. Never reuse the name of a retired role.
   Import a fresh export on feed updates. Results are recomputed and
   verified before delivery. There is no automatic feed subscription here.
 
+## Database-backed assessment console
+
+Migrate to schema 3 before starting the new binaries. Enroll a dedicated
+console login on the same tenant as the assessment. Use a separate operating
+system principal with private connection and console files.
+
+```sh
+bin/krino-platform enroll --config "$OWNER" --login billing_console --tenant billing --role console
+bin/krino-platform console --config "$CONSOLE_DB" --console-config "$CONSOLE_TLS" --job "$JOB"
+```
+
+Use the [console configuration](assessment-console.md) with exactly one
+tenant matching the database membership. Omit state, snapshot and results.
+Use the same TLS, client identity, revocation, role and checkpoint controls
+as the standalone console. The listener stays on IPv4 loopback. The process
+operator selects a completed or partial assessment. A browser can neither
+select the database identity nor change the job.
+
+A dedicated console login is a trusted review writer for its entire tenant.
+Keep it away from browser users, managers and workers. The console verifies
+the source and normalized digest on startup. It replays transitions for
+that assessment before requests. Reviewer roles and separation of duties
+are enforced by the application. Each write compares the previous revision
+and records the event and audit row atomically. A conflict requires reloading
+the history. If an acknowledgement is lost, verify history before retrying.
+A database outage blocks access. After recovery compare the history with
+an independent checkpoint. A privileged database administrator can change
+stored data. A review approval does not prove technical remediation.
+
 ## Recovery and maintenance
 
 1. Drain workers, stop intake and use a separate approved backup identity
@@ -104,8 +132,10 @@ replacing it. Never reuse the name of a retired role.
    reverting to the verified pre-upgrade database and old binary after
    accounting for any newer writes. No destructive down migration is run.
 4. Run `scripts/test_platform.sh` as an unprivileged user with PostgreSQL
-   server and client tools and Go available. It creates a socket-only
-   temporary cluster, tests transitions under the race detector, restores
+   server and client tools, OpenSSL, Python 3 and Go available. It uses a
+   private peer socket plus a loopback TLS-only SCRAM reader. It tests
+   certificate and password rejection, multi-console conflicts, replay and
+   interrupted jobs under the race detector. It restores
    a dump into a second database, compares snapshot and audit bytes and
    cleans up. This drill does not validate production recovery objectives,
    external key custody, cross-region replication or disaster failover.

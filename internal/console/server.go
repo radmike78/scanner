@@ -36,6 +36,7 @@ type member struct {
 }
 
 type tenant struct {
+	backend           ReviewBackend
 	RequireFederation bool        `json:"require_federation,omitempty"`
 	Checkpoint        *Checkpoint `json:"checkpoint,omitempty"`
 	RequireURI        bool        `json:"require_uri,omitempty"`
@@ -108,7 +109,7 @@ func privateFile(path string, limit int64) ([]byte, error) {
 func hashHex(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
 func loadWorkspace(t tenant, state string) (*workspace, error) {
-	if !idPattern.MatchString(t.ID) || (t.Results == "") == (t.Snapshot == "") || len(t.Members) == 0 {
+	if !idPattern.MatchString(t.ID) || t.backend == nil && (t.Results == "") == (t.Snapshot == "") || len(t.Members) == 0 {
 		return nil, errConfig
 	}
 	ws := &workspace{id: t.ID, sources: make(map[string][]byte)}
@@ -117,15 +118,29 @@ func loadWorkspace(t tenant, state string) (*workspace, error) {
 			ws.analysts = append(ws.analysts, m.ID)
 		}
 	}
-	path := t.Results
-	if path == "" {
-		path = t.Snapshot
+	var raw []byte
+	var err error
+	results := t.Results != ""
+	var expected string
+	if t.backend != nil {
+		ws.backend = t.backend
+		var name, format string
+		name, format, raw, expected = t.backend.Source()
+		if name != t.ID || !keyPattern.MatchString(expected) || (format != "results" && format != "snapshot") {
+			return nil, errConfig
+		}
+		results = format == "results"
+	} else {
+		path := t.Results
+		if path == "" {
+			path = t.Snapshot
+		}
+		raw, err = privateFile(path, 4<<20)
+		if err != nil {
+			return nil, errConfig
+		}
 	}
-	raw, err := privateFile(path, 4<<20)
-	if err != nil {
-		return nil, errConfig
-	}
-	if t.Results != "" {
+	if results {
 		var b bytes.Buffer
 		if _, err := report.ImportResults(bytes.NewReader(raw), &b); err != nil {
 			return nil, errConfig
@@ -154,6 +169,16 @@ func loadWorkspace(t tenant, state string) (*workspace, error) {
 	ws.portfolio, err = report.ReadPortfolio(bytes.NewReader(raw), false, "")
 	if err != nil {
 		return nil, errConfig
+	}
+	if ws.backend != nil {
+		if expected != ws.portfolio.Digest {
+			return nil, errConfig
+		}
+		ws.initProjection()
+		if err := ws.sync(context.Background()); err != nil {
+			return nil, err
+		}
+		return ws, nil
 	}
 	ws.path = filepath.Join(state, t.ID+"."+ws.portfolio.Digest+".json")
 	if err := ws.restore(); err != nil {
@@ -288,6 +313,10 @@ func Serve(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	return listen(ctx, server)
+}
+
+func listen(ctx context.Context, server *http.Server) error {
 	ln, err := net.Listen("tcp4", server.Addr)
 	if err != nil {
 		return errors.New("cannot bind private console")
@@ -353,6 +382,11 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer func() { <-s.slots }()
 	default:
 		ws.counts.busy.Add(1)
+		deny(503)
+		return
+	}
+	if ws.sync(r.Context()) != nil {
+		ws.counts.storageFailures.Add(1)
 		deny(503)
 		return
 	}

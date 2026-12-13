@@ -1,6 +1,7 @@
 package console
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -53,6 +54,7 @@ type ledger struct {
 const maxEvents = 4096
 
 type workspace struct {
+	backend     ReviewBackend
 	counts      counters
 	id, path    string
 	portfolio   *report.Portfolio
@@ -147,10 +149,34 @@ func (ws *workspace) decide(m member, d decision) (Event, error) {
 	if err != nil || len(data) > 8<<20 {
 		return Event{}, errStore
 	}
+	if ws.backend != nil {
+		raw, err := json.Marshal(e)
+		if err != nil {
+			return Event{}, errStore
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		ok, err := ws.backend.Append(ctx, len(ws.events), raw)
+		if err != nil {
+			return Event{}, errStore
+		}
+		if !ok {
+			return Event{}, errTransition
+		}
+	} else if err := ws.saveFile(data); err != nil {
+		return Event{}, err
+	}
+	ws.events = next
+	ws.record(e)
+	e.Key = ""
+	return e, nil
+}
+
+func (ws *workspace) saveFile(data []byte) error {
 	dir := filepath.Dir(ws.path)
 	tmp, err := os.CreateTemp(dir, ".review-*")
 	if err != nil {
-		return Event{}, errStore
+		return errStore
 	}
 	defer os.Remove(tmp.Name())
 	if _, err = tmp.Write(data); err == nil {
@@ -160,7 +186,7 @@ func (ws *workspace) decide(m member, d decision) (Event, error) {
 		err = closeErr
 	}
 	if err != nil || os.Rename(tmp.Name(), ws.path) != nil {
-		return Event{}, errStore
+		return errStore
 	}
 	fd, err := os.Open(dir)
 	if err == nil {
@@ -169,10 +195,7 @@ func (ws *workspace) decide(m member, d decision) (Event, error) {
 	}
 	if err != nil {
 		ws.blocked = true
-		return Event{}, errStore
+		return errStore
 	}
-	ws.events = next
-	ws.record(e)
-	e.Key = ""
-	return e, nil
+	return nil
 }

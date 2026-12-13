@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +18,11 @@ func database(t *testing.T, user string) *Store {
 	if socket == "" {
 		t.Skip("use scripts/test_platform.sh for disposable PostgreSQL")
 	}
-	s, err := connect(t.Context(), Config{Host: socket, Database: "platform", Port: 5432, User: user})
+	port, err := strconv.ParseUint(os.Getenv("PGPORT"), 10, 16)
+	if err != nil || port == 0 {
+		t.Fatal("missing lab port")
+	}
+	s, err := connect(t.Context(), Config{Host: socket, Database: "platform", Port: uint16(port), User: user})
 	if err != nil {
 		t.Fatal(user, err)
 	}
