@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	github.com/google/go-containerregistry v0.22.1
 	github.com/klauspost/compress v1.20.5
+	github.com/lib/pq v1.12.3
 	k8s.io/apimachinery v0.37.3
 	sigs.k8s.io/yaml v1.6.0
 )

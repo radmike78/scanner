@@ -66,6 +66,8 @@ jobs:
           python3 -B scripts/cli_provenance.py build "$RUNNER_TEMP"
       - name: Verify operator and admission deployment restrictions
         run: go test -count=1 ./deploy
+      - name: Exercise PostgreSQL tenant isolation, job recovery and restore
+        run: scripts/test_platform.sh
       - run: make test
       - run: go test -race ./...
       - run: go test ./pkg/report -run '^$' -fuzz '^FuzzResultImport$' -fuzztime 15s -parallel 2

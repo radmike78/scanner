@@ -178,3 +178,15 @@ runner's OpenSSL for an ephemeral-key test only. No key or cryptographic
 package is bundled. Use an administrator-controlled executable search path
 and updated OS packages, with independent legal and cryptographic review
 before distribution. This is not FIPS validation.
+
+### PostgreSQL assessment service
+
+Reviewed github.com/lib/pq v1.12.3, MIT with no external Go module requirements.
+The existing tools lock carried the same module checksum. Its license and
+copyright are preserved in third_party/lib-pq/LICENSE. Include this notice
+with the platform binary. The standalone CLI has no linked database driver.
+PostgreSQL 17.12 from signed Debian packages is an external test service
+under the PostgreSQL License. No server, database or vendor data is bundled.
+CI uses runner-provided PostgreSQL tools in a disposable directory. Review
+the chosen database distribution, version, licenses, hardening and service
+terms separately before deployment.
