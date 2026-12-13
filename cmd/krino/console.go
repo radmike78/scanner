@@ -35,9 +35,19 @@ func consoleState(args []string) error {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errors.New("expected console-state flags followed by preflight, backup, check or restore")
+		return errors.New("expected console-state flags followed by preflight, checkpoint, backup, check or restore")
 	}
 	switch fs.Arg(0) {
+	case "checkpoint":
+		if fs.NFlag() != 2 || *cfg == "" || *tenant == "" {
+			return errors.New("checkpoint requires only --config and --tenant")
+		}
+		value, err := console.ExportCheckpoint(*cfg, *tenant)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(os.Stdout, value)
+		return err
 	case "preflight":
 		if fs.NFlag() != 1 || *cfg == "" {
 			return errors.New("preflight requires only --config")

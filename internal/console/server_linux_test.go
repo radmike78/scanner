@@ -66,7 +66,7 @@ func fixture(t *testing.T) (config, map[string]*http.Client) {
 	client("anonymous")
 	c := config{Schema: "krino.console/v1", Port: 4443, CA: save("ca.pem", pemBytes("CERTIFICATE", der)), State: state,
 		Tenants: []tenant{{ID: "alpha", Results: copyData("results.json")}, {ID: "beta", Snapshot: copyData("portfolio.json")}}}
-	for i, id := range []string{"server", "viewer", "analyst", "approver", "custodian", "other", "unassigned", "expired"} {
+	for i, id := range []string{"server", "viewer", "analyst", "approver", "custodian", "other", "unassigned", "expired", "monitor", "second-monitor"} {
 		pub, priv, err := ed25519.GenerateKey(rand.Reader)
 		must(t, err)
 		leaf := &x509.Certificate{SerialNumber: big.NewInt(int64(i + 2)), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
@@ -94,6 +94,10 @@ func fixture(t *testing.T) (config, map[string]*http.Client) {
 		must(t, err)
 		m := member{ID: id, Role: id, Key: hashHex(cert.RawSubjectPublicKeyInfo)}
 		target := 0
+		if id == "second-monitor" {
+			target = 1
+			m.Role = "monitor"
+		}
 		if id == "other" {
 			target = 1
 			m.Role = "custodian"
@@ -113,6 +117,9 @@ func TestConsoleTLS(t *testing.T) {
 	c.Port = ln.Addr().(*net.TCPAddr).Port
 	server, err := configure(c)
 	must(t, err)
+	var logBuffer bytes.Buffer
+	svc := server.Handler.(*service)
+	svc.logger = eventLog(&logBuffer)
 	base := "https://" + server.Addr
 	done := make(chan error, 1)
 	go func() { done <- server.ServeTLS(ln, "", "") }()
@@ -153,6 +160,16 @@ func TestConsoleTLS(t *testing.T) {
 	}
 	get := func(user, path string, status int) string { return request(user, path, "", "", status) }
 	get("unassigned", "/ready", 403)
+	for _, path := range []string{"/", "/history.json", "/assessment.json", "/assessment.xlsx", "/assessment.csv", "/source/test", "/decision", "/metrics?tenant=beta"} {
+		get("monitor", path, 403)
+	}
+	for _, actor := range []string{"analyst", "viewer", "custodian", "approver", "unassigned"} {
+		get(actor, "/metrics", 403)
+	}
+	get("monitor", "/health", 204)
+	get("monitor", "/ready", 204)
+	request("monitor", "/metrics", "{}", base, 403)
+	request("monitor", "/decision", "{}", base, 403)
 	get("viewer", "/ready", 204)
 	get("viewer", "/health", 204)
 	get("viewer", "/?tenant=beta", 403)
@@ -210,6 +227,19 @@ func TestConsoleTLS(t *testing.T) {
 	post("analyst", command(0, 2, "request"), 200)
 	post("approver", command(0, 3, "approve"), 200)
 	post("approver", command(0, 4, "approve"), 409)
+	stats := get("monitor", "/metrics", 200)
+	second := get("second-monitor", "/metrics", 200)
+	if !strings.Contains(stats, "krino_console_review_events 4\n") || !strings.Contains(stats, "krino_console_committed_transitions_total 4\n") || !strings.Contains(second, "krino_console_review_events 0\n") || !strings.Contains(second, "krino_console_committed_transitions_total 0\n") {
+		t.Fatal("unscoped metrics")
+	}
+	if strings.Count(logBuffer.String(), "review_committed") != 4 {
+		t.Fatal("missing event logs")
+	}
+	for _, secret := range []string{"alpha", "beta", "Synthetic review", "Demo checkout", "analyst", ws.portfolio.Digest, c.Tenants[0].Members[1].Key} {
+		if strings.Contains(stats+second+logBuffer.String(), secret) {
+			t.Fatal("sensitive operation metadata")
+		}
+	}
 	audit := get("viewer", "/history.json", 200)
 	if !strings.Contains(audit, "Synthetic review") || strings.Contains(audit, c.Tenants[0].Members[1].Key) || strings.Contains(get("other", "/history.json", 200), "Synthetic review") {
 		t.Fatal("unscoped history export")
@@ -315,6 +345,16 @@ func TestReviewOrderAndEscaping(t *testing.T) {
 		f := report.Instance{Evidence: []report.Evidence{{Severity: tc.s, EPSS: &tc.epss}}}
 		if got := report.Rank(f); got.Level != tc.level || len(got.Reasons) < 2 {
 			t.Fatal(fmt.Sprint(got))
+		}
+	}
+}
+
+func BenchmarkReadyLedger(b *testing.B) {
+	ws := workspace{events: make([]Event, maxEvents)}
+	b.ReportAllocs()
+	for b.Loop() {
+		if n, ok := ws.probe(); !ok || n != maxEvents {
+			b.Fatal("readiness")
 		}
 	}
 }

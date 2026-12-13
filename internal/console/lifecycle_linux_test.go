@@ -108,6 +108,16 @@ func TestArchive(t *testing.T) {
 	raw, err := json.Marshal(c)
 	must(t, err)
 	configPath := write("config.json", raw)
+	cp, err := ExportCheckpoint(configPath, tn.ID)
+	must(t, err)
+	var anchor Checkpoint
+	must(t, json.Unmarshal([]byte(cp), &anchor))
+	if anchor.Events != 1 || !keyPattern.MatchString(anchor.SHA256) {
+		t.Fatal("invalid checkpoint")
+	}
+	c.Tenants[0].Checkpoint = &anchor
+	saveConfig := func() { b, err := json.Marshal(c); must(t, err); write("config.json", b) }
+	saveConfig()
 	k := make([]byte, 32)
 	_, err = rand.Read(k)
 	must(t, err)
@@ -126,6 +136,16 @@ func TestArchive(t *testing.T) {
 	must(t, err)
 	run("backup", false)
 	must(t, lock.Close())
+	anchor.Events++
+	saveConfig()
+	if Preflight(configPath) == nil {
+		t.Fatal("accepted truncated history")
+	}
+	if _, err := ExportCheckpoint(configPath, tn.ID); err == nil {
+		t.Fatal("regenerated invalid anchor")
+	}
+	anchor.Events--
+	saveConfig()
 	run("backup", true)
 	run("backup", false)
 	run("check", true)
@@ -145,6 +165,9 @@ func TestArchive(t *testing.T) {
 	raw, err = json.Marshal(c)
 	must(t, err)
 	write("config.json", raw)
+	if Preflight(configPath) == nil {
+		t.Fatal("accepted missing anchored ledger")
+	}
 	expected = ""
 	run("restore", false)
 	expected = strings.Repeat("a", 64)
@@ -164,7 +187,15 @@ func TestArchive(t *testing.T) {
 	}
 	k[0] ^= 1
 	write("key", k)
+	digest := anchor.SHA256
+	anchor.SHA256 = strings.Repeat("a", 64)
+	saveConfig()
+	run("check", false)
+	run("restore", false)
+	anchor.SHA256 = digest
+	saveConfig()
 	run("restore", true)
+	must(t, Preflight(configPath))
 	run("restore", false)
 	restored, err := loadWorkspace(tn, c.State)
 	must(t, err)
@@ -225,5 +256,34 @@ func TestEnterpriseIdentity(t *testing.T) {
 		if validURI(raw) {
 			t.Fatal("ambiguous URI")
 		}
+	}
+}
+
+func TestCheckpointPrefix(t *testing.T) {
+	c, _ := fixture(t)
+	ws, err := loadWorkspace(c.Tenants[0], c.State)
+	must(t, err)
+	i := 0
+	d := decision{Index: &i, Revision: &i, Action: "request", Digest: ws.portfolio.Digest, Subject: subject(ws.portfolio.Findings[i]), Reason: "Evidence review"}
+	_, err = ws.decide(c.Tenants[0].Members[1], d)
+	must(t, err)
+	cp, err := ws.checkpoint(1)
+	must(t, err)
+	rev := 1
+	d.Action = "approve"
+	d.Revision = &rev
+	_, err = ws.decide(c.Tenants[0].Members[2], d)
+	must(t, err)
+	if !ws.matches(&cp) {
+		t.Fatal("valid append rejected")
+	}
+	ws.events[0].Reason = "rewritten"
+	if ws.matches(&cp) {
+		t.Fatal("modified event accepted")
+	}
+	ws.events[0].Reason = d.Reason
+	ws.id = "another"
+	if ws.matches(&cp) {
+		t.Fatal("foreign anchor accepted")
 	}
 }
