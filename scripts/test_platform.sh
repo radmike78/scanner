@@ -84,6 +84,7 @@ esac
 grep -q 'Demo checkout' "$tmp/dashboard"
 export KRINO_TEST_JOB="$id" KRINO_TEST_CONFIG_DIR="$tmp"
 go test -count=1 -race ./internal/console -run '^TestDatabaseConsole$' -v
+scripts/test_renewal.sh "$tmp"
 "$tmp/platform" audit --config "$tmp/app_a" >"$tmp/log"
 pg_dump -Fc --file "$tmp/backup" platform
 pg_restore --exit-on-error --single-transaction -d recovered "$tmp/backup"
@@ -94,3 +95,7 @@ done
 "$tmp/platform" audit --config "$tmp/recovered-app_a" | cmp "$tmp/log" -
 go test -count=1 -race ./internal/console -run '^TestRestoredReviews$' -v
 echo "PostgreSQL assessment, dashboard and isolated restore verified"
+"$tmp/platform" streams --config "$tmp/recovered-read_a" | cmp "$tmp/schedules" -
+"$tmp/platform" current --config "$tmp/recovered-read_a" --stream payments --policy "$tmp/scope" --key "$tmp/producer.pem" >"$tmp/rechecked"
+grep -q '"snapshot_authentication"' "$tmp/rechecked"
+echo "Reverified signed assessment after restore"

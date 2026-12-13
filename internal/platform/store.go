@@ -24,7 +24,7 @@ import (
 //go:embed migrations/*.sql
 var ddl embed.FS
 
-const version = 3
+const version = 4
 
 var invalid = errors.New("invalid platform configuration or database identity")
 var principal = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)
@@ -124,6 +124,13 @@ func (s *Store) Close() error { return s.db.Close() }
 // Migrate rejects altered or skipped versions before applying pending changes.
 // DDL, ACL changes and version records commit under one database lock.
 func (s *Store) Migrate(ctx context.Context) error {
+	return s.migrate(ctx, version)
+}
+
+func (s *Store) migrate(ctx context.Context, target int) error {
+	if target < 1 || target > version {
+		return invalid
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -140,10 +147,10 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if err = tx.QueryRowContext(ctx, "SELECT count(*),coalesce(max(v),0) FROM krino.migrations").Scan(&n, &latest); err != nil {
 		return err
 	}
-	if n != latest || latest > version {
+	if n != latest || latest > target {
 		return invalid
 	}
-	for i := 1; i <= version; i++ {
+	for i := 1; i <= target; i++ {
 		raw, err := ddl.ReadFile(fmt.Sprintf("migrations/%03d.sql", i))
 		if err != nil {
 			return err

@@ -84,7 +84,7 @@ replacing it. Never reuse the name of a retired role.
 
 ## Database-backed assessment console
 
-Migrate to schema 3 before starting the new binaries. Enroll a dedicated
+Migrate to the current schema before starting the new binaries. Enroll a dedicated
 console login on the same tenant as the assessment. Use a separate operating
 system principal with private connection and console files.
 
@@ -139,3 +139,59 @@ stored data. A review approval does not prove technical remediation.
    a dump into a second database, compares snapshot and audit bytes and
    cleans up. This drill does not validate production recovery objectives,
    external key custody, cross-region replication or disaster failover.
+
+## Scheduled signed evidence
+
+Migrate to schema 4 with the owner before updating all processes. Registration
+is durable. Polling uses a manager process on a trusted host. A stream
+belongs to one tenant and one protected coverage policy. Use different names
+for independent inventories. The manager controls enrollment and is a
+trusted principal. Configure alerts for timer failures, pending, partial,
+overdue, failed and expired streams.
+
+```sh
+bin/krino-platform track --config "$MANAGER" --stream managed --policy "$POLICY" --interval 3600
+bin/krino-platform renew --config "$MANAGER" --stream managed --policy "$POLICY" \
+  --input "$SNAPSHOT" --signature "$SIGNATURE" --key "$PRODUCER_PUBLIC_KEY"
+bin/krino-platform streams --config "$READER"
+bin/krino-platform current --config "$READER" --stream managed --policy "$POLICY" \
+  --key "$PRODUCER_PUBLIC_KEY" --format dashboard > "$FRESH_OUTPUT"
+```
+
+Use private regular files. Protect the [coverage policy](unified-reporting.md)
+and producer key independently of the incoming snapshot and detached raw
+Ed25519 signature. The signature covers the exact snapshot bytes. The policy
+fixes the expected producer key digest, assets, engines, versions, feed
+revisions, lineage and validity. Use a separate trusted producer per tenant.
+List every required asset and expected engine in the snapshot. Include
+explicit failed or unavailable runs for missing work. Intake rejects a
+snapshot whose declared coverage would lose gaps inferred by the policy.
+
+A stream accepts strictly increasing captures. Repeating an identical current
+delivery returns the same job and leaves the deadline unchanged. A failed
+or cancelled job requires a fresh capture after worker retries are exhausted.
+The earliest of the capture interval, policy expiry and maximum age limits
+validity. Use an interval of 60 to 2592000 seconds. Keep all clocks synced.
+For a feed, producer or interval change approve a new policy with a strictly
+later valid_from. Activating it clears the current pointer until the next
+signed assessment. The prior evidence remains historical. Receipts preserve
+the signature and policy digest. Archive each policy and public key version
+independently with backups. Restoring older state requires checking the
+current approved policy and last capture against independent records.
+
+The current command rechecks the signature and independent policy before
+reporting and refuses unavailable, expired or pending results. Inspect
+coverage even after successful verification. The historical job views,
+including the console, show what was supplied at capture time. They do not
+assert current validity. No feed is downloaded and no live scan is initiated.
+Provide a freshly signed capture from the authorized external producer.
+
+The sample [systemd units](../deploy/platform/systemd) check for new deliveries
+every five minutes. Create a non-login krino-renew user, protect its 0700
+directories, provision the paths in the service and have an administrator
+install the reviewed binary and units. Keep the producer away from manager
+credentials. Have a trusted local staging service publish the input and
+signature via regular owner-only files in the read-only intake directory.
+A torn pair fails verification and is retried on the next invocation. Verify
+the units with systemd-analyze, test a one-shot invocation and check streams
+before enabling the timer. Stop the timer during database maintenance.
