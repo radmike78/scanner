@@ -760,3 +760,152 @@ dialog > .stack {
     padding-bottom: 10pt;
   }
 }
+.onboard,
+.app-row,
+.step,
+.app-name,
+.number {
+  display: flex;
+  align-items: center;
+}
+.onboard {
+  margin: 16px 0 0;
+  justify-content: space-between;
+  gap: 10px;
+}
+.onboard .legend {
+  text-transform: none;
+  color: var(--muted);
+  font-size: 14px;
+}
+.onboard .link {
+  align-self: center;
+}
+.step {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  text-align: left;
+  gap: 16px;
+  padding: 14px;
+}
+.step:hover,
+.app-row:hover {
+  background: #f5faf9;
+}
+.step .muted {
+  font-weight: 400;
+}
+.number {
+  justify-content: center;
+  background: #def3ed;
+  color: #006650;
+  border-radius: 50%;
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+.app-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr 1fr;
+  gap: 24px;
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+.app-name {
+  text-align: left;
+  min-width: 0;
+  font-size: 15px;
+  justify-content: space-between;
+}
+.risk-group {
+  font-size: 13px;
+  font-weight: 550;
+}
+.risk-bar {
+  margin: 5px 0 0;
+  height: 7px;
+  background: #dee5ed;
+}
+.risk-bar::-webkit-progress-bar {
+  background: #dee5ed;
+}
+.risk-bar::-webkit-progress-value {
+  background: #be4540;
+}
+.risk-bar::-moz-progress-bar {
+  background: #be4540;
+}
+.coverage-link {
+  justify-content: flex-end;
+  min-height: 44px;
+}
+.field {
+  font-size: 14px;
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.field input,
+.field select {
+  width: 100%;
+  font-weight: 400;
+}
+.audit {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.back,
+.link,
+.close,
+summary {
+  min-height: 36px;
+}
+h1[tabindex='-1']:focus {
+  outline: none;
+}
+@media (max-width: 760px) {
+  .app-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .app-name {
+    grid-column: 1/-1;
+  }
+  .coverage-link {
+    grid-column: 1/-1;
+    justify-content: flex-start;
+  }
+  .onboard .legend {
+    font-size: 12px;
+  }
+  .onboard .link {
+    flex: none;
+  }
+  .context {
+    font-size: 12px;
+  }
+  .step {
+    gap: 10px;
+    padding: 12px;
+  }
+  .finding .badge {
+    max-width: 42%;
+  }
+  .field input,
+  .field select,
+  .search input[type='search'] {
+    font-size: 16px;
+  }
+}
+@media (forced-colors: active) {
+  button,
+  .badge,
+  .number {
+    border: 1px solid ButtonText;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

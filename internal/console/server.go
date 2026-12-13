@@ -25,19 +25,24 @@ import (
 )
 
 type member struct {
-	ID   string `json:"id"`
-	Role string `json:"role"`
-	Key  string `json:"spki_sha256"`
+	URI    string `json:"uri,omitempty"`
+	Next   string `json:"next_spki_sha256,omitempty"`
+	Retire string `json:"retire_at,omitempty"`
+	ID     string `json:"id"`
+	Role   string `json:"role"`
+	Key    string `json:"spki_sha256"`
 }
 
 type tenant struct {
-	ID       string   `json:"id"`
-	Results  string   `json:"results,omitempty"`
-	Snapshot string   `json:"snapshot,omitempty"`
-	Members  []member `json:"members"`
+	RequireURI bool     `json:"require_uri,omitempty"`
+	ID         string   `json:"id"`
+	Results    string   `json:"results,omitempty"`
+	Snapshot   string   `json:"snapshot,omitempty"`
+	Members    []member `json:"members"`
 }
 
 type config struct {
+	Revoked     []string `json:"revoked_cert_sha256,omitempty"`
 	Schema      string   `json:"schema"`
 	Port        int      `json:"port"`
 	Certificate string   `json:"certificate"`
@@ -51,9 +56,11 @@ type principal struct {
 	ws *workspace
 }
 type service struct {
-	host  string
-	users map[string]principal
-	slots chan struct{}
+	revoked    map[string]bool
+	identities map[string]bool
+	host       string
+	users      map[string]principal
+	slots      chan struct{}
 }
 
 var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$`)
@@ -95,6 +102,11 @@ func loadWorkspace(t tenant, state string) (*workspace, error) {
 		return nil, errConfig
 	}
 	ws := &workspace{id: t.ID, sources: make(map[string][]byte)}
+	for _, m := range t.Members {
+		if m.Role == "analyst" {
+			ws.analysts = append(ws.analysts, m.ID)
+		}
+	}
 	path := t.Results
 	if path == "" {
 		path = t.Snapshot
@@ -168,6 +180,14 @@ func configure(c config) (*http.Server, error) {
 		return nil, errConfig
 	}
 	srv := &service{host: net.JoinHostPort("127.0.0.1", strconv.Itoa(c.Port)), users: make(map[string]principal), slots: make(chan struct{}, 4)}
+	srv.revoked = map[string]bool{}
+	srv.identities = map[string]bool{}
+	for _, digest := range c.Revoked {
+		if !keyPattern.MatchString(digest) || srv.revoked[digest] {
+			return nil, errConfig
+		}
+		srv.revoked[digest] = true
+	}
 	ids := map[string]bool{}
 	for _, tenant := range c.Tenants {
 		if ids[tenant.ID] || len(tenant.Members) > 128 {
@@ -189,7 +209,9 @@ func configure(c config) (*http.Server, error) {
 				return nil, errConfig
 			}
 			actors[m.ID] = true
-			srv.users[m.Key] = principal{m, ws}
+			if err := srv.enroll(ws, m, tenant.RequireURI); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return &http.Server{Addr: srv.host, Handler: srv, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192,
@@ -197,12 +219,20 @@ func configure(c config) (*http.Server, error) {
 		ErrorLog:  log.New(io.Discard, "", 0)}, nil
 }
 
-// Serve exposes no unauthenticated route, including health and readiness.
-func Serve(ctx context.Context, path string) error {
+func readConfig(path string) (config, error) {
 	raw, err := privateFile(path, 128<<10)
 	var c config
 	if err != nil || json.Unmarshal(raw, &c, json.RejectUnknownMembers(true)) != nil {
-		return errConfig
+		return config{}, errConfig
+	}
+	return c, nil
+}
+
+// Serve exposes no unauthenticated route, including health and readiness.
+func Serve(ctx context.Context, path string) error {
+	c, err := readConfig(path)
+	if err != nil {
+		return err
 	}
 	lock, err := lockState(c.State)
 	if err != nil {
@@ -245,7 +275,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 	deny := func(code int) { http.Error(w, http.StatusText(code), code) }
-	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 || r.Host != s.host || r.URL.RawQuery != "" || r.URL.RawPath != "" || r.URL.IsAbs() {
+	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 || r.Host != s.host || r.URL.ForceQuery || r.URL.RawQuery != "" || r.URL.RawPath != "" || r.URL.IsAbs() {
 		deny(403)
 		return
 	}
@@ -257,7 +287,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	user, ok := s.users[hashHex(chain[0].RawSubjectPublicKeyInfo)]
+	user, ok := s.identify(chain[0], now)
 	if !ok {
 		deny(403)
 		return
@@ -280,7 +310,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/decision" {
-		if r.Method != "POST" || user.Role != "analyst" && user.Role != "approver" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != "https://"+s.host || r.Header.Get("X-Krino-Intent") != "review" || r.Header.Get("Content-Type") != "application/json" {
+		if r.Method != "POST" || user.Role != "analyst" && user.Role != "approver" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != "https://"+s.host || len(r.Header.Values("X-Krino-Intent")) != 1 || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("X-Krino-Intent") != "review" || r.Header.Get("Content-Type") != "application/json" {
 			deny(403)
 			return
 		}
@@ -314,7 +344,13 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/":
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		if err := Render(w, ws.portfolio, Session{len(ws.sources) > 0, ws.id, user.Role, user.ID, events}); err != nil {
+		if err := Render(w, ws.portfolio, Session{Originals: len(ws.sources) > 0, Tenant: ws.id, Role: user.Role, Actor: user.ID, History: events, Analysts: ws.analysts, Expires: chain[0].NotAfter.UTC().Format(time.RFC3339)}); err != nil {
+			panic(http.ErrAbortHandler)
+		}
+	case "/history.json":
+		h.Set("Content-Type", "application/json")
+		h.Set("Content-Disposition", "attachment; filename=history.json")
+		if err := json.MarshalWrite(w, ledger{"krino.history/v1", ws.id, ws.portfolio.Digest, events}); err != nil {
 			panic(http.ErrAbortHandler)
 		}
 	case "/ready", "/health":

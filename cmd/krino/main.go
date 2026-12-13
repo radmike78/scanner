@@ -59,6 +59,8 @@ func run(args []string) error {
 		return fmt.Errorf("a subcommand is required")
 	}
 	switch args[0] {
+	case "console-state":
+		return consoleState(args[1:])
 	case "console":
 		return serveConsole(args[1:])
 	case "engine-check":
@@ -128,6 +130,8 @@ func usage() {
 func writeUsage(w io.Writer) {
 	fmt.Fprint(w, `krino — scan container images, rank what matters, and test the fix
 
+  krino console-state --config PATH preflight
+  krino console-state --config PATH --tenant ID --key PATH --archive PATH [--expect-sha256 HASH] backup|check|restore
   krino console   --config ABSOLUTE_PATH    (Linux loopback, mutual TLS)
   krino engine-check [--tools-dir ABSOLUTE_PATH] [--parallel N] [--progress]  (local version diagnostics only)
   krino import-results --input FILE [--output NEW_FILE] [--require-complete]

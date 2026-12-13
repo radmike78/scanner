@@ -137,6 +137,7 @@
         download('/assessment.xlsx', 'Excel workbook'),
         download('/assessment.csv', 'CSV evidence'),
         download('/assessment.json', 'JSON portfolio'),
+        download('/history.json', 'Review history (JSON)'),
       );
     else
       buttons.append(
@@ -194,7 +195,14 @@
     menu(id);
     main.replaceChildren();
     if (s.Role)
-      main.append(el('div', 'context', icon('lock'), s.Tenant + ' · ' + s.Actor + ' · ' + s.Role));
+      main.append(
+        el(
+          'div',
+          'context',
+          icon('lock'),
+          s.Tenant + ' · ' + s.Actor + ' · ' + s.Role + ' · Certificate expires ' + s.Expires,
+        ),
+      );
     if (id !== 'home') main.append(btn('back', () => go('home'), icon('back'), 'Overview'));
     if (p.snapshot_authentication?.policy_incomplete_runs)
       main.append(
@@ -208,7 +216,13 @@
       id
     ](option);
     window.scrollTo(0, 0);
-    if (document.activeElement !== document.body) main.focus({ preventScroll: true });
+    const heading = main.querySelector('h1');
+    document.title = heading.textContent + ' · Krino';
+    if (started) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+    started = true;
   }
   const subtitles = {
     scan: 'Review workload coverage',
@@ -227,6 +241,171 @@
       el('span', 'muted', subtitles[t.ID]),
     );
   }
+  function onboarding() {
+    const steps = [
+      [
+        'Check coverage',
+        total.incomplete_runs
+          ? quantity(total.incomplete_runs, 'run') +
+            ' incomplete. Open the gaps before interpreting risk.'
+          : 'All declared runs completed. Confirm the scope against your inventory.',
+        () => go('inventory', { gaps: true }),
+      ],
+      [
+        'Compare findings',
+        'Choose an application and expand each source. Matching IDs do not prove a finding is correct.',
+        () => go('risks'),
+      ],
+      [
+        'Review proposed changes',
+        s.Role
+          ? 'Record ownership and evidence. Reviews never run a fix.'
+          : 'This file is read-only. Tracking decisions requires a private console session.',
+        () => go('verify'),
+      ],
+    ];
+    const guide = el(
+      'div',
+      'stack',
+      text('This assessment is based on saved evidence. The workspace never executes changes.'),
+    );
+    for (const [i, [label, copy, action]] of steps.entries()) {
+      guide.append(
+        btn(
+          'step',
+          action,
+          el('span', 'number', i + 1),
+          el('span', 'identity', el('strong', '', label), el('span', 'muted', copy)),
+          icon('chevron'),
+        ),
+      );
+    }
+    guide.append(
+      text('Use / to find a task, Tab to move between controls and Escape to close a dialog.'),
+    );
+    panel('Start here', guide);
+  }
+
+  function byApplication() {
+    const groups = new Map(
+      apps.map((app) => [
+        app,
+        { app, runs: 0, gaps: 0, assets: new Set(), findings: 0, high: 0, disputes: 0 },
+      ]),
+    );
+    for (const r of runs) {
+      const g = groups.get(r.application);
+      g.runs++;
+      g.assets.add(r.asset);
+      if (r.status !== 'complete') g.gaps++;
+    }
+    for (const f of list) {
+      const g = groups.get(f.application);
+      g.findings++;
+      if (['High', 'Urgent'].includes(f.Level)) g.high++;
+      if (f.overlap.disagreements?.length) g.disputes++;
+    }
+    const sorted = Array.from(groups.values()).sort(
+      (a, b) => b.high - a.high || b.gaps - a.gaps || b.findings - a.findings,
+    );
+    const box = el('section', 'box apps');
+    function draw(n) {
+      box.replaceChildren(row(h2('Applications'), badge(quantity(sorted.length, 'application'))));
+      for (const g of sorted.slice(0, n)) {
+        const name = el('strong', '', g.app);
+        const open = btn(
+          'app-name',
+          () => go('risks', { app: g.app }),
+          el(
+            'span',
+            'identity',
+            name,
+            el(
+              'span',
+              'muted',
+              quantity(g.assets.size, 'workload') + ' · ' + quantity(g.findings, 'finding'),
+            ),
+          ),
+          icon('chevron'),
+        );
+        open.setAttribute('aria-label', 'Review findings for ' + g.app);
+        const cover = btn(
+          'coverage-link',
+          () => go('inventory', { app: g.app, gaps: g.gaps > 0 }),
+          badge(
+            g.gaps ? quantity(g.gaps, 'incomplete run') : 'All runs complete',
+            g.gaps ? 'gap' : 'ok',
+          ),
+          icon('chevron'),
+        );
+        cover.setAttribute(
+          'aria-label',
+          'Review coverage for ' + g.app + ', ' + quantity(g.gaps, 'incomplete run'),
+        );
+        const bar = el('progress', 'risk-bar');
+        bar.max = Math.max(1, g.findings);
+        bar.value = g.high;
+        bar.setAttribute('aria-label', g.app + ' high or urgent findings');
+        bar.setAttribute('aria-valuetext', g.high + ' of ' + g.findings);
+        box.append(
+          el(
+            'div',
+            'app-row',
+            open,
+            el('div', 'risk-group', el('span', '', g.high + ' high or urgent'), bar),
+            el('span', 'muted', quantity(g.disputes, 'disagreement')),
+            cover,
+          ),
+        );
+      }
+      if (n < sorted.length) box.append(link('More applications', () => draw(n + 25)));
+    }
+    draw(25);
+    return box;
+  }
+
+  function readiness() {
+    const box = el('section', 'box stack', h2('Evidence gaps by workload'));
+    const kinds = Array.from(new Set(runs.map((r) => r.kind))).sort();
+    const seen = new Map(kinds.map((kind) => [kind, { gaps: 0, missing: 0 }]));
+    for (const r of runs) {
+      const counts = seen.get(r.kind);
+      if (r.status !== 'complete') counts.gaps++;
+      if (!r.source_sha256) counts.missing++;
+    }
+    for (const [kind, c] of seen) {
+      const b = btn(
+        'step',
+        () => go('inventory', kind),
+        el(
+          'span',
+          'identity',
+          el('strong', '', kind),
+          el(
+            'span',
+            'muted',
+            quantity(c.gaps, 'incomplete run') + ' · ' + c.missing + ' without source hashes',
+          ),
+        ),
+        icon('chevron'),
+      );
+      box.append(b);
+    }
+    box.append(
+      text(
+        'A source hash identifies bytes. Neither a hash nor run completion establishes compliance.',
+      ),
+    );
+    return box;
+  }
+
+  const live = el('span', 'sr');
+  live.setAttribute('role', 'status');
+  document.body.append(live);
+  function announce(message) {
+    live.textContent = message;
+  }
+  let started = false;
   function home() {
     const q = input('Search tasks, e.g. “Show my risks”');
     const cards = el('div', 'cards', ...Tasks.slice(0, 4).map(task));
@@ -263,6 +442,14 @@
       }
     };
     main.append(el('div', 'hero', el('h1', '', 'What are you looking to do?'), search), cards);
+    main.append(
+      el(
+        'div',
+        'onboard',
+        el('span', 'legend', icon('inventory'), p.scope || 'All supplied applications'),
+        btn('link', onboarding, 'Start here', icon('arrow')),
+      ),
+    );
     const heading = el(
       'div',
       'heading',
@@ -348,7 +535,7 @@
         ),
       );
     cover.append(link('View coverage', () => go('inventory')));
-    main.append(el('div', 'split', queue, cover));
+    main.append(el('div', 'split', queue, cover), byApplication());
   }
   function findingRow(f) {
     return btn(
@@ -381,6 +568,7 @@
       ['High and urgent', 'Disagreements', 'Single source', ...order],
       draw,
     );
+    if (mode?.app) app.value = mode.app;
     if (mode === 'priority') filter.value = 'High and urgent';
     if (mode === 'dispute') filter.value = 'Disagreements';
     const items = el('section', 'box'),
@@ -402,6 +590,7 @@
             (filter.value === 'Disagreements' && f.overlap.disagreements?.length) ||
             (filter.value === 'Single source' && f.engines.length === 1)),
       );
+      announce(quantity(set.length, 'matching finding'));
       items.replaceChildren(
         h2(quantity(set.length, 'finding')),
         ...set.slice(0, limit).map(findingRow),
@@ -471,71 +660,195 @@
     if (f.proposal) body.append(h2('Proposed change'), text(f.proposal), workflow(f));
     panel(f.advisory, body);
   }
+  const caseEvents = new Map();
+  function addEvent(e) {
+    if (!caseEvents.has(e.index)) caseEvents.set(e.index, []);
+    caseEvents.get(e.index).push(e);
+  }
+  history.forEach(addEvent);
   const labels = {
+    assign: 'Owner and deadline set',
     request: 'Awaiting review',
     approve: 'Approved for testing',
     reject: 'Changes requested',
+    exception: 'Exception requested',
+    grant: 'Temporary exception',
+    decline: 'Exception declined',
+    expired: 'Exception expired',
+    evidence: 'Closure under review',
+    return: 'Evidence returned',
+    close: 'Closed by review',
+    reopen: 'Reopened',
   };
+  function caseInfo(f) {
+    const events = caseEvents.get(f.id) || [];
+    const assigned = events.findLast((e) => e.action === 'assign');
+    const last = events.findLast((e) => e.action !== 'assign');
+    const today = new Date().toISOString().slice(0, 10);
+    const status =
+      last?.until && ['grant', 'exception'].includes(last.action) && today > last.until
+        ? 'expired'
+        : last?.action;
+    const overdue = assigned && today > assigned.due && status !== 'close';
+    return { events, assigned, last, status, overdue, today };
+  }
   function workflow(f) {
-    const events = history.filter((e) => e.index === f.id);
+    const { events, assigned, last, status, overdue, today } = caseInfo(f);
     const box = el(
       'div',
       'stack',
-      text('Review applies only to testing this proposal. No change is executed or verified.'),
+      text(
+        'Decisions track human review. They never execute a fix, suppress an observation or prove remediation.',
+      ),
     );
-    for (const e of events)
-      box.append(note(labels[e.action], e.actor + ' · ' + e.at + ' · ' + e.reason));
-    const last = events.at(-1)?.action;
-    const actions =
-      s.Role === 'analyst' && (!last || last === 'reject')
-        ? ['request']
-        : s.Role === 'approver' && last === 'request'
-          ? ['approve', 'reject']
-          : [];
-    if (!actions.length) return box;
-    const reason = input('Reason for this decision');
-    reason.type = 'text';
-    reason.maxLength = 256;
-    const message = el('span', 'warn');
-    message.setAttribute('role', 'alert');
-    const buttons = el('div', 'filters');
-    for (const action of actions)
-      buttons.append(
-        btn(
-          'primary',
-          async () => {
-            if (!reason.value.trim()) {
-              message.textContent = 'Give a reason for the decision.';
+    if (assigned)
+      box.append(
+        kv('Owner', assigned.owner),
+        kv(overdue ? 'Overdue since' : 'Due date', assigned.due + ' UTC'),
+      );
+    if (status) box.append(kv('Status', labels[status]));
+    if (status === 'grant') box.append(kv('Exception through', last.until + ' UTC'));
+    if (events.length) {
+      const log = el('details', '', el('summary', '', quantity(events.length, 'audit event')));
+      for (const e of events.slice().reverse()) {
+        const entry = el(
+          'div',
+          'audit',
+          el('strong', '', labels[e.action]),
+          text(e.actor + ' · ' + e.at),
+          el('p', '', e.reason),
+        );
+        if (e.owner) entry.append(kv('Owner', e.owner), kv('Due', e.due));
+        if (e.until) entry.append(kv('Through', e.until));
+        if (e.evidence) entry.append(kv('Evidence SHA-256', e.evidence));
+        log.append(entry);
+      }
+      box.append(log);
+    }
+    if (!s.Role) return box;
+    const analyst = s.Role === 'analyst',
+      reviewer = s.Role === 'approver';
+    const owner = assigned?.owner === s.Actor;
+    const open = !status || ['reject', 'reopen', 'expired', 'decline'].includes(status);
+    const options = [];
+    if (analyst && !['request', 'exception', 'evidence', 'close'].includes(status))
+      options.push(['assign', 'Set owner and due date']);
+    if (analyst && (!assigned || owner) && open)
+      options.push(['request', 'Request testing review']);
+    if (analyst && owner && open) options.push(['exception', 'Request a temporary exception']);
+    if (analyst && owner && ['approve', 'return'].includes(status))
+      options.push(['evidence', 'Submit closure evidence']);
+    if (reviewer && last?.actor !== s.Actor && !owner) {
+      if (status === 'request')
+        options.push(['approve', 'Approve for testing'], ['reject', 'Request changes']);
+      if (status === 'exception')
+        options.push(['grant', 'Grant through ' + last.until], ['decline', 'Decline exception']);
+      if (status === 'evidence')
+        options.push(['close', 'Confirm reviewed closure'], ['return', 'Return evidence']);
+    }
+    if ((analyst || reviewer) && ['request', 'exception', 'grant', 'close'].includes(status))
+      options.push(['reopen', 'Reopen review']);
+    if (status === 'evidence')
+      box.append(
+        kv('Evidence SHA-256', last.evidence),
+        text('Review the separately protected artifact and compare its SHA-256 before confirming.'),
+      );
+    if (!options.length) return box;
+    const choice = el('select');
+    for (const [value, label] of options) choice.add(new Option(label, value));
+    const form = el('div', 'stack');
+    const field = (label, control) => el('label', 'field', label, control);
+    function update() {
+      const action = choice.value;
+      const reason = input('Describe the decision without secrets');
+      reason.type = 'text';
+      reason.maxLength = 256;
+      const ownerField = select('Choose an analyst', s.Analysts || []);
+      const date = input('UTC date');
+      date.type = 'date';
+      date.min = today;
+      const evidence = input('64 lowercase hex digits');
+      evidence.maxLength = 64;
+      form.replaceChildren();
+      if (action === 'assign') {
+        ownerField.value = assigned?.owner || s.Actor;
+        form.append(field('Owner', ownerField), field('Due date (UTC)', date));
+      }
+      if (action === 'exception') form.append(field('Exception through (UTC)', date));
+      if (action === 'evidence' || action === 'close')
+        form.append(field('Independent evidence SHA-256', evidence));
+      const message = el('span', 'warn');
+      message.setAttribute('role', 'alert');
+      const submit = btn(
+        'primary',
+        async () => {
+          const data = {
+            index: f.id,
+            subject: Subjects[f.id],
+            action,
+            reason: reason.value.trim(),
+            revision: history.length,
+            digest: p.snapshot_sha256,
+          };
+          if (!data.reason || new TextEncoder().encode(data.reason).length > 256) {
+            message.textContent = 'Give a reason of up to 256 bytes.';
+            reason.focus();
+            return;
+          }
+          if (action === 'assign' || action === 'exception') {
+            if (!date.value || !date.checkValidity()) {
+              message.textContent = 'Choose today or a future date.';
+              date.focus();
               return;
             }
-            for (const b of buttons.children) b.disabled = true;
-            try {
-              const res = await fetch('/decision', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-Krino-Intent': 'review' },
-                body: JSON.stringify({
-                  index: f.id,
-                  subject: Subjects[f.id],
-                  action,
-                  reason: reason.value.trim(),
-                  revision: history.length,
-                  digest: p.snapshot_sha256,
-                }),
-              });
-              if (!res.ok) throw Error();
-              history.push(await res.json());
-              dialog.close();
-              go('verify');
-            } catch {
-              message.textContent = 'Decision could not be confirmed. Reload before retrying.';
+            if (action === 'assign') {
+              if (!ownerField.value) {
+                message.textContent = 'Choose an analyst.';
+                ownerField.focus();
+                return;
+              }
+              data.owner = ownerField.value;
+              data.due = date.value;
+            } else data.until = date.value;
+          }
+          if (['grant', 'decline'].includes(action)) data.until = last.until;
+          if (['evidence', 'close'].includes(action)) {
+            data.evidence = evidence.value.trim();
+            if (
+              !/^[a-f0-9]{64}$/.test(data.evidence) ||
+              /^0+$/.test(data.evidence) ||
+              (action === 'close' && data.evidence !== last.evidence)
+            ) {
+              message.textContent = 'Supply the matching evidence digest.';
+              evidence.focus();
+              return;
             }
-          },
-          { request: 'Request review', approve: 'Approve for testing', reject: 'Request changes' }[
-            action
-          ],
-        ),
+          }
+          submit.disabled = choice.disabled = true;
+          try {
+            const res = await fetch('/decision', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Krino-Intent': 'review' },
+              body: JSON.stringify(data),
+            });
+            if (!res.ok) throw Error();
+            const saved = await res.json();
+            history.push(saved);
+            addEvent(saved);
+            dialog.close();
+            go('verify');
+            announce('Decision recorded. ' + labels[action] + '.');
+          } catch {
+            message.textContent = 'Decision could not be confirmed. Reload before retrying.';
+          }
+        },
+        'Record decision',
       );
-    box.append(reason, buttons, message);
+      form.append(field('Reason', reason), submit, message);
+    }
+    choice.onchange = update;
+    box.append(field('Next step', choice), form);
+    update();
     return box;
   }
   function remediation() {
@@ -576,11 +889,35 @@
     if (!proposals.length) box.append(text('No undisputed corrective actions supplied.'));
     main.append(box);
     const panel = el('section', 'box', h2('Review status'));
-    const pending = list.filter((f) => f.proposal || f.conflicting_proposals);
+    const all = list.filter((f) => f.proposal || f.conflicting_proposals);
+    const scope = select(
+      'All review states',
+      ['Overdue', 'Unassigned', 'Exceptions', 'Awaiting decision', 'Closed by review'],
+      () => draw(50),
+    );
+    main.append(el('div', 'filters', scope));
     function draw(end) {
-      panel.replaceChildren(h2('Review status'));
+      const pending = all.filter((f) => {
+        const { assigned, status, overdue } = caseInfo(f);
+        switch (scope.value) {
+          case 'Overdue':
+            return overdue;
+          case 'Unassigned':
+            return !assigned;
+          case 'Exceptions':
+            return ['grant', 'exception', 'expired'].includes(status);
+          case 'Awaiting decision':
+            return ['request', 'exception', 'evidence'].includes(status);
+          case 'Closed by review':
+            return status === 'close';
+          default:
+            return true;
+        }
+      });
+      announce(quantity(pending.length, 'matching review'));
+      panel.replaceChildren(h2('Review status · ' + pending.length));
       for (const f of pending.slice(0, end)) {
-        const last = history.findLast((e) => e.index === f.id);
+        const { assigned, status, overdue } = caseInfo(f);
         panel.append(
           btn(
             'finding',
@@ -590,14 +927,19 @@
               'identity',
               el('strong', '', f.advisory),
               text(f.application + ' · ' + f.component),
+              assigned
+                ? text(
+                    assigned.owner +
+                      ' · ' +
+                      (overdue ? 'Overdue ' : 'Due ') +
+                      assigned.due +
+                      ' UTC',
+                  )
+                : null,
             ),
             badge(
-              f.conflicting_proposals
-                ? 'Resolve conflict'
-                : last
-                  ? labels[last.action]
-                  : 'Proposed',
-              f.conflicting_proposals ? 'gap' : '',
+              f.conflicting_proposals ? 'Resolve conflict' : status ? labels[status] : 'Proposed',
+              f.conflicting_proposals || overdue || status === 'expired' ? 'gap' : '',
             ),
             icon('chevron'),
           ),
@@ -617,9 +959,11 @@
     const kinds = [...new Set(runs.map((r) => r.kind))].sort();
     const app = select('All applications', apps, () => draw()),
       type = select('All workload types', kinds, () => draw());
-    if (kind) type.value = kind;
+    if (typeof kind === 'string') type.value = kind;
+    if (kind?.app) app.value = kind.app;
     const gap = el('input');
     gap.type = 'checkbox';
+    gap.checked = Boolean(kind?.gaps) && total.incomplete_runs > 0;
     gap.onchange = () => draw();
     const box = el('section', 'box');
     const summary = el('div', 'stack');
@@ -652,6 +996,7 @@
           ),
         );
       }
+      announce(quantity(visible.length, 'matching engine run'));
       box.replaceChildren(h2(quantity(visible.length, 'engine run')));
       for (const r of visible.slice(0, n)) {
         const d = el(
@@ -736,7 +1081,7 @@
     ])
       box.append(kv(label, value));
     box.append(link('Inspect run status', () => go('inventory')));
-    main.append(box);
+    main.append(box, readiness());
   }
   function tools() {
     page('All tools', 'Choose a task or inspect a workload group in this assessment.');

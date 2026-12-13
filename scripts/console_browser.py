@@ -35,6 +35,20 @@ def check(browser, width, document, mixed, outputs):
     fits()
     if outputs and width in (1280, 390):
         page.screenshot(path=outputs / f"overview-{width}.png", full_page=True)
+    button("Start here").focus()
+    page.keyboard.press("Enter")
+    assert page.get_by_role("dialog", name="Start here").is_visible()
+    page.keyboard.press("Escape")
+    assert button("Start here").evaluate("b => b === document.activeElement")
+    button("Review coverage for Demo billing, 3 incomplete runs").click()
+    assert page.locator("main details").count() == 3
+    assert page.get_by_label("Incomplete only").is_checked()
+    assert page.locator("main h1").evaluate("h => h === document.activeElement")
+    page.locator("nav").get_by_text("Overview").click()
+    button("Review findings for Demo checkout").click()
+    assert page.get_by_label("All applications").input_value() == "Demo checkout"
+    assert page.locator(".finding").count() == 2
+    page.locator("nav").get_by_text("Overview").click()
     page.keyboard.press("/")
     page.keyboard.type("How do I review my risks?")
     assert page.locator(".task").count() == 1
@@ -61,6 +75,7 @@ def check(browser, width, document, mixed, outputs):
     button("All tools").click()
     page.locator(".task", has_text="Check compliance").click()
     assert page.get_by_text("Not assessed").is_visible()
+    assert page.get_by_text("Evidence gaps by workload").is_visible()
     page.get_by_text("Inspect run status").click()
     page.get_by_label("Incomplete only").check()
     assert page.locator("main details").count() == 3
