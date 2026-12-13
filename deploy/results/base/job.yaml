@@ -1,0 +1,49 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: krino-results
+spec:
+  activeDeadlineSeconds: 120
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: krino-results
+    spec:
+      restartPolicy: Never
+      serviceAccountName: krino-results
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: normalize
+          image: ghcr.io/radmike78/krino@sha256:REQUIRED_IMAGE_DIGEST
+          imagePullPolicy: IfNotPresent
+          args: ["import-results", "--input", "/input/results.json", "--output", "/output/snapshot.json", "--require-complete"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 100m, memory: 128Mi, ephemeral-storage: 8Mi}
+            limits: {cpu: 500m, memory: 384Mi, ephemeral-storage: 16Mi}
+          volumeMounts:
+            - name: results
+              mountPath: /input
+              readOnly: true
+            - name: snapshots
+              mountPath: /output
+      volumes:
+        - name: results
+          persistentVolumeClaim:
+            claimName: krino-result-input
+            readOnly: true
+        - name: snapshots
+          persistentVolumeClaim:
+            claimName: krino-result-output

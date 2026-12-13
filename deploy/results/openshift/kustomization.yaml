@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: krino-results
+resources:
+  - ../base
+patches:
+  - target:
+      kind: Job
+      name: krino-results
+    patch: |-
+      - op: add
+        path: /spec/template/metadata/annotations
+        value:
+          openshift.io/required-scc: restricted-v2

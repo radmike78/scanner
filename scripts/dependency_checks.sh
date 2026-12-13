@@ -29,3 +29,9 @@ for platform in kubernetes openshift; do
     "sha256:$(printf 'a%.0s' {1..64})" "sha256:$(printf 'b%.0s' {1..64})" > "$tmp/$platform.yaml"
 done
 KRINO_RENDER_DIR="$tmp" go test -count=1 -run '^TestRenderedWorker$' ./deploy
+
+for platform in kubernetes openshift; do
+  PATH="$tmp:$PATH" scripts/render_results.sh "$platform" \
+    "sha256:$(printf 'd%.0s' {1..64})" > "$tmp/results-$platform.yaml"
+done
+KRINO_RENDER_DIR="$tmp" go test -count=1 -run '^TestResultImportJob$' ./deploy

@@ -30,6 +30,8 @@ jobs:
           git diff --exit-code -- go.mod go.sum
       - name: Verify immutable OCI bytes under two UIDs and reject altered content
         run: scripts/worker_integration.sh docker
+      - name: Normalize synthetic saved results without network access
+        run: scripts/test_result_import.sh docker
   rootless-podman:
     if: github.repository == 'radmike78/scanner' && github.event.repository.private && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, linux, x64, krino-rootless]
@@ -47,4 +49,5 @@ jobs:
         run: |
           go mod verify
           scripts/worker_integration.sh podman
+          scripts/test_result_import.sh podman
           git diff --exit-code -- go.mod go.sum
