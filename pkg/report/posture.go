@@ -283,12 +283,31 @@ func (a *assessment) controls(items []ControlEvidence, at time.Time) bool {
 	seen := map[[2]string]bool{}
 	for _, c := range items {
 		k := [2]string{c.Framework, c.ID}
-		if seen[k] || !label(c.ID) || !slices.Contains([]string{"DISA STIG", "CIS", "OpenSCAP", "NIST SP 800-53", "NIST SP 800-171", "CMMC"}, c.Framework) {
+		if seen[k] || !label(c.ID) || !slices.Contains([]string{"DISA STIG", "CIS", "OpenSCAP", "NIST SP 800-53", "NIST SP 800-171", "CMMC", "OSCAL"}, c.Framework) {
 			return false
 		}
 		seen[k] = true
 		status := c.Method
 		switch c.Method {
+		case "oval", "assessment", "poam":
+			if !validDigest(c.Digest) || c.Until != "" {
+				return false
+			}
+			switch c.Method {
+			case "oval":
+				if c.Framework != "OpenSCAP" || !slices.Contains([]string{"true", "false", "unknown", "error", "not evaluated", "not applicable"}, c.Result) {
+					return false
+				}
+			case "assessment":
+				if c.Framework != "OSCAL" || !slices.Contains([]string{"satisfied", "not-satisfied"}, c.Result) {
+					return false
+				}
+			case "poam":
+				if c.Framework != "OSCAL" || c.Result != "recorded" {
+					return false
+				}
+			}
+			status = "review"
 		case "automated", "manual":
 			status += "_" + c.Result
 			if !slices.Contains([]string{"pass", "fail", "inconclusive"}, c.Result) || !validDigest(c.Digest) || c.Until != "" {

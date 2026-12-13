@@ -89,3 +89,39 @@ No model contents are accepted or deserialized.
 These data projections use the existing Go standard library. No Falco agent,
 vendor SDK, scanner, model runtime, benchmark content or database is shipped.
 Vendor integrations and distribution still require lab and license review.
+
+## Control evidence
+
+To attach saved assessment records, run the following producer step once per
+source. Use each new output as the next input. The SHA-256 of the exact
+evidence file is recorded on every imported control. Protect and retain
+original reports separately. Keep the target and evidence in the same tenant.
+
+```sh
+krino attach-evidence --snapshot enriched.json --asset guest \
+  --format xccdf --input results.xml --output assessed.json
+```
+
+The exact asset ID must match the source identity. Each import handles one
+target, up to 256 unique controls per asset, and 4 MiB per file. Duplicate
+controls reject the entire update. XML directives, processing instructions
+apart from the XML declaration, deep nesting and ambiguous outcomes fail.
+Inputs are saved exports. The producer never opens links, invokes OpenSCAP,
+evaluates OVAL definitions, or downloads content.
+
+| Format | Supported input | Interpretation |
+|---|---|---|
+| xccdf | XCCDF 1.2 TestResult, alone or one in a Benchmark, with one target | Saved automated OpenSCAP rule outcomes. Overrides are rejected. Fixed, skipped, missing, error and other indeterminate outcomes remain inconclusive. |
+| oval | OVAL 5 results with one system, primary_host_name and definition results | Preserve definition truth values for review. Their meaning depends on the definition class. |
+| ckl | Unnamespaced legacy CHECKLIST with ASSET/HOST_NAME and one Vuln_Num per VULN | Treat Open and NotAFinding as manual fail and pass claims. Not_Reviewed and Not_Applicable are inconclusive. |
+| oscal | OSCAL 1.x JSON assessment-results with one result and local observation references for every finding | Retain statement or objective ID and reported satisfaction for review. |
+| poam | OSCAL 1.x JSON plan-of-action-and-milestones with local observation references per item | Record item UUID for follow-up. Presence says nothing about closure or authorization. |
+
+For OSCAL, use a lowercase UUID asset ID matching the only component or
+inventory-item subject in each observation. All linked observations must
+be in the same document. Validate the source with the appropriate schema
+and approved content before use. These projections do not perform full
+schema or signature verification, prove that an approved scanner produced
+the document, or establish regulatory compliance. Full exchanges, larger
+baselines, independent reviews, POA&M export and authorized content execution
+remain outstanding. No third-party tool or control library is redistributed.
