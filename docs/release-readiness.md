@@ -43,7 +43,7 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | RUNTIME | P1 | Tested 0a23699 scoped Falco JSON records. Implemented runtimeevent and correlate. T6 | Isolated optional Falco integration, independent sensor permissions, runtime evidence validation, coverage and loss. |
 | INFRA | P1 | Tested 0a23699 physical and guest package baselines with vCenter, Prism v3 and KubeVirt identifiers. Tested ddb349f guest and host release, patch and inventory evidence. Existing asset model and synthetic Windows bundle | Linux/Windows host and VM support, supported offline disks, SSH/WinRM and vendor data. Validate modular VMware, Nutanix and OpenShift Virtualization integrations on disposable labs. |
 | AI | P2 | Tested 0a23699 multi-device, inference TLS, CycloneDX and in-toto subject checks. Tested ddb349f inert manifests, accelerator inventory and inference posture. Not started for complete AI assurance. T2 | AI discovery, GPU/CUDA, model artifacts and provenance, inference security and optional authorized testing. Require GPU lab and inert model fixtures. |
-| POLICY | P2 | Tested ddb349f normalized manual and automated control claims, exceptions, expiry and missing evidence. Tested 76f618f per-kind gap and fingerprint counts. No control verdicts. Tested assessment readiness indicators at 17c080a. Blocked on approved content and baselines | OpenSCAP, DISA STIG, CIS, NIST SP 800-53 and 800-171, CMMC, POA&M, OSCAL, XCCDF, OVAL and checklists. Independent authorization for regulated use. |
+| POLICY | P2 | Tested 2edd1ef scoped control file ingestion. Tested ddb349f normalized manual and automated control claims, exceptions, expiry and missing evidence. Tested 76f618f per-kind gap and fingerprint counts. No control verdicts. Tested assessment readiness indicators at 17c080a. Blocked on approved content and baselines | OpenSCAP, DISA STIG, CIS, NIST SP 800-53 and 800-171, CMMC, POA&M, OSCAL, XCCDF, OVAL and checklists. Independent authorization for regulated use. |
 | API | P2 | Tested 76f618f history scope and key redaction. Tested two-tenant certificate access and approval endpoints at 17c080a. Not started for enterprise platform. T4, ASVS 5.0 V4/V6/V7/V8, CWE-89/918/862 | OIDC, SAML, CAC/PIV, tenant isolation, RBAC, session and authentication bypass, object/property/function authorization, SSRF, SQL injection, API inventory, rate and business-flow limits, unsafe upstream consumption, audit logs and distributed workers. |
 | DATA | P2 | Tested f1d94c9 review prefix checkpoints. Tested 76f618f encrypted per-snapshot backup and isolated restore with trusted digest. Tested private single-writer local ledger at 17c080a. Not started for durable multi-tenant control plane. T5 | Versioned migrations, integrity and cryptography, backups, restore, disaster recovery, measured recovery objectives, offline operation and audit retention. |
 | CONNECT | P2 | Implemented existing integrate and github modules. T4 | Optional ticketing, SIEM, automation, GitOps, CI/CD, registries, cloud, identity and virtualization connectors. Interoperate with CycloneDX, SPDX, SARIF, VEX and OSCAL without requiring replacement of customer systems. |
@@ -762,3 +762,18 @@ and local evidence flow only.
   GPU and inference sources and Falco delivery, isolation and loss. Automated
   collection, live fleet management, signed provenance verification and
   independent detection testing remain open.
+
+- POLICY, INPUT · `2edd1efe450116e3a9251370b75ddecbeac11fea`
+  [Supported projections](collection.md#control-evidence). Local
+  `make lint`, `CGO_ENABLED=0 make build`, `go test -count=1 ./...`
+  (49 tested packages) and `go test -race ./pkg/control ./pkg/report ./cmd/krino`
+  passed. `go test ./pkg/control -run '^$' -fuzz '^FuzzXML$' -fuzztime 15s -parallel 2`
+  passed 86,256 executions. Rejected directives, multiple roots, mixed
+  subject identity, foreign attributes, duplicate claims and overrides.
+  The built CLI attached an XCCDF failure to guest-linux in testdata/workloads.json
+  and the resulting JSON report contained its source digest and automated
+  failure. `go test ./pkg/control -bench XCCDF -benchmem` measured
+  26,307 ns/op and 4,816 B/op for one rule on linux/amd64. Fixture tests
+  cover data projection only. Obtain approved benchmark material, schema
+  validators and representative isolated OpenSCAP and OSCAL environments.
+  Full POA&M interchange, signed content and independent review remain open.
