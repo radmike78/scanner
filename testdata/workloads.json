@@ -1,0 +1,52 @@
+{
+  "schema":"krino.snapshot/v1",
+  "captured_at":"2026-12-13T12:00:00Z",
+  "assets":[
+    {
+      "id":"east/billing/api","application":"Billing","kind":"openshift",
+      "posture":{
+        "kubernetes":{"cluster":"east","namespace":"billing","exposure":"internet","network_selection":{"ingress":1,"egress":0},"rbac_risks":2,"host_access":false},
+        "controls":[
+          {"framework":"CIS","id":"DEMO-CIS-1","method":"automated","result":"fail","evidence_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+          {"framework":"NIST SP 800-53","id":"DEMO-AC","method":"independent_review"}
+        ]
+      },
+      "expected":["inventory","runtime"],
+      "runs":[{"engine":"inventory","status":"complete","version":"demo","feed":"fixture","observations":[
+        {"component":"billing/lib","installed":"1","advisory":"DEMO-001","severity":"medium","proposal":"Review billing library 2"}
+      ]}]
+    },
+    {
+      "id":"west/billing/api","application":"Billing","kind":"kubernetes",
+      "posture":{"kubernetes":{"cluster":"west","namespace":"billing","exposure":"cluster"}},
+      "expected":["inventory"],"runs":[]
+    },
+    {
+      "id":"guest-linux","application":"Billing","kind":"vm_disk",
+      "posture":{"host":{"os":"linux","platform":"openshift_virtualization","release":"Demo Linux 9","packages":3,"patch_status":"pending","vendor_advisory":"DEMO-002"}},
+      "expected":["inventory"],"runs":[{"engine":"inventory","status":"partial","observations":[
+        {"component":"rpm/lib","installed":"1","advisory":"DEMO-002","severity":"high","proposal":"Confirm vendor backport before updating"}
+      ]}]
+    },
+    {
+      "id":"guest-windows","application":"Archive","kind":"running_vm",
+      "posture":{"host":{"os":"windows","platform":"vmware","release":"Demo Server 10","packages":1,"patch_status":"current"},
+        "controls":[{"framework":"DISA STIG","id":"DEMO-V","method":"manual","result":"pass","evidence_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]},
+      "expected":["servicing"],"runs":[{"engine":"servicing","status":"unavailable"}]
+    },
+    {
+      "id":"inference","application":"Forecast","kind":"ai_workload",
+      "posture":{"ai":{"gpu":"Demo GPU","driver":"1.2","cuda":"12","public_inference":true,"authentication":false,
+        "models":[{"name":"forecast","format":"pickle","sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","signature":"unsigned"}]},
+        "controls":[
+          {"framework":"OpenSCAP","id":"DEMO-SCAP","method":"missing"},
+          {"framework":"CMMC","id":"DEMO-CMMC","method":"exception","until":"2026-12-12","evidence_sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"},
+          {"framework":"NIST SP 800-171","id":"DEMO-171","method":"exception","until":"2026-12-13","evidence_sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}
+        ]},
+      "expected":["dependencies","model-review"],
+      "runs":[{"engine":"model-review","status":"unsupported"},{"engine":"dependencies","status":"complete","version":"demo","feed":"synthetic","observations":[
+        {"component":"python/demo","installed":"2.2","advisory":"DEMO-003","severity":"low","proposal":"Review demo dependency 2.3"}
+      ]}]
+    }
+  ]
+}

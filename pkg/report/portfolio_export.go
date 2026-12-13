@@ -92,6 +92,9 @@ func (p *Portfolio) writeRecords(write func([]string) error) error {
 	for _, r := range p.Coverage {
 		row("coverage", Identity{App: r.App, Asset: r.Asset, Kind: r.Kind}, map[string]string{"engine": r.Engine, "status": r.Status, "version": r.Version, "feed": r.Feed, "lineage": r.Lineage, "source_sha256": r.SourceHash, "observations": n(r.Observations)})
 	}
+	for _, c := range p.Checks {
+		row("workload_check", Identity{App: c.App, Asset: c.Asset, Kind: c.Kind, Component: c.Topic}, map[string]string{"status": c.Status, "note": c.Detail, "rationale": c.Action})
+	}
 	for _, a := range p.Actions {
 		row("proposal", Identity{App: a.App}, map[string]string{"proposal": a.Change, "distinct_advisories": n(len(a.Advisories)), "instances": n(a.Instances), "assets": n(a.Assets)})
 	}

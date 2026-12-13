@@ -373,3 +373,65 @@ cluster or enterprise impact, SSVC attend or CVSS at least 7 warrants
 at least high priority. Loaded code alone does not establish execution.
 Priority reflects supplied evidence, without calibrated probability or
 independent verification. Preserve evidence for missing and disputed claims.
+
+### Offline workload and control evidence
+
+Use the [synthetic snapshot](../testdata/workloads.json) as the input
+contract for optional asset-level `posture` data in `krino.snapshot/v1`.
+Run `bin/krino report --snapshot testdata/workloads.json --format dashboard`
+in a private directory with output redirected to an HTML file. Open
+**All tools** and select **Workload and control evidence**. Use the application
+and type filters, expand a record and follow its associated findings.
+Remediation highlights records that need review. Human approval still
+applies only to individual proposed vulnerability changes.
+
+Each profile is scoped to one asset. Use unique asset IDs across clusters.
+The dashboard, print view, static HTML, JSON and tabular exports separate
+these checks from scanner counts. The same snapshot signature covers
+posture fields when supplied. The independent coverage policy checks
+declared scanner runs and does not require particular posture fields.
+`--require-complete` remains a scanner coverage gate. It cannot certify
+controls. Only supplied profile elements are assessed. A profile cannot
+declare an entire framework complete.
+
+- **Kubernetes and OpenShift** accept cluster, namespace, exposure, counts
+  of selected ingress and egress policies, flagged grants and host access.
+  Export one cluster at a time. The native Kubernetes object reader now
+  evaluates networking.k8s.io/v1 NetworkPolicy pod selectors by namespace,
+  including matchExpressions. Native bundle reports project placement,
+  reported exposure, positive host access evidence, known RBAC risk counts
+  and policy counts. No Secret values or raw bindings are needed. Missing
+  policy inventory is distinct from zero matches in supplied policies.
+  Counts do not establish allowed paths, default denial or CNI enforcement.
+  Bound local exports to 64 MiB, 100,000 objects including list wrappers,
+  eight nesting levels and 4,096 policies. Use regular files and unambiguous
+  JSON or YAML. Export active policies without duplicate object identities.
+- **Hosts and VMs** accept Linux or Windows, a release or servicing build,
+  a package count, vendor advisory and reported patch state (current, pending
+  or unsupported). Platforms are vmware, nutanix, openshift_virtualization,
+  physical and unspecified. These identify the supplied inventory source.
+  A current claim without an advisory needs more evidence. Native node, VM
+  and disk inventories supply OS, release and package counts when present.
+  Preserve per-package advisories and proposals in scanner observations.
+  No provider login, disk mounting or patch execution occurs in reporting.
+- **AI** accepts GPU, driver, CUDA, public inference and authentication claims
+  plus up to 128 unique model names, formats, digests, signature claims and
+  provenance fingerprints. Supplied signature states are verified, invalid
+  and unsigned. A verified claim requires an artifact digest. The importer
+  neither loads artifacts nor verifies these signatures. Pickle-like formats
+  require review. Other formats have no safety guarantee. Use normal scanner
+  observations for dependencies and mark unsupported runs explicitly.
+- **Control evidence** accepts up to 256 unique framework and control pairs
+  per asset. An automated result or manual attestation requires pass, fail
+  or inconclusive and an evidence SHA-256. An exception requires a SHA-256
+  and an inclusive UTC end date evaluated at capture. Missing evidence and
+  independent review are distinct states with no outcome. Provide a new
+  assessment to reevaluate dates. Preserve original evidence and verify
+  authorization separately. No benchmark content or certification is bundled.
+
+Across the snapshot at most 10,000 derived checks may be emitted. All
+profiles are validated before filtering. Public service exposure, disabled
+inference authentication, host access or flagged grants raise review
+priority for findings on that asset to at least high. This does not assert
+that a particular component is reachable or exploited. The supplied data
+may be stale or incomplete. Verify applicability in the source environment.

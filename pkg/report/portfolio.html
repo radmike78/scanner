@@ -58,6 +58,9 @@ th{color:#436174}summary small,footer,small{font-weight:400;color:#465e70}li{mar
 {{range .Shared}}<p><b>{{.Change}}</b> · {{.Component}} {{.Installed}} · {{.Instances}} instances · {{.Urgent}} urgent · {{len .Advisories}} distinct advisories · {{.Assets}} assets{{range .Applications}} · {{.}}{{end}}</p>{{end}}</section>{{end}}
 {{if .ScopedOrder}}<p>Use the full portfolio for review prerequisites.</p>{{end}}
 {{if .Order}}<details><summary>Review prerequisites</summary>{{range .Order}}<p>Wave {{.Wave}} · {{.App}} · {{.Asset}}{{range .Requires}} · after {{.}}{{end}}</p>{{end}}</details>{{end}}
+{{if .Checks}}<section><h2>Workload and control evidence</h2>
+<p>Reported at capture. These checks cannot establish compliance or remediation.</p>
+{{range .Checks}}<details><summary>{{.App}} · {{.Asset}} · {{.Topic}} · {{.Status}}</summary><p>{{.Detail}}</p><p>{{.Action}}</p></details>{{end}}</section>{{end}}
 <section><h2>Proposed changes</h2><p>Ordered by potential reach. Verify each change before applying it. Conflicts and explicit dispositions other than affected require review and are excluded from estimates.</p>
 {{if .Actions}}<div class="scroll" tabindex="0" role="region" aria-label="Proposed changes"><table>
 <thead><tr><th>Application</th><th>Change</th><th>Advisories</th><th>Instances</th><th>Assets</th></tr></thead>

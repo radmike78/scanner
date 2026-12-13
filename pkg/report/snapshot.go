@@ -26,6 +26,7 @@ type snapshot struct {
 }
 
 type workload struct {
+	Posture  *Posture `json:"posture,omitempty"`
 	Requires []string `json:"review_after,omitempty"`
 	ID       string   `json:"id"`
 	Kind     string   `json:"kind"`
@@ -202,7 +203,7 @@ func fromBundle(b *bundle.Bundle) (snapshot, error) {
 			s.Captured = a.CollectedAt
 		}
 		index[a.ID] = i
-		s.Assets = append(s.Assets, workload{ID: a.ID, Kind: string(a.Kind), App: app, Expected: []string{"krino-bundle"}, Runs: []run{{Engine: "krino-bundle", Status: status}}})
+		s.Assets = append(s.Assets, workload{Posture: nativePosture(a), ID: a.ID, Kind: string(a.Kind), App: app, Expected: []string{"krino-bundle"}, Runs: []run{{Engine: "krino-bundle", Status: status}}})
 	}
 	for i, f := range b.Findings {
 		if f.Category != finding.CategoryVulnerability {

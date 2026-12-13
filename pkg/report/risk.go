@@ -144,6 +144,10 @@ func Rank(f Instance) Priority {
 	p.Reasons = append(p.Reasons, context)
 	// Never construct a compound escalation by combining different observations.
 	high, immediate := map[string]bool{}, map[string]bool{}
+	if len(f.WorkloadSignals) > 0 {
+		high["workload concerns ("+strings.Join(f.WorkloadSignals, ", ")+")"] = true
+		p.Reasons = append(p.Reasons, "Workload context does not prove vulnerable code is reachable.")
+	}
 	if worst >= 4 {
 		high["high severity"] = true
 	}

@@ -16,7 +16,10 @@ package kube
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -28,6 +31,8 @@ import (
 
 // Objects is a parsed set of Kubernetes objects.
 type Objects struct {
+	objects      int
+	policies     []networkPolicy
 	Pods         []Pod
 	Workloads    []Workload
 	Services     []Service
@@ -177,8 +182,22 @@ func (o *Objects) AddObject(raw []byte) error { return o.addJSON(raw) }
 // LoadFiles reads kubectl output (JSON or YAML, a List or single objects).
 func LoadFiles(paths []string) (*Objects, error) {
 	o := &Objects{Accounts: map[string]ServiceAccount{}, Roles: map[string][]Rule{}}
+	remaining := int64(64 << 20)
 	for _, p := range paths {
-		raw, err := os.ReadFile(p)
+		info, err := os.Stat(p)
+		if err != nil || !info.Mode().IsRegular() || info.Size() > remaining {
+			return nil, errors.New("expected regular cluster exports totaling at most 64 MiB")
+		}
+		file, err := os.Open(p)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := io.ReadAll(io.LimitReader(file, remaining+1))
+		file.Close()
+		remaining -= int64(len(raw))
+		if remaining < 0 {
+			return nil, errors.New("cluster exports exceed 64 MiB")
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -199,7 +218,7 @@ func (o *Objects) add(raw []byte) error {
 			if strings.TrimSpace(d) == "" {
 				continue
 			}
-			j, err := yaml.YAMLToJSON([]byte(d))
+			j, err := yaml.YAMLToJSONStrict([]byte(d))
 			if err != nil {
 				return err
 			}
@@ -215,6 +234,17 @@ func (o *Objects) add(raw []byte) error {
 }
 
 func (o *Objects) addJSON(raw []byte) error {
+	if len(raw) > 64<<20 || !jsontext.Value(raw).IsValid() {
+		return errors.New("invalid, ambiguous or oversized Kubernetes object")
+	}
+	return o.readObject(raw, 0)
+}
+
+func (o *Objects) readObject(raw []byte, depth int) error {
+	o.objects++
+	if depth > 8 || o.objects > 100000 {
+		return errors.New("Kubernetes object limit exceeded")
+	}
 	var head struct {
 		Kind  string            `json:"kind"`
 		Items []json.RawMessage `json:"items"`
@@ -224,7 +254,7 @@ func (o *Objects) addJSON(raw []byte) error {
 	}
 	if strings.HasSuffix(head.Kind, "List") {
 		for _, it := range head.Items {
-			if err := o.addJSON(it); err != nil {
+			if err := o.readObject(it, depth+1); err != nil {
 				return err
 			}
 		}
@@ -235,6 +265,8 @@ func (o *Objects) addJSON(raw []byte) error {
 
 func (o *Objects) object(kind string, raw []byte) error {
 	switch kind {
+	case "NetworkPolicy":
+		return o.addPolicy(raw)
 	case "Pod":
 		var p struct {
 			Metadata meta    `json:"metadata"`
@@ -528,7 +560,7 @@ func selects(selector, labels map[string]string) bool {
 		return false
 	}
 	for k, v := range selector {
-		if labels[k] != v {
+		if got, ok := labels[k]; !ok || got != v {
 			return false
 		}
 	}
@@ -548,6 +580,7 @@ func (o *Objects) workload(kind string, m meta, labels map[string]string, spec P
 		HostPID:        spec.HostPID, HostNetwork: spec.HostNetwork,
 	}
 	wl.Exposure = o.exposure(m.Namespace, labels)
+	wl.NetworkSelection = o.policyCoverage(m.Namespace, labels)
 	if sc := c.SecurityContext; sc != nil {
 		wl.Privileged = sc.Privileged != nil && *sc.Privileged
 		if sc.Capabilities != nil {
