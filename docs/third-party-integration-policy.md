@@ -168,3 +168,13 @@ resulting binary before chart execution. Stop on any failed check. The
 script isolates plugin, config and cache paths. Do not use this private
 test build for cluster administration. Transitive license review, release
 signing and approved customer toolchains remain separate release gates.
+
+### Host OpenSSL for private CLI evidence
+
+The verification command uses an administrator-installed OpenSSL 3.x binary.
+Local review covered OpenSSL 3.5.7, the OS package copyright statement
+(Apache-2.0) and declared libc6 and libssl3t64 dependencies. CI uses the
+runner's OpenSSL for an ephemeral-key test only. No key or cryptographic
+package is bundled. Use an administrator-controlled executable search path
+and updated OS packages, with independent legal and cryptographic review
+before distribution. This is not FIPS validation.
