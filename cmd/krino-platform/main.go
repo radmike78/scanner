@@ -57,7 +57,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	var login, tenant, role, path, feed, job, format, previous, consolePath string
 	var stream, policyPath, keyPath, sigPath string
 	var index int
-	var candidate string
+	var candidate, lab, permit string
 	var files console.TestFiles
 	var interval int
 	var after int64
@@ -105,11 +105,15 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		fs.IntVar(&cache, "cache", 0, "max age in seconds for complete saved result reuse")
 	case "worker":
 		fs.BoolVar(&once, "once", false, "process at most one job and drain")
-	case "test-order", "verify-test":
+	case "test-order", "exercise-test", "verify-test":
 		fs.StringVar(&job, "job", "", "baseline assessment UUID")
 		fs.StringVar(&consolePath, "console-config", "", "private console config with exact checkpoint")
 		fs.IntVar(&index, "index", -1, "zero-based finding")
 		fs.StringVar(&candidate, "candidate", "", "approved candidate sha256 digest")
+		if op == "exercise-test" {
+			fs.StringVar(&lab, "lab", "", "private loopback mTLS lab profile")
+			fs.StringVar(&permit, "permit", "", "exact order detached signature")
+		}
 		if op == "verify-test" {
 			fs.StringVar(&files.TestLog, "test-log", "", "retained test log")
 			fs.StringVar(&files.RollbackLog, "rollback-log", "", "retained rollback log")
@@ -140,7 +144,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "audit":
 		fs.Int64Var(&after, "after", 0, "last sequence received")
 	default:
-		return failure("expected migrate, enroll, ready, track, renew, current, current-console, test-order, verify-test, stream-ready, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, audit-backup, verify-audit, recovery-manifest, verify-recovery, review-checkpoint, snapshot or report")
+		return failure("expected migrate, enroll, ready, track, renew, current, current-console, test-order, exercise-test, verify-test, stream-ready, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, audit-backup, verify-audit, recovery-manifest, verify-recovery, review-checkpoint, snapshot or report")
 	}
 	if err := fs.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(os.Stderr)
@@ -268,12 +272,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		return json.NewEncoder(out).Encode(result)
-	case "console", "review-checkpoint", "test-order", "verify-test":
+	case "console", "review-checkpoint", "test-order", "exercise-test", "verify-test":
 		backend, err := s.Reviews(ctx, job)
 		if err != nil {
 			return err
 		}
-		if op == "test-order" || op == "verify-test" {
+		if op == "test-order" || op == "exercise-test" || op == "verify-test" {
 			order, err := console.DatabaseTestOrder(consolePath, backend, index, candidate)
 			if err != nil {
 				return err
@@ -281,6 +285,14 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			var data []byte
 			if op == "verify-test" {
 				data, err = console.VerifyCandidate(order, files)
+			} else if op == "exercise-test" {
+				data, err = console.ExerciseTest(ctx, order, lab, permit)
+				if errors.Is(err, console.ErrRollback) {
+					return failure("lab recovery unconfirmed, isolate slot and verify baseline")
+				}
+				if errors.Is(err, console.ErrTrial) {
+					return failure("lab test failed, baseline confirmed")
+				}
 			} else {
 				data, err = order.Bytes()
 			}

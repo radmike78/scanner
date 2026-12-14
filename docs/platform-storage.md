@@ -322,3 +322,52 @@ roles, migrations, audit prefixes, tenant boundaries, review checkpoints,
 stream currency and workload evidence before switching clients. Preserve
 the prior database for rollback. The verifier never opens a database,
 extracts an archive, runs SQL or performs a restore.
+
+## Execute an independently authorized lab trial
+
+Use an isolated evaluation workstation with a dedicated, single-use
+slot and a loopback HTTPS runner. The runner must have no production
+permissions. Its local policy must restrict the tenant, application, image
+digests and allowed test suite. It must authenticate the client, verify
+the permit, recheck the active approval with the change authority, retain
+consumed order IDs durably, expire unused reservations and automatically
+restore the baseline within 90 seconds on session loss. Stop if any of
+these controls are unavailable. The runner is an external prerequisite.
+
+Obtain the canonical `test-order` from the reviewed database and pinned
+checkpoint. Have a separate change authority inspect both manifest digests
+and the checkpoint and sign the exact order bytes, including the newline,
+with an independently provisioned Ed25519 key. Keep the 64-byte signature
+in a private file. The private lab profile uses schema `krino.lab/v1`,
+`tenant`, integer `port` (1024 to 65535), absolute private file paths
+`ca`, `certificate`, `key` and `authority_ed25519` (raw public key encoded
+as unpadded base64url). Use dedicated lab keys and CA. The runner needs
+an IP SAN for 127.0.0.1 and mutual TLS 1.3. Protect the profile and release
+authority independently from the submitter.
+
+```sh
+krino-platform exercise-test --config "$REVIEW" --job "$JOB" --console-config "$CONSOLE" \
+  --index "$INDEX" --candidate "$CANDIDATE" --lab "$LAB_PROFILE" --permit "$PERMIT"
+```
+
+The client reconstructs the order from the current review log. It POSTs
+the same JSON object to `/v1/lab/reserve`, `test`, `restore`, then `inspect`
+under the same prefix. The object includes `schema` equal to
+`krino.lab-request/v1`, a fresh 64-hex `trial`, the `order` object and
+`permit` as padded standard base64. The runner should compare the order
+object with a separately retained canonical order, verify its signature
+and compute the hash over that original file. Reserve must never change
+workload state. Reject late tests after a restore or expired reservation.
+Each operation has a 15-second HTTP limit. Return HTTP 200 with exactly
+`application/json` and the five fields `trial`, `order_sha256`, `phase`
+(operation name), `healthy` (true) and `manifest`. Observe the candidate
+on test and the original baseline on every other operation. Inspect
+must read actual state independently of the restore response.
+
+Cancellation or a lost test reply still triggers bounded restoration and
+inspection. On unconfirmed recovery quarantine the slot, inspect it out
+of band and verify both baseline digest and functional health. Never
+retry a consumed order. A successful observation leaves the ledger open.
+Run `verify-test` against the independent assessment, signed receipt and
+retained logs. Production changes require separate approval and independent
+post-change verification.
