@@ -12,6 +12,7 @@ name=krino-linux-amd64
 for suffix in zip intoto.json; do
   cmp "$tmp/first/$name.$suffix" "$tmp/second/$name.$suffix"
 done
+cmp "$tmp/first/krino-installer.pyz" "$tmp/second/krino-installer.pyz"
 openssl genpkey -algorithm ED25519 -out "$tmp/test.key"
 openssl pkey -in "$tmp/test.key" -pubout -out "$tmp/test.pem"
 openssl pkeyutl -sign -rawin -inkey "$tmp/test.key" -in "$tmp/first/$name.intoto.json" -out "$tmp/first/$name.intoto.json.sig"
@@ -22,6 +23,17 @@ stage=(python3 -B scripts/private_bundle.py stage "$tmp/first" --public-key "$tm
 "${stage[@]}"
 staged="$tmp/first/staged-$rev"
 python3 -IB "$staged/scripts/acceptance.py" staged "$staged" --revision "$rev"
+mkdir -m 700 "$tmp/install"
+activate=(python3 -ISB "$tmp/first/krino-installer.pyz" activate "$tmp/first" --prefix "$tmp/install" --revision "$rev" --public-key "$tmp/test.pem")
+"${activate[@]}"
+test "$(readlink "$tmp/install/current")" = "release-$rev"
+cmp "$tmp/install/current/krino-installer.pyz" "$tmp/first/krino-installer.pyz"
+if "${activate[@]}" 2>"$tmp/error"; then exit 1; fi
+if "${activate[@]}" --expected-current "$(printf 'b%.0s' {1..40})" 2>"$tmp/error"; then exit 1; fi
+"${activate[@]}" --expected-current "$rev"
+touch "$tmp/install/current/unauthorized"
+if "${activate[@]}" --expected-current "$rev" 2>"$tmp/error"; then exit 1; fi
+if python3 -IB scripts/acceptance.py staged "$tmp/install/release-$rev" --revision "$rev" 2>"$tmp/error"; then exit 1; fi
 if "${stage[@]}" 2>"$tmp/error"; then exit 1; fi
 chmod 600 "$staged/README.txt"
 printf x >> "$staged/README.txt"
