@@ -142,7 +142,7 @@ func writeUsage(w io.Writer) {
   krino console   --config ABSOLUTE_PATH    (Linux loopback, mutual TLS)
   krino engine-check [--tools-dir ABSOLUTE_PATH] [--parallel N] [--progress]  (local version diagnostics only)
   krino poam --snapshot FILE --plan FILE --output NEW_FILE
-  krino attach-evidence --snapshot FILE --input FILE --output NEW_FILE [--format xccdf|oval|ckl|oscal|poam --asset ID]
+  krino attach-evidence --snapshot FILE --input FILE --output NEW_FILE [--packages EXPORT] [--format xccdf|oval|ckl|oscal|poam --asset ID]
   krino import-results --input FILE [--output NEW_FILE] [--require-complete]
   krino report    (--snapshot FILE | --bundle FILE) [--previous FILE] [--application NAME] [--format json|html|csv|xlsx|dashboard] [--require-complete]
   krino tasks     [QUERY | --all]
