@@ -8,6 +8,13 @@
     Session: s,
   } = JSON.parse($('#data').content.textContent);
   $('#data').remove();
+  if (s.Evaluation) {
+    const labels = { scan: 'Scan workloads', verify: 'Remediate vulnerabilities',
+      inventory: 'Explore assets', reports: 'Generate reports' };
+    for (const task of Tasks) task.Label = labels[task.ID] || task.Label;
+    Tasks.push({ ID: 'integrations', Label: 'Configure integrations', Keywords: 'connect platform identity' },
+      { ID: 'tools', Label: 'View all tools', Keywords: 'browse' });
+  }
   const main = $('main'),
     dialog = $('dialog'),
     total = p.totals;
@@ -38,6 +45,7 @@
   const high = list.filter((f) => ['Urgent', 'High'].includes(f.Level));
   const byEngine = new Map(runs.map((r) => [JSON.stringify([r.asset, r.engine]), r]));
   const paths = {
+    integrations: 'M9 14l6-6m-4-1 2-2a4 4 0 1 1 6 6l-2 2m-4 3-2 2a4 4 0 1 1-6-6l2-2',
     scan: 'M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m8 0h4a1 1 0 0 0 1-1v-4M7 9l5-3 5 3v6l-5 3-5-3zM7 9l5 3 5-3m-5 3v6',
     risks: 'M12 3l10 17H2L12 3zm0 6v5m0 3v.1',
     verify: 'M12 2l8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5l8-3zM8 12l3 3 5-6',
@@ -133,7 +141,7 @@
         'Print or save as PDF',
       ),
     );
-    if (s.Role) {
+    if (s.Role || s.Evaluation) {
       const base = s.Current ? '/current/' + p.snapshot_sha256 : '';
       buttons.append(
         download(base + '/assessment.xlsx', 'Excel workbook'),
@@ -141,7 +149,12 @@
         download(base + '/assessment.json', 'JSON portfolio'),
         download(base + '/assessment.sarif', 'SARIF findings'),
       );
-      if (!s.Current) buttons.append(download('/history.json', 'Review history (JSON)'));
+      if (s.Evaluation) buttons.append(
+        download('/assessment.html', 'HTML report'),
+        download('/sample.json', 'Original sample evidence'),
+        download('/poam.json', 'Draft OSCAL POA&M'),
+      );
+      else if (!s.Current) buttons.append(download('/history.json', 'Review history (JSON)'));
     } else
       buttons.append(
         text('For an Excel workbook, export this saved assessment with the Krino CLI.'),
@@ -150,7 +163,7 @@
     panel(
       'Export assessment',
       text(
-        'Includes all applications in this report, regardless of view filters. Keep exported files private.',
+        (s.Evaluation ? 'Synthetic data. ' : '') + 'Includes all applications in this report, regardless of view filters. Keep exported files private.',
       ),
       buttons,
     );
@@ -165,7 +178,7 @@
       tabs.append(b);
     }
     const logo = btn('brand', () => go('home'), el('span', 'mark', 'K'), 'Krino');
-    const mode = s.Role ? s.Tenant + ' · ' + s.Role : 'Offline report';
+    const mode = s.Evaluation ? 'Local evaluation' : s.Role ? s.Tenant + ' · ' + s.Role : 'Offline report';
     $('header').replaceChildren(
       el(
         'div',
@@ -197,6 +210,9 @@
     }
     menu(id);
     main.replaceChildren();
+    if (s.Evaluation)
+      main.append(el('div', 'sample-bar', el('strong', '', 'Synthetic sample · No live scans'),
+        link('Guided tour', () => tour(0))));
     if (s.Role)
       main.append(
         el(
@@ -225,7 +241,7 @@
             ' incomplete runs across the full policy, including outside this view.',
         ),
       );
-    ({ home, risks: findings, verify: remediation, inventory: coverage, scan, tools, compliance })[
+    ({ home, integrations, risks: findings, verify: remediation, inventory: coverage, scan, tools, compliance })[
       id
     ](option);
     window.scrollTo(0, 0);
@@ -238,6 +254,8 @@
     started = true;
   }
   const subtitles = {
+    tools: 'Browse by workload type',
+    integrations: 'Check connection requirements',
     scan: 'Review workload coverage',
     risks: 'Prioritize findings',
     verify: 'Track proposed changes',
@@ -421,7 +439,7 @@
   let started = false;
   function home() {
     const q = input('Search tasks, e.g. “Show my risks”');
-    const cards = el('div', 'cards', ...Tasks.slice(0, 4).map(task));
+    const cards = el('div', 'cards', ...Tasks.slice(0, s.Evaluation ? 8 : 4).map(task));
     const info = el('span', 'sr');
     info.setAttribute('role', 'status');
     const search = el('div', 'search', icon('search'), q, el('kbd', '', '/'), info);
@@ -432,7 +450,7 @@
             .split(' ')
             .includes(w),
       );
-      if (!words.length) return Tasks.slice(0, 4);
+      if (!words.length) return Tasks.slice(0, s.Evaluation ? 8 : 4);
       return Tasks.filter((t) =>
         words.every((w) =>
           (t.Label + ' ' + t.Keywords + ' ' + subtitles[t.ID])
@@ -574,6 +592,11 @@
       total.incomplete_runs +
         ' incomplete runs in this assessment. A single source can still identify a real issue.',
     );
+    if (s.Evaluation) main.append(link('Compare a confirmed false positive with an open finding', () =>
+      panel('Disposition examples · Synthetic', note('Confirmed false positive · DEMO-099',
+        'A reviewer matched the vendor backport and independently verified the installed package digest. This historical example is outside the open findings.'),
+        note('Unresolved · DEMO-103', 'Two sources propose different parser versions. Missing results from other engines cannot establish a false positive.'),
+        link('Inspect DEMO-103', () => detail(list.find(f => f.advisory === 'DEMO-103'))))));
     const search = input('Search findings or components');
     const app = select('All applications', apps, draw);
     const filter = select(
@@ -672,6 +695,7 @@
       body.append(kv('Shared intelligence', f.overlap.shared_lineages.join(', ')));
     if (f.signed_decision) body.append(kv('Review reference', f.signed_decision.evidence_ref));
     body.append(h2('Scanner evidence'), ...f.evidence.map((e) => evidence(f, e)));
+    if (s.Evaluation) body.append(download('/sample.json', 'Original sample evidence'));
     if (f.conflicting_proposals)
       body.append(note('Conflicting fixes', 'Resolve the disagreement before proposing a change.'));
     if (f.proposal) body.append(h2('Proposed change'), text(f.proposal), workflow(f));
@@ -910,7 +934,8 @@
       'Remediation',
       'Review proposed changes and their history. Live verification is unavailable in this workspace.',
     );
-    if (!s.Role)
+    if (s.Evaluation) main.append(rehearsal());
+    else if (!s.Role)
       main.append(
         note(
           'Read-only export',
@@ -1070,6 +1095,20 @@
           kv('Engine version', r.version || 'Unknown'),
           kv('Feed revision', r.feed || 'Unknown'),
         );
+        if (s.Evaluation) {
+          const asset = s.Sample.assets.find(a => a.id === r.asset);
+          const host = asset.posture?.host;
+          const ai = asset.posture?.ai;
+          const cluster = asset.posture?.kubernetes;
+          if (host) d.append(kv('Platform', host.platform.replaceAll('_', ' ')),
+            kv('Operating system', host.release), kv('Patch status', host.patch_status));
+          if (ai) d.append(kv('Accelerator', ai.gpu), kv('CUDA', ai.cuda), kv('Driver', ai.driver));
+          if (cluster) d.append(kv('Cluster', cluster.cluster), kv('Namespace', cluster.namespace));
+          d.append(link('Review associated findings', () => go('risks', {asset: r.asset})));
+          const original = asset.runs.find(run => run.engine === r.engine);
+          if (original) d.append(el('details', '', el('summary', '', 'Original sample record'),
+            el('pre', 'sample-source', JSON.stringify(original, null, 2))));
+        }
         if (r.source_sha256) d.append(kv('Source SHA-256', r.source_sha256));
         if (s.Role === 'custodian' && s.Originals && r.source_sha256)
           d.append(download('/source/' + r.source_sha256, 'Download original JSON'));
@@ -1084,11 +1123,72 @@
     );
     draw();
   }
+  function tour(i) {
+    const steps = [
+      ['Welcome to Krino', 'Start with the business impact, then follow a finding to the original observation. Everything here is synthetic.', 'home'],
+      ['Assess a workload', 'Choose an authorized target and inspect engine coverage. This sandbox only loads the supplied assessment.', 'scan'],
+      ['Read consensus', 'Krino groups observations by workload, advisory and installed component. Four matches can describe one finding. Shared feeds limit independence.', 'risks'],
+      ['Prioritize risk', 'Open a high-priority finding to see how exposure, execution and business impact affect urgency.', 'risks'],
+      ['Plan a fix', 'Compare proposed changes across applications. Practice reviewing a shared dependency update without changing any system.', 'verify'],
+      ['Inspect evidence', 'Expand a workload for engine status and feed details. Each finding links back to the original sample.', 'inventory'],
+      ['Share a report', 'Print a PDF or download the full assessment. View filters do not restrict the exported scope.', 'reports'],
+      ['Connect infrastructure', 'Review prerequisites with an administrator before enabling any integration outside the sandbox.', 'integrations'],
+    ];
+    const [title, copy, destination] = steps[i];
+    panel(title, el('div', 'stack', badge('Step ' + (i + 1) + ' of ' + steps.length), text(copy),
+      link('Open this workspace', () => go(destination)),
+      row(btn('link', () => dialog.close(), 'Skip tour'),
+        i ? btn('link', () => tour(i - 1), 'Previous') : null,
+        btn('primary', () => i === steps.length - 1 ? dialog.close() : tour(i + 1),
+          i === steps.length - 1 ? 'Finish' : 'Next'))));
+  }
+  const engines = [
+    ['Krino native', 'Authorized inventory and verified advisory feeds'],
+    ['Trivy', 'Pinned worker and a fresh, verified vulnerability database'],
+    ['Grype', 'Pinned worker and a compatible verified database snapshot'],
+    ['Clair', 'Isolated Clair service, its own PostgreSQL database and updated index'],
+  ];
+  function connections(items) {
+    const box = el('section', 'box stack', h2('Live connections'));
+    for (const [name, need] of items) box.append(kv(name + ' · Unavailable', need));
+    return box;
+  }
+  function integrations() {
+    page('Configure integrations', 'Setup guide only. This local profile cannot connect to infrastructure or store credentials.');
+    main.append(connections([...engines,
+      ['Kubernetes and OpenShift', 'Approved read-only service account and cluster inventory collector'],
+      ['VMware, Nutanix and OpenShift Virtualization', 'Authorized inventory exports and guest package evidence'],
+      ['GPU and AI workloads', 'Driver inventory and signed model provenance'],
+      ['Enterprise identity', 'A separate platform deployment with tenant enrollment and trusted certificates'],
+    ]), link('Review sample assets', () => go('inventory')));
+  }
+  let stage = 0;
+  function rehearsal() {
+    const steps = [
+      ['Request testing', 'Catalog and Checkout share catalog 1.0. The proposed change upgrades both to 1.2.'],
+      ['Approve sample test', 'The application owner requested testing. Review the shared change and rollback plan.'],
+      ['Inspect verification', 'A second reviewer approved an isolated test. No deployment was authorized.'],
+      ['Rehearse rollback', 'Sample test record QA-17 shows catalog 1.2 and passing checkout checks. Production closure still requires independent evidence.'],
+      ['Restart simulation', 'Rollback record QA-18 restored catalog 1.0. The original risk is open again.'],
+    ];
+    const box = el('section', 'box stack');
+    function draw() {
+      const [action, description] = steps[stage];
+      box.replaceChildren(h2('Simulated change · Catalog and Checkout'),
+        text('Practice only. No external changes or approvals are recorded. Reload to reset.'),
+        ...steps.slice(0, stage + 1).map(([, message], i) => kv('Step ' + (i + 1), message)),
+        btn('primary', () => { stage = (stage + 1) % steps.length; draw(); box.querySelector('button').focus(); }, action));
+      announce(description);
+    }
+    draw();
+    return box;
+  }
   function scan() {
     page(
       'Scan a workload',
       'Live scanning is unavailable here. Review the saved assessment or prepare another local import.',
     );
+    if (s.Evaluation) main.append(connections(engines), link('Explore sample results', () => go('risks')));
     main.append(
       el(
         'section',
@@ -1173,11 +1273,15 @@
       box.append(kv(label, value));
     box.append(link('Inspect run status', () => go('inventory')));
     main.append(box, readiness());
+    if (s.Evaluation) main.append(el('section', 'box stack', h2('Draft POA&M · Billing'),
+      kv('DEMO-CIS-1 · Platform team', 'Restrict network access by 15 January 2027'),
+      kv('DEMO-AC · Assurance team', 'Review permissions by 1 February 2027'),
+      download('/poam.json', 'Download synthetic OSCAL POA&M')));
     checks(main);
   }
   function tools() {
     page('All tools', 'Choose a task or inspect a workload group in this assessment.');
-    main.append(el('div', 'cards', ...Tasks.map(task)));
+    main.append(el('div', 'cards', ...Tasks.filter(t => t.ID !== 'tools').map(task)));
     const box = el('section', 'box stack', h2('Workload groups'));
     if (p.workload_checks?.length) box.append(link('Workload and control evidence', () => go('compliance')));
     for (const [name, re] of [
@@ -1207,7 +1311,7 @@
   window.addEventListener('beforeprint', () => {
     const paper = $('#paper');
     paper.replaceChildren(
-      el('h1', '', 'Krino assessment'),
+      el('h1', '', s.Evaluation ? 'Krino · Synthetic assessment' : 'Krino assessment'),
       text(stamp + ' · ' + (p.scope || 'All supplied applications')),
       text('Snapshot SHA-256 ' + p.snapshot_sha256),
       text(

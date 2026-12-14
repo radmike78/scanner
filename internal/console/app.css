@@ -917,3 +917,19 @@ details > .link {
   text-align: left;
   overflow-wrap: anywhere;
 }
+.sample-bar {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #e0f4ee;
+  color: #07584c;
+  font-size: 14px;
+}
+.glyph.integrations { background: #e5eeff; color: #2d5ec6; }
+.glyph.tools { background: #e9edf3; color: #394d69; }
+.glyph.inventory { background: #e9eaff; color: #5043b1; }
+.sample-source { white-space: pre-wrap; font-size: 14px; }

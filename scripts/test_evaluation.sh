@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Only run on a disposable runner. Never print the key, HTTP responses or cookies.
+set -euo pipefail
+test "$(id -u)" != 0
+for resource in krino-eval-web krino-eval-db; do
+    if podman container exists "$resource"; then exit 1; fi
+done
+for volume in krino-eval-data krino-eval-exchange; do
+    if podman volume exists "$volume"; then exit 1; fi
+done
+test -z "$(git status --porcelain)"
+python3 -IB - <<'PY'
+import socket, subprocess
+with socket.socket() as sock:
+    sock.bind(('127.0.0.1', 0))
+    sock.listen()
+    run = subprocess.run(['./quickstart.sh','--port',str(sock.getsockname()[1])],capture_output=True)
+    assert run.returncode and b'Cannot bind port' in run.stderr, 'port preflight failed'
+PY
+./quickstart.sh
+./quickstart.sh status
+if [[ -n "${BROWSER_PYTHON:-}" ]]; then
+    "$BROWSER_PYTHON" -IB scripts/evaluation_browser.py --chromium "$(command -v google-chrome)" --sandbox
+    echo "Authenticated Chromium desktop, mobile and report checks passed"
+fi
+test "$(podman port krino-eval-web 8080/tcp)" = '127.0.0.1:8080'
+test -z "$(podman port krino-eval-db)"
+web_id=$(podman inspect --format '{{.Id}}' krino-eval-web)
+job() { podman exec krino-eval-db sh -c 'cat "$PGDATA/$(sha256sum /opt/sample.json | cut -d" " -f1)"'; }
+first=$(job)
+test -n "$first"
+./quickstart.sh
+test "$web_id" = "$(podman inspect --format '{{.Id}}' krino-eval-web)"
+python3 -IB - <<'PY'
+import http.client, json, subprocess
+key = subprocess.check_output(['podman','exec','krino-eval-web','/krino-eval','key']).decode()
+assert len(key)==64
+for args in [['podman','inspect','krino-eval-web'],['./quickstart.sh','logs'],['./quickstart.sh']]:
+    result=subprocess.run(args,check=True,capture_output=True)
+    assert key.encode() not in result.stdout+result.stderr
+conn=http.client.HTTPConnection('localhost',8080, timeout=10)
+conn.request('GET','/assessment.json')
+resp=conn.getresponse()
+assert resp.status==401
+resp.read()
+conn.request('POST','/login','key='+key,{'Content-Type':'application/x-www-form-urlencoded','Origin':'http://localhost:8080'})
+resp=conn.getresponse()
+assert resp.status==303
+cookie=resp.getheader('Set-Cookie')
+assert all(x in cookie for x in ('HttpOnly','Secure','SameSite=Strict'))
+resp.read()
+for path in ['/','/assessment.json','/assessment.xlsx','/assessment.html','/assessment.csv','/assessment.sarif','/sample.json']:
+    conn.request('GET',path,headers={'Cookie':cookie.split(';')[0]})
+    resp=conn.getresponse()
+    data=resp.read()
+    assert resp.status==200 and len(data)>100
+    if path=='/': assert b'What are you looking to do?' in data
+    if path=='/assessment.json': assert json.loads(data)['totals']['incomplete_runs']>0
+PY
+./quickstart.sh stop
+if ./quickstart.sh status; then exit 1; fi
+./quickstart.sh --port 8181
+test "$first" = "$(job)"
+podman stop krino-eval-db >/dev/null
+if ./quickstart.sh status; then exit 1; fi
+./quickstart.sh --port 8181
+test "$first" = "$(job)"
+if ./quickstart.sh reset 2>/dev/null; then exit 1; fi
+# Break only the synthetic job reference in this disposable test volume.
+podman exec krino-eval-db sh -ec 'echo invalid > "$PGDATA/$(sha256sum /opt/sample.json | cut -d" " -f1)"'
+./quickstart.sh stop
+if ./quickstart.sh --port 8181 > /dev/null 2>&1; then exit 1; fi
+if podman container exists krino-eval-web; then exit 1; fi
+if ./quickstart.sh status; then exit 1; fi
+./quickstart.sh reset --yes
+test "$first" != "$(job)"
+./quickstart.sh uninstall --yes
+if podman volume exists krino-eval-data; then exit 1; fi
+echo 'Rootless lifecycle passed'

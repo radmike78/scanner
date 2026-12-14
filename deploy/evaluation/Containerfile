@@ -1,0 +1,20 @@
+FROM docker.io/library/golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
+WORKDIR /src
+ENV GOTOOLCHAIN=local CGO_ENABLED=0 GOMAXPROCS=2
+COPY go.mod go.sum ./
+RUN go mod download && go mod verify
+COPY cmd cmd
+COPY internal internal
+COPY pkg pkg
+RUN go build -trimpath -mod=readonly -ldflags="-s -w" -o /out/ ./cmd/krino-platform ./cmd/krino-eval
+
+FROM scratch AS browser
+COPY --from=build /out/krino-eval /krino-eval
+USER 70:70
+ENTRYPOINT ["/krino-eval"]
+
+FROM docker.io/library/postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67 AS database
+COPY --from=build /out/krino-platform /usr/local/bin/
+COPY deploy/evaluation/database.sh deploy/evaluation/sample.json /opt/
+USER 70:70
+ENTRYPOINT ["/bin/sh","/opt/database.sh"]
