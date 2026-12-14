@@ -1,0 +1,500 @@
+{
+  "schema": "krino.snapshot/v1",
+  "captured_at": "2026-12-13T09:00:00Z",
+  "assets": [
+    {
+      "id": "catalog-api",
+      "kind": "container",
+      "application": "Catalog",
+      "expected": [
+        "inventory"
+      ],
+      "runs": [
+        {
+          "engine": "inventory",
+          "version": "demo",
+          "feed": "synthetic-1",
+          "status": "complete",
+          "observations": [
+            {
+              "advisory": "DEMO-123",
+              "component": "pkg:generic/catalog",
+              "installed": "1.0",
+              "severity": "medium",
+              "epss": 0.02,
+              "context": {
+                "cvss": 6.4,
+                "kev": "not_listed",
+                "exposure": "public",
+                "runtime": "executed",
+                "reachability": "reachable",
+                "privileges": "standard",
+                "business_impact": "critical",
+                "blast_radius": "service",
+                "ssvc": "attend"
+              },
+              "proposal": "Upgrade catalog to 1.2"
+            },
+            {
+              "advisory": "DEMO-456",
+              "component": "pkg:generic/catalog",
+              "installed": "1.0",
+              "severity": "medium",
+              "proposal": "Upgrade catalog to 1.2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "checkout-api",
+      "kind": "container",
+      "application": "Checkout",
+      "review_after": [
+        "catalog-api"
+      ],
+      "expected": [
+        "inventory"
+      ],
+      "runs": [
+        {
+          "engine": "inventory",
+          "version": "demo",
+          "feed": "synthetic-1",
+          "status": "complete",
+          "observations": [
+            {
+              "advisory": "DEMO-123",
+              "component": "pkg:generic/catalog",
+              "installed": "1.0",
+              "severity": "medium",
+              "context": {
+                "exposure": "internal",
+                "business_impact": "high"
+              },
+              "proposal": "Upgrade catalog to 1.2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "east/billing/api",
+      "application": "Billing",
+      "kind": "openshift",
+      "posture": {
+        "kubernetes": {
+          "cluster": "east",
+          "namespace": "billing",
+          "exposure": "internet",
+          "network_selection": {
+            "ingress": 1,
+            "egress": 0
+          },
+          "rbac_risks": 2,
+          "host_access": false
+        },
+        "controls": [
+          {
+            "framework": "CIS",
+            "id": "DEMO-CIS-1",
+            "method": "automated",
+            "result": "fail",
+            "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "framework": "NIST SP 800-53",
+            "id": "DEMO-AC",
+            "method": "independent_review"
+          }
+        ]
+      },
+      "expected": [
+        "inventory",
+        "runtime"
+      ],
+      "runs": [
+        {
+          "engine": "inventory",
+          "status": "complete",
+          "version": "demo",
+          "feed": "fixture",
+          "observations": [
+            {
+              "component": "billing/lib",
+              "installed": "1",
+              "advisory": "DEMO-001",
+              "severity": "medium",
+              "proposal": "Review billing library 2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "west/billing/api",
+      "application": "Billing",
+      "kind": "kubernetes",
+      "posture": {
+        "kubernetes": {
+          "cluster": "west",
+          "namespace": "billing",
+          "exposure": "cluster"
+        }
+      },
+      "expected": [
+        "inventory"
+      ],
+      "runs": []
+    },
+    {
+      "id": "guest-linux",
+      "application": "Billing",
+      "kind": "vm_disk",
+      "posture": {
+        "host": {
+          "os": "linux",
+          "platform": "openshift_virtualization",
+          "release": "Demo Linux 9",
+          "packages": 3,
+          "patch_status": "pending",
+          "vendor_advisory": "DEMO-002"
+        }
+      },
+      "expected": [
+        "inventory"
+      ],
+      "runs": [
+        {
+          "engine": "inventory",
+          "status": "partial",
+          "observations": [
+            {
+              "component": "rpm/lib",
+              "installed": "1",
+              "advisory": "DEMO-002",
+              "severity": "high",
+              "proposal": "Confirm vendor backport before updating"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "guest-windows",
+      "application": "Archive",
+      "kind": "running_vm",
+      "posture": {
+        "host": {
+          "os": "windows",
+          "platform": "vmware",
+          "release": "Demo Server 10",
+          "packages": 1,
+          "patch_status": "current"
+        },
+        "controls": [
+          {
+            "framework": "DISA STIG",
+            "id": "DEMO-V",
+            "method": "manual",
+            "result": "pass",
+            "evidence_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "expected": [
+        "servicing"
+      ],
+      "runs": [
+        {
+          "engine": "servicing",
+          "status": "unavailable"
+        }
+      ]
+    },
+    {
+      "id": "inference",
+      "application": "Forecast",
+      "kind": "ai_workload",
+      "posture": {
+        "ai": {
+          "gpu": "Demo GPU",
+          "driver": "1.2",
+          "cuda": "12",
+          "public_inference": true,
+          "authentication": false,
+          "models": [
+            {
+              "name": "forecast",
+              "format": "pickle",
+              "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "signature": "unsigned"
+            }
+          ]
+        },
+        "controls": [
+          {
+            "framework": "OpenSCAP",
+            "id": "DEMO-SCAP",
+            "method": "missing"
+          },
+          {
+            "framework": "CMMC",
+            "id": "DEMO-CMMC",
+            "method": "exception",
+            "until": "2026-12-12",
+            "evidence_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+          },
+          {
+            "framework": "NIST SP 800-171",
+            "id": "DEMO-171",
+            "method": "exception",
+            "until": "2026-12-13",
+            "evidence_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          }
+        ]
+      },
+      "expected": [
+        "dependencies",
+        "model-review"
+      ],
+      "runs": [
+        {
+          "engine": "model-review",
+          "status": "unsupported"
+        },
+        {
+          "engine": "dependencies",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic",
+          "observations": [
+            {
+              "component": "python/demo",
+              "installed": "2.2",
+              "advisory": "DEMO-003",
+              "severity": "low",
+              "proposal": "Review demo dependency 2.3"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "billing-image",
+      "kind": "container_image",
+      "application": "Billing",
+      "expected": [
+        "krino",
+        "trivy",
+        "grype",
+        "clair"
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "version": "demo",
+          "feed": "synthetic-1",
+          "status": "complete",
+          "observations": [
+            {
+              "advisory": "DEMO-101",
+              "component": "/app/catalog",
+              "installed": "2.1",
+              "severity": "high",
+              "epss": 0.12,
+              "proposal": "Rebuild billing with catalog 2.3"
+            },
+            {
+              "advisory": "DEMO-102",
+              "component": "/app/catalog",
+              "installed": "2.1",
+              "severity": "medium",
+              "proposal": "Rebuild billing with catalog 2.3"
+            },
+            {
+              "advisory": "DEMO-103",
+              "component": "/lib/parser",
+              "installed": "1.7",
+              "proposal": "Update parser to 1.8"
+            }
+          ]
+        },
+        {
+          "engine": "trivy",
+          "version": "demo",
+          "feed": "synthetic-1",
+          "status": "complete",
+          "observations": [
+            {
+              "advisory": "DEMO-101",
+              "component": "/app/catalog",
+              "installed": "2.1",
+              "proposal": "Rebuild billing with catalog 2.3"
+            },
+            {
+              "advisory": "DEMO-103",
+              "component": "/lib/parser",
+              "installed": "1.7",
+              "proposal": "Update parser to 1.9"
+            }
+          ]
+        },
+        {
+          "engine": "grype",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "status": "complete",
+          "observations": [
+            {
+              "advisory": "DEMO-101",
+              "component": "/app/catalog",
+              "installed": "2.1",
+              "severity": "medium",
+              "epss": 0.12,
+              "proposal": "Rebuild billing with catalog 2.3"
+            }
+          ]
+        },
+        {
+          "engine": "clair",
+          "status": "timed_out"
+        }
+      ]
+    },
+    {
+      "id": "billing-worker",
+      "kind": "running_vm",
+      "application": "Billing",
+      "expected": [
+        "inventory"
+      ],
+      "runs": [
+        {
+          "engine": "inventory",
+          "version": "demo",
+          "feed": "synthetic-3",
+          "status": "complete",
+          "observations": [
+            {
+              "advisory": "DEMO-101",
+              "component": "/worker/catalog",
+              "installed": "2.1",
+              "proposal": "Rebuild billing with catalog 2.3"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "analytics-node",
+      "application": "Analytics",
+      "kind": "linux_host",
+      "posture": {
+        "host": {
+          "os": "linux",
+          "platform": "nutanix",
+          "release": "Demo Linux 9",
+          "packages": 3,
+          "patch_status": "pending",
+          "vendor_advisory": "DEMO-002"
+        }
+      },
+      "expected": [
+        "inventory"
+      ],
+      "runs": [
+        {
+          "engine": "inventory",
+          "status": "partial",
+          "observations": [
+            {
+              "component": "rpm/lib",
+              "installed": "1",
+              "advisory": "DEMO-002",
+              "severity": "high",
+              "proposal": "Confirm vendor backport before updating"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "storefront",
+      "kind": "container_image",
+      "application": "Storefront",
+      "expected": [
+        "krino",
+        "trivy",
+        "grype",
+        "clair"
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-1",
+          "observations": [
+            {
+              "advisory": "DEMO-101",
+              "component": "/app/catalog",
+              "installed": "2.1",
+              "severity": "high",
+              "epss": 0.12,
+              "proposal": "Rebuild storefront with catalog 2.3"
+            }
+          ]
+        },
+        {
+          "engine": "trivy",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-1",
+          "observations": [
+            {
+              "advisory": "DEMO-101",
+              "component": "/app/catalog",
+              "installed": "2.1",
+              "severity": "high",
+              "epss": 0.12,
+              "proposal": "Rebuild storefront with catalog 2.3"
+            }
+          ]
+        },
+        {
+          "engine": "grype",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-1",
+          "observations": [
+            {
+              "advisory": "DEMO-101",
+              "component": "/app/catalog",
+              "installed": "2.1",
+              "severity": "high",
+              "epss": 0.12,
+              "proposal": "Rebuild storefront with catalog 2.3"
+            }
+          ]
+        },
+        {
+          "engine": "clair",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-1",
+          "observations": [
+            {
+              "advisory": "DEMO-101",
+              "component": "/app/catalog",
+              "installed": "2.1",
+              "severity": "high",
+              "epss": 0.12,
+              "proposal": "Rebuild storefront with catalog 2.3"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

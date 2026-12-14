@@ -21,14 +21,15 @@ var script string
 var style string
 
 type Session struct {
-	Current   bool
-	Originals bool
-	Tenant    string
-	Role      string
-	Actor     string
-	History   []Event
-	Analysts  []string
-	Expires   string
+	Evaluation bool `json:",omitempty"`
+	Current    bool
+	Originals  bool
+	Tenant     string
+	Role       string
+	Actor      string
+	History    []Event
+	Analysts   []string
+	Expires    string
 }
 
 func hash(s string) string {

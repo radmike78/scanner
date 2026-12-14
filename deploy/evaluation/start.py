@@ -1,0 +1,227 @@
+"""Single-user evaluation only. No caller-supplied images, secrets or mounts."""
+import argparse
+import fcntl
+import http.client
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+DB, WEB = "krino-eval-db", "krino-eval-web"
+DATA, EXCHANGE = "krino-eval-data", "krino-eval-exchange"
+LABEL = "io.krino.local-evaluation"
+RESOURCE = LABEL + "=v1"
+IMAGES = {DB: "localhost/krino-eval-db:local", WEB: "localhost/krino-eval-web:local"}
+
+
+def run(*args, show=False, check=True, timeout=40):
+    return subprocess.run(args, check=check, text=True, timeout=timeout,
+                          stdout=None if show else subprocess.PIPE,
+                          stderr=None if check else subprocess.DEVNULL)
+
+
+def pod(*args, **kw):
+    return run("podman", *args, **kw).stdout.strip()
+
+
+def owned(kind, name):
+    result = run("podman", kind, "exists", name, check=False)
+    if result.returncode == 1:
+        return None
+    result.check_returncode()
+    obj = json.loads(pod(kind, "inspect", name))[0]
+    labels = obj.get("Config", {}).get("Labels") or obj.get("Labels") or {}
+    if labels.get(LABEL) != "v1":
+        raise RuntimeError(f"Refusing to change unrelated {kind} {name}")
+    return obj
+
+
+def prerequisites():
+    if sys.platform != "linux" or os.getuid() == 0 or not shutil.which("podman"):
+        raise RuntimeError("Use Linux as a regular user with local rootless Podman 4.9+.")
+    if os.getenv("CONTAINER_HOST") or os.getenv("CONTAINER_CONNECTION"):
+        raise RuntimeError("Use local Podman. Remote connections cannot guarantee loopback exposure.")
+    info = json.loads(pod("info", "--format", "json"))
+    host = info["host"]
+    if tuple(map(int, info["version"]["Version"].split(".")[:2])) < (4, 9):
+        raise RuntimeError("Upgrade Podman to 4.9 or later.")
+    if not host["security"]["rootless"] or host.get("serviceIsRemote"):
+        raise RuntimeError("Local rootless Podman is required.")
+    if host["cgroupVersion"] != "v2" or not {"cpu","memory","pids"} <= set(host["cgroupControllers"]):
+        raise RuntimeError("Enable delegated cgroup v2 CPU, memory and PID controllers for this user.")
+    for field in ("uid_map", "gid_map"):
+        ranges = pod("unshare", "cat", "/proc/self/" + field).splitlines()
+        if sum(int(line.split()[2]) for line in ranges) < 65536:
+            raise RuntimeError("Configure at least 65536 subordinate UIDs and GIDs for this user.")
+    return info
+
+
+def build(info, revision):
+    pending = []
+    for name, image in IMAGES.items():
+        current = owned("image", image)
+        if not current or current["Labels"].get("io.krino.revision") != revision:
+            pending.append(name)
+    if not pending:
+        return
+    host = info["host"]
+    if host["cpus"] < 2 or host["memTotal"] < 3500 * 1024**2:
+        raise RuntimeError("Allocate at least two CPUs and 4 GiB RAM for the Go build.")
+    if shutil.disk_usage(info["store"]["graphRoot"]).free < 4 * 1024**3:
+        raise RuntimeError("Free 4 GiB in rootless Podman storage before building.")
+    with tempfile.TemporaryDirectory() as tmp:
+        # A clean, allowlisted context, excluding local files and Git credentials.
+        archive = Path(tmp) / "source.tar"
+        run("git", "archive", "-o", archive, revision, "cmd", "internal", "pkg",
+            "go.mod", "go.sum", "deploy/evaluation")
+        run("tar", "-xf", archive, "-C", tmp)
+        archive.unlink()
+        for name in pending:
+            target = "database" if name == DB else "browser"
+            print("Building", target, flush=True)
+            run("podman", "build", "--layers", "--target", target, "--label", RESOURCE,
+                "--label", "io.krino.revision=" + revision, "-t", IMAGES[name],
+                "-f", str(Path(tmp)/"deploy/evaluation/Containerfile"), tmp,
+                show=True, timeout=1200)
+
+
+def ready(port):
+    client = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    try:
+        client.request("GET", "/ready", headers={"Host": f"localhost:{port}"})
+        return client.getresponse().status == 204
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        client.close()
+
+
+def db_ready():
+    return run("podman", "exec", DB, "sh", "-ec",
+               "test -f /tmp/initialized && krino-platform ready --config /tmp/reader",
+               check=False, timeout=10).returncode == 0
+
+
+def wait(name, test):
+    until = time.monotonic() + 90
+    while time.monotonic() < until:
+        if not owned("container", name)["State"]["Running"]:
+            break
+        if test():
+            return
+        time.sleep(1)
+    raise RuntimeError(name + " failed readiness. Check logs and named volume permissions.")
+
+
+def stop(containers):
+    for name, obj in containers.items():
+        if obj:
+            pod("stop", "-t", "15", name)
+            pod("rm", name)
+
+
+def launch(name, memory, *args):
+    pod("run", "-d", "--pull=never", "--name", name, "--label", RESOURCE,
+        "--user", "70:70", "--read-only", "--cap-drop=all", "--security-opt=no-new-privileges",
+        "--pids-limit=128", "--memory", memory, "--cpus=1",
+        "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777",
+        *args, IMAGES[name])
+
+
+def access(port):
+    print(f"Krino is ready at http://localhost:{port}  ·  Synthetic evaluation only")
+    if sys.stdout.isatty():
+        print("Local access key (keep private):", pod("exec", WEB, "/krino-eval", "key"))
+    else:
+        print("Run ./quickstart.sh in a private terminal to see your key.")
+    print("Stop with ./quickstart.sh stop  ·  Help with ./quickstart.sh --help")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Krino local synthetic evaluation")
+    parser.add_argument("action", nargs="?", default="start",
+                        choices=["start","stop","logs","status","reset","uninstall"])
+    parser.add_argument("--port", type=int, help="localhost port (default 8080 or KRINO_PORT)")
+    parser.add_argument("--yes", action="store_true", help="authorize removal of evaluation data")
+    args = parser.parse_args()
+    info = prerequisites()
+    lock = os.open(info["store"]["graphRoot"], os.O_RDONLY)
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    containers = {name: owned("container", name) for name in (WEB, DB)}
+    running = all(c and c["State"]["Running"] for c in containers.values())
+    if args.action == "logs":
+        for name, obj in containers.items():
+            if obj:
+                run("podman", "logs", "--tail", "60", name, show=True)
+        return
+    actual = None
+    if containers[WEB]:
+        binding = containers[WEB]["HostConfig"]["PortBindings"]["8080/tcp"][0]
+        if binding["HostIp"] != "127.0.0.1":
+            raise RuntimeError("Unexpected web binding. Inspect the evaluation containers.")
+        actual = int(binding["HostPort"])
+    if args.action == "status":
+        if running and db_ready() and ready(actual):
+            print(f"Ready at http://localhost:{actual}")
+            return
+        print("Stopped or unavailable. Run ./quickstart.sh to start or recover.")
+        sys.exit(1)
+    if args.action == "stop":
+        stop(containers)
+        return
+    port = args.port if args.port is not None else int(os.getenv("KRINO_PORT", actual or 8080))
+    if not 1024 <= port <= 65535:
+        parser.error("Use a port from 1024 through 65535.")
+    volumes = {name: owned("volume", name) for name in (DATA, EXCHANGE)}
+    if args.action in ("reset","uninstall"):
+        if not args.yes:
+            parser.error("This deletes the evaluation database. Repeat with --yes to confirm.")
+        stop(containers)
+        containers = {}
+        running = False
+        for name, obj in volumes.items():
+            if obj:
+                pod("volume", "rm", name)
+        if args.action == "uninstall":
+            for image in IMAGES.values():
+                if owned("image", image):
+                    pod("rmi", image)
+            return
+        volumes = dict.fromkeys(volumes)
+    revision = run("git", "rev-parse", "HEAD").stdout.strip()
+    if running and all(c["Config"]["Labels"].get("io.krino.revision")==revision for c in containers.values()):
+        if actual == port and db_ready() and ready(port):
+            access(port)
+            return
+    if port != actual or not (containers.get(WEB) or {}).get("State",{}).get("Running"):
+        with socket.socket() as sock:
+            try:
+                sock.bind(("127.0.0.1", port))
+            except OSError as exc:
+                raise RuntimeError(f"Cannot bind port {port}. Try ./quickstart.sh --port 8181") from exc
+    build(info, revision)
+    stop(containers)
+    for name, obj in volumes.items():
+        if not obj:
+            pod("volume", "create", "--label", RESOURCE, name)
+    launch(DB, "512m", "--network=none", "-v", DATA+":/var/lib/postgresql/data:U",
+           "-v", EXCHANGE+":/exchange:z,U")
+    wait(DB, db_ready)
+    launch(WEB, "128m", "--tmpfs", "/run/evaluation:rw,nosuid,nodev,noexec,size=1m,mode=0700,uid=70,gid=70", "-v", EXCHANGE+":/exchange:ro,z", "-e", f"LOCAL_PORT={port}",
+           "-p", f"127.0.0.1:{port}:8080")
+    wait(WEB, lambda: ready(port))
+    access(port)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RuntimeError, OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
+        print("Krino:", error, file=sys.stderr)
+        print("Check podman info, storage and network access. Try ./quickstart.sh logs.", file=sys.stderr)
+        sys.exit(1)
