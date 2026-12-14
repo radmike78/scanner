@@ -29,7 +29,7 @@ database, cluster, certificate enrollment or enterprise login is needed.
 - Follow a risk from the executive overview to a component, its exposure,
   business impact and individual scanner observations. Compare four-source
   agreement, conflicting proposals and missing coverage.
-- Explore 25 synthetic workloads across ten applications, including
+- Explore 33 synthetic workloads across eleven applications, including
   Kubernetes, OpenShift, Linux, Windows, virtualization and GPU inventory.
 - Review cross-application changes. Rehearse approval, verification and
   rollback in memory. Reloading clears the rehearsal.
@@ -43,6 +43,10 @@ database, cluster, certificate enrollment or enterprise login is needed.
 Choose **Best practices** below the task cards. Filter the synthetic
 portfolio by category, workload, severity or owner. Open a result to see
 the observed value, source, risk, corrective action and verification steps.
+Try the vSphere profile to see HA capacity and VMware Tools decisions.
+**Rule coverage** separates decisions from evidence gaps and flags old rules.
+Use an individual result to draft a rule or request a time-limited exception.
+Approval requires a separately trusted signer outside the browser.
 
 For an assessment with no scanner results, open **My assessments → Import
 evidence → Configuration and best practices**. Select
