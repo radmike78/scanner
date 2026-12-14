@@ -62,9 +62,18 @@ def inputs(copies, tenant):
     return str(path), hashlib.sha256(data).hexdigest(), len(data), len(source["assets"])
 
 
-def workers(expected, copies):
+def loopback():
+    # RX includes both directions on lo. TX would count the same bytes twice.
+    # Namespace-wide, so unrelated local traffic may also be present.
+    return int(Path("/sys/class/net/lo/statistics/rx_bytes").read_text())
+
+
+def workers(expected, copies, waves, submit):
     processes, logs = [], []
     peak, samples = 0, 0
+    traffic = loopback() if os.environ.get("KRINO_TLS_LOAD") == "1" else None
+    wave = 1
+    submit_cost = 0
     cost = cpu()
     start = time.monotonic()
     completed = False
@@ -76,13 +85,18 @@ def workers(expected, copies):
                 processes.append(subprocess.Popen(command("worker", name, "--cpu", "500",
                                                           "--memory", "256"),
                                                   stdout=subprocess.DEVNULL, stderr=stream))
-        while time.monotonic() - start < 60:
+        while time.monotonic() - start < 60 + 5 * waves:
             peak = max(peak, sum(rss(p.pid) for p in processes))
             samples += 1
             if any(p.poll() is not None for p in processes):
                 raise RuntimeError("worker exited")
-            if all(p.read_bytes().count(b'"state":"partial"') == expected for p in logs):
-                break
+            if all(p.read_bytes().count(b'"state":"partial"') == expected * wave for p in logs):
+                if wave == waves:
+                    break
+                prior = cpu()
+                submit()
+                submit_cost += cpu() - prior
+                wave += 1
             time.sleep(.005)
         else:
             raise RuntimeError("batch timed out")
@@ -94,8 +108,12 @@ def workers(expected, copies):
         status = [p.wait(timeout=10) for p in processes]
         if completed and any(status):
             raise RuntimeError("worker failed to drain")
-    return dict(elapsed_s=round(elapsed, 4), jobs_s=round(2 * expected / elapsed, 2),
-                worker_cpu_s=round(cpu() - cost, 4), peak_worker_rss_kib=peak, samples=samples)
+    received = None if traffic is None else loopback() - traffic
+    if received is not None and received <= 0:
+        raise RuntimeError("missing loopback traffic")
+    return dict(elapsed_s=round(elapsed, 4), jobs_s=round(2 * expected * waves / elapsed, 2),
+                waves=waves, namespace_loopback_bytes=received,
+                worker_cpu_s=round(cpu() - cost - submit_cost, 4), peak_worker_rss_kib=peak, samples=samples)
 
 
 def db_sample():
@@ -121,22 +139,28 @@ def db_delta(previous):
     return counters
 
 
-def measure(copies, per_tenant, interrupt=False):
+def measure(copies, per_tenant, interrupt=False, waves=1):
     jobs = {"blue": [], "green": []}
     size = "SELECT pg_database_size(current_database())"
     before = int(sql(size))
     inputs_by_tenant = {name: inputs(copies, name) for name in jobs}
-    for _ in range(per_tenant):
-        for name, login in (("blue", "app_a"), ("green", "app_b")):
-            path, rev, length, assets = inputs_by_tenant[name]
-            receipt = json.loads(run("submit", login, "--format", "results", "--cache", "0",
-                                     "--revision", rev, "--input", path))
-            if receipt["cached"]:
-                raise RuntimeError("unexpected cache reuse")
-            jobs[name].append(receipt["job"])
+    _, _, length, assets = inputs_by_tenant["blue"]
+
+    def submit():
+        for _ in range(per_tenant):
+            for name, login in (("blue", "app_a"), ("green", "app_b")):
+                path, rev, length, assets = inputs_by_tenant[name]
+                receipt = json.loads(run("submit", login, "--format", "results", "--cache", "0",
+                                         "--revision", rev, "--input", path))
+                if receipt["cached"]:
+                    raise RuntimeError("unexpected cache reuse")
+                jobs[name].append(receipt["job"])
+
+    submit()
     restart = outage() if interrupt else None
     previous = db_sample()
-    result = workers(per_tenant, copies)
+    result = workers(per_tenant, copies, waves, submit)
+    per_tenant *= waves
     result["postgres"] = db_delta(previous)
     latencies = {}
     for tenant, ids in jobs.items():
@@ -181,3 +205,6 @@ if __name__ == "__main__":
     if os.environ.get("KRINO_SCALE_TEST") == "1":
         for scale in (8, 32, 128):
             measure(scale, 4)
+    if os.environ.get("KRINO_TLS_LOAD") == "1":
+        measure(256, 8)
+        measure(64, 4, waves=30)
