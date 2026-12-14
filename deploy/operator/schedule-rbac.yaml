@@ -1,0 +1,27 @@
+# Opt in only with a schedule_uid handoff policy.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: krino-inventory-schedule
+  namespace: krino-system
+rules:
+  - apiGroups: ["krino.dev"]
+    resources: [scanschedules]
+    verbs: [list]
+  - apiGroups: ["krino.dev"]
+    resources: [scanschedules/status]
+    verbs: [patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: krino-inventory-schedule
+  namespace: krino-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: krino-inventory-schedule
+subjects:
+  - kind: ServiceAccount
+    name: krino-operator
+    namespace: krino-system
