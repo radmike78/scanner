@@ -8,6 +8,8 @@ on:
       - pkg/ingest/**
       - scripts/metadata_pair.sh
       - scripts/feed_lock.py
+      - scripts/offline_feeds.py
+      - scripts/test_feed_handoff.sh
       - .github/workflows/metadata-pair.yml
   push:
     branches: [main]
@@ -17,6 +19,8 @@ on:
       - pkg/ingest/**
       - scripts/metadata_pair.sh
       - scripts/feed_lock.py
+      - scripts/offline_feeds.py
+      - scripts/test_feed_handoff.sh
       - .github/workflows/metadata-pair.yml
   schedule:
     - cron: '19 3,9,15,21 * * *'
