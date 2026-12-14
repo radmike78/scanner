@@ -1,5 +1,4 @@
-// Closed regression fixture. No image, registry, input path, package or
-// workload arguments. Only two hard-coded metadata records are accepted.
+// Closed regression fixture. Only hard-coded inert inputs are accepted.
 package advisoryfixture
 
 import (
@@ -167,11 +166,15 @@ func reconcile(t *testing.T, s sample, a *asset.Asset, tasks []evidencebatch.Tas
 			if len(score.Reason) == 0 {
 				t.Fatal("missing explanation")
 			}
-			obs = append(obs, report.Observation{Advisory: f.RuleID, Component: f.Package.PURL, Installed: f.Package.Version, Proposal: f.FixedVersion, Severity: string(f.Severity), Priority: string(score.Action), Rationale: strings.Join(score.Reason, ". "), Impact: "Metadata only. Runtime impact unknown."})
+			obs = append(obs, report.Observation{Advisory: f.RuleID, Component: f.Package.PURL, Installed: f.Package.Version, Proposal: f.FixedVersion, Severity: string(f.Severity), Priority: string(score.Action), Rationale: strings.Join(score.Reason, ". "), Impact: "Inert input. Runtime impact unknown."})
 		}
 		run["observations"] = obs
 	}
-	snapshot := map[string]any{"schema": "krino.snapshot/v1", "captured_at": time.Now().UTC(), "assets": []any{map[string]any{"id": a.ID, "kind": "metadata", "application": "synthetic", "expected": []string{"krino", "grype", "trivy", "clair"}, "runs": runs}}}
+	kind := "metadata"
+	if a.Kind == asset.KindContainerImage {
+		kind = "container"
+	}
+	snapshot := map[string]any{"schema": "krino.snapshot/v1", "captured_at": time.Now().UTC(), "assets": []any{map[string]any{"id": a.ID, "kind": kind, "application": "synthetic", "expected": []string{"krino", "grype", "trivy", "clair"}, "runs": runs}}}
 	raw, err := json.Marshal(snapshot)
 	must(t, err)
 	p, err := report.ReadPortfolio(bytes.NewReader(raw), false, "")
