@@ -26,6 +26,7 @@ import (
 )
 
 type member struct {
+	Policy  string `json:"certificate_policy_oid,omitempty"`
 	Subject string `json:"federated_subject,omitempty"`
 	URI     string `json:"uri,omitempty"`
 	Next    string `json:"next_spki_sha256,omitempty"`
