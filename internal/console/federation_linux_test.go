@@ -167,3 +167,31 @@ func BenchmarkCertificateToken(b *testing.B) {
 		}
 	}
 }
+
+func TestBrokerBoundaries(t *testing.T) {
+	der := []byte("client")
+	f, key, c := testIssuer(t, der)
+	f.SAML = &samlPolicy{"urn:idp", "urn:sp", "urn:class"}
+	v, err := newVerifier(f)
+	must(t, err)
+	now := time.Unix(c.Issued+1, 0)
+	allow := func(s *samlSession) bool {
+		c.SAML = s
+		raw, err := json.Marshal(c)
+		must(t, err)
+		return v.allows(http.Header{"Authorization": {bearer(key, []byte(accessJOSE), raw)}}, c.Subject, der, now)
+	}
+	good := samlSession{*f.SAML, c.Issued, c.Expires, hashHex(der)}
+	if allow(nil) || !allow(&good) {
+		t.Fatal("bad broker requirement")
+	}
+	for _, change := range []func(*samlSession){
+		func(x *samlSession) { x.Entity = "other" }, func(x *samlSession) { x.Service = "other" }, func(x *samlSession) { x.Class = "other" },
+		func(x *samlSession) { x.Authenticated -= 301 }, func(x *samlSession) { x.Authenticated++ }, func(x *samlSession) { x.Expires-- }, func(x *samlSession) { x.Assertion = "" }} {
+		x := good
+		change(&x)
+		if allow(&x) {
+			t.Fatal("invalid session")
+		}
+	}
+}
