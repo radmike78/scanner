@@ -123,5 +123,56 @@ be in the same document. Validate the source with the appropriate schema
 and approved content before use. These projections do not perform full
 schema or signature verification, prove that an approved scanner produced
 the document, or establish regulatory compliance. Full exchanges, larger
-baselines, independent reviews, POA&M export and authorized content execution
+baselines, independent reviews, full POA&M interchange and authorized content execution
 remain outstanding. No third-party tool or control library is redistributed.
+
+## Draft an OSCAL 1.1.3 plan of action and milestones
+
+Use a reviewed snapshot with one chosen UUID inventory subject. Check the
+producer and evidence separately. The hash binds the plan to the exact
+snapshot bytes, including any final newline. It does not authenticate them.
+Save a JSON input file using this shape, replacing the example values.
+
+```json
+{
+  "schema": "krino.poam/v1",
+  "system_id": "example",
+  "asset": "550e8400-e29b-41d4-a716-446655440001",
+  "snapshot_sha256": "<64 lowercase hexadecimal digits>",
+  "actions": [{
+    "uuid": "550e8400-e29b-41d4-a716-446655440002",
+    "framework": "NIST SP 800-53",
+    "control": "ac-2",
+    "owner": "operations",
+    "action": "Provide review records.",
+    "due": "2027-01-01T00:00:00Z"
+  }]
+}
+```
+
+```sh
+krino poam --snapshot evidence.json --plan actions.json --output draft.json
+```
+
+Use stable lowercase item UUIDs, short owner and system identifiers,
+plain single-line action text and RFC 3339 deadlines at or after capture.
+Preserve past due dates. The file must cover every eligible control for
+the selected subject once, up to 256 items. Include missing evidence,
+independent reviews, exceptions expired at export, failed or inconclusive
+manual and automated results, unsatisfied OSCAL targets and unknown,
+unevaluated or errored OVAL results. OVAL truth values alone cannot
+establish pass or failure. Existing POA&M claims do not create new items.
+
+Each risk stays open. An action is a recommendation. Its milestone identifies
+the proposed owner in a namespaced property. Item UUIDs persist while new
+exports receive new document, observation, risk and task UUIDs. Re-import
+with `attach-evidence --format poam` records an item and document digest for
+review. It does not apply the action, grant an exception or establish compliance.
+
+For an offline interoperability check, obtain
+[the NIST v1.1.3 POA&M schema](https://github.com/usnistgov/OSCAL/releases/download/v1.1.3/oscal_poam_schema.json)
+separately. With Python jsonschema 4, Node.js with Unicode property support
+and a trusted local binary, run
+`python3 -B scripts/check_poam.py "$KRINO" "$SCHEMA"`. The test verifies
+the pinned schema digest before offline validation. These development tools
+are unnecessary for export. No schema or benchmark content is bundled.
