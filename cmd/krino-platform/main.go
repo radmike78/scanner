@@ -56,6 +56,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	config := fs.String("config", "", "absolute path to private connection file")
 	var login, tenant, role, path, feed, job, format, previous, consolePath string
 	var stream, policyPath, keyPath, sigPath string
+	var index int
+	var candidate string
+	var files console.TestFiles
 	var interval int
 	var after int64
 	var need platform.Budget
@@ -102,6 +105,22 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		fs.IntVar(&cache, "cache", 0, "max age in seconds for complete saved result reuse")
 	case "worker":
 		fs.BoolVar(&once, "once", false, "process at most one job and drain")
+	case "test-order", "verify-test":
+		fs.StringVar(&job, "job", "", "baseline assessment UUID")
+		fs.StringVar(&consolePath, "console-config", "", "private console config with exact checkpoint")
+		fs.IntVar(&index, "index", -1, "zero-based finding")
+		fs.StringVar(&candidate, "candidate", "", "approved candidate sha256 digest")
+		if op == "verify-test" {
+			fs.StringVar(&files.TestLog, "test-log", "", "retained test log")
+			fs.StringVar(&files.RollbackLog, "rollback-log", "", "retained rollback log")
+			fs.StringVar(&files.Runner, "runner-key", "", "trusted runner public key")
+			fs.StringVar(&files.Receipt, "receipt", "", "test receipt")
+			fs.StringVar(&files.Signature, "receipt-signature", "", "detached runner signature")
+			fs.StringVar(&files.Assessor, "key", "", "trusted assessor public key")
+			fs.StringVar(&files.Snapshot, "input", "", "candidate snapshot")
+			fs.StringVar(&files.SnapshotSignature, "signature", "", "detached snapshot signature")
+			fs.StringVar(&files.Policy, "policy", "", "approved coverage policy")
+		}
 	case "console", "review-checkpoint", "inventory", "cancel", "snapshot", "report":
 		if op == "console" || op == "review-checkpoint" {
 			fs.StringVar(&consolePath, "console-config", "", "private TLS and role config")
@@ -121,7 +140,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "audit":
 		fs.Int64Var(&after, "after", 0, "last sequence received")
 	default:
-		return failure("expected migrate, enroll, ready, track, renew, current, current-console, stream-ready, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, audit-backup, verify-audit, recovery-manifest, verify-recovery, review-checkpoint, snapshot or report")
+		return failure("expected migrate, enroll, ready, track, renew, current, current-console, test-order, verify-test, stream-ready, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, audit-backup, verify-audit, recovery-manifest, verify-recovery, review-checkpoint, snapshot or report")
 	}
 	if err := fs.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(os.Stderr)
@@ -249,9 +268,26 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		return json.NewEncoder(out).Encode(result)
-	case "console", "review-checkpoint":
+	case "console", "review-checkpoint", "test-order", "verify-test":
 		backend, err := s.Reviews(ctx, job)
 		if err != nil {
+			return err
+		}
+		if op == "test-order" || op == "verify-test" {
+			order, err := console.DatabaseTestOrder(consolePath, backend, index, candidate)
+			if err != nil {
+				return err
+			}
+			var data []byte
+			if op == "verify-test" {
+				data, err = console.VerifyCandidate(order, files)
+			} else {
+				data, err = order.Bytes()
+			}
+			if err != nil {
+				return err
+			}
+			_, err = out.Write(data)
 			return err
 		}
 		if op == "review-checkpoint" {

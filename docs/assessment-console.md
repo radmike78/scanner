@@ -401,3 +401,69 @@ connections. A stale or invalid configured list blocks startup and offline
 state commands until replaced. Preserve the current trust material in
 disaster recovery procedures. Test issuance, overlap, revocation and
 recovery against a dedicated lab CA before enabling this setting.
+
+### Isolated candidate orders and rollback evidence
+
+Use the database console login on a protected administration host. Testing
+approval applies only to an isolated candidate. The administrator must
+review the immutable candidate and change independently before dispatch.
+Keep the console config, assessor coverage policy, runner public key and
+assessor public key under separate administrative control. Use distinct
+Ed25519 keys with canonical public PEM. Neither signer may be an enrolled
+console key. Use absolute, private regular files.
+
+After request and approval, export and independently retain the current
+review checkpoint. Set the tenant checkpoint in a private copy of the
+console config to that **exact** checkpoint. Recheck after any ledger
+change. The test order expires 24 hours after approval. The index is
+zero-based. The following Bash commands require approved values for the
+database file, job UUID, config, index and candidate manifest digest.
+
+```bash
+set -eu
+umask 077
+args=(--config "$DB" --job "$JOB" --console-config "$CONSOLE" --index "$INDEX" --candidate "$CANDIDATE")
+krino-platform test-order "${args[@]}" > order.json
+```
+
+Deliver those exact bytes through an authenticated channel to the approved
+isolated runner. Check the order digest against the administrator's copy.
+The runner must enforce its own authorization, single use and expiry.
+The order contains identifiers, never commands. Retain the original baseline
+by digest. Test the candidate, collect the independent snapshot during the
+test and restore the baseline in the lab. A failed restore requires operator
+intervention. Never use this approval to change a deployed workload.
+
+The runner signs the exact UTF-8 JSON bytes of a `krino.test-receipt/v1`
+object with these required fields.
+
+| Field | Value |
+|---|---|
+| schema | krino.test-receipt/v1 |
+| order_sha256, snapshot_sha256 | Lowercase SHA-256 hex including any trailing newline |
+| started_at, finished_at | UTC RFC 3339 instants bracketing the snapshot |
+| tests_passed | Boolean |
+| restored_manifest | Original baseline sha256 manifest identifier |
+| test_log_sha256, rollback_log_sha256 | Hashes of different retained logs, each at most 4 MiB |
+
+Use the independent assessor's detached signature and approved
+`krino.coverage/v1` policy for the candidate. Require one container in
+the same application, four complete runs with distinct original report
+hashes, no gaps and no reported findings. Store the resulting evidence
+only if verification succeeds, in a new private directory.
+
+```bash
+krino-platform verify-test "${args[@]}" --runner-key "$TRUST/runner.pem" \
+  --receipt "$LAB/receipt.json" --receipt-signature "$LAB/receipt.sig" \
+  --test-log "$LAB/test.log" --rollback-log "$LAB/rollback.log" \
+  --key "$TRUST/assessor.pem" --policy "$TRUST/coverage.json" \
+  --input "$LAB/snapshot.json" --signature "$LAB/snapshot.sig" > evidence.json
+sha256sum evidence.json
+```
+
+A reviewer must inspect the original reports, test semantics, log contents
+and restoration separately. The output authenticates claims and file hashes.
+It cannot establish their truth or prove production deployment. Retain all
+inputs and the checkpoint with the evidence. The owner can submit its digest
+for human review. The command never updates closure, executes supplied code
+or deploys or rolls back a production workload.
