@@ -126,8 +126,26 @@ def check_commands(init, app, role):
         require(re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}", job))
         require(args == ["console", *db, "--job", job, *console])
     require(init["args"] == ["stage", profile] and not init.get("restartPolicy"))
-    require(app["readinessProbe"]["exec"]["command"] == ready)
+    # The API may materialize the defaults for initial delay and success count.
+    # Treat bools and floats as invalid even if equal to the integer defaults.
+    require("readinessProbe" not in init)
+    probe = app["readinessProbe"]
+    require(probe["exec"] == {"command": ready})
+    timing = {"initialDelaySeconds": 0, "successThreshold": 1, **probe}
+    del timing["exec"]
+    require(all(type(value) is int for value in timing.values()))
+    require(timing == {"initialDelaySeconds": 0, "successThreshold": 1, "timeoutSeconds": 8,
+                       "periodSeconds": 15, "failureThreshold": 2})
     return profile
+
+
+def check_resources(init, app):
+    # Both shipped profiles use the same canonical Kubernetes quantities.
+    # A positive quantity alone says nothing about the actual worker budget.
+    require(init["resources"]["requests"] == {"cpu": "25m", "memory": "32Mi", "ephemeral-storage": "4Mi"})
+    require(init["resources"]["limits"] == {"cpu": "200m", "memory": "64Mi", "ephemeral-storage": "8Mi"})
+    require(app["resources"]["requests"] == {"cpu": "500m", "memory": "256Mi", "ephemeral-storage": "8Mi"})
+    require(app["resources"]["limits"] == {"cpu": "500m", "memory": "512Mi", "ephemeral-storage": "16Mi"})
 
 
 def check_pods(raw, openshift, image):
@@ -151,13 +169,14 @@ def check_pods(raw, openshift, image):
         require(set(volumes["projected"]) == {"name", "secret"}
                 and set(volumes["credentials"]) == {"name", "emptyDir"})
         require(volumes["credentials"]["emptyDir"] == {"medium": "Memory", "sizeLimit": "2Mi"})
-        require(status["phase"] == "Running" and
-                any(c["type"] == "Ready" and c["status"] == "True" for c in status["conditions"]))
+        ready = [c["status"] for c in status["conditions"] if c["type"] == "Ready"]
+        require(status["phase"] == "Running" and ready == ["True"])
         require(len(spec["initContainers"]) == len(spec["containers"]) == 1)
         init, app = spec["initContainers"][0], spec["containers"][0]
         role = service.removeprefix("krino-")
         require(init["name"] == "stage" and app["name"] == role)
         profile = check_commands(init, app, role)
+        check_resources(init, app)
         secret = volumes["projected"]["secret"]
         require(secret["secretName"] == "krino-" + profile and not secret.get("optional"))
         require(secret["defaultMode"] == 0o444 and not secret.get("items"))
@@ -168,13 +187,17 @@ def check_pods(raw, openshift, image):
         selected = app["volumeMounts"][0]
         require(selected["name"] == "credentials" and selected["mountPath"] == "/run/krino"
                 and selected["readOnly"] is True)
-        for container in spec["initContainers"] + spec["containers"]:
+        # Staging writes mode 0600 files. The app must have the same owner.
+        # An unset Kubernetes UID inherits the platform image's USER.
+        uids = set()
+        for container in (init, app):
             require(container["image"].endswith("@sha256:" + image))
             require(not any(container.get(k) for k in ("command", "env", "envFrom", "ports", "lifecycle", "livenessProbe", "startupProbe")))
             require(all(not m.get("subPath") and not m.get("subPathExpr") for m in container["volumeMounts"]))
             sc = {**spec["securityContext"], **container["securityContext"]}
-            uid = sc.get("runAsUser", 1)
-            require(type(uid) is int and uid > 0)
+            uid = sc.get("runAsUser", 65532)
+            require(type(uid) is int and 0 < uid < 2**32 - 1)
+            uids.add(uid)
             if openshift:
                 require("runAsUser" in sc)
             require(sc["runAsNonRoot"] is True
@@ -182,9 +205,7 @@ def check_pods(raw, openshift, image):
                     and sc["readOnlyRootFilesystem"] is True and sc["allowPrivilegeEscalation"] is False
                     and not sc.get("privileged") and not sc["capabilities"].get("add")
                     and sc["capabilities"]["drop"] == ["ALL"])
-            for kind in ("requests", "limits"):
-                for key in ("memory", "cpu", "ephemeral-storage"):
-                    require(re.fullmatch(r"[1-9][0-9]*(?:m|Ki|Mi|Gi)?", container["resources"][kind][key]))
+        require(len(uids) == 1)
     return {"pod_specs_checked": 2, "image_sha256": image}
 
 

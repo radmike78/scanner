@@ -14,20 +14,26 @@ from private_bundle import unpack
 class Acceptance(unittest.TestCase):
     def test_cluster(self):
         def pod(name):
-            limits = dict(cpu="1", memory="128Mi", **{"ephemeral-storage": "8Mi"})
+            def resources(cpu, memory, disk):
+                return {"cpu": cpu, "memory": memory, "ephemeral-storage": disk}
             container = dict(image="private/app@sha256:" + "b"*64,
-                             resources=dict(requests=limits, limits=limits), readinessProbe={"exec": {}},
                              securityContext=dict(readOnlyRootFilesystem=True,
                                  allowPrivilegeEscalation=False, capabilities={"drop": ["ALL"]}))
             role = name.removeprefix("krino-")
             projected = dict(name="projected", mountPath="/projected", readOnly=True)
             cred = dict(name="credentials", mountPath="/run/krino")
-            init = dict(container, name="stage", args=["stage", role], volumeMounts=[projected, cred])
+            init = dict(container, name="stage", args=["stage", role], volumeMounts=[projected, cred],
+                        securityContext=container["securityContext"].copy(),
+                        resources=dict(requests=resources("25m", "32Mi", "4Mi"),
+                                       limits=resources("200m", "64Mi", "8Mi")))
             db = ["--config", "/run/krino/db.json"]
             tail = (["--cpu", "500", "--memory", "256"] if role == "worker" else
                     ["--job", "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa", "--console-config", "/run/krino/console.json"])
             app = dict(container, name=role, args=[role, *db, *tail], volumeMounts=[dict(cred, readOnly=True)],
-                       readinessProbe={"exec": {"command": ["/krino-platform", "ready", *db, "--role", role]}})
+                       resources=dict(requests=resources("500m", "256Mi", "8Mi"),
+                                      limits=resources("500m", "512Mi", "16Mi")),
+                       readinessProbe={"exec": {"command": ["/krino-platform", "ready", *db, "--role", role]},
+                                       "periodSeconds": 15, "failureThreshold": 2, "timeoutSeconds": 8})
             volumes = [dict(name="projected", secret=dict(secretName=name, defaultMode=292)),
                        dict(name="credentials", emptyDir=dict(medium="Memory", sizeLimit="2Mi"))]
             return dict(metadata=dict(namespace="krino-platform", annotations={"openshift.io/scc": "restricted-v2"},
@@ -40,6 +46,39 @@ class Acceptance(unittest.TestCase):
         def check():
             a.check_pods(json.dumps(dict(kind="List", items=items)), True, "b"*64)
         check()
+        worker = items[1]["spec"]
+        init = worker["initContainers"][0]
+        app = worker["containers"][0]
+        # The API may return the omitted default success threshold explicitly.
+        app["readinessProbe"]["successThreshold"] = 1
+        check()
+        for target, key, value in [
+            (init["resources"]["limits"], "cpu", "8"),
+            (init["resources"]["requests"], "memory", "1Mi"),
+            (app["resources"]["limits"], "memory", "8Gi"),
+            (app["resources"]["requests"], "ephemeral-storage", "1Mi"),
+            (app["readinessProbe"], "failureThreshold", 100),
+            (app["readinessProbe"], "successThreshold", True),
+            (app["readinessProbe"], "initialDelaySeconds", 300),
+            (init["securityContext"], "runAsUser", 2000),
+            (worker["securityContext"], "runAsUser", 2**32 - 1),
+        ]:
+            with self.subTest(field=key, value=value):
+                before = target.copy()
+                target[key] = value
+                with self.assertRaises(ValueError):
+                    check()
+                target.clear()
+                target.update(before)
+        items[1]["status"]["conditions"].append(dict(type="Ready", status="False"))
+        with self.assertRaises(ValueError):
+            check()
+        items[1]["status"]["conditions"].pop()
+        del worker["securityContext"]["runAsUser"]
+        a.check_pods(json.dumps(dict(kind="PodList", items=items)), False, "b"*64)
+        with self.assertRaises(ValueError):
+            check()
+        worker["securityContext"]["runAsUser"] = 100001
         c = items[0]["spec"]["containers"][0]
         for key in ("args", "readinessProbe"):
             value = c[key] if key == "args" else c[key]["exec"]["command"]

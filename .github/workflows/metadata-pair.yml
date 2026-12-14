@@ -8,6 +8,8 @@ on:
       - pkg/ingest/**
       - pkg/match/**
       # Require current feed and fixture evidence on evaluation build changes.
+      - scripts/acceptance.py
+      - scripts/testdata/installed_console.py
       - scripts/build_evidence.py
       - scripts/private_bundle.py
       - scripts/test_private_bundle.sh
@@ -27,6 +29,8 @@ on:
       - pkg/ingest/**
       - pkg/match/**
       # Require current feed and fixture evidence on evaluation build changes.
+      - scripts/acceptance.py
+      - scripts/testdata/installed_console.py
       - scripts/build_evidence.py
       - scripts/private_bundle.py
       - scripts/test_private_bundle.sh
