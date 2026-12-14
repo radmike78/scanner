@@ -2,6 +2,8 @@
 # Run as an unprivileged user. Peer socket and a TLS-only loopback login.
 set -euo pipefail
 umask 077
+# Never let ambient libpq routing override this disposable peer socket.
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS PGPASSWORD PGPASSFILE
 if ! command -v initdb >/dev/null; then
   export PATH="$(pg_config --bindir):$PATH"
 fi
@@ -29,6 +31,7 @@ password_encryption = 'scram-sha-256'
 unix_socket_directories = '$tmp/socket'
 unix_socket_permissions = 0700
 shared_buffers = '16MB'
+track_io_timing = on
 max_connections = 24
 log_statement = 'none'
 log_min_error_statement = 'panic'

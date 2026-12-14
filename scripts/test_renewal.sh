@@ -22,12 +22,20 @@ policy = {"schema":"krino.coverage/v1", "valid_from":(now-datetime.timedelta(min
           "assets":[dict(asset, engines=[engine])]}
 (root/"scope").write_text(json.dumps(policy))
 (root/"capture").write_text(json.dumps(source))
+source["assets"][0]["runs"][0]["feed"] = "retired"
+(root/"stale").write_text(json.dumps(source))
 PY
 openssl pkeyutl -sign -inkey "$tmp/signing.key" -rawin -in "$tmp/capture" -out "$tmp/capture.sig"
 scope=(--stream payments --policy "$tmp/scope")
 verify=("${scope[@]}" --key "$tmp/producer.pem")
 "$tmp/platform" track --config "$tmp/app_a" "${scope[@]}" --interval 300
 if "$tmp/platform" stream-ready --config "$tmp/read_a" "${verify[@]}" 2>"$tmp/error"; then exit 1; fi
+# A valid producer signature must not override an obsolete engine feed.
+openssl pkeyutl -sign -inkey "$tmp/signing.key" -rawin -in "$tmp/stale" -out "$tmp/stale.sig"
+if "$tmp/platform" renew --config "$tmp/app_a" "${verify[@]}" --input "$tmp/stale" --signature "$tmp/stale.sig" >"$tmp/rejected-stale" 2>"$tmp/error"; then exit 1; fi
+test ! -s "$tmp/rejected-stale"
+if "$tmp/platform" stream-ready --config "$tmp/read_a" "${verify[@]}" 2>"$tmp/error"; then exit 1; fi
+echo "Rejected correctly signed capture with a retired feed"
 for attempt in 1 2; do
   "$tmp/platform" renew --config "$tmp/app_a" "${verify[@]}" --input "$tmp/capture" --signature "$tmp/capture.sig" > "$tmp/renew-$attempt"
 done

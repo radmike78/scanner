@@ -98,6 +98,29 @@ def workers(expected, copies):
                 worker_cpu_s=round(cpu() - cost, 4), peak_worker_rss_kib=peak, samples=samples)
 
 
+def db_sample():
+    # PostgreSQL 14+. Sample after the restart to avoid discontinuities.
+    # Worker clients disconnect on drain, publishing their counters.
+    return json.loads(sql("""
+        SELECT row_to_json(sample) FROM (
+            SELECT xact_commit, xact_rollback, blks_read, blks_hit,
+                   tup_inserted, tup_updated, temp_bytes, deadlocks,
+                   active_time AS active_ms, blk_read_time AS block_read_ms,
+                   pg_wal_lsn_diff(pg_current_wal_insert_lsn(), '0/0') AS wal_bytes
+            FROM pg_stat_database WHERE datname = current_database()
+        ) sample
+    """))
+
+
+def db_delta(previous):
+    counters = {name: round(value - previous[name], 3)
+                for name, value in db_sample().items()}
+    if (min(counters.values()) < 0 or not counters["wal_bytes"]
+            or not counters["xact_commit"] or counters["deadlocks"]):
+        raise RuntimeError("invalid database sample or deadlock")
+    return counters
+
+
 def measure(copies, per_tenant, interrupt=False):
     jobs = {"blue": [], "green": []}
     size = "SELECT pg_database_size(current_database())"
@@ -112,7 +135,9 @@ def measure(copies, per_tenant, interrupt=False):
                 raise RuntimeError("unexpected cache reuse")
             jobs[name].append(receipt["job"])
     restart = outage() if interrupt else None
+    previous = db_sample()
     result = workers(per_tenant, copies)
+    result["postgres"] = db_delta(previous)
     latencies = {}
     for tenant, ids in jobs.items():
         values = sql("""
@@ -144,7 +169,8 @@ def measure(copies, per_tenant, interrupt=False):
 
 if __name__ == "__main__":
     base = Path(os.environ["KRINO_TEST_CONFIG_DIR"])
-    if (base.parent != Path("/tmp") or not base.name.startswith("krino-pg.")
+    if (os.environ.get("PGHOSTADDR") or os.environ.get("PGSERVICE")
+            or base.parent != Path("/tmp") or not base.name.startswith("krino-pg.")
             or base.resolve() != base or base.stat().st_uid != os.getuid()
             or base.stat().st_mode & 0o077 or os.getuid() == 0
             or str(base / "socket") != os.environ["KRINO_TEST_SOCKET"]

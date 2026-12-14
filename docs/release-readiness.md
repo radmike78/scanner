@@ -915,6 +915,52 @@ interoperability, safe offline disk handling and independent performance tests.
   protected configuration rollback resistance and independent review
   remain open. This does not establish ASVS compliance.
 
+### Integrated PostgreSQL utilization and feed failures · December 14
+
+Implementation a575cdddb8eb5426e0d3261e59693b221b565008 passed
+`scripts/test_platform.sh docker benchmark` in the integrated tree
+c9efaed9d94890c98ed90670ba2723bfab495976. Each batch processed four
+saved reports for each of two concurrent tenants. The two-asset trial
+included a 0.4875 s database stop through restored TLS readiness.
+Rejected a correctly signed capture from a retired feed without publishing
+a current assessment. The harness clears inherited libpq connection
+overrides before creating the disposable PostgreSQL cluster.
+
+| Assets/job | Jobs/s | Worker CPU s | Peak summed worker RSS KiB | DB active ms | Hits / reads | WAL bytes | Database growth bytes | Queue p95 ms blue / green | Dashboard ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 234.51 | 0.0179 | 24912 | 44.778 | 5091 / 155 | 81968 | 40960 | 652.51 / 637.85 | 10.59 |
+| 16 | 140.18 | 0.0424 | 31204 | 55.820 | 6848 / 1 | 132488 | 237568 | 105.20 / 95.45 | 13.95 |
+| 64 | 79.93 | 0.1054 | 34156 | 82.813 | 12283 / 0 | 508704 | 491520 | 121.02 / 112.41 | 22.15 |
+| 256 | 30.72 | 0.3808 | 42168 | 136.387 | 33133 / 0 | 1946416 | 1810432 | 226.09 / 205.26 | 49.37 |
+
+The sampling window spans worker startup through drain after preloading.
+pg_stat_database reported 52 commits, zero rollbacks, zero deadlocks and
+zero temporary bytes in each window. Active time sums sessions, including
+measurement overhead. WAL is the cluster insertion position delta. Shared
+buffer misses can hit the OS cache. Worker RSS excludes PostgreSQL.
+These brief tests do not establish production capacity or scanner speed.
+
+Local tree 04aa7c288e54b29c0e68908d481de5d51b3dc682 combined #38 through
+#45. Passed `go mod verify`, `make lint`, `CGO_ENABLED=0 make build`,
+`python3 -B -m unittest discover -s scripts`, `go test -count=1 ./...`,
+`go test -race -count=1 -p 2 ./...`, `scripts/test_platform.sh docker benchmark`
+and `scripts/test_private_bundle.sh`. Reproducible unsigned evaluation ZIP
+SHA-256 ccd56e4bccca697a3ab8b558955a31b49fc36e6a177e78c795cac563643733fe.
+PR #43 merged 545bc239774d678535f6213d84a689b8120ba78c after Validation
+49208974703 and Worker isolation 49208974700. PR #44 merged
+3cefce95a21e3417f9c234f563dc26719267ea69 after Validation 49209193765
+and Worker isolation 49209193776. Manual Podman skipped.
+
+PR #46 head 5a2b1813fc327f682bdf1589b65f1e009f8888d9 passed private
+Offline advisory regression 49209953907. TestOfflinePair took 8.59 s.
+One versus three slots took 1.449197 / 1.405738 s for 1.2.5 and
+1.451390 / 1.399417 s for 1.2.6 without result reuse. Cached wall times
+were 7–59 microseconds. These fixed metadata measurements omit live OCI
+workloads and Clair. No detection accuracy conclusion. Locally,
+`scripts/test_feed_handoff.sh MEDIA SNAPSHOTS` rejected hard-linked media
+as designed and passed with independent 0400 archive copies, a disposable
+signer and byte-matched active filenames.
+
 ### PostgreSQL assessment service
 
 DATA, JOBS, OPS, ACCESS · `29545f2c4b84130a4dc72c7885a15ca405310ec9`
