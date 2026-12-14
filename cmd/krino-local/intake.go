@@ -111,7 +111,7 @@ func (s submission) project(now time.Time) ([]byte, error) {
 	default:
 		return nil, invalid
 	}
-	asset := obj{"id": s.Asset, "application": s.Application, "kind": kind, "expected": []string{"krino", "trivy", "grype", "clair"}, "runs": []obj{}}
+	asset := obj{"id": s.Asset, "application": s.Application, "kind": kind, "expected": []string{"vulnerability-assessment"}, "runs": []obj{}}
 	base, err := json.Marshal(obj{"schema": "krino.snapshot/v1", "captured_at": s.Captured, "assets": []obj{asset}}, json.Deterministic(true))
 	if err != nil {
 		return nil, err

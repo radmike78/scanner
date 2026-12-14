@@ -31,7 +31,7 @@ func TestAssessmentInputs(t *testing.T) {
 				t.Fatal(err)
 			}
 			p, err := report.ReadPortfolio(bytes.NewReader(req.Source), false, "")
-			if err != nil || p.Totals.Gaps != 4 || len(p.Checks) == 0 || len(p.Findings) != 0 || bytes.Contains(req.Source, []byte("secret-text")) {
+			if err != nil || p.Totals.Gaps != 1 || len(p.Checks) == 0 || len(p.Findings) != 0 || bytes.Contains(req.Source, []byte("secret-text")) {
 				t.Fatal("invalid projection")
 			}
 			if _, err = prepare(raw, now.Add(-time.Second)); err == nil {

@@ -226,6 +226,10 @@
         row(localLink(), link('Guided tour', () => tour(0)))));
     if (s.Local) {
       main.append(el('div', 'sample-bar', el('strong', '', 'Local evidence · ' + s.Actor + ' · No live scans'), localLink()));
+      if (p.workload_checks?.length && !list.length && !completed && id !== 'compliance')
+        main.append(el('section', 'box stack', h2('Inventory and control evidence'),
+          text('No vulnerability assessment was supplied. Open the checks to review this export.'),
+          link('Inspect workload and control checks', () => go('compliance'))));
       if (p.comparison) {
         const c = p.comparison;
         main.append(note('Changes since ' + new Date(c.previous_capture).toLocaleString(),

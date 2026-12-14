@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -59,6 +61,7 @@ type entry struct {
 	Captured  *time.Time `json:"captured"`
 	Gaps      *int       `json:"gaps"`
 	Instances *int       `json:"instances"`
+	Scope     string     `json:"scope"`
 	Label     string     `json:"label"`
 }
 
@@ -90,7 +93,12 @@ func (s *localService) jobs(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Inventory unavailable", 503)
 			return
 		}
-		jobs[i].Label = items[0].Application + " · " + items[0].Asset
+		jobs[i].Scope = fmt.Sprintf("%x", sha256.Sum256(inventory))
+		id := items[0].Asset
+		if len(id) == 71 && id[:7] == "sha256:" {
+			id = id[:19] + "…"
+		}
+		jobs[i].Label = items[0].Application + " · " + id
 		if len(items) > 1 {
 			jobs[i].Label += " + more"
 		}
@@ -152,6 +160,13 @@ func (s *localService) cancel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *localService) decision(w http.ResponseWriter, r *http.Request) {
+	select {
+	case s.pages <- struct{}{}:
+		defer func() { <-s.pages }()
+	default:
+		http.Error(w, "Workspace busy", 429)
+		return
+	}
 	id := r.PathValue("job")
 	if !jobID.MatchString(id) {
 		http.NotFound(w, r)

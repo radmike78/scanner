@@ -120,7 +120,8 @@ def workspace(browser, port, key, reviewer, capture=False):
             analyst.click("#enqueue")
         assert response.value.status == expected, response.value.status
         if expected == 202:
-            analyst.locator("article").first.locator("a").wait_for()
+            ticket = response.value.json()["job"]
+            analyst.locator(f'article a[href="/local/report/{ticket}/view"]').wait_for()
 
     submit("results", "testdata/coordination.json", 422)
     assert not analyst.locator("article").count()
@@ -166,6 +167,38 @@ def workspace(browser, port, key, reviewer, capture=False):
     events = json.loads(downloaded.value.path().read_bytes())
     assert [e["action"] for e in events] == ["request", "approve"]
     assert all("key" not in event for event in events)
+    # Compare an earlier assessment against a changed capture of the same scope.
+    analyst.goto(f"http://localhost:{port}/local/")
+    later = json.loads(Path("testdata/coordination.json").read_bytes())
+    later["captured_at"] = "2026-12-13T10:00:00Z"
+    later["assets"][0]["runs"][0]["observations"].pop()
+    submit("snapshot", {"name": "later.json", "mimeType": "application/json",
+                        "buffer": json.dumps(later).encode()}, 202)
+    analyst.locator("article").first.locator("select").select_option(index=1)
+    analyst.get_by_text("Changes since", exact=False).first.wait_for()
+    assert "1 no longer observed" in analyst.locator("body").inner_text()
+    # Check an actual offline posture projection and ensure unneeded fields stay out.
+    analyst.goto(f"http://localhost:{port}/local/")
+    analyst.set_viewport_size({"width": 390, "height": 920})
+    analyst.select_option("#format", "dpkg-status")
+    analyst.fill("#application", "Catalog")
+    analyst.fill("#asset", "lab-linux")
+    analyst.fill("#source", "Debian 12")
+    analyst.fill("#captured", "2026-12-10T13:00")
+    data = b"Package: toolkit\nVersion: 1.2\nArchitecture: amd64\nStatus: install ok installed\nDescription: omitted-field\n\n"
+    analyst.set_input_files("#file", {"name":"status","mimeType":"text/plain","buffer":data})
+    analyst.check("#confirm")
+    analyst.click("#enqueue")
+    analyst.locator("article").first.get_by_text("lab-linux",exact=False).wait_for()
+    assert analyst.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    analyst.locator("article a").first.click()
+    analyst.get_by_role("button", name="Inspect workload and control checks").click()
+    analyst.get_by_text("Offline package export",exact=False).first.wait_for()
+    assert "omitted-field" not in analyst.content()
+    denied = approval.evaluate("""async () => (await fetch('/local/submit', {
+      method: 'POST', headers: {'Content-Type':'application/json','X-Krino-Intent':'local','X-Local-Role':'analyst'},
+      body:'{}'})).status""")
+    assert denied == 403
     assert not errors, errors
     analyst.close()
     approval.close()

@@ -57,14 +57,46 @@ for path in ['/','/assessment.json','/assessment.xlsx','/assessment.html','/asse
     if path=='/': assert b'What are you looking to do?' in data
     if path=='/assessment.json': assert json.loads(data)['totals']['incomplete_runs']>0
 PY
+# Check isolation, review durability and reset using the actual service.
+workspace_state() {
+    if [[ -z "${BROWSER_PYTHON:-}" ]]; then return; fi
+    python3 -IB - "$1" "$2" <<'PY'
+import http.client, json, subprocess, sys
+port, expected = map(int,sys.argv[1:])
+conn = http.client.HTTPConnection('localhost',port,timeout=10)
+key = subprocess.check_output(['podman','exec','krino-eval-web','/krino-eval','key']).decode()
+headers={'Content-Type':'application/x-www-form-urlencoded','Origin':f'http://localhost:{port}'}
+conn.request('POST','/login','key='+key,headers)
+resp=conn.getresponse()
+assert resp.status==303
+cookie={'Cookie':resp.getheader('Set-Cookie').split(';')[0]}
+resp.read()
+def get(path):
+    conn.request('GET','/local/'+path,headers=cookie)
+    resp=conn.getresponse()
+    assert resp.status==200
+    return json.loads(resp.read())
+jobs=get("jobs")["jobs"]
+assert len(jobs)==expected
+if expected:
+    entry=next(x for x in jobs if x["label"].startswith("Catalog · catalog-api") and x["captured"].startswith("2026-12-13T09:"))
+    events=get("report/"+entry["id"]+"/history.json")
+    assert [e['action'] for e in events]==['request','approve']
+conn.close()
+PY
+}
+
+workspace_state 8080 4
 ./quickstart.sh stop
 if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh --port 8181
 test "$first" = "$(job)"
+workspace_state 8181 4
 podman stop krino-eval-db >/dev/null
 if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh --port 8181
 test "$first" = "$(job)"
+workspace_state 8181 4
 if ./quickstart.sh reset 2>/dev/null; then exit 1; fi
 # Break only the synthetic job reference in this disposable test volume.
 podman exec krino-eval-db sh -ec 'echo invalid > "$PGDATA/$(sha256sum /opt/sample.json | cut -d" " -f1)"'
@@ -74,6 +106,7 @@ if podman container exists krino-eval-web; then exit 1; fi
 if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh reset --yes
 test "$first" != "$(job)"
+workspace_state 8080 0
 ./quickstart.sh uninstall --yes
 if podman volume exists krino-eval-data; then exit 1; fi
 echo 'Rootless lifecycle passed'

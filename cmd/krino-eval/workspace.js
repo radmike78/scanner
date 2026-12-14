@@ -63,7 +63,7 @@
       const view = el('a', 'Open assessment →');
       view.href = '/local/report/' + job.id + '/view';
       actions.append(view);
-      const earlier = jobs.filter(other => other.captured && Date.parse(other.captured) < Date.parse(job.captured));
+      const earlier = jobs.filter(other => other.captured && other.scope === job.scope && Date.parse(other.captured) < Date.parse(job.captured));
       if (earlier.length) {
         const select = el('select');
         select.setAttribute('aria-label', 'Compare with an earlier capture');
@@ -88,7 +88,7 @@
     }
     return entry;
   }
-  let generation = 0, timer;
+  let generation = 0, timer, submitting = false;
   async function refresh() {
     const current = ++generation;
     clearTimeout(timer);
@@ -99,7 +99,7 @@
       $('role').textContent = analyst ? 'Analyst' : 'Reviewer';
       $('intake').hidden = !analyst;
       $('state').textContent = 'Worker connected';
-      $('enqueue').disabled = !analyst || jobs.length >= limit;
+      $('enqueue').disabled = submitting || !analyst || jobs.length >= limit;
       $('count').textContent = jobs.length + ' of ' + limit + ' evaluation jobs · Stored on this computer';
       $('list').replaceChildren(...jobs.map(j => render(j, jobs, analyst)));
       if (!jobs.length) $('list').append(el('p', 'No local assessments yet. The synthetic demo is kept separate.'));
@@ -113,6 +113,7 @@
   $('refresh').onclick = () => { notice(''); refresh(); };
   $('submit').onsubmit = async event => {
     event.preventDefault();
+    if (submitting) return;
     const file = $('file').files[0];
     if (!file || file.size < 1 || file.size > 4194304) return notice('Choose a non-empty file up to 4 MiB.');
     const values = { format: input.value };
@@ -122,6 +123,7 @@
       source: $('source').disabled ? '' : $('source').value,
     });
     $('enqueue').disabled = true;
+    submitting = true;
     notice('Validating file…');
     try {
       const data = await new Promise((resolve, reject) => {
@@ -133,8 +135,9 @@
       const receipt = await api('submit', {...values, data});
       $('file').value = '';
       $('confirm').checked = false;
-      notice('Submitted job ' + receipt.job.slice(0,8) + '. Check its status below.');
+      notice('Submitted job ' + receipt.job.slice(0,8) + '.');
     } catch (e) { notice(e.message); }
+    submitting = false;
     await refresh();
   };
   refresh();
