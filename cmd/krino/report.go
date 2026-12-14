@@ -257,3 +257,31 @@ func attachCmd(args []string) error {
 	}
 	return saveSnapshot(*dest, data)
 }
+
+func poamCmd(args []string) error {
+	fs := flag.NewFlagSet("poam", flag.ContinueOnError)
+	base := fs.String("snapshot", "", "local assessment snapshot")
+	plan := fs.String("plan", "", "digest-bound action plan")
+	dest := fs.String("output", "", "new private OSCAL 1.1.3 POA&M file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 || *base == "" || *plan == "" || *dest == "" {
+		return errors.New("poam requires --snapshot FILE --plan FILE --output NEW_FILE")
+	}
+	s, err := regularInput(*base)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	f, err := regularInput(*plan)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	data, err := report.ExportPOAM(s, f, time.Now())
+	if err != nil {
+		return err
+	}
+	return saveSnapshot(*dest, data)
+}
