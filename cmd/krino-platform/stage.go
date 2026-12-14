@@ -12,7 +12,7 @@ func stageCredentials(src, dst, role string) error {
 	keys := []string{"db.json", "ca.pem", "password"}
 	switch role {
 	case "worker":
-	case "console":
+	case "console", "current":
 		keys = append(keys, "console.json", "server.crt", "server.key", "client-ca.pem")
 	default:
 		return failure("credential profile")
@@ -27,7 +27,10 @@ func stageCredentials(src, dst, role string) error {
 		return err
 	}
 	defer to.Close()
-	if role == "console" {
+	if role == "current" {
+		keys = append(keys, "producer.pem", "policy.json")
+	}
+	if role == "console" || role == "current" {
 		for _, name := range []string{"client.crl", "federation.pem"} {
 			if _, err := from.Lstat(name); err == nil {
 				keys = append(keys, name)

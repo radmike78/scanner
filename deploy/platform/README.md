@@ -103,3 +103,31 @@ Live cluster admission, network isolation, worker disruption, arbitrary UID
 volume behavior, Podman, upgrades and disaster failover require external
 acceptance. These manifests do not deploy a scanner, privileged collector,
 identity provider or database operator.
+
+## Optional signed stream console
+
+Choose this mode instead of the fixed job console when the tenant needs
+a read-only dashboard for the latest signed renewal. It keeps the worker
+and network policy unchanged. Provision a separate immutable Secret named
+`krino-current` with the console files described above, a **reader**
+database login, `policy.json` and `producer.pem`. Supply an independently
+approved policy and producer public key. Each projected file is limited
+to 128 KiB. Never include the producer signing key. Follow the
+[read-only tenant settings](../../docs/platform-storage.md#read-only-signed-stream-console).
+Replace the Secret and restart the pod under the administrative change
+procedure for key or policy rotation.
+
+```sh
+scripts/render_platform.sh "$PLATFORM" "$DIGEST" "$DB_IP" --stream payments > private.yaml
+helm template krino-platform deploy/platform --namespace krino-platform \
+  --set-string platform="$PLATFORM",digest="$DIGEST",databaseIP="$DB_IP",stream=payments
+```
+
+Select exactly one job or stream. When upgrading from a fixed job, clear
+the prior job value. Use the same restricted namespace and port-forward
+procedure. Readiness stays false until the selected signed assessment can
+be verified. A valid partial assessment is readable. Observe coverage
+separately. The readiness command checks the stream. Check the TLS endpoint
+with a dedicated monitor identity too. For rollback restore the prior
+reviewed manifest and its matching Secret. Never roll back an approved
+policy epoch to make an expired assessment readable.

@@ -27,6 +27,7 @@ openssl pkeyutl -sign -inkey "$tmp/signing.key" -rawin -in "$tmp/capture" -out "
 scope=(--stream payments --policy "$tmp/scope")
 verify=("${scope[@]}" --key "$tmp/producer.pem")
 "$tmp/platform" track --config "$tmp/app_a" "${scope[@]}" --interval 300
+if "$tmp/platform" stream-ready --config "$tmp/read_a" "${verify[@]}" 2>"$tmp/error"; then exit 1; fi
 for attempt in 1 2; do
   "$tmp/platform" renew --config "$tmp/app_a" "${verify[@]}" --input "$tmp/capture" --signature "$tmp/capture.sig" > "$tmp/renew-$attempt"
 done
@@ -41,6 +42,9 @@ test ! -s "$tmp/waiting"
 "$tmp/platform" worker --config "$tmp/work_a" --cpu 500 --memory 256 --once
 "$tmp/platform" current --config "$tmp/read_a" "${verify[@]}" > "$tmp/current"
 grep -q '"snapshot_authentication"' "$tmp/current"
+if "$tmp/platform" stream-ready --config "$tmp/app_a" "${verify[@]}" 2>"$tmp/error"; then exit 1; fi
+"$tmp/platform" stream-ready --config "$tmp/read_a" "${verify[@]}"
+go test -count=1 -race ./internal/console -run '^TestCurrentConsole$' -v
 "$tmp/platform" streams --config "$tmp/read_a" >"$tmp/schedules"
 grep -q '"payments"' "$tmp/schedules"
 echo "Authenticated renewal, duplicate suppression and current assessment verified"

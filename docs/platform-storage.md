@@ -240,3 +240,30 @@ digest. Configure its JSON as the tenant checkpoint in the private console
 configuration and retain it separately. Existing prefixes must verify
 before a new one is emitted. A database backup remains necessary for
 evidence, decisions, policy receipts and workload state.
+
+## Read-only signed stream console
+
+Run a separate instance with a **reader** database login. Use one tenant,
+matching the login, in the private TLS configuration. Permit only viewer and
+monitor identities. Omit state, results, snapshot and checkpoint. Keep the
+existing CA, certificate, revocation, federation and client enrollment checks.
+Use a distinct loopback port if a fixed review console is running too.
+
+```sh
+bin/krino-platform stream-ready --config "$READER" --stream managed --policy "$POLICY" --key "$KEY"
+bin/krino-platform current-console --config "$READER" --stream managed --policy "$POLICY" --key "$KEY" --console-config "$READ_ONLY_TLS"
+```
+
+The administrator selects the stream and pins the exact policy and producer
+public key at startup. Restart after trust changes. Each authenticated GET
+rechecks reader membership, signature, policy, deadline and latest job.
+A pending, expired or invalid result returns 503. Check `streams`, producer
+clock, key, worker status and due time. Partial evidence retains its gaps.
+Readiness confirms a readable signed assessment and can succeed with gaps.
+
+The displayed page remains a point-in-time view. Reload to request newer
+evidence. A download link contains the displayed digest. If a replacement
+is current, the old link returns 409. Reload and review the replacement
+before exporting. Use the fixed job console with a separate console login
+for approvals, decision history or original reports. Stream views cannot
+submit decisions, choose another job or fall back to earlier results.

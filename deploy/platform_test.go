@@ -34,6 +34,35 @@ func TestPlatformDeployment(t *testing.T) {
 		if os.Getenv("KRINO_COMPARE_HELM") == "1" && !reflect.DeepEqual(objects, read("helm")) {
 			t.Fatal("chart drift", target)
 		}
+		current := read("current")
+		if os.Getenv("KRINO_COMPARE_HELM") == "1" && !reflect.DeepEqual(current, read("helm-current")) {
+			t.Fatal("current chart drift", target)
+		}
+		// Permit only the four intended changes to the reviewed installation.
+		podSpec := func(resources map[string]object) object {
+			return resources["Deployment/krino-console"]["spec"].(object)["template"].(object)["spec"].(object)
+		}
+		fixed, live := podSpec(objects), podSpec(current)
+		container := func(p object, group string) object { return asSlice(p[group])[0].(object) }
+		secret := func(p object) object { return container(p, "volumes")["secret"].(object) }
+		probe := func(p object) object { return container(p, "containers")["readinessProbe"].(object)["exec"].(object) }
+		if secret(live)["secretName"] != "krino-current" || !slices.Equal(strs(container(live, "initContainers")["args"]), []string{"stage", "current"}) {
+			t.Fatal("stream trust projection", target)
+		}
+		params := []string{"--config", "/run/krino/db.json", "--stream=payments", "--policy", "/run/krino/policy.json", "--key", "/run/krino/producer.pem"}
+		want := append([]string{"current-console"}, params...)
+		want = append(want, "--console-config", "/run/krino/console.json")
+		if !slices.Equal(strs(container(live, "containers")["args"]), want) || !slices.Equal(strs(probe(live)["command"]), append([]string{"/krino-platform", "stream-ready"}, params...)) {
+			t.Fatal("stream binding", target)
+		}
+		secret(live)["secretName"] = secret(fixed)["secretName"]
+		probe(live)["command"] = probe(fixed)["command"]
+		for _, group := range []string{"containers", "initContainers"} {
+			container(live, group)["args"] = container(fixed, group)["args"]
+		}
+		if !reflect.DeepEqual(objects, current) {
+			t.Fatal("unexpected stream security or deployment difference", target)
+		}
 		policy := objects["NetworkPolicy/krino-platform"]["spec"].(object)
 		if !reflect.DeepEqual(policy, loadPolicy(t)) {
 			t.Fatal("network access", target)
