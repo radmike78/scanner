@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"time"
 	"unicode/utf8"
+
+	"github.com/radmike78/scanner/internal/fileguard"
 )
 
 // Keep downloaded and expanded content bounded even when the cache is
@@ -41,7 +43,7 @@ func openFeed(path string) (*os.File, error) {
 	if !st.Mode().IsRegular() || st.Size() > maxArchiveBytes || st.ModTime().After(time.Now()) {
 		return nil, errors.New("invalid feed file")
 	}
-	f, err := os.Open(path)
+	f, err := fileguard.Open(path, maxArchiveBytes, false)
 	if err != nil {
 		return nil, err
 	}

@@ -126,3 +126,15 @@ func TestApplyNeverOverwritesAdvisoryVector(t *testing.T) {
 		t.Errorf("the distro's own vector was replaced by the CNA's: %+v", got[0])
 	}
 }
+
+func TestOfflineIdentityBinding(t *testing.T) {
+	dir := t.TempDir()
+	for _, body := range []string{`{"id":"CVE-2024-1111","fetched":"2026-01-01T00:00:00Z"}`, `{"id":"CVE-2024-2222","fetched":"2099-01-01T00:00:00Z"}`} {
+		if err := os.WriteFile(dir+"/CVE-2024-2222.json", []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := load(t.Context(), dir, "CVE-2024-2222", Options{Offline: true, Now: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}); err == nil {
+			t.Fatal("unbound or future record accepted")
+		}
+	}
+}

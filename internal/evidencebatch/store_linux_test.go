@@ -111,3 +111,36 @@ func TestPartialRestart(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestEvidenceNonceAndScope(t *testing.T) {
+	var key [32]byte
+	_, err := rand.Read(key[:])
+	check(t, err)
+	dir := t.TempDir()
+	check(t, os.Chmod(dir, 0700))
+	s, err := NewStore(dir, "tenant", 1, key)
+	check(t, err)
+	if s.aead.NonceSize() != 0 || s.aead.Overhead() != 28 {
+		t.Fatal("random nonce contract changed")
+	}
+	d, err := s.lock()
+	check(t, err)
+	defer d.Close()
+	var first []byte
+	data := envelope{Until: time.Now().Add(time.Hour), Records: map[string][]byte{"test": []byte("evidence")}}
+	for i := 0; i < 2; i++ {
+		check(t, s.publish(int(d.Fd()), data))
+		raw, err := os.ReadFile(filepath.Join(dir, fileName))
+		check(t, err)
+		if len(raw) < 28 || bytes.Equal(first, raw[:12]) {
+			t.Fatal("missing or repeated nonce")
+		}
+		first = raw[:12]
+		if _, err := s.read(int(d.Fd())); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.aead.Open(nil, nil, raw, []byte("foreign")); err == nil {
+			t.Fatal("foreign binding accepted")
+		}
+	}
+}

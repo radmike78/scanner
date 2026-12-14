@@ -189,7 +189,9 @@ func scanRegistry(regName, storeDirV, path, dbDirV string, offlineV, rescanV boo
 			fmt.Fprintf(tw, "%s\t%d\t%d\t%s\t%s\t%s\n", r.verdict.Decision, r.verdict.Act, r.verdict.Schedule,
 				shortRef(r.img), strings.Join(r.img.Tags, ","), why)
 		}
-		tw.Flush()
+		if err := tw.Flush(); err != nil {
+			return err
+		}
 		mode := "audit (warn)"
 		if policy.Enforce {
 			mode = "enforce"

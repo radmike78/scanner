@@ -1,0 +1,75 @@
+// Package child bounds output from explicitly trusted verification and identity programs.
+package child
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+)
+
+const maxOutput = 1 << 20
+
+// Resolve uses an absolute path or a single name in an administrator-managed
+// PATH. A workload directory must never participate in executable selection.
+func Resolve(name string) (string, error) {
+	if !filepath.IsAbs(name) && name != filepath.Base(name) {
+		return "", errors.New("relative program path")
+	}
+	path, err := exec.LookPath(name)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(path) {
+		return "", errors.New("untrusted program search path")
+	}
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0022 != 0 {
+		return "", errors.New("unsafe program permissions")
+	}
+	return path, nil
+}
+
+type stream struct {
+	buf      bytes.Buffer
+	cancel   context.CancelFunc
+	overflow bool
+}
+
+func (s *stream) Write(p []byte) (int, error) {
+	if len(p) > maxOutput-s.buf.Len() {
+		s.overflow = true
+		s.cancel()
+		return 0, errors.New("child output limit")
+	}
+	return s.buf.Write(p)
+}
+
+// Capture never returns partial output or stderr on failure.
+func Capture(parent context.Context, name string, args, env []string) ([]byte, error) {
+	path, err := Resolve(name)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(parent, time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- Explicitly authorized program resolved outside the workdir, separate argv, bounded streams and deadline.
+	cmd.Env = env
+	cmd.WaitDelay = 2 * time.Second
+	stdout, stderr := stream{cancel: cancel}, stream{cancel: cancel}
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err = cmd.Run()
+	if stdout.overflow || stderr.overflow {
+		return nil, errors.New("child output limit")
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, errors.New("trusted program failed")
+	}
+	return stdout.buf.Bytes(), nil
+}

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"regexp"
 	"sort"
@@ -22,6 +21,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/radmike78/scanner/internal/fileguard"
 )
 
 // Image is one image found in a registry: a repository, the digest a set
@@ -740,7 +740,7 @@ func providerClient(in Integration) (*http.Client, error) {
 	if caFile == "" {
 		return discoveryHTTP, nil
 	}
-	pem, err := os.ReadFile(caFile)
+	pem, err := fileguard.Read(caFile, 4<<20, false)
 	if err != nil {
 		return nil, err
 	}

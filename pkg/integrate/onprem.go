@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/kubeclient"
 )
 
@@ -162,7 +162,7 @@ func vsphereClient(ctx context.Context, in Integration) (*kubeclient.Client, Not
 		Describe: "vSphere SSO session for " + user,
 	}
 	if caFile != "" {
-		if cfg.CAData, err = os.ReadFile(caFile); err != nil {
+		if cfg.CAData, err = fileguard.Read(caFile, 4<<20, false); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -198,7 +198,7 @@ func tlsClient(caFile string) (*http.Client, error) {
 	if caFile == "" {
 		return cloudHTTP, nil
 	}
-	ca, err := os.ReadFile(caFile)
+	ca, err := fileguard.Read(caFile, 4<<20, false)
 	if err != nil {
 		return nil, err
 	}

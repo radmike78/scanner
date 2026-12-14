@@ -3,9 +3,9 @@ package integrate
 import (
 	"context"
 	"fmt"
-	"os"
 	"time"
 
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/kubeclient"
 )
 
@@ -68,7 +68,7 @@ func tokenOrKubeconfig(in Integration) (*kubeclient.Client, error) {
 	}
 	cfg := kubeclient.Config{Server: in.Endpoint, Describe: "token from " + in.Secrets["token"]}
 	if caFile := in.Setting("ca_file"); caFile != "" {
-		ca, err := os.ReadFile(caFile)
+		ca, err := fileguard.Read(caFile, 4<<20, false)
 		if err != nil {
 			return nil, err
 		}

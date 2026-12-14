@@ -3,39 +3,19 @@ package registry
 import (
 	"context"
 	"errors"
-	"io"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/radmike78/scanner/internal/fileguard"
 )
 
 const maxCredentialBytes = 4 << 20
 
 func readCredentials(path string) ([]byte, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxCredentialBytes {
-		return nil, errors.New("credential input must be a regular file up to 4 MiB")
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxCredentialBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxCredentialBytes {
-		return nil, errors.New("credential file too large")
-	}
-	return data, nil
+	return fileguard.Read(path, maxCredentialBytes, true)
 }
 
 // Unlike Normalize, this key preserves a repository or namespace restriction.

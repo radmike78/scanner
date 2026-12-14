@@ -276,12 +276,10 @@ func getStream(ctx context.Context, client *http.Client, url string) (io.ReadClo
 		return nil, err
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		resp.Body.Close()
-		return nil, notFound{url}
+		return nil, errors.Join(notFound{url}, resp.Body.Close())
 	}
 	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, fmt.Errorf("%s: %s", url, resp.Status)
+		return nil, errors.Join(fmt.Errorf("%s: %s", url, resp.Status), resp.Body.Close())
 	}
 	return resp.Body, nil
 }

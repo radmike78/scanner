@@ -28,7 +28,7 @@ func (p *probe) load(ctx context.Context, dir string) string {
 		path = "/proc/self/exe"
 		flags = os.O_RDONLY
 	}
-	f, err := os.OpenFile(path, flags, 0)
+	f, err := os.OpenFile(path, flags, 0) // #nosec G304 -- Fixed tool basenames with O_NOFOLLOW and pinned digest, or /proc/self/exe.
 	if errors.Is(err, os.ErrNotExist) {
 		return "unavailable"
 	}
@@ -124,7 +124,7 @@ func checkVersion(ctx context.Context, o Options, p *probe, r *Result) string {
 	argv = append(argv, "--remount-ro", "/", "/"+name, arg)
 	child, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(child, "/usr/bin/prlimit", argv...)
+	cmd := exec.CommandContext(child, "/usr/bin/prlimit", argv...) // #nosec G204 -- Fixed prlimit and bwrap, verified executable bytes on stdin, no shell.
 	cmd.Dir = "/"
 	cmd.Env = []string{"LANG=C"}
 	cmd.Stdin = bytes.NewReader(p.image)
@@ -167,9 +167,9 @@ func applyHostLimits(o *Options) {
 func boundByQuota(o *Options, cpu, memory string) {
 	fields := strings.Fields(cpu)
 	if len(fields) == 2 {
-		quota, e1 := strconv.ParseUint(fields[0], 10, 63)
-		period, e2 := strconv.ParseUint(fields[1], 10, 63)
-		if e1 == nil && e2 == nil && period > 0 {
+		quota, e1 := strconv.ParseInt(fields[0], 10, 63)
+		period, e2 := strconv.ParseInt(fields[1], 10, 63)
+		if e1 == nil && e2 == nil && period > 0 && quota >= 0 {
 			o.Parallel = min(o.Parallel, max(1, int(quota/period)))
 		}
 	}

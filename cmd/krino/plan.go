@@ -3,14 +3,15 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/brief"
 	"github.com/radmike78/scanner/pkg/bundle"
 	"github.com/radmike78/scanner/pkg/correlate"
@@ -115,12 +116,12 @@ func planCmd(args []string) error {
 	}
 	var ledger urgent.Ledger
 	if *ledgerPath != "" {
-		f, err := os.Open(*ledgerPath)
+		f, err := fileguard.Open(*ledgerPath, 64<<20, false)
 		if err != nil {
 			return err
 		}
 		ledger, err = urgent.LoadLedger(f)
-		f.Close()
+		err = errors.Join(err, f.Close())
 		if err != nil {
 			return err
 		}
@@ -225,15 +226,7 @@ func writeVEX(path, author string, scored []finding.Finding, p *plan.Plan, b *bu
 	if err != nil {
 		return err
 	}
-	out, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	if err := doc.Write(out); err != nil {
-		out.Close()
-		return err
-	}
-	if err := out.Close(); err != nil {
+	if err := fileguard.Replace(path, doc.Write); err != nil {
 		return err
 	}
 	c := doc.Counts()
@@ -244,10 +237,26 @@ func writeVEX(path, author string, scored []finding.Finding, p *plan.Plan, b *bu
 // loadResults reads the fix-test results krino verify saved.
 func loadResults(dir string) map[string]*verify.Result {
 	out := map[string]*verify.Result{}
-	matches, _ := filepath.Glob(filepath.Join(dir, "fix-*", "result.json"))
-	sort.Strings(matches)
-	for _, m := range matches {
-		raw, err := os.ReadFile(m)
+	if dir == "" {
+		dir = "."
+	}
+	st, err := os.Lstat(dir)
+	if err != nil || !st.IsDir() || st.Mode().Perm()&0022 != 0 {
+		return out
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), "fix-") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || info.Mode().Perm()&0022 != 0 {
+			continue
+		}
+		raw, err := fileguard.Read(filepath.Join(dir, e.Name(), "result.json"), 1<<20, true)
 		if err != nil {
 			continue
 		}

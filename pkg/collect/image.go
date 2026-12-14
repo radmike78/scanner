@@ -6,10 +6,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path"
 	"sort"
 	"strconv"
@@ -20,7 +20,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
-
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/rpmdb"
 )
@@ -33,10 +33,7 @@ type Options struct {
 	// CACert is a PEM bundle for registries with an internal certificate
 	// authority, which is the right answer for a self-signed registry.
 	CACert string
-	// SkipTLSVerify disables certificate verification. It exists because
-	// internal registries with expired or mismatched certificates exist, but a
-	// scan that used it records the fact as a gap: results fetched over an
-	// unverified connection are not evidence of the same quality.
+	// SkipTLSVerify is retained for compatibility. Such requests are rejected.
 	SkipTLSVerify bool
 	// Platform picks one image out of a multi-architecture index. Defaults to
 	// linux/amd64 — guessing from the host would make a scan's results depend
@@ -195,12 +192,15 @@ func imageConfig(cfg *v1.ConfigFile) *asset.ImageConfig {
 // authority where one is configured.
 func transport(opt Options) (http.RoundTripper, error) {
 	base := remote.DefaultTransport.(*http.Transport).Clone()
-	if opt.CACert == "" && !opt.SkipTLSVerify {
+	if opt.SkipTLSVerify {
+		return nil, errors.New("registry TLS verification is required, configure the registry CA")
+	}
+	if opt.CACert == "" {
 		return base, nil
 	}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if opt.CACert != "" {
-		pem, err := os.ReadFile(opt.CACert)
+		pem, err := fileguard.Read(opt.CACert, 4<<20, false)
 		if err != nil {
 			return nil, fmt.Errorf("ca certificate: %w", err)
 		}
@@ -212,9 +212,6 @@ func transport(opt Options) (http.RoundTripper, error) {
 			return nil, fmt.Errorf("ca certificate %s contains no usable certificates", opt.CACert)
 		}
 		tlsCfg.RootCAs = pool
-	}
-	if opt.SkipTLSVerify {
-		tlsCfg.InsecureSkipVerify = true
 	}
 	base.TLSClientConfig = tlsCfg
 	return base, nil

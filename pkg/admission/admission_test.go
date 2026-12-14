@@ -170,3 +170,18 @@ func TestWebhook(t *testing.T) {
 		t.Fatalf("audit: %+v", r)
 	}
 }
+
+type failedResponse struct{ *httptest.ResponseRecorder }
+
+func (failedResponse) Write([]byte) (int, error) { return 0, errors.New("connection closed") }
+
+func TestWebhookAbortsFailedResponse(t *testing.T) {
+	defer func() {
+		if recover() != http.ErrAbortHandler {
+			t.Fatal("incomplete response did not abort")
+		}
+	}()
+	w := &Webhook{Exempt: map[string]bool{"system": true}}
+	req := httptest.NewRequest(http.MethodPost, "/validate", strings.NewReader(`{"apiVersion":"admission.k8s.io/v1","kind":"AdmissionReview","request":{"uid":"test","namespace":"system"}}`))
+	w.ServeHTTP(failedResponse{httptest.NewRecorder()}, req)
+}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -109,21 +110,34 @@ func admitCmd(args []string) error {
 	})
 	srv := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second,
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.get}}
+	serveDone := make(chan struct{})
+	done := make(chan error, 1)
 	go func() {
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		select {
+		case <-serveDone:
+			done <- nil
+			return
+		case <-ctx.Done():
+		}
+		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		srv.Shutdown(shutdown)
+		err := srv.Shutdown(shutdown)
+		if err != nil {
+			err = errors.Join(err, srv.Close())
+		}
+		done <- err
 	}()
 	mode := "audit: failing images are admitted with a warning"
 	if policy.Enforce {
 		mode = "enforcing: failing images are refused"
 	}
 	fmt.Fprintf(os.Stderr, "krino admit on %s, %d image digests in %s; %s\n", *listen, ix.Len(), *storeDir, mode)
-	if err := srv.ListenAndServeTLS("", ""); err != nil && err != http.ErrServerClosed {
-		return err
+	serveErr := srv.ListenAndServeTLS("", "")
+	close(serveDone)
+	if errors.Is(serveErr, http.ErrServerClosed) {
+		serveErr = nil
 	}
-	return nil
+	return errors.Join(serveErr, <-done)
 }
 
 // certReloader serves the certificate on disk, re-reading it when its

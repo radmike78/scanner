@@ -9,10 +9,11 @@ package bundle
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"os"
 
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
@@ -36,7 +37,7 @@ type Bundle struct {
 
 // Load reads a bundle and validates the parts that correlation depends on.
 func Load(path string) (*Bundle, error) {
-	f, err := os.Open(path)
+	f, err := fileguard.Open(path, 256<<20, false)
 	if err != nil {
 		return nil, err
 	}
@@ -46,10 +47,14 @@ func Load(path string) (*Bundle, error) {
 
 func Read(r io.Reader) (*Bundle, error) {
 	var b Bundle
-	dec := json.NewDecoder(r)
+	limited := &io.LimitedReader{R: r, N: 256<<20 + 1}
+	dec := json.NewDecoder(limited)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&b); err != nil {
 		return nil, fmt.Errorf("decode bundle: %w", err)
+	}
+	if dec.Decode(new(any)) != io.EOF || limited.N <= 0 {
+		return nil, errors.New("trailing or oversized bundle")
 	}
 	for i := range b.Batches {
 		if err := b.Batches[i].Validate(); err != nil {

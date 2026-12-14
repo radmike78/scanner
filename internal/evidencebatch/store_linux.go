@@ -74,9 +74,8 @@ func (s *Store) lock() (*os.File, error) {
 	}
 	dir := os.NewFile(uintptr(fd), s.dir)
 	var st syscall.Stat_t
-	if syscall.Fstat(fd, &st) != nil || st.Uid != uint32(os.Geteuid()) || st.Mode&0777 != 0700 || syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB) != nil {
-		dir.Close()
-		return nil, errors.New("private cache directory unsafe or busy")
+	if syscall.Fstat(fd, &st) != nil || int64(st.Uid) != int64(os.Geteuid()) || st.Mode&0777 != 0700 || syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		return nil, errors.Join(errors.New("private cache directory unsafe or busy"), dir.Close())
 	}
 	return dir, nil
 }
@@ -93,7 +92,7 @@ func (s *Store) read(dir int) (envelope, error) {
 	f := os.NewFile(uintptr(fd), fileName)
 	defer f.Close()
 	var st syscall.Stat_t
-	if syscall.Fstat(fd, &st) != nil || st.Uid != uint32(os.Geteuid()) || st.Mode&syscall.S_IFMT != syscall.S_IFREG || st.Mode&0777 != 0600 || st.Nlink != 1 || st.Size > maxSealed || st.Size < int64(s.aead.Overhead()) {
+	if syscall.Fstat(fd, &st) != nil || int64(st.Uid) != int64(os.Geteuid()) || st.Mode&syscall.S_IFMT != syscall.S_IFREG || st.Mode&0777 != 0600 || st.Nlink != 1 || st.Size > maxSealed || st.Size < int64(s.aead.Overhead()) {
 		return saved, errors.New("unsafe evidence file")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxSealed+1))
@@ -117,7 +116,7 @@ func (s *Store) publish(dir int, record envelope) error {
 	if err != nil {
 		return err
 	}
-	ciphertext := s.aead.Seal(nil, nil, plain, s.binding)
+	ciphertext := s.aead.Seal(nil, nil, plain, s.binding) // #nosec G407 -- NewGCMWithRandomNonce prepends a fresh nonce. TestEvidenceNonceAndScope.
 	if len(ciphertext) > maxSealed {
 		return errors.New("evidence cache too large")
 	}

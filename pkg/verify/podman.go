@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/radmike78/scanner/internal/child"
 )
 
 // Podman runs commands through the podman CLI. It is the only container engine
@@ -50,15 +52,16 @@ func (p Podman) Run(ctx context.Context, c Command) (Output, error) {
 		name = p.Binary
 	}
 
-	if c.Timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, c.Timeout)
-		defer cancel()
+	if c.Timeout <= 0 {
+		c.Timeout = 10 * time.Minute
 	}
-
-	ctx, stop := context.WithCancel(ctx)
+	ctx, stop := context.WithTimeout(ctx, c.Timeout)
 	defer stop()
-	cmd := exec.CommandContext(ctx, name, c.Args...)
+	path, err := child.Resolve(name)
+	if err != nil {
+		return Output{ExitCode: -1}, err
+	}
+	cmd := exec.CommandContext(ctx, path, c.Args...) // #nosec G204 -- Resolved administrator binary, typed Podman argv and bounded streams. TestBoundedCommand.
 	cmd.WaitDelay = 2 * time.Second
 	cmd.Dir = c.Dir
 	if p.Env != nil {
@@ -68,7 +71,7 @@ func (p Podman) Run(ctx context.Context, c Command) (Output, error) {
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	err := cmd.Run()
+	err = cmd.Run()
 	if stdout.exceeded || stderr.exceeded {
 		return Output{ExitCode: -1}, errOutputLimit
 	}

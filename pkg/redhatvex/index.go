@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"github.com/radmike78/scanner/internal/fileguard"
 )
 
 // BaseURL is where Red Hat publishes VEX: one document per CVE, a dated
@@ -60,44 +62,44 @@ const indexVersion = 2
 // per group, and per package name a list of the groups naming it.
 type compact struct {
 	strs   []string
-	intern map[string]int32
-	cves   []int32 // CVE string index, per CVE number
-	titles []int32
+	intern map[string]int
+	cves   []int // CVE string index, per CVE number
+	titles []int
 	groups []cgroup
 	byName map[string][]posting
 }
 
 type cgroup struct {
-	cve                           int32
-	product, impact, cvss, module int32
-	state                         int32
+	cve                           int
+	product, impact, cvss, module int
+	state                         int
 }
 
 type posting struct {
-	group  int32
+	group  int
 	source bool
 }
 
 func newCompact() *compact {
-	return &compact{intern: map[string]int32{"": 0}, strs: []string{""}, byName: map[string][]posting{}}
+	return &compact{intern: map[string]int{"": 0}, strs: []string{""}, byName: map[string][]posting{}}
 }
 
-func (c *compact) id(s string) int32 {
+func (c *compact) id(s string) int {
 	if i, ok := c.intern[s]; ok {
 		return i
 	}
-	i := int32(len(c.strs))
+	i := len(c.strs)
 	c.strs = append(c.strs, s)
 	c.intern[s] = i
 	return i
 }
 
 func (c *compact) add(cve string, rec Record) {
-	n := int32(len(c.cves))
+	n := len(c.cves)
 	c.cves = append(c.cves, c.id(cve))
 	c.titles = append(c.titles, c.id(rec.Title))
 	for _, g := range rec.Groups {
-		gi := int32(len(c.groups))
+		gi := len(c.groups)
 		c.groups = append(c.groups, cgroup{cve: n, product: c.id(g.Product), impact: c.id(g.Impact), cvss: c.id(g.CVSS), module: c.id(g.Module), state: c.id(string(g.State))})
 		for _, name := range g.Packages {
 			name = c.strs[c.id(name)]
@@ -153,7 +155,7 @@ func Load(dir string) (*Index, error) { return load(dir, false) }
 func loadFull(dir string) (*Index, error) { return load(dir, true) }
 
 func load(dir string, full bool) (*Index, error) {
-	f, err := os.Open(filepath.Join(dir, FileName))
+	f, err := fileguard.Open(filepath.Join(dir, FileName), 1<<30, false)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -167,7 +169,9 @@ func load(dir string, full bool) (*Index, error) {
 	}
 	// Streamed key by key, and the CVE map record by record, so only one
 	// CVE's record is ever held as Go structures.
-	dec := json.NewDecoder(bufio.NewReaderSize(zr, 1<<20))
+	defer zr.Close()
+	limited := &io.LimitedReader{R: zr, N: 2<<30 + 1}
+	dec := json.NewDecoder(bufio.NewReaderSize(limited, 1<<20))
 	bad := func(err error) (*Index, error) { return nil, fmt.Errorf("%s: %w", FileName, err) }
 	if _, err := dec.Token(); err != nil {
 		return bad(err)
@@ -222,6 +226,9 @@ func load(dir string, full bool) (*Index, error) {
 			return bad(err)
 		}
 	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') || dec.Decode(new(any)) != io.EOF || limited.N <= 0 {
+		return bad(errors.New("incomplete or oversized index"))
+	}
 	if ix.Version != indexVersion {
 		return nil, nil
 	}
@@ -239,12 +246,10 @@ func (ix *Index) save(dir string) error {
 	defer os.Remove(tmp.Name())
 	zw := gzip.NewWriter(tmp)
 	if err := json.NewEncoder(zw).Encode(ix); err != nil {
-		tmp.Close()
-		return err
+		return errors.Join(err, tmp.Close())
 	}
 	if err := zw.Close(); err != nil {
-		tmp.Close()
-		return err
+		return errors.Join(err, tmp.Close())
 	}
 	if err := tmp.Close(); err != nil {
 		return err
@@ -298,7 +303,7 @@ func Update(ctx context.Context, dir string, opt Options) (Result, error) {
 	if opt.Log == nil {
 		opt.Log = io.Discard
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Result{}, err
 	}
 	ix, err := loadFull(dir)
@@ -383,8 +388,7 @@ func get(ctx context.Context, opt Options, name string) (io.ReadCloser, error) {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, fmt.Errorf("%s: %s", opt.Base+name, resp.Status)
+		return nil, errors.Join(fmt.Errorf("%s: %s", opt.Base+name, resp.Status), resp.Body.Close())
 	}
 	return resp.Body, nil
 }
@@ -427,7 +431,7 @@ func build(ctx context.Context, opt Options) (*Index, error) {
 		return nil, err
 	}
 	raw, err := io.ReadAll(io.LimitReader(nameBody, 1024))
-	nameBody.Close()
+	err = errors.Join(err, nameBody.Close())
 	if err != nil {
 		return nil, err
 	}
@@ -505,7 +509,7 @@ func fetchChanges(ctx context.Context, opt Options, ix *Index, todo []change) er
 					continue
 				}
 				cve, rec, err := Parse(body)
-				body.Close()
+				err = errors.Join(err, body.Close())
 				if cve == "" {
 					cve = cveOf(c.path)
 				}

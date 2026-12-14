@@ -246,3 +246,9 @@ func TestATableInsideDataRelRoIsFound(t *testing.T) {
 		t.Errorf("functions read: %d, main.main=%v", len(fns), fns["main.main"])
 	}
 }
+
+func TestRegistryCertificateVerificationRequired(t *testing.T) {
+	if _, err := transport(Options{SkipTLSVerify: true}); err == nil {
+		t.Fatal("certificate verification disabled")
+	}
+}

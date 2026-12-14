@@ -19,14 +19,12 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"sort"
 	"strings"
 
-	"sigs.k8s.io/yaml"
-
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/asset"
+	"sigs.k8s.io/yaml"
 )
 
 // Objects is a parsed set of Kubernetes objects.
@@ -184,16 +182,7 @@ func LoadFiles(paths []string) (*Objects, error) {
 	o := &Objects{Accounts: map[string]ServiceAccount{}, Roles: map[string][]Rule{}}
 	remaining := int64(64 << 20)
 	for _, p := range paths {
-		info, err := os.Stat(p)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > remaining {
-			return nil, errors.New("expected regular cluster exports totaling at most 64 MiB")
-		}
-		file, err := os.Open(p)
-		if err != nil {
-			return nil, err
-		}
-		raw, err := io.ReadAll(io.LimitReader(file, remaining+1))
-		file.Close()
+		raw, err := fileguard.Read(p, remaining, false)
 		remaining -= int64(len(raw))
 		if remaining < 0 {
 			return nil, errors.New("cluster exports exceed 64 MiB")

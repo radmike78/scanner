@@ -12,6 +12,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/radmike78/scanner/internal/fileguard"
 )
 
 // RecoverySet is supplied by the operator, never read from signed data.
@@ -32,7 +34,7 @@ func measureDump(ctx context.Context, path string) (string, int64, error) {
 	if err != nil || !filepath.IsAbs(path) || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() <= 5 {
 		return "", 0, invalid
 	}
-	f, err := os.Open(path)
+	f, err := fileguard.Open(path, info.Size(), true)
 	if err != nil {
 		return "", 0, invalid
 	}

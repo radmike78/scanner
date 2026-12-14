@@ -27,7 +27,7 @@ const (
 	ClassBackdoor         Class = "backdoor"
 	ClassPrototype        Class = "prototype_pollution"
 	ClassRedirect         Class = "open_redirect"
-	ClassCredentials      Class = "credential_exposure"
+	ClassCredentials      Class = "credential_exposure" // #nosec G101 -- Finding class label only, no authentication value.
 	ClassRace             Class = "race_condition"
 	ClassUnknown          Class = "unknown"
 )

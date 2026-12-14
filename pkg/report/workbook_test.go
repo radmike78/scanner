@@ -71,3 +71,14 @@ func TestWorkbook(t *testing.T) {
 		t.Fatal("ignored write failure")
 	}
 }
+
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, io.ErrShortWrite }
+
+func TestWorkbookWriteFailure(t *testing.T) {
+	_, p := importSample(t)
+	if err := p.writeWorkbook(fullDisk{}); err == nil {
+		t.Fatal("failed export accepted")
+	}
+}

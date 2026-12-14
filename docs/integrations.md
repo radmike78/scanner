@@ -106,10 +106,10 @@ new token into it rotates the credential without restarting anything.
 **Kubeconfig instead of a token:**
 `--set kubeconfig=/path --set context=NAME`. Exec credential plugins (such as
 `aws`, `kubelogin` or `gke-gcloud-auth-plugin`) run a program named in the
-file, so they are refused unless you add `--set allow_exec=true`. A kubeconfig
-with `insecure-skip-tls-verify` is refused unless you add
-`--set allow_insecure=true`, and the report then says the server was not
-verified. The legacy `auth-provider` form is not supported.
+file, so they are refused unless you add `--set allow_exec=true`. Use a private regular kubeconfig and token files (0600), and a trusted
+absolute plugin path or administrator-controlled PATH. The API client
+requires verified TLS even for older profiles with `allow_insecure=true`.
+Install the cluster CA before connecting. The legacy `auth-provider` form is not supported.
 
 **Revoke:** `kubectl delete clusterrolebinding krino-reader` (and
 `kubectl delete namespace krino-system`). The next `check` reports NOT READY.

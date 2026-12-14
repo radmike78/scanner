@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/kubeclient"
 )
 
@@ -23,7 +23,7 @@ func rancherClient(ctx context.Context, in Integration) (*kubeclient.Client, Not
 	}
 	var ca []byte
 	if p := in.Setting("ca_file"); p != "" {
-		if ca, err = os.ReadFile(p); err != nil {
+		if ca, err = fileguard.Read(p, 4<<20, false); err != nil {
 			return nil, nil, err
 		}
 	}

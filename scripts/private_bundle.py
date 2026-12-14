@@ -19,7 +19,7 @@ INSTALLER = "krino-installer.pyz"
 ARCHIVE = "krino-linux-amd64.zip"
 PROOF = "krino-linux-amd64.intoto.json"
 GUIDES = ("administrator-acceptance", "cli-build", "platform-storage", "assessment-console", "collection",
-          "operator", "feeds", "release-readiness", "deployment-release-gates")
+          "operator", "feeds", "gosec-review", "release-readiness", "deployment-release-gates")
 README = """Krino private Linux amd64 evaluation bundle
 Source revision {revision}
 
@@ -106,7 +106,7 @@ def pack(root, destination, revision):
                       "deploy/crds", "deploy/operator", "deploy/admission").splitlines()
     for name in ["LICENSE", *tracked, "deploy/README.md", "deploy/kustomization.yaml",
                  "scripts/render_results.sh", "scripts/render_integrity.sh", *("docs/" + item + ".md" for item in GUIDES),
-                 "scripts/render_platform.sh", "scripts/acceptance.py"]:
+                 "scripts/render_platform.sh", "scripts/gosec-reviewed.json", "scripts/acceptance.py"]:
         target = "prerequisites.json" if name == "deploy/platform/prerequisites.json" else name
         files[target] = Path(name)
     checksums = []

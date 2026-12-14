@@ -152,6 +152,15 @@ func TestArchive(t *testing.T) {
 	run("restore", false)
 	sealed, err := os.ReadFile(file)
 	must(t, err)
+	// Identical cleartext and key must generate independent 96-bit nonce prefixes.
+	second := filepath.Join(dir, "other-backup")
+	_, err = Archive(configPath, tn.ID, "backup", second, key, "")
+	must(t, err)
+	other, err := os.ReadFile(second)
+	must(t, err)
+	if len(sealed) < 28 || len(other) != len(sealed) || bytes.Equal(sealed[:12], other[:12]) {
+		t.Fatal("backup nonce reuse")
+	}
 	expected = hashHex(sealed)
 	if bytes.Contains(sealed, []byte("Private review history")) {
 		t.Fatal("unencrypted history")

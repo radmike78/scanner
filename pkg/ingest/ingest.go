@@ -20,10 +20,10 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
-	"os"
 	"regexp"
 	"strings"
 
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/finding"
 	"github.com/radmike78/scanner/pkg/match"
@@ -47,19 +47,7 @@ const maxReportBytes = 16 << 20
 
 // Load reads a report file and maps it onto the asset.
 func Load(path string, a *asset.Asset) (*Report, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxReportBytes {
-		return nil, fmt.Errorf("report must be a regular file up to 16 MiB")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, maxReportBytes+1))
+	raw, err := fileguard.Read(path, maxReportBytes, false)
 	if err != nil {
 		return nil, err
 	}

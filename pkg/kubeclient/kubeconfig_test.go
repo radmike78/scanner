@@ -79,3 +79,25 @@ func TestAnExecPluginIsRunAndItsTokenUsed(t *testing.T) {
 		t.Errorf("tok=%q exp=%v err=%v", tok, exp, err)
 	}
 }
+
+func TestCredentialTrust(t *testing.T) {
+	for _, cfg := range []Config{{Server: "https://cluster.invalid", Insecure: true, Token: "fixture"}, {Server: "https://user@cluster.invalid"}, {Server: "https://cluster.invalid?tenant=other"}} {
+		if _, err := New(cfg); err == nil {
+			t.Fatal("unsafe client")
+		}
+	}
+	p := write(t, "aws")
+	if err := os.Chmod(p, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FromKubeconfig(p, LoadOptions{}); err == nil {
+		t.Fatal("exposed credential accepted")
+	}
+	plugin := filepath.Join(t.TempDir(), "broken")
+	if err := os.WriteFile(plugin, []byte("#!/bin/sh\necho private-fixture >&2\nexit 5\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runExec(t.Context(), ExecSpec{Command: plugin}, "", nil); err == nil || strings.Contains(err.Error(), "private-fixture") {
+		t.Fatal("credential diagnostic leaked")
+	}
+}

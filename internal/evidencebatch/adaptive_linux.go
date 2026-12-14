@@ -37,7 +37,10 @@ func headroom(maximum, used string) int {
 }
 
 func cpuBudget(quota string, procs int) int {
-	limit := procs * 1000
+	if procs <= 0 {
+		return 0
+	}
+	limit := min(procs, math.MaxInt/1000) * 1000
 	fields := strings.Fields(quota)
 	if len(fields) != 2 {
 		return min(1000, limit)
@@ -45,12 +48,12 @@ func cpuBudget(quota string, procs int) int {
 	if fields[0] == "max" {
 		return limit
 	}
-	q, e := strconv.ParseUint(fields[0], 10, 52)
-	p, e2 := strconv.ParseUint(fields[1], 10, 52)
-	if e != nil || e2 != nil || q == 0 || p == 0 {
+	q, e := strconv.ParseInt(fields[0], 10, 53)
+	p, e2 := strconv.ParseInt(fields[1], 10, 53)
+	if e != nil || e2 != nil || q <= 0 || p <= 0 {
 		return min(1000, limit)
 	}
-	return int(min(uint64(limit), q*1000/p))
+	return int(min(int64(limit), q*1000/p))
 }
 
 func pressure(text string) float64 {
@@ -68,19 +71,25 @@ func pressure(text string) float64 {
 }
 
 func sample() resources {
-	read := func(path string) string { raw, _ := os.ReadFile(path); return string(raw) }
+	// Literal kernel paths only. An unavailable metric falls back to the configured cap.
+	read := func(raw []byte, err error) string {
+		if err != nil {
+			return ""
+		}
+		return string(raw)
+	}
 	const group = "/sys/fs/cgroup/"
 	free := -1
 	var stat syscall.Statfs_t
 	if syscall.Statfs(os.TempDir(), &stat) == nil && stat.Bsize > 0 {
 		free = int(min((stat.Bavail*uint64(stat.Bsize))>>20, uint64(math.MaxInt)))
 	}
-	wait := pressure(read(group + "io.pressure"))
+	wait := pressure(read(os.ReadFile(group + "io.pressure")))
 	if wait < 0 {
-		wait = pressure(read("/proc/pressure/io"))
+		wait = pressure(read(os.ReadFile("/proc/pressure/io")))
 	}
-	return resources{cpuBudget(read(group+"cpu.max"), runtime.GOMAXPROCS(0)),
-		headroom(read(group+"memory.max"), read(group+"memory.current")), free, wait}
+	return resources{cpuBudget(read(os.ReadFile(group+"cpu.max")), runtime.GOMAXPROCS(0)),
+		headroom(read(os.ReadFile(group+"memory.max")), read(os.ReadFile(group+"memory.current"))), free, wait}
 }
 
 func choose(maximum Budget, slots int, size int64, tasks []Task, host resources) (Admission, error) {

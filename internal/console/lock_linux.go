@@ -1,9 +1,12 @@
 package console
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/radmike78/scanner/internal/fileguard"
 )
 
 func lockState(path string) (*os.File, error) {
@@ -14,14 +17,13 @@ func lockState(path string) (*os.File, error) {
 	if err != nil || !info.IsDir() || info.Mode().Perm() != 0700 || int(info.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
 		return nil, errConfig
 	}
-	f, err := os.Open(path)
+	f, err := fileguard.Directory(path)
 	if err != nil {
 		return nil, errConfig
 	}
 	got, err := f.Stat()
 	if err != nil || !os.SameFile(info, got) || syscall.Flock(int(f.Fd()), syscall.LOCK_NB|syscall.LOCK_EX) != nil {
-		f.Close()
-		return nil, errStore
+		return nil, errors.Join(errStore, f.Close())
 	}
 	return f, nil
 }

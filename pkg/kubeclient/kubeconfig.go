@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/radmike78/scanner/internal/child"
+	"github.com/radmike78/scanner/internal/fileguard"
 )
 
 // kubeconfig is the subset of the kubeconfig format Krino reads.
@@ -68,9 +70,7 @@ type ExecSpec struct {
 // LoadOptions control how a kubeconfig is turned into a Config.
 type LoadOptions struct {
 	Context string
-	// AllowInsecure honours insecure-skip-tls-verify in the file. Off by
-	// default: a kubeconfig that disables verification is refused unless
-	// the caller decides otherwise.
+	// AllowInsecure permits inspecting an old configuration only. New refuses it.
 	AllowInsecure bool
 	// AllowExec permits exec credential plugins. A kubeconfig names a
 	// program to run; running it is a decision, so it is opt-in.
@@ -80,7 +80,7 @@ type LoadOptions struct {
 // FromKubeconfig reads a kubeconfig file. Relative paths in it are resolved
 // against the file's directory, as kubectl does.
 func FromKubeconfig(path string, opt LoadOptions) (Config, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := fileguard.Read(path, 4<<20, true)
 	if err != nil {
 		return Config{}, err
 	}
@@ -128,7 +128,7 @@ func ParseKubeconfig(raw []byte, baseDir string, opt LoadOptions) (Config, error
 			}
 			cfg.CAData = ca
 		case c.Cluster.CertificateAuthority != "":
-			ca, err := os.ReadFile(resolve(baseDir, c.Cluster.CertificateAuthority))
+			ca, err := fileguard.Read(resolve(baseDir, c.Cluster.CertificateAuthority), 4<<20, false)
 			if err != nil {
 				return Config{}, err
 			}
@@ -136,9 +136,9 @@ func ParseKubeconfig(raw []byte, baseDir string, opt LoadOptions) (Config, error
 		}
 		if c.Cluster.InsecureSkipTLSVerify {
 			if !opt.AllowInsecure {
-				return Config{}, errors.New("this kubeconfig disables certificate verification (insecure-skip-tls-verify); " +
-					"add the cluster CA instead, or allow it explicitly with --allow-insecure, and the scan will record that its results are unverified")
+				return Config{}, errors.New("this kubeconfig disables certificate verification, configure the cluster CA")
 			}
+			// Legacy parsing remains possible for inspection only. New rejects this config.
 			cfg.Insecure = true
 		}
 	}
@@ -157,7 +157,7 @@ func ParseKubeconfig(raw []byte, baseDir string, opt LoadOptions) (Config, error
 		case usr.TokenFile != "":
 			tf := resolve(baseDir, usr.TokenFile)
 			cfg.TokenSource = func(context.Context) (string, time.Time, error) {
-				b, err := os.ReadFile(tf)
+				b, err := fileguard.Read(tf, 1<<20, true)
 				// Re-read every few minutes: projected tokens rotate.
 				return strings.TrimSpace(string(b)), time.Now().Add(5 * time.Minute), err
 			}
@@ -176,11 +176,11 @@ func ParseKubeconfig(raw []byte, baseDir string, opt LoadOptions) (Config, error
 			return Config{}, fmt.Errorf("this kubeconfig uses the removed %q auth-provider; regenerate it with the platform's exec plugin", usr.AuthProvider.Name)
 		}
 		if usr.ClientCertificateData != "" || usr.ClientCertificate != "" {
-			cert, err := dataOrFile(usr.ClientCertificateData, usr.ClientCertificate, baseDir)
+			cert, err := dataOrFile(usr.ClientCertificateData, usr.ClientCertificate, baseDir, false)
 			if err != nil {
 				return Config{}, fmt.Errorf("client certificate: %w", err)
 			}
-			key, err := dataOrFile(usr.ClientKeyData, usr.ClientKey, baseDir)
+			key, err := dataOrFile(usr.ClientKeyData, usr.ClientKey, baseDir, true)
 			if err != nil {
 				return Config{}, fmt.Errorf("client key: %w", err)
 			}
@@ -191,11 +191,11 @@ func ParseKubeconfig(raw []byte, baseDir string, opt LoadOptions) (Config, error
 	return cfg, nil
 }
 
-func dataOrFile(data, file, base string) ([]byte, error) {
+func dataOrFile(data, file, base string, private bool) ([]byte, error) {
 	if data != "" {
 		return base64.StdEncoding.DecodeString(data)
 	}
-	return os.ReadFile(resolve(base, file))
+	return fileguard.Read(resolve(base, file), 4<<20, private)
 }
 
 func resolve(base, p string) string {
@@ -207,10 +207,9 @@ func resolve(base, p string) string {
 
 // runExec runs an exec credential plugin and reads its ExecCredential.
 func runExec(ctx context.Context, spec ExecSpec, server string, ca []byte) (string, time.Time, error) {
-	cmd := exec.CommandContext(ctx, spec.Command, spec.Args...) // #nosec G204 -- the kubeconfig names the plugin, and running it is opt-in (--allow-exec)
-	cmd.Env = os.Environ()
+	env := os.Environ()
 	for _, e := range spec.Env {
-		cmd.Env = append(cmd.Env, e.Name+"="+e.Value)
+		env = append(env, e.Name+"="+e.Value)
 	}
 	apiVersion := spec.APIVersion
 	if apiVersion == "" {
@@ -227,15 +226,12 @@ func runExec(ctx context.Context, spec ExecSpec, server string, ca []byte) (stri
 		}
 	}
 	infoJSON, _ := json.Marshal(info)
-	cmd.Env = append(cmd.Env, "KUBERNETES_EXEC_INFO="+string(infoJSON))
-	out, err := cmd.Output()
+	env = append(env, "KUBERNETES_EXEC_INFO="+string(infoJSON))
+	out, err := child.Capture(ctx, spec.Command, spec.Args, env)
 	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			return "", time.Time{}, fmt.Errorf("%s failed: %s", spec.Command, strings.TrimSpace(string(ee.Stderr)))
-		}
-		return "", time.Time{}, fmt.Errorf("%s: %w", spec.Command, err)
+		return "", time.Time{}, errors.New("credential plugin failed")
 	}
+	defer clear(out)
 	var cred struct {
 		Status struct {
 			Token               string    `json:"token"`

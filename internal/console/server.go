@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/report"
 )
 
@@ -92,7 +93,7 @@ func privateFile(path string, limit int64) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > limit {
 		return nil, errConfig
 	}
-	f, err := os.Open(path)
+	f, err := fileguard.Open(path, limit, true)
 	if err != nil {
 		return nil, err
 	}
