@@ -1,0 +1,107 @@
+rule_files:
+- alerts.yml
+evaluation_interval: 30s
+tests:
+- interval: 1m
+  input_series:
+  - series: up{job="krino-console", instance="isolated"}
+    values: 0x6 1x16
+  - series: krino_console_incomplete_runs{job="krino-console", instance="isolated"}
+    values: 1x6 0x16
+  - series: krino_console_store_failures_total{job="krino-console", instance="isolated"}
+    values: 0 1x22
+  - series: krino_console_review_events{job="krino-console", instance="isolated"}
+    values: 99x6 0x16
+  - series: krino_console_review_capacity{job="krino-console", instance="isolated"}
+    values: 100x23
+  - series: krino_console_client_expiry_timestamp_seconds{job="krino-console", instance="isolated"}
+    values: 3600x6 864000x16
+  - series: krino_console_busy_responses_total{job="krino-console", instance="isolated"}
+    values: 0 10x22
+  - series: krino_console_access_denials_total{job="krino-console", instance="isolated"}
+    values: 0 12x22
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: KrinoMonitorUnavailable
+    exp_alerts:
+    - exp_labels:
+        job: krino-console
+        instance: isolated
+        severity: critical
+      exp_annotations:
+        summary: Check console readiness, monitor credentials and the collection path.
+  - eval_time: 3m
+    alertname: KrinoIncompleteAssessment
+    exp_alerts:
+    - exp_labels:
+        job: krino-console
+        instance: isolated
+        severity: warning
+      exp_annotations:
+        summary: Review missing or failed engine coverage before making a decision.
+  - eval_time: 3m
+    alertname: KrinoReviewStoreFailure
+    exp_alerts:
+    - exp_labels:
+        job: krino-console
+        instance: isolated
+        severity: critical
+      exp_annotations:
+        summary: Check database connectivity and the last independently retained checkpoint.
+  - eval_time: 3m
+    alertname: KrinoReviewCapacity
+    exp_alerts:
+    - exp_labels:
+        job: krino-console
+        instance: isolated
+        severity: warning
+      exp_annotations:
+        summary: Arrange authenticated archival before the decision limit is reached.
+  - eval_time: 3m
+    alertname: KrinoMonitorCertificateExpiring
+    exp_alerts:
+    - exp_labels:
+        job: krino-console
+        instance: isolated
+        severity: warning
+      exp_annotations:
+        summary: Rotate the monitoring certificate and verify retirement of the old key.
+  - eval_time: 3m
+    alertname: KrinoConsoleBusy
+    exp_alerts:
+    - exp_labels:
+        job: krino-console
+        instance: isolated
+        severity: warning
+      exp_annotations:
+        summary: Check worker capacity and client retry rates.
+  - eval_time: 3m
+    alertname: KrinoAccessDenials
+    exp_alerts:
+    - exp_labels:
+        job: krino-console
+        instance: isolated
+        severity: warning
+      exp_annotations:
+        summary: Investigate repeated authenticated route or role denials in the affected tenant.
+  - eval_time: 18m
+    alertname: KrinoMonitorUnavailable
+    exp_alerts: []
+  - eval_time: 18m
+    alertname: KrinoIncompleteAssessment
+    exp_alerts: []
+  - eval_time: 18m
+    alertname: KrinoReviewStoreFailure
+    exp_alerts: []
+  - eval_time: 18m
+    alertname: KrinoReviewCapacity
+    exp_alerts: []
+  - eval_time: 18m
+    alertname: KrinoMonitorCertificateExpiring
+    exp_alerts: []
+  - eval_time: 18m
+    alertname: KrinoConsoleBusy
+    exp_alerts: []
+  - eval_time: 18m
+    alertname: KrinoAccessDenials
+    exp_alerts: []
