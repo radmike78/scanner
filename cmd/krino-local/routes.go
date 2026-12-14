@@ -21,13 +21,14 @@ var jobID = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}
 const maxJobs = 48
 
 type localService struct {
+	sampling    sampler
 	db, reviews *platform.Store
 	submit      chan struct{}
 	pages       chan struct{}
 }
 
 func routes(manager, reviews *platform.Store) http.Handler {
-	s := localService{manager, reviews, make(chan struct{}, 1), make(chan struct{}, 2)}
+	s := localService{db: manager, reviews: reviews, submit: make(chan struct{}, 1), pages: make(chan struct{}, 2)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /local/health", func(w http.ResponseWriter, r *http.Request) {
 		tenant, role, err := manager.Ready(r.Context())
@@ -39,6 +40,8 @@ func routes(manager, reviews *platform.Store) http.Handler {
 	})
 	mux.HandleFunc("GET /local/jobs", s.jobs)
 	mux.HandleFunc("POST /local/submit", s.enqueue)
+	mux.HandleFunc("POST /local/native", s.enqueue)
+	mux.HandleFunc("GET /local/system", s.system)
 	mux.HandleFunc("POST /local/cancel/{job}", s.cancel)
 	mux.HandleFunc("POST /local/report/{job}/decision", s.decision)
 	mux.HandleFunc("GET /local/report/{job}/{file}", s.show)
@@ -55,6 +58,8 @@ func send(w http.ResponseWriter, status int, v any) {
 }
 
 type entry struct {
+	Revision  string     `json:"revision"`
+	Origin    string     `json:"origin"`
 	ID        string     `json:"id"`
 	State     string     `json:"state"`
 	Created   time.Time  `json:"created"`
@@ -81,6 +86,7 @@ func (s *localService) jobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i, j := range jobs {
+		jobs[i].Origin = origin(j.Revision)
 		if j.Captured == nil {
 			continue
 		}
@@ -103,7 +109,7 @@ func (s *localService) jobs(w http.ResponseWriter, r *http.Request) {
 			jobs[i].Label += " + more"
 		}
 	}
-	send(w, 200, map[string]any{"jobs": jobs, "limit": maxJobs, "role": r.Header.Get("X-Local-Role")})
+	send(w, 200, map[string]any{"sampling": s.sampling.status(), "jobs": jobs, "limit": maxJobs, "role": r.Header.Get("X-Local-Role")})
 }
 
 func (s *localService) enqueue(w http.ResponseWriter, r *http.Request) {
@@ -115,7 +121,7 @@ func (s *localService) enqueue(w http.ResponseWriter, r *http.Request) {
 	case s.submit <- struct{}{}:
 		defer func() { <-s.submit }()
 	default:
-		http.Error(w, "Another file is being checked", 429)
+		http.Error(w, "Another assessment is being prepared. Refresh history and retry.", 429)
 		return
 	}
 	jobs, err := s.history(r.Context())
@@ -125,6 +131,10 @@ func (s *localService) enqueue(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(jobs) >= maxJobs {
 		http.Error(w, "Evaluation capacity reached. Export reports before resetting the evaluation.", 409)
+		return
+	}
+	if r.URL.Path == "/local/native" {
+		s.native(w, r)
 		return
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 6<<20))
@@ -149,6 +159,10 @@ func (s *localService) cancel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("job")
 	if r.Header.Get("X-Local-Role") != "analyst" || !jobID.MatchString(id) {
 		http.Error(w, "Invalid cancellation", 403)
+		return
+	}
+	if s.sampling.cancel(id) {
+		w.WriteHeader(204)
 		return
 	}
 	ok, err := s.db.Cancel(r.Context(), id)
@@ -254,6 +268,19 @@ func (s *localService) show(w http.ResponseWriter, r *http.Request) {
 		case "history.json":
 			err = json.NewEncoder(&out).Encode(session.History)
 		case "view":
+			entries, e := s.history(r.Context())
+			if e != nil {
+				http.Error(w, "Assessment origin unavailable", 503)
+				return
+			}
+			for _, j := range entries {
+				if j.ID == id {
+					session.LocalOrigin = origin(j.Revision)
+				}
+				if previous != "" && j.ID == previous {
+					session.BaselineOrigin = origin(j.Revision)
+				}
+			}
 			session.ReportRoot = "/local/report/" + id
 			if previous != "" {
 				session.ReportRoot = "/local/compare/" + previous + "/" + id

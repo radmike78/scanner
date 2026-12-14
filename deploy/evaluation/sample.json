@@ -495,6 +495,950 @@
           ]
         }
       ]
+    },
+    {
+      "id": "parcel-router",
+      "kind": "container_image",
+      "application": "Fulfillment",
+      "expected": [
+        "krino",
+        "trivy",
+        "grype",
+        "clair"
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            },
+            {
+              "advisory": "DEMO-301",
+              "component": "pkg:generic/parcel-router",
+              "installed": "2.0",
+              "severity": "low",
+              "proposal": "Rebuild parcel-router with version 2.1"
+            }
+          ]
+        },
+        {
+          "engine": "trivy",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 2.0"
+            }
+          ]
+        },
+        {
+          "engine": "grype",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        },
+        {
+          "engine": "clair",
+          "status": "unavailable",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": []
+        }
+      ]
+    },
+    {
+      "id": "invoice-export",
+      "kind": "container_image",
+      "application": "Billing",
+      "expected": [
+        "krino",
+        "trivy",
+        "grype",
+        "clair"
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            },
+            {
+              "advisory": "DEMO-302",
+              "component": "pkg:generic/invoice-export",
+              "installed": "2.0",
+              "severity": "low",
+              "proposal": "Rebuild invoice-export with version 2.1"
+            }
+          ]
+        },
+        {
+          "engine": "trivy",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "medium",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            }
+          ]
+        },
+        {
+          "engine": "grype",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        },
+        {
+          "engine": "clair",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "return-portal",
+      "kind": "container_image",
+      "application": "Storefront",
+      "expected": [
+        "krino",
+        "trivy",
+        "grype",
+        "clair"
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            },
+            {
+              "advisory": "DEMO-303",
+              "component": "pkg:generic/return-portal",
+              "installed": "2.0",
+              "severity": "low",
+              "proposal": "Rebuild return-portal with version 2.1"
+            }
+          ]
+        },
+        {
+          "engine": "trivy",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            }
+          ]
+        },
+        {
+          "engine": "grype",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        },
+        {
+          "engine": "clair",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event-relay",
+      "kind": "container_image",
+      "application": "Analytics",
+      "expected": [
+        "krino",
+        "trivy",
+        "grype",
+        "clair"
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            },
+            {
+              "advisory": "DEMO-304",
+              "component": "pkg:generic/event-relay",
+              "installed": "2.0",
+              "severity": "low",
+              "proposal": "Rebuild event-relay with version 2.1"
+            }
+          ]
+        },
+        {
+          "engine": "trivy",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "medium",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 2.0"
+            }
+          ]
+        },
+        {
+          "engine": "grype",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        },
+        {
+          "engine": "clair",
+          "status": "unavailable",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": []
+        }
+      ]
+    },
+    {
+      "id": "stock-api",
+      "kind": "container_image",
+      "application": "Warehouse",
+      "expected": [
+        "krino",
+        "trivy",
+        "grype",
+        "clair"
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            },
+            {
+              "advisory": "DEMO-305",
+              "component": "pkg:generic/stock-api",
+              "installed": "2.0",
+              "severity": "low",
+              "proposal": "Rebuild stock-api with version 2.1"
+            }
+          ]
+        },
+        {
+          "engine": "trivy",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            }
+          ]
+        },
+        {
+          "engine": "grype",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        },
+        {
+          "engine": "clair",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "quote-api",
+      "kind": "container_image",
+      "application": "Pricing",
+      "expected": [
+        "krino",
+        "trivy",
+        "grype",
+        "clair"
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            },
+            {
+              "advisory": "DEMO-306",
+              "component": "pkg:generic/quote-api",
+              "installed": "2.0",
+              "severity": "low",
+              "proposal": "Rebuild quote-api with version 2.1"
+            }
+          ]
+        },
+        {
+          "engine": "trivy",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "medium",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            }
+          ]
+        },
+        {
+          "engine": "grype",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        },
+        {
+          "engine": "clair",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dispatch",
+      "kind": "container_image",
+      "application": "Fulfillment",
+      "expected": [
+        "krino",
+        "trivy",
+        "grype",
+        "clair"
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            },
+            {
+              "advisory": "DEMO-307",
+              "component": "pkg:generic/dispatch",
+              "installed": "2.0",
+              "severity": "low",
+              "proposal": "Rebuild dispatch with version 2.1"
+            }
+          ]
+        },
+        {
+          "engine": "trivy",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 2.0"
+            }
+          ]
+        },
+        {
+          "engine": "grype",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        },
+        {
+          "engine": "clair",
+          "status": "unavailable",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": []
+        }
+      ]
+    },
+    {
+      "id": "order-history",
+      "kind": "container_image",
+      "application": "Checkout",
+      "expected": [
+        "krino",
+        "trivy",
+        "grype",
+        "clair"
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            },
+            {
+              "advisory": "DEMO-308",
+              "component": "pkg:generic/order-history",
+              "installed": "2.0",
+              "severity": "low",
+              "proposal": "Rebuild order-history with version 2.1"
+            }
+          ]
+        },
+        {
+          "engine": "trivy",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "medium",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            }
+          ]
+        },
+        {
+          "engine": "grype",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        },
+        {
+          "engine": "clair",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "supply-index",
+      "kind": "container_image",
+      "application": "Warehouse",
+      "expected": [
+        "krino",
+        "trivy",
+        "grype",
+        "clair"
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            },
+            {
+              "advisory": "DEMO-309",
+              "component": "pkg:generic/supply-index",
+              "installed": "2.0",
+              "severity": "low",
+              "proposal": "Rebuild supply-index with version 2.1"
+            }
+          ]
+        },
+        {
+          "engine": "trivy",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            }
+          ]
+        },
+        {
+          "engine": "grype",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        },
+        {
+          "engine": "clair",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pricing-jobs",
+      "kind": "container_image",
+      "application": "Pricing",
+      "expected": [
+        "krino",
+        "trivy",
+        "grype",
+        "clair"
+      ],
+      "runs": [
+        {
+          "engine": "krino",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 1.9"
+            },
+            {
+              "advisory": "DEMO-310",
+              "component": "pkg:generic/pricing-jobs",
+              "installed": "2.0",
+              "severity": "low",
+              "proposal": "Rebuild pricing-jobs with version 2.1"
+            }
+          ]
+        },
+        {
+          "engine": "trivy",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "medium",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            },
+            {
+              "advisory": "DEMO-202",
+              "component": "pkg:generic/reader",
+              "installed": "1.7",
+              "severity": "medium",
+              "proposal": "Update reader to 2.0"
+            }
+          ]
+        },
+        {
+          "engine": "grype",
+          "status": "complete",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": [
+            {
+              "advisory": "DEMO-201",
+              "component": "pkg:generic/transport",
+              "installed": "3.4",
+              "severity": "high",
+              "epss": 0.08,
+              "proposal": "Update transport to 3.6"
+            }
+          ]
+        },
+        {
+          "engine": "clair",
+          "status": "unavailable",
+          "version": "demo",
+          "feed": "synthetic-2",
+          "observations": []
+        }
+      ]
     }
   ]
 }

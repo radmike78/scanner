@@ -55,10 +55,10 @@
     header.append(el('h3', job.label || 'Job ' + job.id.slice(0,8)),
       el('span', job.state === 'complete' ? 'Processed' : job.state.replaceAll('_',' '),
         job.state === 'complete' ? 'badge' : 'badge warn'));
-    entry.append(header, el('time', 'Submitted ' + new Date(job.created).toLocaleString()));
+    entry.append(header, el('div', job.origin, 'origin'), el('time', 'Submitted ' + new Date(job.created).toLocaleString()));
     if (job.captured) {
       entry.append(el('p', 'Captured ' + new Date(job.captured).toLocaleString() +
-        ' · ' + job.instances + ' findings · ' + job.gaps + ' incomplete runs'));
+        ' · ' + (job.origin.startsWith('Native') ? 'Posture only' : job.instances + ' findings') + ' · ' + job.gaps + ' incomplete runs'));
       const actions = el('div', '', 'actions');
       const view = el('a', 'Open assessment →');
       view.href = '/local/report/' + job.id + '/view';
@@ -88,28 +88,96 @@
     }
     return entry;
   }
+  function choose() {
+    const worker = $('target').value === 'worker';
+    $('workerSettings').disabled = $('workerSettings').hidden = !worker;
+    $('workload').disabled = $('workload').hidden = worker;
+  }
+  $('target').onchange = choose;
+  choose();
+  function view(analyst) {
+    const tab = ['#history','#health'].includes(location.hash) ? location.hash :
+      !analyst ? '#history' : location.hash === '#native' ? '#native' : '#import';
+    for (const item of document.querySelectorAll('.switch a')) {
+      item.hidden = !analyst && ['#native','#import'].includes(item.hash);
+      if (item.hash === tab) item.setAttribute('aria-current','page');
+      else item.removeAttribute('aria-current');
+    }
+    $('intake').hidden = !analyst || ['#history','#health'].includes(tab);
+    $('nativeForm').hidden = tab !== '#native';
+    $('submit').hidden = tab !== '#import';
+    $('system').hidden = tab !== '#health';
+  }
+  function progress(sample, analyst) {
+    $('sampling').hidden = !sample.id;
+    if (!sample.id) return;
+    $('progress').max = sample.total;
+    $('progress').value = sample.count;
+    $('phase').textContent = 'Sampling worker · ' + sample.count + ' of ' + sample.total;
+    $('cancel').hidden = !analyst;
+    $('cancel').onclick = async () => {
+      try { await api('cancel/' + sample.id, {}); notice('Sampling cancelled.'); }
+      catch (e) { notice(e.message); }
+      await refresh();
+    };
+  }
   let generation = 0, timer, submitting = false;
   async function refresh() {
     const current = ++generation;
     clearTimeout(timer);
     try {
-      const {jobs, limit, role} = await api('jobs');
+      const {jobs, limit, role, sampling} = await api('jobs');
       if (generation !== current) return;
       const analyst = role === 'analyst';
       $('role').textContent = analyst ? 'Analyst' : 'Reviewer';
-      $('intake').hidden = !analyst;
+      view(analyst);
+      progress(sampling, analyst);
       $('state').textContent = 'Worker connected';
-      $('enqueue').disabled = submitting || !analyst || jobs.length >= limit;
+      $('run').disabled = $('enqueue').disabled = submitting || !!sampling.id || !analyst || jobs.length >= limit;
       $('count').textContent = jobs.length + ' of ' + limit + ' evaluation jobs · Stored on this computer';
       $('list').replaceChildren(...jobs.map(j => render(j, jobs, analyst)));
       if (!jobs.length) $('list').append(el('p', 'No local assessments yet. The synthetic demo is kept separate.'));
-      if (jobs.some(j => ['queued','running'].includes(j.state))) timer = setTimeout(refresh, 900);
+      const pending = jobs.filter(j => ['queued','running'].includes(j.state)).length;
+      if (!$('system').hidden) {
+        const system = await api('system');
+        if (generation !== current) return;
+        $('metrics').textContent = 'PostgreSQL connected · Worker ' + system.state +
+          ' · Last heartbeat ' + new Date(system.heartbeat).toLocaleTimeString() +
+          ' · Budget ' + system.cpu + ' mCPU / ' + system.memory + ' MiB · ' + pending + ' jobs active or waiting';
+      }
+      if (sampling.id || pending || submitting) timer = setTimeout(refresh, 500);
+      else if (!$('system').hidden) timer = setTimeout(refresh, 5000);
     } catch (e) {
-      $('enqueue').disabled = true;
+      if (generation !== current) return;
+      $('metrics').textContent = 'Health unavailable';
+      $('run').disabled = $('enqueue').disabled = true;
       $('state').textContent = 'Connection lost';
       notice(e.message);
     }
   }
+  window.addEventListener('hashchange', refresh);
+  $('nativeForm').onsubmit = async event => {
+    event.preventDefault();
+    if (submitting) return;
+    const kind = $('target').value;
+    const body = {kind};
+    if (kind === 'worker') body.samples = Number($('samples').value);
+    else Object.assign(body, {
+      application: $('appName').value, asset: $('workloadID').value, cluster: $('cluster').value,
+      namespace: $('namespace').value, exposure: $('exposure').value,
+      host_access: $('access').value ? $('access').value === 'yes' : null,
+    });
+    submitting = $('run').disabled = true;
+    notice('Preparing native check…');
+    clearTimeout(timer);
+    timer = setTimeout(refresh, 200);
+    try {
+      const receipt = await api('native', body);
+      notice('Job ' + receipt.job.slice(0,8) + ' submitted. Open the assessment to inspect checks.');
+    } catch (e) { notice(e.message); }
+    submitting = false;
+    await refresh();
+  };
   $('refresh').onclick = () => { notice(''); refresh(); };
   $('submit').onsubmit = async event => {
     event.preventDefault();
