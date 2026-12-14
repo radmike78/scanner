@@ -47,7 +47,8 @@ def exercise(browser, width, port, key, capture):
         click("Next")
     click("Finish")
     task("Scan workloads")
-    for label in ("Trivy", "Clair", "Grype", "Krino native"):
+    assert page.get_by_text("Krino native · Available").is_visible()
+    for label in ("Trivy", "Clair", "Grype", "Krino native CVE matching"):
         assert page.get_by_text(label + " · Unavailable").is_visible()
     home()
     task("Review risks")
@@ -199,6 +200,54 @@ def workspace(browser, port, key, reviewer, capture=False):
       method: 'POST', headers: {'Content-Type':'application/json','X-Krino-Intent':'local','X-Local-Role':'analyst'},
       body:'{}'})).status""")
     assert denied == 403
+    approval.goto(f"http://localhost:{port}/local/#native")
+    assert not approval.locator("#nativeForm").is_visible()
+    assert approval.evaluate("""async () => (await fetch('/local/native', {
+      method: 'POST', headers: {'Content-Type':'application/json','X-Krino-Intent':'local','X-Local-Role':'analyst'},
+      body:'{"kind":"worker","samples":3}'})).status""") == 403
+    analyst.goto(f"http://localhost:{port}/")
+    analyst.locator("button.task").filter(has_text="Scan workloads").click()
+    analyst.get_by_role("link", name="Run native assessment").click()
+    analyst.select_option("#samples", "8")
+    analyst.click("#run")
+    analyst.locator("#progress").wait_for()
+    analyst.click("#cancel")
+    analyst.get_by_text("Sampling cancelled", exact=False).first.wait_for()
+    analyst.locator("#sampling").wait_for(state="hidden")
+    assert analyst.locator("article").count() == 4
+    analyst.select_option("#samples", "3")
+    with analyst.expect_response("**/local/native") as response:
+        analyst.click("#run")
+    assert response.value.status == 202
+    job = response.value.json()["job"]
+    report = analyst.locator(f'article a[href="/local/report/{job}/view"]')
+    report.wait_for()
+    assert analyst.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if capture:
+        analyst.set_viewport_size({"width": 1300, "height": 930})
+        analyst.evaluate("window.scrollTo(0,0)")
+        analyst.screenshot(path="docs/images/evaluation-native.png")
+    report.click()
+    analyst.get_by_text("Native · running worker", exact=False).first.wait_for()
+    analyst.get_by_role("button", name="Inspect workload and control checks").click()
+    analyst.get_by_text("Worker load", exact=False).first.click()
+    analyst.get_by_text("3 samples · peak Go heap", exact=False).first.wait_for()
+    analyst.goto(f"http://localhost:{port}/local/#native")
+    analyst.select_option("#target", "openshift")
+    for name, value in [("appName","Catalog"),("workloadID","catalog-1"),("cluster","west"),("namespace","dev")]:
+        analyst.fill("#"+name, value)
+    analyst.select_option("#exposure","internet")
+    analyst.select_option("#access","yes")
+    analyst.click("#run")
+    analyst.locator("article").first.get_by_text("Catalog · catalog-1").wait_for()
+    analyst.locator("article a").first.click()
+    analyst.get_by_text("Native · entered settings",exact=False).first.wait_for()
+    analyst.get_by_role("button",name="Inspect workload and control checks").click()
+    analyst.get_by_text("Network exposure",exact=False).first.click()
+    analyst.get_by_text("Internet route reported",exact=False).first.wait_for()
+    analyst.get_by_role("link",name="My assessments").click()
+    analyst.click("#healthLink")
+    analyst.get_by_text("PostgreSQL connected · Worker online",exact=False).wait_for()
     assert not errors, errors
     analyst.close()
     approval.close()

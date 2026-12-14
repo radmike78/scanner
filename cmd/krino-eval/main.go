@@ -20,6 +20,7 @@ import (
 	"github.com/radmike78/scanner/pkg/report"
 )
 
+const instanceFile = "/run/evaluation/session/instance"
 const reviewerFile = "/run/evaluation/session/reviewer"
 const tokenFile = "/run/evaluation/session/key"
 
@@ -163,11 +164,13 @@ func dashboard(raw []byte, port, key, reviewer string, workspace *http.Transport
 }
 
 func run() error {
-	if len(os.Args) == 2 && (os.Args[1] == "key" || os.Args[1] == "reviewer") {
+	if len(os.Args) == 2 && (os.Args[1] == "key" || os.Args[1] == "reviewer" || os.Args[1] == "instance") {
 		var b []byte
 		var err error
 		if os.Args[1] == "key" {
 			b, err = os.ReadFile(tokenFile)
+		} else if os.Args[1] == "instance" {
+			b, err = os.ReadFile(instanceFile)
 		} else {
 			b, err = os.ReadFile(reviewerFile)
 		}
@@ -199,7 +202,19 @@ func run() error {
 	if err = os.WriteFile(reviewerFile, []byte(reviewer), 0600); err != nil {
 		return err
 	}
-	srv := http.Server{Addr: ":8080", Handler: handler, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
+	// A public, random instance identifier lets the desktop launcher match
+	// the forwarded listener with this VM before displaying a credential.
+	instance := rand.Text()
+	if err = os.WriteFile(instanceFile, []byte(instance), 0600); err != nil {
+		return err
+	}
+	checked := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ready" {
+			w.Header().Set("X-Krino-Instance", instance)
+		}
+		handler.ServeHTTP(w, r)
+	})
+	srv := http.Server{Addr: ":8080", Handler: checked, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
 	return srv.ListenAndServe()
 }
 func main() {

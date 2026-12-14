@@ -17,6 +17,11 @@ import (
 
 type Budget = evidencebatch.Budget
 
+// SavedRevision identifies the processing policy recorded with a saved job.
+func SavedRevision(feed string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte("krino.saved-assessment/v1\x00"+feed)))
+}
+
 type Request struct {
 	Source                          []byte
 	Format                          string
@@ -39,7 +44,7 @@ func (s *Store) Submit(ctx context.Context, r Request) (Receipt, error) {
 	}
 	// Bind reuse to the input bytes, producer contract and caller's verified
 	// feed/configuration manifest. Missing evidence is never a cache hit.
-	revision := fmt.Sprintf("%x", sha256.Sum256([]byte("krino.saved-assessment/v1\x00"+r.Feed)))
+	revision := SavedRevision(r.Feed)
 	for _, c := range r.Feed {
 		if !(c >= 'a' && c <= 'f' || c >= '0' && c <= '9') {
 			return result, invalid

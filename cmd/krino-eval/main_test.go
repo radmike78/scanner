@@ -97,6 +97,11 @@ func TestLocalBoundaries(t *testing.T) {
 			auth                               bool
 			status                             int
 		}{
+			{"/local/system", "GET", "", "", "", false, 401},
+			{"/local/native", "POST", base, "local", "same-origin", false, 401},
+			{"/local/native", "POST", "http://localhost:9090", "local", "", true, 403},
+			{"/local/native", "POST", base, "", "", true, 403},
+			{"/local/native", "POST", base, "local", "cross-site", true, 403},
 			{"/local/jobs", "GET", "", "", "", false, 401},
 			{"/local/", "GET", "", "", "", true, 200},
 			{"/local/", "GET", "", "", "same-site", true, 403},

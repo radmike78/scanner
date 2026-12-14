@@ -89,9 +89,9 @@
   function link(label, fn) {
     return btn('link', fn, label, icon('arrow'));
   }
-  function localLink(label = 'My assessments') {
+  function localLink(label = 'My assessments', fragment = '') {
     const a = el('a', 'link', label, icon('arrow'));
-    a.href = '/local/';
+    a.href = '/local/' + fragment;
     return a;
   }
   function input(placeholder) {
@@ -223,15 +223,16 @@
     main.replaceChildren();
     if (s.Evaluation)
       main.append(el('div', 'sample-bar', el('strong', '', 'Synthetic sample · No live scans'),
-        row(localLink(), link('Guided tour', () => tour(0)))));
+        row(localLink(), localLink('System health', '#health'), link('Guided tour', () => tour(0)))));
     if (s.Local) {
-      main.append(el('div', 'sample-bar', el('strong', '', 'Local evidence · ' + s.Actor + ' · No live scans'), localLink()));
-      if (p.workload_checks?.length && !list.length && !completed && id !== 'compliance')
+      main.append(el('div', 'sample-bar', el('strong', '', 'Local evidence · ' + s.LocalOrigin + ' · ' + s.Actor), localLink()));
+      if (p.workload_checks?.length && !list.length && (!completed || s.LocalOrigin?.startsWith('Native')) && id !== 'compliance')
         main.append(el('section', 'box stack', h2('Inventory and control evidence'),
-          text('No vulnerability assessment was supplied. Open the checks to review this export.'),
+          text('Vulnerability coverage is incomplete. Open the checks to see the evidence and recommendations.'),
           link('Inspect workload and control checks', () => go('compliance'))));
       if (p.comparison) {
         const c = p.comparison;
+        if (s.BaselineOrigin) main.append(text('Comparison baseline · ' + s.BaselineOrigin));
         main.append(note('Changes since ' + new Date(c.previous_capture).toLocaleString(),
           (c.newly_observed || []).length + ' newly observed · ' + c.still_observed + ' retained · ' +
           (c.no_longer_observed || []).length + ' no longer observed. Absence does not prove remediation.'));
@@ -278,8 +279,8 @@
   }
   const subtitles = {
     tools: 'Browse by workload type',
-    integrations: 'Check connection requirements',
-    scan: 'Review workload coverage',
+    integrations: 'Choose inputs and check prerequisites',
+    scan: s.Evaluation || s.Local ? 'Run a native check or import evidence' : 'Review workload coverage',
     risks: 'Prioritize findings',
     verify: 'Track proposed changes',
     compliance: 'Check assessment readiness',
@@ -1151,7 +1152,7 @@
   function tour(i) {
     const steps = [
       ['Welcome to Krino', 'Start with the business impact, then follow a finding to the original observation. Everything here is synthetic.', 'home'],
-      ['Assess a workload', 'Choose an authorized target and inspect engine coverage. This sandbox only loads the supplied assessment.', 'scan'],
+      ['Assess a workload', 'Run a native check of the local worker, evaluate entered workload settings or import evidence. Each result shows its origin.', 'scan'],
       ['Read consensus', 'Krino groups observations by workload, advisory and installed component. Four matches can describe one finding. Shared feeds limit independence.', 'risks'],
       ['Prioritize risk', 'Open a high-priority finding to see how exposure, execution and business impact affect urgency.', 'risks'],
       ['Plan a fix', 'Compare proposed changes across applications. Practice reviewing a shared dependency update without changing any system.', 'verify'],
@@ -1168,7 +1169,7 @@
           i === steps.length - 1 ? 'Finish' : 'Next'))));
   }
   const engines = [
-    ['Krino native', 'Authorized inventory and verified advisory feeds'],
+    ['Krino native CVE matching', 'Authorized inventory and verified advisory feeds'],
     ['Trivy', 'Pinned worker and a fresh, verified vulnerability database'],
     ['Grype', 'Pinned worker and a compatible verified database snapshot'],
     ['Clair', 'Isolated Clair service, its own PostgreSQL database and updated index'],
@@ -1179,8 +1180,8 @@
     return box;
   }
   function integrations() {
-    page('Configure integrations', 'Setup guide only. This local profile cannot connect to infrastructure or store credentials.');
-    main.append(localLink('Use a supported local export'), connections([...engines,
+    page('Configure integrations', 'Choose a local input or check prerequisites for live connections. The evaluation stores no infrastructure credentials.');
+    main.append(row(localLink('Configure native checks', '#native'), localLink('Configure an import'), localLink('System health', '#health')), connections([...engines,
       ['Kubernetes and OpenShift', 'Approved read-only service account and cluster inventory collector'],
       ['VMware, Nutanix and OpenShift Virtualization', 'Authorized inventory exports and guest package evidence'],
       ['GPU and AI workloads', 'Driver inventory and signed model provenance'],
@@ -1211,10 +1212,11 @@
   function scan() {
     page(
       'Scan a workload',
-      'Live scanning is unavailable here. Review the saved assessment or prepare another local import.',
+      s.Local || s.Evaluation ? 'Start a local assessment or bring your own evidence. Live vulnerability engines remain disconnected.' : 'Review saved evidence or prepare a local import.',
     );
     if (s.Local || s.Evaluation) main.append(el('section', 'box stack',
-      h2('Assess your own files'), text('Process a saved assessment, inventory or control export in the isolated local workspace.'), localLink('Open my assessments')));
+      h2('Krino native · Available'), text('Measure the running worker or evaluate Kubernetes and OpenShift settings. These checks cover posture only.'),
+      row(localLink('Run native assessment', '#native'), localLink('Import evidence'), localLink('Assessment history', '#history'), localLink('System health', '#health'))));
     if (s.Local) main.append(connections(engines));
     if (s.Evaluation) main.append(connections(engines), link('Explore sample results', () => go('risks')));
     main.append(

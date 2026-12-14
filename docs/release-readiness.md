@@ -19,6 +19,34 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Evaluation phase 2
+
+**Implemented and tested locally** at `bb29445069d7d618c1f5c89821c5d31c5e64f418`
+from PR #64. See [native assessment](evaluation.md#native-assessment).
+The demo now has 21 workloads, ten applications, 42 findings and 11
+disagreements. These are synthetic. The worker measures its own process
+and can separately evaluate entered Kubernetes and OpenShift settings.
+Neither supplies vulnerability coverage. The 17 production gates and
+concurrent Trivy, Clair, Grype and native workload testing remain open.
+
+- Passed `make lint`, `go test -count=1 ./...` (55 packages with tests),
+  `go test -race -count=1 ./cmd/krino-local ./cmd/krino-eval ./internal/console ./pkg/report`,
+  and `python3 -B -m unittest discover -s scripts` (24 tests).
+- Gosec v2.30.0 normal and suppression-disabled output checked with
+  `scripts/gosec_gate.py` covered 188 files, 13 exact reviewed sites and zero
+  unresolved alerts. The advisory lock passed its freshness check on
+  2026-12-14 UTC. Recheck at use time.
+- Chromium at desktop and mobile widths with PostgreSQL 17.12 and local
+  binaries using temporary paths and a loopback listener passed two-role
+  access, sampling cancellation, worker check, entered OpenShift assessment,
+  imports, report export, history, decision readback and system health.
+  The hosted `scripts/test_evaluation.sh` workflow separately checks a fresh
+  rootless deployment, restart, failure recovery, reset and uninstall.
+  See the linked PR checks for the result on the exact revision.
+- **External validation pending** for macOS and Windows VM launchers,
+  Fedora and enterprise Linux. Launcher boundary tests cover command
+  constraints, machine identity and listener checks only.
+
 ## Local assessment workspace · PR #64
 
 **Evaluation only.** The live four-engine workload and 17 administrator

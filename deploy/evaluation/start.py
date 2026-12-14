@@ -123,7 +123,7 @@ def wait(name, test):
             break
         if test():
             return
-        time.sleep(1)
+        time.sleep(0.35)
     raise RuntimeError(name + " failed readiness. Check logs and named volume permissions.")
 
 
@@ -143,6 +143,8 @@ def launch(name, memory, *args):
 
 
 def access(port):
+    if os.getenv("KRINO_MACHINE_QUIET"):
+        return
     print(f"Krino is ready at http://localhost:{port}  ·  Sample and local assessments")
     if sys.stdout.isatty():
         print("Local access key (keep private):", pod("exec", WEB, "/krino-eval", "key"))
@@ -232,8 +234,12 @@ def main():
            "-v", PEER+":/peer:ro,z", "-v", CHANNEL+":/channel:z,U")
     launch(WEB, "128m", "--tmpfs", "/run/evaluation:rw,nosuid,nodev,noexec,size=1m,mode=1777", "-v", CHANNEL+":/channel:ro,z", "-v", EXCHANGE+":/exchange:ro,z", "-e", f"LOCAL_PORT={port}",
            "-p", f"127.0.0.1:{port}:8080")
-    wait(PROCESSOR, lambda: ready(port))
-    wait(WEB, lambda: ready(port))
+    def stack_ready():
+        if not owned("container", PROCESSOR)["State"]["Running"]:
+            raise RuntimeError("Processor stopped. Check ./quickstart.sh logs and database permissions.")
+        return ready(port)
+
+    wait(WEB, stack_ready)
     access(port)
 
 

@@ -14,6 +14,7 @@ import (
 // Posture is optional saved evidence. It never contributes to advisory counts,
 // scanner agreement or independent verification of a remediation.
 type Posture struct {
+	Worker     *WorkerEvidence   `json:"evaluation_worker,omitempty"`
 	Collection string            `json:"collection_sha256,omitempty"`
 	Cluster    *ClusterEvidence  `json:"kubernetes,omitempty"`
 	Host       *HostEvidence     `json:"host,omitempty"`
@@ -132,7 +133,7 @@ func (s *snapshot) assess(scope string) ([]Check, error) {
 			continue
 		}
 		a := assessment{workload: w}
-		if p.Cluster != nil && !a.cluster(p.Cluster) || p.Host != nil && !a.host(p.Host) || p.AI != nil && !a.ai(p.AI) || !a.controls(p.Controls, s.Captured) || len(a.checks) == 0 {
+		if p.Worker != nil && !a.worker(p.Worker) || p.Cluster != nil && !a.cluster(p.Cluster) || p.Host != nil && !a.host(p.Host) || p.AI != nil && !a.ai(p.AI) || !a.controls(p.Controls, s.Captured) || len(a.checks) == 0 {
 			return nil, invalidPosture
 		}
 		if p.Collection != "" {

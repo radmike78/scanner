@@ -5,6 +5,72 @@ workstation. The profile runs exactly the checkout's committed HEAD. Uncommitted
 source and untracked files are excluded from the build. Trust the checkout
 before running scripts. There is one evaluation per Linux account.
 
+## Native assessment
+
+Under **Scan workloads**, choose **Run native assessment** as an analyst.
+The running-worker target samples the Go heap and goroutine count three
+or eight times, one second apart. It reads the effective UID and projects
+only effective capabilities, no-new-privileges and seccomp filter state
+from its own Linux process status. Missing fields stay unknown. Heap
+samples exclude the other containers and are unsuitable as a platform
+benchmark. No host path, runtime socket or remote target is accepted.
+
+**Kubernetes settings** and **OpenShift settings** apply Krino's posture
+checks to the application, workload, cluster and namespace you supply.
+Specify exposure or host access. Internet exposure and host access prompt
+review. Missing network policy and RBAC evidence stay visible. This
+workflow does not contact a cluster. Never enter credentials.
+
+**Cancel sampling** discards in-progress measurements before submission.
+The worker accepts one submission at a time. Keep the page open until a
+job is submitted. Check **History** before retrying an interrupted request.
+After submission the existing database queue handles cancellation and
+retention. Open the assessment and choose **Inspect workload and control
+checks** for the individual recommendations. Native checks always retain
+a vulnerability coverage gap. History and the report banner derive origin
+from the submission path. Reimported native snapshots are imported evidence.
+Exports alone cannot prove local execution.
+
+Use **System health** to inspect database connectivity, registration,
+last worker heartbeat, job activity and the worker scheduling budget.
+**Configure integrations** links to input options and lists live connection
+prerequisites. It does not enroll infrastructure or collect secrets.
+
+## Experimental Podman Machine
+
+The desktop launchers have boundary tests only. No Windows or macOS
+deployment has passed acceptance yet. Use a disposable private workstation
+with host firewall restrictions and no external port sharing. Install Git,
+Python 3.10+ and Podman with Machine support. Windows needs the Python
+launcher (`py -3`) and a permitted PowerShell script policy. Keep existing
+security controls. Use the default rootless VM with at least two CPUs,
+4 GiB RAM and 4 GiB free in its Podman storage. For a new machine only,
+run `podman machine init --cpus 2 --memory 4096 --rootful=false`.
+Start it with `podman machine start` and check `podman machine inspect`.
+The guest must have Git, tar, Python 3.10+, a local rootless Podman 4.9+
+and delegated cgroups. Some immutable VM images lack these prerequisites.
+Use the validated Linux path if the guest or local forwarding is incompatible.
+
+From a trusted checkout of a commit available on GitHub, run
+`./quickstart.sh` on macOS or `.\quickstart.ps1` in Windows PowerShell.
+Use the same command with `status`, `logs`, `reviewer`, `stop`,
+`reset --yes` or `uninstall --yes`. For another port, append
+`--port 8181` on start. The bridge fetches the exact public commit inside
+the VM on first use and keeps a clean checkout per revision under
+`~/.local/share/krino-evaluation` inside the VM. Uninstall leaves those
+source checkouts intact. Database volumes belong to the VM. Deleting the
+VM deletes them. There is no direct remote Podman connection or host
+source mount into containers.
+
+The host checks the VM binding, local TCP listeners and readiness instance
+ID before displaying a key. A failed host check during startup can stop
+the instance. Check `podman machine ssh` and the guest prerequisites, the
+host loopback listener and port conflicts. Never work around failed checks
+by binding to all interfaces. Desktop acceptance requires a real first
+start, repeat start, browser login, native check, review, restart, history
+readback, port conflict, reset and uninstall on each OS. Record OS,
+architecture, provider, Podman versions and redacted pass/fail results.
+
 ## Try your own evidence
 
 Use sanitized exports from authorized test systems. Work in a private
@@ -111,7 +177,7 @@ resets the evaluation and uninstalls it. It refuses existing evaluation data.
 
 ```sh
 scripts/test_evaluation.sh
-go test -race ./cmd/krino-eval ./internal/console
+go test -race ./cmd/krino-local ./cmd/krino-eval ./internal/console ./pkg/report
 ```
 
 For browser checks on a running instance, use a CPython 3.12 Linux x86-64
@@ -126,7 +192,7 @@ python3.12 -m venv "$HOME/krino-browser"
 Pass `--capture` to refresh the demo screenshots. Only use
 `--fresh-workspace` on a new disposable database. It adds assessment and
 review records, tests changed scope and partial coverage and enables the
-third screenshot with `--capture`.
+workspace and native screenshots with `--capture`.
 The hosted evaluation workflow runs these browser checks inside the lifecycle
 test without capture or artifact upload. It uses the runner's installed Chrome.
 Test-only dependencies are Playwright (Apache-2.0), greenlet (MIT and PSF-2.0),

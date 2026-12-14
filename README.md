@@ -15,7 +15,9 @@ cd scanner
 ```
 
 Open **[http://localhost:8080](http://localhost:8080)** and paste the local
-access key printed by the launcher. Choose **Guided tour** for the synthetic demo or **My assessments** to process your own authorized exports.
+access key printed by the launcher. Choose **Scan workloads** to run a native posture check,
+**Guided tour** for the synthetic demo or **My assessments** for imports
+and history.
 First startup downloads pinned build and PostgreSQL images, builds Krino,
 migrates a private database and starts the local assessment worker. No external
 database, cluster, certificate enrollment or enterprise login is needed.
@@ -27,7 +29,7 @@ database, cluster, certificate enrollment or enterprise login is needed.
 - Follow a risk from the executive overview to a component, its exposure,
   business impact and individual scanner observations. Compare four-source
   agreement, conflicting proposals and missing coverage.
-- Explore 11 synthetic workloads across seven applications, including
+- Explore 21 synthetic workloads across ten applications, including
   Kubernetes, OpenShift, Linux, Windows, virtualization and GPU inventory.
 - Review cross-application changes. Rehearse approval, verification and
   rollback in memory. Reloading clears the rehearsal.
@@ -35,6 +37,23 @@ database, cluster, certificate enrollment or enterprise login is needed.
   CSV, JSON or SARIF and use **Print or save as PDF** for a PDF.
 
 ![Risk explanation and expanded observation in the local evaluation](docs/images/evaluation-evidence.png)
+
+### Run an assessment without a file
+
+Choose **Scan workloads → Run native assessment → Running Krino worker**.
+Select three or eight samples and press **Run assessment**. You can cancel
+during collection. Open the result and select **Inspect workload and
+control checks** to review process identity, privilege settings, seccomp
+and sampled Go memory use. **System health** shows the worker heartbeat,
+budget, database connection and queue activity.
+
+Choose **Kubernetes settings** or **OpenShift settings** for a review of
+workload settings you enter. No cluster credentials are needed. The worker
+only measures itself. Settings checks use your answers. Both remain **partial**
+because vulnerability scanning is unavailable in this profile. Live concurrent
+Trivy, Clair, Grype and Krino CVE assessment remains an external acceptance item.
+
+![Native worker assessment and imported evidence in separate history entries](docs/images/evaluation-native.png)
 
 ### Evaluate your own files
 
@@ -69,9 +88,11 @@ infrastructure, authenticate feed freshness or certify compliance.
 - Install Git, Python 3.10+ and tar. Allow two CPUs, 4 GiB RAM with 2 GiB
   available for the build, and 4 GiB free in Podman storage. Initial setup
   requires access to Docker Hub and Go module services.
-- The launcher requires a local Linux engine. **macOS and Windows Podman
-  Machine are untested and unsupported by this launcher.** Use a Linux
-  desktop or a Linux VM with a browser inside the VM. Keep the port local.
+- **Experimental only** on macOS and Windows. With a prepared rootless
+  Podman Machine, try `./quickstart.sh` on macOS or `.\quickstart.ps1` in
+  Windows PowerShell. Read the [VM setup and limitations](docs/evaluation.md#experimental-podman-machine)
+  first. Neither desktop deployment has been validated. Fedora and enterprise
+  Linux acceptance are also pending.
 
 ### Manage the evaluation
 

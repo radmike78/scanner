@@ -39,6 +39,11 @@ for args in [['podman','inspect','krino-eval-web'],['./quickstart.sh','logs'],['
     result=subprocess.run(args,check=True,capture_output=True)
     assert key.encode() not in result.stdout+result.stderr
 conn=http.client.HTTPConnection('localhost',8080, timeout=10)
+instance=subprocess.check_output(['podman','exec','krino-eval-web','/krino-eval','instance']).decode()
+conn.request('GET','/ready')
+resp=conn.getresponse()
+assert resp.status==204 and len(instance)>=26 and resp.getheader('X-Krino-Instance')==instance
+resp.read()
 conn.request('GET','/assessment.json')
 resp=conn.getresponse()
 assert resp.status==401
@@ -79,6 +84,8 @@ def get(path):
 jobs=get("jobs")["jobs"]
 assert len(jobs)==expected
 if expected:
+    assert sorted(j["origin"] for j in jobs)==["Imported evidence"]*4+["Native · entered settings","Native · running worker"]
+    assert all(j["state"]=="partial" and j["gaps"] for j in jobs if j["origin"].startswith("Native"))
     entry=next(x for x in jobs if x["label"].startswith("Catalog · catalog-api") and x["captured"].startswith("2026-12-13T09:"))
     events=get("report/"+entry["id"]+"/history.json")
     assert [e['action'] for e in events]==['request','approve']
@@ -86,17 +93,17 @@ conn.close()
 PY
 }
 
-workspace_state 8080 4
+workspace_state 8080 6
 ./quickstart.sh stop
 if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh --port 8181
 test "$first" = "$(job)"
-workspace_state 8181 4
+workspace_state 8181 6
 podman stop krino-eval-db >/dev/null
 if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh --port 8181
 test "$first" = "$(job)"
-workspace_state 8181 4
+workspace_state 8181 6
 if ./quickstart.sh reset 2>/dev/null; then exit 1; fi
 # Break only the synthetic job reference in this disposable test volume.
 podman exec krino-eval-db sh -ec 'echo invalid > "$PGDATA/$(sha256sum /opt/sample.json | cut -d" " -f1)"'
