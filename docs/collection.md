@@ -369,3 +369,28 @@ mv "$tmp" /var/lib/krino-runtime/proof.json
 Confirm lost-event alarms, separation of signing keys, sensor permission
 boundaries, transport, clocks and delivery in the administrator lab.
 Runtime records trigger review and cannot close any scanner gap.
+
+### Local collection without guest code execution
+
+Run `krino capture-dpkg --root "$MOUNT" --output "$INVENTORY"` as an
+unprivileged Linux account on a quiescent authorized Debian guest or a
+read-only snapshot with nodev, nosuid and noexec. Provision the mount
+separately. The collector reads the fixed status path twice, requires an
+empty updates directory and rejects symlinks, incomplete operations and
+unstable data. It writes a new private file with installed package columns
+only. Retain the printed digest with the independently observed guest ID
+and collection time. Use format `dpkg-query` and that digest in the guest
+record and pass the file to `attach-evidence --packages`. Collection alone
+does not prove the guest identity or completeness of its vendor advisories.
+Other package managers, raw disk mounting and remote execution are excluded.
+
+Use `krino inventory-oci --input "$ARCHIVE" --manifest "$DIGEST" --output "$INVENTORY"`
+on a verified Krino platform archive. Use the approved OCI **manifest**
+digest including sha256 prefix. This supports the private builder's
+single uncompressed layer, Linux amd64, at most 64 MiB. The collector
+checks the index, Docker references, image identity, configuration and
+layer before inventory. An incomplete inventory returns an error even
+when written. The installation test compares the platform's linked Go
+modules and standard library with its separately built CycloneDX inventory.
+No application code runs. This inventory command does not claim a
+vulnerability assessment.
