@@ -12,6 +12,8 @@ import (
 const counting = "Vulnerability observations only. An instance is one reported advisory on one installed component of one asset, including disputed or suppressed claims. Proposals are estimates. Agreement does not establish correctness. Absence does not establish remediation."
 
 type Portfolio struct {
+	Practices      *Practices `json:"practices,omitempty"`
+	targets        map[string]practiceTarget
 	Checks         []Check         `json:"workload_checks,omitempty"`
 	Shared         []SharedChange  `json:"shared_changes,omitempty"`
 	Order          []ReviewStep    `json:"review_order,omitempty"`
@@ -99,6 +101,7 @@ type Proposal struct {
 }
 
 type Changes struct {
+	Practices              []PracticeDelta `json:"practice_changes,omitempty"`
 	PreviousAuthentication *Authentication `json:"previous_authentication,omitempty"`
 	Digest                 string          `json:"previous_sha256"`
 	Captured               time.Time       `json:"previous_capture"`
@@ -125,6 +128,20 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 		return nil, err
 	}
 	p.Checks = checks
+	p.targets = map[string]practiceTarget{}
+	for _, a := range s.Assets {
+		t, e := target(a)
+		if e != nil {
+			return nil, e
+		}
+		if app == "" || a.App == app {
+			p.targets[a.ID] = t
+		}
+	}
+	p.Practices, err = p.evaluatePractices(catalog(), s.Profile)
+	if err != nil {
+		return nil, err
+	}
 	signals := map[string][]string{}
 	for _, c := range checks {
 		if c.Status == "review" && (c.Topic == "Host access" || c.Topic == "Network exposure" || c.Topic == "RBAC" || c.Topic == "Public inference" || c.Topic == "Inference authentication") {
@@ -274,6 +291,7 @@ func (p *Portfolio) Compare(previous *Portfolio) error {
 		}
 	}
 	delta.Absent = slices.SortedFunc(maps.Keys(seen), compareIdentity)
+	delta.Practices = practiceChanges(previous.Practices, p.Practices)
 	p.History = delta
 	return nil
 }

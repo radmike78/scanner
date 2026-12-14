@@ -39,14 +39,16 @@ func origin(revision string) string {
 }
 
 type settings struct {
-	Kind        string `json:"kind"`
-	Samples     int    `json:"samples"`
-	Application string `json:"application"`
-	Asset       string `json:"asset"`
-	Cluster     string `json:"cluster"`
-	Namespace   string `json:"namespace"`
-	Exposure    string `json:"exposure"`
-	HostAccess  *bool  `json:"host_access"`
+	Category      string                `json:"category,omitempty"`
+	Configuration *report.Configuration `json:"configuration,omitempty"`
+	Kind          string                `json:"kind"`
+	Samples       int                   `json:"samples"`
+	Application   string                `json:"application"`
+	Asset         string                `json:"asset"`
+	Cluster       string                `json:"cluster"`
+	Namespace     string                `json:"namespace"`
+	Exposure      string                `json:"exposure"`
+	HostAccess    *bool                 `json:"host_access"`
 }
 
 func parseSettings(data []byte) (settings, error) {
@@ -56,11 +58,11 @@ func parseSettings(data []byte) (settings, error) {
 	}
 	switch v.Kind {
 	case "worker":
-		if v != (settings{Kind: "worker", Samples: v.Samples}) || v.Samples != 3 && v.Samples != 8 {
+		if v.Category != "" && v.Category != "hardening" && v.Category != "industry" || v != (settings{Kind: "worker", Samples: v.Samples, Category: v.Category}) || v.Samples != 3 && v.Samples != 8 {
 			return v, invalid
 		}
 	case "kubernetes", "openshift":
-		if v.Samples != 0 || v.Application == "" || v.Asset == "" || v.Cluster == "" || v.Namespace == "" || v.HostAccess == nil && v.Exposure == "" {
+		if v.Samples != 0 || v.Application == "" || v.Asset == "" || v.Cluster == "" || v.Namespace == "" || v.HostAccess == nil && v.Exposure == "" && (v.Configuration == nil || len(v.Configuration.Values) == 0) {
 			return v, invalid
 		}
 	default:
@@ -133,7 +135,8 @@ func (s *sampler) measure(parent context.Context, n int) (*report.WorkerEvidence
 	s.current = progress{ID: id, Total: n}
 	s.stop = stop
 	s.mu.Unlock()
-	v := &report.WorkerEvidence{Samples: n, Root: os.Geteuid() == 0}
+	root := os.Geteuid() == 0
+	v := &report.WorkerEvidence{Samples: n, Root: &root}
 	if data, err := os.ReadFile("/proc/self/status"); err == nil {
 		processFlags(v, string(data))
 	}
@@ -181,7 +184,14 @@ func (v settings) request(worker *report.WorkerEvidence, now time.Time) (platfor
 	type obj = map[string]any
 	run := obj{"engine": "krino-posture", "version": "1", "feed": "local-policy-v1", "status": status, "observations": []obj{}}
 	asset := obj{"id": v.Asset, "application": v.Application, "kind": v.Kind, "posture": posture, "expected": []string{"krino-posture", "vulnerability-assessment"}, "runs": []obj{run}}
-	body, err := json.Marshal(obj{"schema": "krino.snapshot/v1", "captured_at": now, "assets": []obj{asset}}, json.Deterministic(true))
+	doc := obj{"schema": "krino.snapshot/v1", "captured_at": now, "assets": []obj{asset}}
+	if v.Category != "" {
+		doc["assessment_profile"] = []string{v.Category}
+	}
+	if v.Configuration != nil {
+		asset["configuration"] = v.Configuration
+	}
+	body, err := json.Marshal(doc, json.Deterministic(true))
 	if err != nil {
 		return platform.Request{}, err
 	}

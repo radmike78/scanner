@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
+
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 // Collection imports are an unsigned producer step. Bind the entire source
@@ -116,9 +119,14 @@ type podExport struct {
 	Alerts  []jsontext.Value `json:"falco,omitempty"`
 }
 type podContainer struct {
+	Probe     map[string]jsontext.Value `json:"readinessProbe"`
+	Resources struct {
+		Requests map[string]string `json:"requests"`
+	} `json:"resources"`
 	Image    string `json:"image"`
 	Security struct {
-		Privileged bool `json:"privileged"`
+		Privileged bool  `json:"privileged"`
+		Escalation *bool `json:"allowPrivilegeEscalation"`
 		Windows    struct {
 			HostProcess bool `json:"hostProcess"`
 		} `json:"windowsOptions"`
@@ -160,6 +168,10 @@ type alert struct {
 	} `json:"output_fields"`
 }
 type PodInventory struct {
+	Pinned       *bool    `json:"digest_pinned,omitempty"`
+	Requests     *bool    `json:"requests_declared,omitempty"`
+	Ready        *bool    `json:"readiness_configured,omitempty"`
+	Escalation   *bool    `json:"privilege_gain,omitempty"`
 	ImageDigests []string `json:"image_digests,omitempty"`
 	Unresolved   int      `json:"unresolved,omitempty"`
 	UID          string   `json:"uid"`
@@ -180,6 +192,25 @@ func (e *podExport) project(at time.Time, seen map[[3]string]bool) (*ClusterEvid
 	seen[key] = true
 	inv := &PodInventory{UID: p.Meta.UID}
 	spec := p.Spec
+	pinned, requests, ready, escalation, allDeclared := true, true, true, false, true
+	for _, ctr := range spec.Containers {
+		for _, k := range []string{"cpu", "memory"} {
+			raw := ctr.Resources.Requests[k]
+			if len(raw) > 64 {
+				return nil, false
+			}
+			q, err := resource.ParseQuantity(raw)
+			requests = requests && err == nil && q.Sign() > 0
+		}
+		handlers := 0
+		for _, k := range []string{"httpGet", "exec", "grpc", "tcpSocket"} {
+			var handler map[string]jsontext.Value
+			if raw, ok := ctr.Probe[k]; ok && json.Unmarshal(raw, &handler) == nil && len(handler) > 0 {
+				handlers++
+			}
+		}
+		ready = ready && handlers == 1
+	}
 	host := spec.Network || spec.PID || spec.IPC || spec.Security.Windows.HostProcess
 	for _, v := range spec.Volumes {
 		host = host || v.Path != nil
@@ -190,8 +221,21 @@ func (e *podExport) project(at time.Time, seen map[[3]string]bool) (*ClusterEvid
 				return nil, false
 			}
 			inv.Containers++
+			name, digest, has := strings.Cut(ctr.Image, "@sha256:")
+			pinned = pinned && has && name != "" && validDigest(digest)
+			if ctr.Security.Escalation == nil {
+				allDeclared = false
+			} else if *ctr.Security.Escalation {
+				escalation = true
+			}
 			host = host || ctr.Security.Privileged || ctr.Security.Windows.HostProcess
 		}
+	}
+	inv.Pinned = &pinned
+	inv.Requests = &requests
+	inv.Ready = &ready
+	if allDeclared || escalation {
+		inv.Escalation = &escalation
 	}
 	if e.Alerts != nil {
 		n := len(e.Alerts)

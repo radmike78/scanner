@@ -29,6 +29,11 @@ func reportCmd(w io.Writer, args []string) error {
 	review := fs.String("review", "", "local signed krino.review/v1 decisions")
 	key := fs.String("review-key", "", "independently trusted Ed25519 public key in PEM format")
 	signature := fs.String("review-signature", "", "detached Ed25519 signature in binary format")
+	pack := fs.String("rule-pack", "", "local approved krino.practice-pack/v1 JSON")
+	packSig := fs.String("rule-signature", "", "detached binary Ed25519 pack signature")
+	oldPack := fs.String("previous-rule-pack", "", "approved practice pack for the earlier snapshot")
+	oldPackSig := fs.String("previous-rule-signature", "", "detached signature for --previous-rule-pack")
+	packKey := fs.String("rule-key", "", "independently trusted rule approver public key in PEM format")
 	require := fs.Bool("require-complete", false, "fail after writing if the current scope has incomplete coverage")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -88,6 +93,30 @@ func reportCmd(w io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
+	previousPack := *oldPack != "" || *oldPackSig != ""
+	if previousPack && *previous == "" {
+		return errors.New("previous rules require an earlier snapshot")
+	}
+	applyPack := func(portfolio *report.Portfolio, packPath, sigPath string) error {
+		var files [3]*os.File
+		for i, path := range []string{packPath, sigPath, *packKey} {
+			if path == "" {
+				return errors.New("rule approval requires --rule-pack, --rule-signature and --rule-key")
+			}
+			f, err := open(path)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			files[i] = f
+		}
+		return portfolio.ApplyPracticePack(files[0], files[1], files[2], now)
+	}
+	if *pack != "" || *packSig != "" || *packKey != "" && !previousPack {
+		if err = applyPack(p, *pack, *packSig); err != nil {
+			return err
+		}
+	}
 	if reviewed {
 		var files [3]*os.File
 		for i, path := range []string{*review, *signature, *key} {
@@ -109,6 +138,11 @@ func reportCmd(w io.Writer, args []string) error {
 		old, err := read(*previous, *priorSig)
 		if err != nil {
 			return fmt.Errorf("previous report: %w", err)
+		}
+		if previousPack {
+			if err := applyPack(old, *oldPack, *oldPackSig); err != nil {
+				return err
+			}
 		}
 		if err := p.Compare(old); err != nil {
 			return err
