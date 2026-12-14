@@ -79,3 +79,43 @@ func TestModelTrustBoundaries(t *testing.T) {
 		}
 	}
 }
+
+// Exercise both the outer untrusted DSSE transport and signed but malformed
+// statements. The key is ephemeral and no artifact is opened by this harness.
+func FuzzModelProvenance(f *testing.F) {
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		f.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		f.Fatal(err)
+	}
+	trust := pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
+	f.Add([]byte(`{"payloadType":"application/vnd.in-toto+json","payload":"e30=","signatures":[{"sig":"AA=="}]}`), false)
+	f.Add([]byte(`{"predicate":{"runDetails":{}},"subject":[]}`), true)
+	f.Add([]byte("{}"), true)
+	f.Add([]byte("{}"), false)
+	f.Fuzz(func(t *testing.T, input []byte, signed bool) {
+		if len(input) > 64<<10 {
+			return
+		}
+		data := input
+		if signed {
+			pae := fmt.Sprintf("DSSEv1 %d %s %d %s", len(modelType), modelType, len(input), input)
+			sig := ed25519.Sign(key, []byte(pae))
+			data = []byte(fmt.Sprintf(`{"payloadType":"%s","payload":"%s","signatures":[{"sig":"%s"}]}`, modelType, base64.StdEncoding.EncodeToString(input), base64.StdEncoding.EncodeToString(sig)))
+		}
+		m := ModelEvidence{Name: "fixture", Digest: strings.Repeat("b", 64)}
+		v, pin, err := m.verifyStatement(data, trust, ModelTarget{Name: "fixture", Builder: "https://example.invalid/training", Size: 32})
+		if err != nil {
+			if v != nil || pin != "" {
+				t.Fatal("failed signature produced evidence")
+			}
+			return
+		}
+		if !signed || v == nil || pin != fmt.Sprintf("%x", sha256.Sum256(input)) || v.Envelope != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			t.Fatal("invalid claim")
+		}
+	})
+}

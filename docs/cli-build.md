@@ -50,3 +50,53 @@ Protect the expected revision against rollback. A valid signature alone
 cannot authorize a deployment. Release approval, key lifecycle, binary and
 image distribution, complete offline bundles, license review and independent
 supply-chain validation remain open. No SLSA level is asserted.
+
+## Private offline evaluation package
+
+On an approved Linux amd64 build host, use the exact clean private
+checkout, locked Go toolchain, preloaded verified module cache, Git,
+OpenSSL 3 and Python 3.11 or newer. The builder disables Go module
+downloads. Use an empty 0700 destination outside the repository under
+a trusted parent. Do not include credentials or production content.
+
+```sh
+umask 077
+mkdir -m 700 "$OUTPUT"
+python3 -B scripts/private_bundle.py build "$OUTPUT"
+scripts/test_private_bundle.sh
+```
+
+The build produces `krino-linux-amd64.zip` and its **unsigned**
+`krino-linux-amd64.intoto.json` statement. The ZIP contains the CLI and
+platform executables, the platform OCI archive, both linked CycloneDX
+SBOMs and unsigned build statements, license notices, deployment files,
+guides and SHA256SUMS. The service still requires separately managed
+PostgreSQL. Chart rendering requires the approved Helm or Kustomize
+tool and the renderer also uses Python. Feeds, trust material, customer
+data, model files, third-party scanner binaries, the Go toolchain and a
+container runtime are excluded. This is not a full disconnected site.
+
+The regression script performs two builds, compares bytes, checks internal
+hashes and exercises signature verification with a disposable key. It
+never produces a release signature. Reproducibility also depends on the
+host Python and compression library versions and module license files.
+Human license and redistribution clearance is still required.
+
+An independent approved signer must review the source revision and build,
+then sign the exact outer statement with Ed25519. Keep the 64-byte
+detached signature as `krino-linux-amd64.intoto.json.sig` beside the
+archive. Transfer to an exclusive private staging area. Before opening
+the ZIP, verify using a separately trusted checkout and independently
+approved public key and revision. Do not trust a verifier, key or revision
+from the transfer itself.
+
+```sh
+python3 -B scripts/private_bundle.py verify "$OUTPUT" --revision "$REVISION" --public-key "$TRUSTED_KEY"
+```
+
+The verifier hashes the entire archive before any extraction. Reject a
+failed check. Maintain exclusive custody between verification and use.
+After safe extraction to an empty private directory, verify SHA256SUMS.
+Outer package verification does not replace the separate artifact
+signature checks, registry manifest signing, administrator acceptance,
+rollback protection or independent supply-chain assessment.

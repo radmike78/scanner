@@ -72,11 +72,15 @@ jobs:
         run: go test -count=1 ./deploy
       - name: Exercise PostgreSQL tenant isolation, job recovery and restore
         run: scripts/test_platform.sh docker
+      - name: Check private offline packaging and disposable signature verification
+        run: scripts/test_private_bundle.sh
       - run: make test
       - run: go test -race ./...
       - run: go test ./internal/platform -run '^$' -fuzz '^FuzzArchive$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/report -run '^$' -fuzz '^FuzzResultImport$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/report -run '^$' -fuzz '^FuzzPOAM$' -fuzztime 15s -parallel 2
+      - run: go test ./pkg/report -run '^$' -fuzz '^FuzzModelProvenance$' -fuzztime 15s -parallel 2
+      - run: go test ./pkg/report -run '^$' -fuzz '^FuzzPackageExport$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/report -run '^$' -fuzz '^FuzzPortfolio$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/report -run '^$' -fuzz '^FuzzCollection$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/control -run '^$' -fuzz '^FuzzXML$' -fuzztime 15s -parallel 2

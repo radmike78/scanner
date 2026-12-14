@@ -65,3 +65,31 @@ func TestPackageStateLimits(t *testing.T) {
 		}
 	}
 }
+
+func FuzzPackageExport(f *testing.F) {
+	f.Add([]byte(sampleDISM), true)
+	f.Add([]byte(sampleDeb), false)
+	f.Add([]byte("[]"), true)
+	f.Add([]byte("\t\n"), false)
+	f.Fuzz(func(t *testing.T, data []byte, windows bool) {
+		if len(data) > 4<<20 {
+			return
+		}
+		format, os := "dpkg-query", "linux"
+		if windows {
+			format, os = "windows-dism", "windows"
+		}
+		guest := guestExport{OS: os, Export: &PackageExport{format, fmt.Sprintf("%x", sha256.Sum256(data))}}
+		if !guest.readPackages(bytes.NewReader(data)) {
+			return
+		}
+		if len(guest.Packages) == 0 || guest.omitted < 0 || guest.omitted+len(guest.Packages) > 10000 {
+			t.Fatal("unbounded or empty package projection")
+		}
+		for _, record := range guest.Packages {
+			if !label(record.Name) || !label(record.Version) {
+				t.Fatal("invalid package fields")
+			}
+		}
+	})
+}
