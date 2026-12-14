@@ -141,7 +141,11 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 			"the registry's identity was not established, so treat this inventory as unverified")
 	}
 
-	v, err := walk(layers, opt.MaxLayerBytes)
+	return inventoryLayers(a, layers, opt.MaxLayerBytes)
+}
+
+func inventoryLayers(a *asset.Asset, layers []v1.Layer, maxBytes int64) (*asset.Asset, error) {
+	v, err := walk(layers, maxBytes)
 	if err != nil {
 		return nil, err
 	}

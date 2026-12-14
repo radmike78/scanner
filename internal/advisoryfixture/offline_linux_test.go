@@ -35,8 +35,8 @@ func (w *bounded) Write(p []byte) (int, error) {
 }
 
 // Only called inside the read-only, offline test image with pinned
-// executables, databases and two package-free JSON documents.
-func externalTask(engine string, s sample, a *asset.Asset, pins feedLock) evidencebatch.Task {
+// executables, databases and fixed inert inputs.
+func externalTask(engine string, s sample, a *asset.Asset, pins feedLock, cfg string) evidencebatch.Task {
 	path := "/testdata/" + s.version + ".json"
 	k := evidencebatch.Key{Subject: a.ID, Platform: "metadata", Config: "offline-cdx-v1", Engine: engine}
 	var args []string
@@ -51,6 +51,14 @@ func externalTask(engine string, s sample, a *asset.Asset, pins feedLock) eviden
 		args = []string{"sbom:" + path, "-o", "json"}
 	default:
 		panic("unknown fixture engine")
+	}
+	if cfg != "" {
+		path = "/testdata/" + s.version + ".tar"
+		if engine == "trivy" {
+			args = []string{"image", "--input", path, "--cache-dir", "/trivy-data", "--cache-backend", "memory", "--scanners", "vuln", "--list-all-pkgs", "--skip-db-update", "--skip-java-db-update", "--offline-scan", "--disable-telemetry", "--skip-version-check", "--format", "json"}
+		} else {
+			args = []string{"oci-archive:" + path, "-o", "json"}
+		}
 	}
 	return evidencebatch.Task{Key: k, Need: evidencebatch.Budget{CPU: 900, Memory: 1536, Scratch: 16}, Timeout: 30 * time.Second, Produce: func(ctx context.Context) ([]byte, error) {
 		child, cancel := context.WithCancel(ctx)
@@ -68,6 +76,9 @@ func externalTask(engine string, s sample, a *asset.Asset, pins feedLock) eviden
 		raw := out.buf.Bytes()
 		if _, err := parseExternal(k, raw, a); err != nil {
 			return nil, err
+		}
+		if cfg != "" {
+			return raw, checkImage(engine, raw, cfg, s, pins)
 		}
 		if engine == "grype" {
 			var doc struct {
@@ -163,9 +174,10 @@ func TestOfflinePair(t *testing.T) {
 		t.Fatal("expired feed")
 	}
 	db := loadDB(t)
+	t.Run("inert-oci", func(t *testing.T) { imagePair(t, pins, db, until) })
 	for i, s := range samples {
 		a := s.inventory(t)
-		tasks := []evidencebatch.Task{externalTask("trivy", s, a, pins), externalTask("grype", s, a, pins), native(a, db)}
+		tasks := []evidencebatch.Task{externalTask("trivy", s, a, pins, ""), externalTask("grype", s, a, pins, ""), native(a, db)}
 		// Counterbalance order. Cold means no result cache, not a cold OS.
 		for _, slots := range [][]int{{1, 3}, {3, 1}}[i] {
 			var b evidencebatch.Batch

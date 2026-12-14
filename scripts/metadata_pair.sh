@@ -41,9 +41,10 @@ done
 )
 GOCACHE="$tmp/go-build-cache" CGO_ENABLED=0 go test -trimpath -c -o "$tmp/build/pair" ./internal/advisoryfixture
 cp internal/advisoryfixture/testdata/1.2.{5,6}.json "$tmp/build/testdata/"
+(cd "$tmp/build/testdata" && python3 -IB "$OLDPWD/scripts/testdata/inert_images.py")
 chmod 0555 "$tmp/build/"{pair,trivy,grype}
 chmod 0755 "$tmp/build/testdata"
-chmod 0444 "$tmp/build/testdata/"*.json
+chmod 0444 "$tmp/build/testdata/"*.{json,tar}
 cat >"$tmp/build/Dockerfile" <<'BUILD'
 FROM scratch
 COPY pair trivy grype /
