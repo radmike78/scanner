@@ -106,3 +106,20 @@ func (e *guestExport) readPackages(r io.Reader) bool {
 	e.omitted = len(seen) - len(e.Packages)
 	return len(e.Packages) > 0
 }
+
+// InstalledDebian exports only installed name, architecture and version
+// columns. Descriptions, contacts and paths never leave the collector.
+func InstalledDebian(status []byte) ([]byte, error) {
+	if len(status) > 4<<20 {
+		return nil, invalidPosture
+	}
+	g := guestExport{OS: "linux", Export: &PackageExport{"dpkg-status", fmt.Sprintf("%x", sha256.Sum256(status))}}
+	if !g.readPackages(bytes.NewReader(status)) {
+		return nil, invalidPosture
+	}
+	var b bytes.Buffer
+	for _, pkg := range g.Packages {
+		fmt.Fprintf(&b, "%s\t%s\tinstalled\tok\n", pkg.Name, pkg.Version)
+	}
+	return b.Bytes(), nil
+}

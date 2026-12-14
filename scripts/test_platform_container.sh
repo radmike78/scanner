@@ -13,6 +13,8 @@ mkdir "$tmp"/{one,two,config}
 python3 -B scripts/platform_image.py build "$tmp/one" | tee "$tmp/build.log"
 python3 -B scripts/platform_image.py build "$tmp/two" >"$tmp/second.log"
 diff -qr "$tmp/one" "$tmp/two"
+CGO_ENABLED=0 go build -trimpath -mod=readonly -o "$tmp/cli" ./cmd/krino
+python3 -IB scripts/check_inventory.py "$tmp/cli" "$tmp/one" "$(awk '/^OCI manifest /{print $3}' "$tmp/build.log")"
 image=$(awk '/^Image config /{print $3}' "$tmp/build.log")
 [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]]
 if ! docker image inspect "$image" >/dev/null 2>&1; then

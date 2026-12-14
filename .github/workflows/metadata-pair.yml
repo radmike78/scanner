@@ -7,6 +7,8 @@ on:
       - internal/evidencebatch/**
       - pkg/ingest/**
       - scripts/metadata_pair.sh
+      - scripts/testdata/inert_images.py
+      - pkg/collect/offline.go
       - scripts/feed_lock.py
       - scripts/offline_feeds.py
       - scripts/test_feed_handoff.sh
@@ -18,6 +20,8 @@ on:
       - internal/evidencebatch/**
       - pkg/ingest/**
       - scripts/metadata_pair.sh
+      - scripts/testdata/inert_images.py
+      - pkg/collect/offline.go
       - scripts/feed_lock.py
       - scripts/offline_feeds.py
       - scripts/test_feed_handoff.sh
