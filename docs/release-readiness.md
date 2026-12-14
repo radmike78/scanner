@@ -31,7 +31,7 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | HISTORY | P0 | Merged a3eb2da. Tested TestPortfolioComparison. Implemented reeval, feed and runtimeevent | Continuous and incremental reassessment, drift and dependency mapping, evidence retention, immutable snapshots, saved filters and audit history. Verify regression reopening and failed coverage. |
 | EXPORT | P0 | Tested 17c080a browser PDF and XLSX. Cross-reader and larger portfolio validation open. Merged a3eb2da. Tested JSON, CSV, offline HTML, TestPortfolioExportSafety and TestPortfolioBundle. Existing SARIF path. T3, CWE-79/1236, ASVS 5.0 V1 | Reconcile executive, operations, technical and audit views. PDF, Excel, applicable SARIF, owner/environment/cluster/time filters, authorization, redaction, accessibility and print checks. |
 | UX | P0 | Tested c092c2e shared change drill-down. Merged 00c940d (PR #15). Merged 4948b92 (PR #13). Tested 2aa0807 onboarding, keyboard navigation and application drill-down. Tested 17c080a [assessment workspace](assessment-console.md), task search and drill-down on synthetic inputs. Merged CLI task search in be61e3a. Tested synthetic offline report. | Accessible homepage asking “What are you looking to do?”, four guided workflows, natural-language search, secondary all-tools page, onboarding, troubleshooting, defaults, advanced disclosure and accurate capability states. |
-| BENCH | P0 | Measured f765d5a combined tree on saved assessments. Measured ceac59e saved assessment queues only. Fixed metadata pair measured at 72fc8d7. Broad accuracy blocked on independent ground truth. Reporting and diagnostic startup measurements below. | Reproducible comparison of native, Trivy, Clair, Grype and combined results. Vulnerable/patched, vendor backport, multiple OS and language ecosystems, distroless, multi-architecture and varied sizes. Precision, recall, FP/FN, coverage, p50/p95 duration, CPU, peak memory, disk, network, cold/warm, sequential/concurrent. No consensus or count proxy for correctness. |
+| BENCH | P0 | Measured 567eb73 two-tenant scaling and database restart. Measured f765d5a combined tree on saved assessments. Measured ceac59e saved assessment queues only. Fixed metadata pair measured at 72fc8d7. Broad accuracy blocked on independent ground truth. Reporting and diagnostic startup measurements below. | Reproducible comparison of native, Trivy, Clair, Grype and combined results. Vulnerable/patched, vendor backport, multiple OS and language ecosystems, distroless, multi-architecture and varied sizes. Precision, recall, FP/FN, coverage, p50/p95 duration, CPU, peak memory, disk, network, cold/warm, sequential/concurrent. No consensus or count proxy for correctness. |
 | FEEDS | P0 | Merged 9adf467 via PR #30. Tested 8603697 signed private offline import. Trivy pin expires 2026-12-14 19:11:20 UTC. Earlier deadlines below are historical. Tested 3eba6df scheduled policy revision invalidation. Merged abf3f0c via PR #18. Tested 22c521b2d9c0cb14ac25e8db9681bedba36956dc, Trivy valid through 2026-12-14 13:00:50 UTC exclusively. Verified publisher and mirror, staged archives with feed_lock.py stage DIR --check-parent, 9 Python tests plus go test -count=1 ./internal/advisoryfixture ./internal/evidencebatch passed. Grype unchanged. Merged 8cd984d (PR #14), Trivy and Grype refresh. Tested 1b9e6cd Trivy refresh. Tested a88a386 refresh review, snapshot reuse and 0e98440 parent comparison. Merged 4ea101b, tested ab26331 completed-run revision and lineage checks.  Tested feed/TestNeverSyncedIsNotCleanAndIsBlocking, TestFailingSourcesBackOffButAreRetriedWithinTheCap, reeval/TestFailedRefreshIsReported. T1 | Signed disconnected updates, rollback resistance, stale/offline source drills and authenticated lineage. |
 | INPUT | P0 | Tested 240d6f0 bounded result imports, suppression handling and file publication. Merged 4ea101b, tested ab26331 signed input boundaries.  Merged 8e62a51, tested 6bf0ebc input boundaries, TestPortfolioRejectsAmbiguity, FuzzPortfolio, verify/validate_test.go. T2/T3, ASVS 5.0 V1/V2/V5, CWE-20/78/400 | Complete isolated malicious archive, traversal, symlink, expansion bomb, unsafe deserialization, resource exhaustion, command injection, untrusted output and cache integrity cases. |
 | ACCESS | P0 | Tested 29545f2 per-login database scope and role enforcement. Tested fa040fd direct issuer CRLs and sender-constrained access tokens. Tested 76f618f CA-issued URI binding, overlapping pins, retirement and local leaf revocation. Tested 17c080a local mutual TLS, scoped roles and original JSON isolation. Merged 8e62a51, tested 6bf0ebc credential scope and transport, integrate/TestSecretsAreReferencesNeverValues and TestASecretFileOthersCanReadIsRefused. T4, CWE-532/732 | Credential rotation, expiry, unavailable registry, redaction, network outage, unauthorized remediation and privilege escalation drills. |
@@ -985,6 +985,33 @@ PR #27 main checks 49178515898 and 49178515916 passed. PR #28 merged
 at `ddddf47cd386381fac4afca5d6519953884fc658` after Validation
 49178571824 and Worker isolation 49178571802 passed. The manual Podman
 job was skipped.
+
+### Two-tenant assessment load · December 14
+
+`scripts/test_platform.sh local benchmark` passed at
+567eb73f8203d3e8b1cd579b297382369e959bfa with PostgreSQL 17 and two
+concurrent worker processes, four queued jobs per tenant per row.
+The first attempt lacked a second worker configuration. Added it and
+preserved primary failures on cleanup. Both tenant queues survived the
+controlled fast restart (0.4385 seconds through TLS readiness). Expired
+SCRAM credentials, offline readiness and foreign report access were denied.
+All 32 jobs stayed partial with one claim each and exact inventory counts.
+
+| Assets per job | Jobs/s | Queue p95 ms blue / green | Worker CPU s | Sampled peak RSS KiB | Database growth bytes | Dashboard ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 2 incl. restart | 200.50 | 621.13 / 607.27 | 0.0205 | 24008 | 49152 | 11.96 |
+| 16 | 157.53 | 115.57 / 100.50 | 0.0479 | 30536 | 245760 | 16.76 |
+| 64 | 75.43 | 131.82 / 115.26 | 0.1258 | 33792 | 491520 | 26.46 |
+| 256 | 27.15 | 241.61 / 230.43 | 0.4528 | 43876 | 1818624 | 53.10 |
+
+Timing spans worker start to final log. CPU includes drain, summed worker
+RSS sampled every ~5 ms may double-count shared pages or miss peaks.
+Queue latency uses database creation and running audit timestamps,
+including preload. Storage uses pg_database_size, excluding WAL.
+Dashboard is one fresh CLI request. Small local samples with synthetic
+saved reports cannot establish capacity, live scanner accuracy, outage
+availability or production recovery objectives. Operations must repeat
+under sustained load with database CPU, I/O and network telemetry.
 
 ### Retention and recovery checkpoints
 
