@@ -235,7 +235,7 @@ func (c *Controller) scans(ctx context.Context, base string, now time.Time) erro
 		}
 		cond := append([]metav1.Condition(nil), old.Conditions...)
 		set(&cond, s.Generation, now, "InventoryReady", state, reason, message)
-		if c.out != nil && string(s.UID) == c.out.scope.UID {
+		if c.out != nil && c.out.scope.UID != "" && string(s.UID) == c.out.scope.UID {
 			if state == "True" && s.Generation == c.out.scope.Generation && !published && c.out.write(ctx, pods, sels, now) == nil {
 				published = true
 				set(&cond, s.Generation, now, "InventoryExported", "True", "SignedInventory", "Inventory exported. Worker receipt and assessment remain unconfirmed.")
@@ -256,7 +256,7 @@ func (c *Controller) scans(ctx context.Context, base string, now time.Time) erro
 			failed = true
 		}
 	}
-	if failed || c.out != nil && !published {
+	if failed || c.out != nil && c.out.scope.UID != "" && !published {
 		return errors.New("scan inventory reconciliation incomplete")
 	}
 	return nil
@@ -303,7 +303,7 @@ func (c *Controller) Reconcile(ctx context.Context, now time.Time) error {
 	for _, pass := range []struct {
 		name string
 		run  func(context.Context, string, time.Time) error
-	}{{"exceptions", c.exceptions}, {"scans", c.scans}} {
+	}{{"exceptions", c.exceptions}, {"schedules", c.schedules}, {"scans", c.scans}} {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

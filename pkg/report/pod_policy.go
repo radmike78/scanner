@@ -10,19 +10,20 @@ import (
 	"time"
 )
 
-// PodPolicy authorizes dynamic inventory from exactly one operator and Scan
+// PodPolicy authorizes dynamic inventory from exactly one operator and Scan or ScanSchedule
 // generation. It cannot authorize a successful vulnerability or runtime run.
 type PodPolicy struct {
-	Schema     string    `json:"schema"`
-	Producer   string    `json:"producer_key_sha256"`
-	Cluster    string    `json:"cluster"`
-	Namespace  string    `json:"namespace"`
-	UID        string    `json:"scan_uid"`
-	Generation int64     `json:"generation"`
-	App        string    `json:"application"`
-	From       time.Time `json:"valid_from"`
-	Expires    time.Time `json:"expires_at"`
-	MaxAge     int64     `json:"max_age_seconds"`
+	Schema      string    `json:"schema"`
+	Producer    string    `json:"producer_key_sha256"`
+	Cluster     string    `json:"cluster"`
+	Namespace   string    `json:"namespace"`
+	UID         string    `json:"scan_uid,omitempty"`
+	ScheduleUID string    `json:"schedule_uid,omitempty"`
+	Generation  int64     `json:"generation"`
+	App         string    `json:"application"`
+	From        time.Time `json:"valid_from"`
+	Expires     time.Time `json:"expires_at"`
+	MaxAge      int64     `json:"max_age_seconds"`
 }
 
 type PodRecord struct {
@@ -46,7 +47,7 @@ func ParsePodPolicy(data []byte, now time.Time) (PodPolicy, error) {
 	var p PodPolicy
 	if !IsPodPolicy(data) || json.Unmarshal(data, &p, json.RejectUnknownMembers(true)) != nil ||
 		!sourceHash.MatchString(p.Producer) || !engineName.MatchString(p.Cluster) || !engineName.MatchString(p.Namespace) ||
-		!engineName.MatchString(p.UID) || p.Generation <= 0 || !label(p.App) || p.From.IsZero() || now.Before(p.From) ||
+		(p.UID == "") == (p.ScheduleUID == "") || !engineName.MatchString(p.UID+p.ScheduleUID) || p.Generation <= 0 || !label(p.App) || p.From.IsZero() || now.Before(p.From) ||
 		!now.Before(p.Expires) || p.MaxAge < 1 || p.MaxAge > 86400 {
 		return PodPolicy{}, badPod
 	}
