@@ -16,7 +16,31 @@ import (
 // A narrow offline OAuth resource server profile for managed API clients.
 // Issuer keys are provisioned by the administrator. No token-controlled
 // discovery, embedded key material or inbound identity headers are trusted.
+// A trusted federation broker consumes and validates SAML assertions.
+// Only a signed, short-lived authentication context is accepted here.
+// No request header or IdP attribute can create a principal or grant a role.
+type samlPolicy struct {
+	Entity  string `json:"idp_entity_id"`
+	Service string `json:"sp_entity_id"`
+	Class   string `json:"authn_context"`
+}
+type samlSession struct {
+	samlPolicy
+	Authenticated int64  `json:"auth_time"`
+	Expires       int64  `json:"valid_until"`
+	Assertion     string `json:"assertion_sha256"`
+}
+
+func (v *verifier) acceptsSAML(s *samlSession, issued, expiry, now int64) bool {
+	p := v.config.SAML
+	if p == nil {
+		return s == nil
+	}
+	return s != nil && s.samlPolicy == *p && s.Authenticated > 0 && s.Authenticated <= issued && now-s.Authenticated <= 300 && s.Expires >= expiry && s.Expires > now && keyPattern.MatchString(s.Assertion) && s.Assertion != strings.Repeat("0", 64)
+}
+
 type federation struct {
+	SAML     *samlPolicy       `json:"saml_broker,omitempty"`
 	Issuer   string            `json:"issuer"`
 	Audience string            `json:"audience"`
 	Client   string            `json:"client_id"`
@@ -35,6 +59,9 @@ func identifier(s string) bool {
 	return len(s) > 0 && len(s) <= 256 && strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) || unicode.IsSpace(r) }) < 0
 }
 func newVerifier(f federation) (*verifier, error) {
+	if s := f.SAML; s != nil && (!identifier(s.Entity) || !identifier(s.Service) || !identifier(s.Class) || s.Entity == s.Service || s.Class == "urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified") {
+		return nil, errConfig
+	}
 	issuer, err := url.Parse(f.Issuer)
 	if err != nil || issuer.Scheme != "https" || issuer.Hostname() == "" || issuer.User != nil || issuer.ForceQuery || issuer.RawQuery != "" || issuer.Fragment != "" || !identifier(f.Issuer) || !identifier(f.Audience) || !identifier(f.Client) || len(f.Keys) == 0 || len(f.Keys) > 8 {
 		return nil, errConfig
@@ -56,15 +83,16 @@ type accessHeader struct {
 	Type string `json:"typ"`
 }
 type accessToken struct {
-	Issuer       string `json:"iss"`
-	Audience     string `json:"aud"`
-	Client       string `json:"client_id"`
-	Subject      string `json:"sub"`
-	ID           string `json:"jti"`
-	Scope        string `json:"scope"`
-	Issued       int64  `json:"iat"`
-	NotBefore    int64  `json:"nbf,omitempty"`
-	Expires      int64  `json:"exp"`
+	SAML         *samlSession `json:"saml,omitempty"`
+	Issuer       string       `json:"iss"`
+	Audience     string       `json:"aud"`
+	Client       string       `json:"client_id"`
+	Subject      string       `json:"sub"`
+	ID           string       `json:"jti"`
+	Scope        string       `json:"scope"`
+	Issued       int64        `json:"iat"`
+	NotBefore    int64        `json:"nbf,omitempty"`
+	Expires      int64        `json:"exp"`
 	Confirmation struct {
 		Certificate string `json:"x5t#S256"`
 	} `json:"cnf"`
@@ -104,5 +132,5 @@ func (v *verifier) allows(h http.Header, subject string, der []byte, at time.Tim
 		return false
 	}
 	digest := sha256.Sum256(der)
-	return c.Issuer == v.config.Issuer && c.Audience == v.config.Audience && c.Client == v.config.Client && c.Subject == subject && identifier(c.ID) && c.Scope == "krino" && c.Confirmation.Certificate == base64.RawURLEncoding.EncodeToString(digest[:])
+	return v.acceptsSAML(c.SAML, c.Issued, c.Expires, now) && c.Issuer == v.config.Issuer && c.Audience == v.config.Audience && c.Client == v.config.Client && c.Subject == subject && identifier(c.ID) && c.Scope == "krino" && c.Confirmation.Certificate == base64.RawURLEncoding.EncodeToString(digest[:])
 }

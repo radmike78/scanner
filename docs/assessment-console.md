@@ -549,3 +549,29 @@ It cannot establish their truth or prove production deployment. Retain all
 inputs and the checkpoint with the evidence. The owner can submit its digest
 for human review. The command never updates closure, executes supplied code
 or deploys or rolls back a production workload.
+
+### Enterprise SAML through a trusted identity broker
+
+An administrator can require upstream SAML 2.0 sign-in on the existing
+mutual TLS device and API profile. Configure the same optional
+`federation.saml_broker` on the resource server and workstation. Require
+federation for the tenant and pin a different subject to each member.
+
+```json
+{"idp_entity_id":"urn:example:idp","sp_entity_id":"urn:example:broker","authn_context":"urn:oasis:names:tc:SAML:2.0:ac:classes:SmartcardPKI"}
+```
+
+The broker is the service provider. Pin trusted metadata and signing keys
+there. Require SP-initiated responses, signed assertions, exact issuer,
+recipient, audience, request correlation, time limits and replay rejection.
+Disable fallback to local accounts and any user-editable claim mappings.
+The broker must put the three fields above plus integer Unix seconds
+`auth_time`, `valid_until` and lowercase hex `assertion_sha256` (digest of
+the validated signed assertion) in a signed `saml` object in both tokens.
+Use the earliest upstream expiry. Issue tokens that expire by that time.
+Reauthenticate within five minutes. No raw XML or assertion belongs on
+the workstation, in Krino, or in logs. The console checks the context on
+every request. The workstation also rejects spliced sessions. The broker
+cannot assign a local role. This requires an approved compatible mapper,
+an externally tested broker and independent hardware and revocation checks.
+Krino does not terminate SAML itself.

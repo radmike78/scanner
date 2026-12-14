@@ -131,3 +131,18 @@ separately. The readiness command checks the stream. Check the TLS endpoint
 with a dedicated monitor identity too. For rollback restore the prior
 reviewed manifest and its matching Secret. Never roll back an approved
 policy epoch to make an expired assessment readable.
+
+### Connect a tenant monitor
+
+Use a tenant-local Prometheus agent in the console network namespace.
+Use the existing HTTPS loopback listener, a dedicated monitor certificate,
+its private key and the pinned console CA. Keep host and SAN verification
+enabled. Set the scrape job to `krino-console`, path `/metrics` and interval
+30 seconds. Do not expose the console or reuse review credentials.
+Validate `promtool check rules monitoring/alerts.yml` with your approved
+Prometheus version and load the file through `rule_files`. The example
+thresholds are evaluation defaults. Test a denied scrape for over two
+minutes, a partial capture and a short-lived monitor certificate. Require
+notification and resolution in the assigned tenant's Alertmanager before
+enabling delivery. Monitor each expected target separately for removal.
+No incident payloads or webhooks are configured by Krino.

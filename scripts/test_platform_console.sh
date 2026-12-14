@@ -24,7 +24,7 @@ if ! docker image inspect "$image" >/dev/null 2>&1; then
   touch "$tmp/image-loaded"
 fi
 openssl req -x509 -newkey ed25519 -nodes -days 1 -subj /CN=PrivateFixture -keyout "$tmp/ca.key" -out "$tmp/client/ca" 2>"$tmp/pki.log"
-for name in server viewer monitor; do
+for name in server viewer monitor replacement; do
   dir="$tmp/client"
   echo extendedKeyUsage=clientAuth >"$tmp/ext"
   if [[ $name == server ]]; then
@@ -49,6 +49,16 @@ server=(--network=none -v "$tmp/socket:/socket:ro" -v "$tmp/stage:/run/krino:ro"
 args=(--config /run/krino/db.json --console-config /run/krino/console.json --job "$job")
 docker run "${limits[@]}" "${server[@]}" "$image" review-checkpoint "${args[@]}" | grep -q '"events":2'
 for n in 1 2; do
+  if [[ $n == 2 ]]; then
+    # Rotate monitor key in a fresh projection after draining. Prove that
+    # the previously authorized, still CA-valid certificate loses access.
+    for ext in crt key; do
+      mv "$tmp/client/monitor.$ext" "$tmp/client/retired.$ext"
+      mv "$tmp/client/replacement.$ext" "$tmp/client/monitor.$ext"
+    done
+    sed -i "s/$(cat "$tmp/monitor.pin")/$(cat "$tmp/replacement.pin")/" "$tmp/projected/console.json"
+    docker run "${limits[@]}" --network=none -v "$tmp/projected:/projected:ro" -v "$tmp/stage:/run/krino:rw" "$image" stage console
+  fi
   docker run -d "${limits[@]}" "${server[@]}" --cidfile "$tmp/server-id" "$image" console "${args[@]}" >/dev/null
   container=$(cat "$tmp/server-id")
   sleep 1

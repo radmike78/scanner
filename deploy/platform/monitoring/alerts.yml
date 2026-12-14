@@ -1,0 +1,39 @@
+# Prometheus rule file, loaded only by the tenant's monitor.
+groups:
+  - name: krino-console
+    interval: 30s
+    rules:
+      - alert: KrinoMonitorUnavailable
+        expr: up{job="krino-console"} == 0 or absent(up{job="krino-console"})
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: Check console readiness, monitor credentials and the collection path.
+      - alert: KrinoIncompleteAssessment
+        expr: krino_console_incomplete_runs{job="krino-console"} > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: Review missing or failed engine coverage before making a decision.
+      - alert: KrinoReviewStoreFailure
+        expr: increase(krino_console_store_failures_total{job="krino-console"}[10m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: Check database connectivity and the last independently retained checkpoint.
+      - alert: KrinoReviewCapacity
+        expr: krino_console_review_events{job="krino-console"} / krino_console_review_capacity{job="krino-console"} >= 0.9
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: Arrange authenticated archival before the decision limit is reached.
+      - alert: KrinoMonitorCertificateExpiring
+        expr: krino_console_client_expiry_timestamp_seconds{job="krino-console"} - time() < 604800
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: Rotate the monitoring certificate and verify retirement of the old key.
+      - alert: KrinoConsoleBusy
+        expr: increase(krino_console_busy_responses_total{job="krino-console"}[5m]) >= 5
+        labels: {severity: warning}
+        annotations:
+          summary: Check worker capacity and client retry rates.

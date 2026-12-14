@@ -18,11 +18,17 @@ import (
 	"time"
 )
 
-func TestDeviceGrant(t *testing.T) {
+func TestDeviceGrant(t *testing.T) { testGrant(t, false) }
+func TestBrokerGrant(t *testing.T) { testGrant(t, true) }
+func testGrant(t *testing.T, broker bool) {
 	c, clients := fixture(t)
 	client := clients["viewer"].Transport.(*http.Transport).TLSClientConfig
 	pair := client.Certificates[0]
 	f, key, access := testIssuer(t, pair.Certificate[0])
+	if broker {
+		f.SAML = &samlPolicy{"urn:test:idp", "urn:test:sp", "urn:oasis:names:tc:SAML:2.0:ac:classes:SmartcardPKI"}
+		access.SAML = &samlSession{*f.SAML, access.Issued, access.Expires + 90, hashHex([]byte("inert-id"))}
+	}
 	var lock sync.Mutex
 	var mode, nonce string
 	var polls int
@@ -74,7 +80,12 @@ func TestDeviceGrant(t *testing.T) {
 				return
 			}
 			now := time.Now().Unix()
-			id := idClaims{f.Issuer, access.Subject, f.Client, nonce, now + 60, now}
+			id := idClaims{access.SAML, f.Issuer, access.Subject, f.Client, nonce, now + 60, now}
+			if mode == "splice" {
+				other := *access.SAML
+				other.Assertion = hashHex([]byte("different"))
+				id.SAML = &other
+			}
 			token := func(header string, c any) string {
 				return strings.TrimPrefix(bearer(key, []byte(header), encode(c)), "Bearer ")
 			}
@@ -117,7 +128,11 @@ func TestDeviceGrant(t *testing.T) {
 	must(t, err)
 	d := deviceConfig{Schema: "krino.device/v1", Federation: f, Subject: m.Subject, Device: f.Issuer + "/device", Verification: f.Issuer + "/verify", Token: f.Issuer + "/token", CA: cert("issuer", provider.Certificate().Raw), ConsoleCA: c.CA, Port: c.Port, Certificate: cert("client", pair.Certificate[0]), Key: save("key", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: secret})), Snapshot: server.Handler.(*service).users[m.Key].ws.portfolio.Digest}
 	path := save("profile", encode(d))
-	for _, scenario := range []string{"valid", "replay", "foreign", "redirect", "oversize", "cancel"} {
+	cases := []string{"valid", "replay", "foreign", "redirect", "oversize", "cancel"}
+	if broker {
+		cases = []string{"valid", "splice"}
+	}
+	for _, scenario := range cases {
 		lock.Lock()
 		mode = scenario
 		lock.Unlock()
@@ -138,7 +153,7 @@ func TestDeviceGrant(t *testing.T) {
 			if err != nil || !prompted || !bytes.Contains(raw, []byte(d.Snapshot)) || bytes.Contains(raw, []byte("private-code")) {
 				t.Fatal("assessment unavailable", err)
 			}
-		} else if err == nil || raw != nil || prompted != (scenario == "replay" || scenario == "cancel") {
+		} else if err == nil || raw != nil || prompted != (scenario == "replay" || scenario == "splice" || scenario == "cancel") {
 			t.Fatal("unexpected result", scenario, err)
 		}
 	}
