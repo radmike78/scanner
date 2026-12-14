@@ -1,10 +1,10 @@
 {
   "trivy": {
-    "archive": "eb22bdd9241d013c5c7f86c3cfc9cedb7109ee49c015a4054b66eefe115dee7c",
-    "bytes": 154818006,
-    "metadata": "3b0bd08cae37855a02d2654f2ce4da76e821325ac6f4298bc1aa4ef231e52732",
-    "updated": "2026-12-13T19:11:20.665019061Z",
-    "expires": "2026-12-14T19:11:20.665018556Z"
+    "archive": "89c515c8258aed6155150a7172d9b32b128e84243feb864dabe028d4f6ec6d43",
+    "bytes": 154835228,
+    "metadata": "e9c3c36b521e2e0db784f7b8d2fb73f53c71ac518905624dfbd88e483fdab572",
+    "updated": "2026-12-14T01:16:37.704744553Z",
+    "expires": "2026-12-15T01:16:37.704744312Z"
   },
   "grype": {
     "archive": "310ac765ff213df4ecf3cdde5c5faf52cd177e960e939fd4c8612323b791e419",
