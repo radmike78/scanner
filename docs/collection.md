@@ -52,6 +52,53 @@ window reject the import. Counts are records, including any retransmissions.
 No raw command lines are copied. A zero count leaves coverage unknown.
 Live sensor deployment, authenticated transport, health and loss are pending.
 
+## Offline guest package exports
+
+For one Linux or Windows guest, replace the inline installed array with
+a package_export object. Keep the existing manager identity, guest OS,
+release and baseline. Include exactly one guest per separate export.
+
+```json
+"package_export": {
+  "format": "dpkg-query",
+  "sha256": "<lowercase SHA-256 of the exact package file>"
+}
+```
+
+```sh
+krino attach-evidence --snapshot inventory.json --input collection.json \
+  --packages /private/packages --output enriched.json
+```
+
+Use an authorized disposable collector and an already available, trusted
+read-only snapshot. Neither the management data nor the package file can
+choose a path. Krino does not mount disks, start a VM, run guest code or
+invoke a package manager. Preserve the original capture and verify its
+association with the management record independently.
+
+* For Debian-family Linux, supply UTF-8 tab-separated output from
+  dpkg-query using the format below. Each line must end in LF. Include the
+  architecture in baseline names, such as sample:amd64. Installed records
+  count. Config-files and not-installed records are counted separately.
+  Pending states and package errors reject the input.
+* For Windows, use format `windows-dism` and a UTF-8 JSON array of
+  PackageName and PackageState strings from a saved Get-WindowsPackage
+  export. Use the full five-part CBS identity such as
+  `Package_for_KB000001~31bf3856ad364e35~amd64~~1.0.1.2`.
+  In the baseline the name precedes the last tilde and the version follows
+  it. Match the exact case. Only Installed counts as installed. Staged,
+  NotPresent and Superseded count separately. Pending and unsupported
+  states reject the capture. This does not cover MSI or prove patch status.
+
+```text
+${Package}:${Architecture}\t${Version}\t${db:Status-Status}\t${db:Status-Eflag}\n
+```
+
+Each file is limited to 4 MiB and 10,000 package rows including exclusions.
+At least one installed entry is required. The snapshot preserves format,
+digest, counts, baseline comparison and coverage gaps. It omits package
+rows. Store the supplied exports privately for drill-down and reassessment.
+
 ## Hosts and virtualization
 
 Use a source-scoped machine ID, exact OS family (`linux` or `windows`),
