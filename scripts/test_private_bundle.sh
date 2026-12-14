@@ -19,6 +19,9 @@ check=(python3 -B scripts/private_bundle.py verify "$tmp/first" --public-key "$t
 rev=$(git rev-parse HEAD)
 "${check[@]}" --revision "$rev"
 if "${check[@]}" --revision "$(printf '0%.0s' {1..40})" 2>"$tmp/error"; then exit 1; fi
+openssl genpkey -algorithm ED25519 -out "$tmp/other.key"
+openssl pkey -in "$tmp/other.key" -pubout -out "$tmp/other.pem"
+if python3 -B scripts/private_bundle.py verify "$tmp/first" --public-key "$tmp/other.pem" --revision "$rev" 2>"$tmp/error"; then exit 1; fi
 python3 -B - "$tmp/first/$name.zip" <<'PY'
 import hashlib, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:

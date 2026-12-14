@@ -74,6 +74,14 @@ def linked_notices(root):
             yield "licenses/" + name + "/" + item.name, item
 
 
+def check_statements(root, revision):
+    expected = cli.statement(revision, cli.digest(root / "krino"), cli.digest(root / cli.BOM))
+    if (root / cli.PROVENANCE).read_bytes() != expected:
+        raise ValueError("CLI changed during staging")
+    if (root / platform.PROOF).read_bytes() != platform.statement(root, revision):
+        raise ValueError("service changed during staging")
+
+
 def pack(root, destination, revision):
     names = ("krino", cli.BOM, cli.PROVENANCE, platform.APP, platform.BOM, platform.PROOF, platform.IMAGE)
     files = {name: root / name for name in names}
@@ -116,7 +124,9 @@ def build(directory):
         platform.build(root)
         cli.build(root)
         shutil.copyfile("bin/krino", root / "krino")
+        check_statements(root, revision)
         pack(root, root / ARCHIVE, revision)
+        check_statements(root, revision)
         if command("git", "rev-parse", "HEAD") != revision or command("git", "status", "--porcelain"):
             raise ValueError("checkout changed")
         (root / PROOF).write_bytes(statement(root, revision))
