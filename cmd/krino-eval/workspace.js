@@ -127,18 +127,289 @@
   }
   $('target').onchange = choose;
   choose();
-  function view(analyst) {
-    const tab = ['#history','#health'].includes(location.hash) ? location.hash :
-      !analyst ? '#history' : location.hash === '#native' ? '#native' : '#import';
-    for (const item of document.querySelectorAll('.switch a')) {
-      item.hidden = !analyst && ['#native','#import'].includes(item.hash);
-      if (item.hash === tab) item.setAttribute('aria-current','page');
+  // Only the appearance preference is stored. Evidence and credentials stay
+  // out of browser storage and URLs.
+  function applyTheme(dark){
+    document.documentElement.dataset.theme=dark?'dark':'light';
+    $('theme').textContent=dark?'Light theme':'Dark theme';
+  }
+  let theme;
+  try{theme=localStorage.getItem('krino-theme');}catch{}
+  applyTheme(theme?theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches);
+  $('theme').onclick=()=>{
+    applyTheme(document.documentElement.dataset.theme!=='dark');
+    try{localStorage.setItem('krino-theme',document.documentElement.dataset.theme);}catch{}
+  };
+
+  const scopes={all:'Comprehensive assessment',vulnerabilities:'Vulnerabilities',security:'Security best practices',
+    practices:'Vendor and industry best practices',compliance:'Compliance'};
+  // Each input is an existing worker operation. The lists are deliberately
+  // explicit so that an unsupported target cannot fall back to a demo.
+  const methods={
+    worker:['Measure the running worker','security practices'],
+    kubernetes:['Enter Kubernetes settings','security practices'],
+    ocp:['Enter OpenShift settings','security practices'],
+    results:['Import scanner results','vulnerabilities'],
+    snapshot:['Import a Krino snapshot',''],
+    bundle:['Import a Krino bundle',''],
+    configuration:['Assess configuration export','security practices'],
+    pod:['Assess an exported pod','security practices'],
+    openshift:['Assess an exported OpenShift pod','security practices'],
+    'oci-config':['Assess OCI image defaults','security'],
+    guest:['Import guest evidence','practices'],
+    vsphere:['Assess vSphere properties','practices'],
+    inference:['Assess AI inventory','security practices'],
+    'dpkg-status':['Debian package status','practices'],
+    'dpkg-query':['Debian package list','practices'],
+    'rpm-query':['RPM package list','practices'],
+    'windows-dism':['Windows DISM inventory','practices'],
+    xccdf:['OpenSCAP XCCDF results','compliance'],oval:['OVAL results','compliance'],
+    ckl:['STIG checklist','compliance'],oscal:['OSCAL results','compliance'],poam:['POA&M','compliance']
+  };
+  const technologies=[
+    ['worker','Krino evaluation worker','worker','evaluation_worker','Local process only. No host permissions required.'],
+    ['containers','Containers and registries','oci-config results configuration','container container_image oci_image running_container','Use a sanitized image config or exported results. Live registry access requires an isolated worker and read-only pull rights.'],
+    ['kubernetes','Kubernetes','kubernetes pod configuration','kubernetes k8s','Enter settings or use Pod JSON from an authorized namespace reader.'],
+    ['openshift','Red Hat OpenShift','ocp openshift configuration','openshift','Use entered settings or an admitted Pod export. Confirm SCC and release with the cluster owner.'],
+    ['vmware','VMware vSphere','vsphere guest configuration','vsphere vmware esxi vcenter','Read-only vCenter property exports or authorized guest inventory.'],
+    ['nutanix','Nutanix','configuration guest','nutanix ahv aos prism nkp','Use an authorized Prism inventory export in Krino format. Verify compatibility entitlements.'],
+    ['virtualization','OpenShift Virtualization','configuration guest','openshift_virtualization','Use sanitized VM configuration or guest evidence from a read-only administrator.'],
+    ['linux','Linux','dpkg-status dpkg-query rpm-query configuration','linux linux_host rhel ubuntu debian','Use a local package list or configuration export with permission from the system owner.'],
+    ['windows','Windows Server and AD','windows-dism configuration','windows windows_server active_directory','Use a DISM inventory or directory configuration export. No domain credentials.'],
+    ['cloud','AWS, Azure and Google Cloud','configuration','aws azure gcp','Use configuration observations from an authorized read-only cloud inventory.'],
+    ['ai','AI and GPU infrastructure','inference configuration','ai ai_workload ai_inference gpu','Use inference, driver and accelerator inventory. No model binaries.'],
+    ['data','Databases, storage and networking','configuration','postgresql database network storage','Use sanitized service settings and recovery evidence with read-only access.'],
+    ['pipeline','CI/CD and supply chain','configuration','ci_cd supply_chain','Use pipeline settings without tokens or environment secrets.'],
+    ['compliance','Compliance evidence','xccdf oval ckl oscal poam','control_subject','Requires approved benchmark content, usage rights and a matching subject ID.'],
+    ['portfolio','Mixed portfolio','configuration snapshot bundle results','', 'Use an authorized Krino configuration, snapshot, bundle or scanner results file.']
+  ];
+  function available(tech,scope) {
+    return tech[2].split(' ').filter(key=>{
+      if(scope==='all')return true;
+      if(scope==='security'&&['vmware','nutanix','virtualization'].includes(tech[0]))return false;
+      return methods[key][1].split(' ').includes(scope);
+    });
+  }
+  const type=() => technologies.find(t=>t[0]===$('workloadType').value);
+  const method=()=>$('method').value;
+  const native=()=>['worker','kubernetes','ocp'].includes(method());
+  const activeForm=()=>$(native()?'nativeForm':'submit');
+  const panels=['first','second','third','fourth'];
+  const titles=['Choose a technology','Choose your assessment scope','Configure the target','Review and start','Assessment progress','Your results are available'];
+  let step=0, route='', initial='all', ticket='', guided=false, lastState='', locked=true;
+  function options(select,items){
+    select.replaceChildren(...items.map(([id,title])=>new Option(title,id)));
+  }
+  function technologyChoices(scope,selected){
+    options($('workloadType'),technologies.filter(t=>available(t,scope).length));
+    if(technologies.some(t=>t[0]===selected&&available(t,scope).length)) $('workloadType').value=selected;
+    $('typeHelp').textContent=type()[4]+(scope==='vulnerabilities'?' Only imported results are available.':'');
+  }
+  $('workloadType').onchange=()=>{ $('typeHelp').textContent=type()[4]+(initial==='vulnerabilities'?' Only imported results are available.':''); };
+  function scopeChoices(){
+    const choices=Object.entries(scopes).filter(([id])=>available(type(),id).length);
+    options($('focus'),choices);
+    $('focus').value=initial;
+    $('focus').onchange();
+  }
+  $('focus').onchange=()=>{
+    const scope=$('focus').value;
+    const help={all:'Includes all checks the selected input supports. Missing evidence is reported.',
+      vulnerabilities:'Review actual scanner exports. Live image scanning is unavailable.',
+      security:'Check applicable hardening and configuration rules.',
+      practices:'Check applicable vendor guidance, availability, recovery, support and performance.',
+      compliance:'Review supplied controls. Results cannot establish certification.'};
+    $('scopeHelp').textContent=help[scope]+(scope==='all'&&type()[0]!=='portfolio'?' Live vulnerability scanning is unavailable.':'');
+  };
+  function configure(){
+    const key=method();
+    const form=activeForm();
+    form.reset();
+    $('fields').append(form);
+    for(const id of ['nativeForm','submit']) $(id).hidden=$(id)!==form;
+    if(native()){
+      $('target').value=key==='ocp'?'openshift':key;
+      choose();
+    }else{
+      input.value=key;
+      pick();
+      const kinds=type()[3].split(' ');
+      const restrict=key==='configuration'&&!!type()[3];
+      $('techLabel').classList.toggle('quick',!restrict);
+      for(const option of $('technology').options) option.disabled=false;
+      if(restrict){
+        for(const option of $('technology').options) option.disabled=!kinds.includes(option.value);
+        $('technology').value=kinds[0];
+      }
+    }
+    $('method').parentElement.hidden=$('method').options.length===1;
+    $('methodHelp').textContent=native()?'Krino native posture checks · No live CVE scan.':'Local processing only · No live connection or scanner execution.';
+  }
+  $('method').onchange=configure;
+  function chooseMethod(){
+    const choices=available(type(),$('focus').value);
+    options($('method'),choices.map(k=>[k,methods[k][0]]));
+    configure();
+  }
+  function review(){
+    const file=$('file').files[0];
+    const subject=native()?method()==='worker'?'This evaluation worker':[$('appName').value,$('workloadID').value,$('cluster').value,$('namespace').value].join(' / '):
+      [file.name,...($('context').disabled?[]:[$('application').value,$('asset').value,$('captured').value])].join(' · ');
+    const pairs=[['Technology',type()[1]],['Scope',scopes[$('focus').value]],['Method',methods[method()][0]],['Target',subject]];
+    if(native()&&method()!=='worker'){
+      pairs.push(['Exposure',$('exposure').selectedOptions[0].text],['Host access',$('access').selectedOptions[0].text]);
+      for(const control of $('practiceValues').querySelectorAll('select')){
+        if(control.value)pairs.push([control.parentElement.firstChild.textContent,control.selectedOptions[0].text]);
+      }
+    }
+    if(!native()&&!$('source').disabled)pairs.push([$('prompt').textContent,$('source').value]);
+    if(method()==='worker') pairs.push(['Observation',$('samples').value+' samples']);
+    if(method()==='configuration') pairs.push(['Asset kind',$('technology').value||'All supplied kinds']);
+    if(!native()&&$('admission').value) pairs.push(['Policy',$('admission').selectedOptions[0].text]);
+    $('review').replaceChildren(...pairs.flatMap(([k,v])=>[el('dt',k),el('dd',v)]));
+    $('limitations').textContent=(native()?'Krino will run local posture checks. ':'Only the supplied evidence will be processed. ')+
+      'No live vulnerability scan or infrastructure change. Missing coverage remains visible in results.';
+  }
+  function showStep(n) {
+    step=n;
+    for(const [i,id] of panels.entries()) $(id).hidden=n!==i+1;
+    $('tracking').hidden=n<5;
+    $('controls').hidden=n>=5;
+    $('previous').hidden=n===1;
+    $('next').textContent=n===4?'Start assessment':n===3?'Review assessment':'Continue';
+    $('next').disabled=n===4&&locked;
+    $('position').textContent='Step '+n+' of 6';
+    $('stepTitle').textContent=titles[n-1];
+    [...$('steps').children].forEach((li,i)=>{
+      if(i+1===n)li.setAttribute('aria-current','step'); else li.removeAttribute('aria-current');
+      li.classList.toggle('done',i+1<n);
+    });
+    $('stepTitle').focus({preventScroll:true});
+    window.scrollTo(0,0);
+  }
+  function resetFields(){
+    for(const id of ['nativeForm','submit']) {
+      $(id).reset();
+      $('intake').append($(id));
+    }
+    $('techLabel').classList.add('quick');
+    for(const option of $('technology').options) option.disabled=false;
+    choose();
+    pick();
+  }
+  $('previous').onclick=()=>{ if(step>1&&step<5) showStep(step-1); };
+  $('next').onclick=()=>{
+    if(step===1){scopeChoices();showStep(2);}
+    else if(step===2){chooseMethod();showStep(3);}
+    else if(step===3||step===4)activeForm().requestSubmit();
+  };
+  function intercept(){
+    if(!guided) return false;
+    if(step===3) {
+      if(!native()&&(!$('file').files[0]?.size||$('file').files[0].size>4194304)){
+        notice('Choose a non-empty file up to 4 MiB.');return true;
+      }
+      if(native()&&method()!=='worker'&&!$('access').value&&!$('exposure').value&&
+          ![...$('practiceValues').querySelectorAll('select')].some(v=>v.value)){
+        notice('Supply at least one observed workload setting.');return true;
+      }
+      notice('');
+      review();
+      showStep(4);
+      return true;
+    }
+    if(step!==4||locked)return true;
+    ticket='';
+    lastState='';
+    $('tracking').replaceChildren(el('p','Waiting for the worker…'));
+    showStep(5);
+    return false;
+  }
+  function track(jobs,analyst){
+    if(!guided||step!==5||!ticket)return;
+    const job=jobs.find(j=>j.id===ticket);
+    if(!job||job.state===lastState)return;
+    lastState=job.state;
+    notice('');
+    const box=$('tracking');
+    box.replaceChildren(el('p','Job '+job.id.slice(0,8)+' · '+job.state.replaceAll('_',' ')));
+    if(job.captured){
+      showStep(6);
+      const open=el('a','Review results →','open-result');
+      open.href='/local/report/'+job.id+'/view';
+      const restart=el('button','New assessment','quiet');
+      restart.onclick=()=>{resetFields();ticket='';showStep(1);};
+      box.append(el('p',job.label+' · '+job.gaps+' incomplete run'+(job.gaps===1?'':'s')),open,restart);
+    }else if(['queued','running'].includes(job.state)&&analyst){
+      const stop=el('button','Cancel job','quiet');
+      stop.onclick=async()=>{
+        try{await api('cancel/'+job.id,{});}catch(e){notice(e.message);}
+        await refresh();
+      };
+      box.append(stop);
+    }else{
+      const restart=el('button','Start again');
+      restart.onclick=()=>{notice('');showStep(1);};
+      box.append(el('p','No usable result. Check the input and worker health.'),restart);
+    }
+  }
+  function catalog(jobs,analyst){
+    $('connections').replaceChildren();
+    for(const [id,name,keys,kinds,help] of technologies){
+      const card=el('details');
+      const summary=el('summary',name);
+      summary.append(el('span',id==='worker'?'Local only':'Live connection unavailable','badge'));
+      const seen=jobs.filter(j=>j.captured&&(id==='portfolio'||j.kinds?.some(k=>kinds.split(' ').includes(k))))
+        .sort((a,b)=>Date.parse(b.captured)-Date.parse(a.captured))[0];
+      card.append(summary,el('p',help),el('p',keys.split(' ').map(k=>methods[k][0]).join(' · ')),
+        el('p','Last matching capture · '+(seen?new Date(seen.captured).toLocaleString()+' · '+seen.origin:'None in local history')));
+      if(analyst){
+        const link=el('a','Set up assessment →');
+        link.href='#assess/all/'+id;
+        card.append(link);
+      }
+      $('connections').append(card);
+    }
+    const engines=el('details');
+    engines.append(el('summary','Vulnerability engines and identity'));
+    for(const [name,required] of [['Trivy','Verified database and isolated worker'],['Grype','Compatible database and isolated worker'],
+      ['Clair','Isolated Clair service, PostgreSQL and updated index'],['Krino native CVE matching','Verified feeds and authorized inventory'],
+      ['Enterprise identity','Tenant enrollment and trusted certificates in the enterprise deployment']]){
+      engines.append(el('h3',name+' · Unavailable'),el('p',required));
+    }
+    $('connections').append(engines);
+  }
+  function view(analyst,jobs) {
+    const [dest,scope,technology]=location.hash.slice(1).split('/');
+    const common=['health','history','integrations'];
+    const tab=common.includes(dest)?dest:!analyst?'history':['native','import'].includes(dest)?dest:'assess';
+    for(const item of document.querySelectorAll('.switch a')){
+      item.hidden=!analyst&&!common.includes(item.hash.slice(1));
+      if(item.hash.slice(1).split('/')[0]===tab) item.setAttribute('aria-current','page');
       else item.removeAttribute('aria-current');
     }
-    $('intake').hidden = !analyst || ['#history','#health'].includes(tab);
-    $('nativeForm').hidden = tab !== '#native';
-    $('submit').hidden = tab !== '#import';
-    $('system').hidden = tab !== '#health';
+    const nextRoute=tab==='assess'?location.hash||'#assess/all':tab;
+    if(route===nextRoute)return;
+    route=nextRoute;
+    notice('');
+    guided=tab==='assess';
+    step=0;
+    ticket='';
+    resetFields();
+    $('wizard').hidden=!guided;
+    $('intake').hidden=!['import','native'].includes(tab);
+    $('nativeForm').hidden=tab!=='native';
+    $('submit').hidden=tab!=='import';
+    $('jobs').hidden=guided||tab==='integrations';
+    $('shortcuts').hidden=!analyst;
+    $('system').hidden=tab!=='health';
+    $('catalog').hidden=tab!=='integrations';
+    $('intro').hidden=tab!=='history';
+    if(guided) {
+      initial=Object.hasOwn(scopes,scope)?scope:'all';
+      technologyChoices(initial,technology);
+      showStep(1);
+    }else if(tab==='integrations')catalog(jobs,analyst);
   }
   function progress(sample, analyst) {
     $('sampling').hidden = !sample.id;
@@ -160,12 +431,17 @@
     try {
       const {jobs, limit, role, sampling} = await api('jobs');
       if (generation !== current) return;
+      if(!$('retry').hidden){notice('');$('retry').hidden=true;}
       const analyst = role === 'analyst';
       $('role').textContent = analyst ? 'Analyst' : 'Reviewer';
-      view(analyst);
+      view(analyst,jobs);
+      track(jobs,analyst);
       progress(sampling, analyst);
       $('state').textContent = 'Worker connected';
-      $('run').disabled = $('enqueue').disabled = submitting || !!sampling.id || !analyst || jobs.length >= limit;
+      locked = submitting || !!sampling.id || !analyst || jobs.length >= limit;
+      $('run').disabled = $('enqueue').disabled = locked;
+      if(step===4) $('next').disabled=locked;
+      if(jobs.length>=limit && step<5) notice('Local job limit reached. Export assessments before resetting the evaluation.');
       $('count').textContent = jobs.length + ' of ' + limit + ' evaluation jobs · Stored on this computer';
       $('list').replaceChildren(...jobs.map(j => render(j, jobs, analyst)));
       if (!jobs.length) $('list').append(el('p', 'No local assessments yet. The synthetic demo is kept separate.'));
@@ -181,18 +457,24 @@
       else if (!$('system').hidden) timer = setTimeout(refresh, 5000);
     } catch (e) {
       if (generation !== current) return;
+      locked=true;
+      if(step===4) $('next').disabled=true;
       $('metrics').textContent = 'Health unavailable';
       $('run').disabled = $('enqueue').disabled = true;
       $('state').textContent = 'Connection lost';
       notice(e.message);
+      if(guided) $('retry').hidden=false;
     }
   }
+  $('retry').onclick=refresh;
   window.addEventListener('hashchange', refresh);
   $('nativeForm').onsubmit = async event => {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || intercept()) return;
     const kind = $('target').value;
     const body = {kind, category: $('category').value};
+    const ownerRoute=route;
+    if(guided&&$('focus').value!=='all')body.scope=$('focus').value;
     if (kind === 'worker') body.samples = Number($('samples').value);
     else Object.assign(body, {
       configuration: {version:$('version').value,owner:$('owner').value,criticality:$('criticality').value,
@@ -207,18 +489,24 @@
     timer = setTimeout(refresh, 200);
     try {
       const receipt = await api('native', body);
-      notice('Job ' + receipt.job.slice(0,8) + ' submitted. Open the assessment to inspect checks.');
-    } catch (e) { notice(e.message); }
+      if(guided&&route===ownerRoute&&step===5){notice('');ticket=receipt.job;}
+      else notice('Job ' + receipt.job.slice(0,8) + ' submitted. Open the assessment to inspect checks.');
+    } catch (e) {
+      if(guided&&route===ownerRoute&&step===5)showStep(3);
+      notice(e.message);
+    }
     submitting = false;
     await refresh();
   };
   $('refresh').onclick = () => { notice(''); refresh(); };
   $('submit').onsubmit = async event => {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || intercept()) return;
     const file = $('file').files[0];
     if (!file || file.size < 1 || file.size > 4194304) return notice('Choose a non-empty file up to 4 MiB.');
+    const ownerRoute=route;
     const values = { format: input.value };
+    if(guided&&!['all','vulnerabilities'].includes($('focus').value))values.scope=$('focus').value;
     if ($('admission').value) values.admission = $('admission').value;
     if (input.value === 'configuration') Object.assign(values,{category:$('profile').value,technology:$('technology').value});
     if (!$('context').disabled) Object.assign(values, {
@@ -239,8 +527,12 @@
       const receipt = await api('submit', {...values, data});
       $('file').value = '';
       $('confirm').checked = false;
-      notice('Submitted job ' + receipt.job.slice(0,8) + '.');
-    } catch (e) { notice(e.message); }
+      if(guided&&route===ownerRoute&&step===5){notice('');ticket=receipt.job;}
+      else notice('Submitted job ' + receipt.job.slice(0,8) + '.');
+    } catch (e) {
+      if(guided&&route===ownerRoute&&step===5)showStep(3);
+      notice(e.message);
+    }
     submitting = false;
     await refresh();
   };

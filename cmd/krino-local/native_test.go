@@ -90,3 +90,23 @@ func TestLocalMountEvidence(t *testing.T) {
 		t.Fatal("missing support interpreted as measurement")
 	}
 }
+
+func TestGuidedNativeScope(t *testing.T) {
+	for _, raw := range []string{`{"kind":"worker","samples":3,"scope":"compliance"}`, `{"kind":"worker","samples":3,"scope":"security","category":"industry"}`, `{"kind":"worker","samples":3,"scope":"vulnerabilities"}`} {
+		if _, err := parseSettings([]byte(raw)); err == nil {
+			t.Fatal(raw)
+		}
+	}
+	v, err := parseSettings([]byte(`{"kind":"worker","samples":3,"scope":"security"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := v.request(&report.WorkerEvidence{Samples: 3, PeakHeap: 1024, PeakTasks: 1}, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := report.ReadPortfolio(bytes.NewReader(req.Source), false, "")
+	if err != nil || len(p.Practices.Profile) != 1 || p.Practices.Profile[0] != "hardening" || p.Totals.Gaps < 1 {
+		t.Fatal("lost native scope or scanner gaps", err)
+	}
+}

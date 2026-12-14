@@ -102,3 +102,60 @@ func TestAdmittedPodProfiles(t *testing.T) {
 		}
 	}
 }
+
+func TestGuidedProfileBoundaries(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	data, err := os.ReadFile("../../testdata/practices.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := submission{Format: "configuration", Technology: "postgresql", Data: data, Scope: "practices"}
+	submit := func(s submission) (*report.Portfolio, error) {
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := prepare(raw, now)
+		if err != nil {
+			return nil, err
+		}
+		return report.ReadPortfolio(bytes.NewReader(req.Source), false, "")
+	}
+	p, err := submit(s)
+	if err != nil || p.Practices.Technology != "postgresql" || p.Totals.Gaps != 4 {
+		t.Fatal(err)
+	}
+	var recovery, hardening bool
+	for _, r := range p.Practices.Results {
+		if r.Rule.Category == "recovery" && r.Status == "warning" {
+			recovery = true
+		}
+		if r.Rule.Category == "hardening" && r.Status == "not_assessed" {
+			hardening = true
+		}
+	}
+	if !recovery || !hardening {
+		t.Fatal("assessment scope not applied")
+	}
+	for _, scope := range []string{"invalid", "compliance", "vulnerabilities"} {
+		s.Scope = scope
+		if _, err := submit(s); err == nil {
+			t.Fatal("accepted unavailable assessment", scope)
+		}
+	}
+	s.Scope = "security"
+	s.Category = "vendor"
+	if _, err := submit(s); err == nil {
+		t.Fatal("accepted conflicting category and scope")
+	}
+	s.Category = ""
+	s.Technology = ""
+	s.Format = "snapshot"
+	s.Data, err = os.ReadFile("../../testdata/coordination.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := submit(s); err == nil {
+		t.Fatal("rewrote saved coverage")
+	}
+}

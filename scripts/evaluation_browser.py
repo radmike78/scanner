@@ -5,10 +5,17 @@ import subprocess
 from playwright.sync_api import sync_playwright
 
 
+def navigate(page, name):
+    toggle=page.locator(".nav-toggle")
+    if toggle.is_visible() and toggle.get_attribute("aria-expanded")=="false":
+        toggle.click()
+    page.locator("header nav").get_by_text(name,exact=True).click()
+
+
 def exercise(browser, width, port, key, capture):
     page = browser.new_page(viewport={"width": width, "height": 930})
     errors = []
-    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("pageerror", lambda e: errors.append(e.stack or str(e)))
     page.set_default_timeout(5000)
     page.goto(f"http://localhost:{port}/")
     try:
@@ -24,6 +31,8 @@ def exercise(browser, width, port, key, capture):
 
     def shot(name):
         fits()
+        if capture and width in (390,820) and name=="home":
+            page.screenshot(path=f"docs/images/evaluation-home-{width}.png",full_page=True)
         if capture and width == 1440:
             page.screenshot(path=f"docs/images/evaluation-{name}.png")
 
@@ -38,9 +47,39 @@ def exercise(browser, width, port, key, capture):
         page.locator(".brand").click()
         fits()
 
-    assert page.locator(".task").count() == 8
+    assert page.locator(".scope-cards .task").count() == 4
+    assert page.get_by_role("heading",level=1).count()==1
+    page.keyboard.press("Tab")
+    assert page.locator(".skip").evaluate("e=>document.activeElement===e")
+    page.keyboard.press("Enter")
+    assert page.locator("main").evaluate("e=>document.activeElement===e")
+    assert page.locator(".scope-cards button").evaluate_all("""buttons=>buttons.every(b=>
+        b.clientWidth>=44 && b.clientHeight>=44 && b.scrollWidth<=b.clientWidth+1)""")
+    assert not page.locator("button:visible, a:visible").evaluate_all("""items=>items.some(x=>!x.textContent.trim()&&!x.getAttribute('aria-label'))""")
+    page.keyboard.press("/")
+    page.get_by_role("searchbox").fill("Show my risks")
+    page.keyboard.press("Enter")
+    page.get_by_role("heading",name="Findings",exact=True).wait_for()
+    home()
+    click("Use dark theme")
+    page.mouse.move(1,1)
+    page.wait_for_timeout(180)
+    assert page.locator("html").get_attribute("data-theme")=="dark"
+    fits()
+    shot("dark")
+    click("Use light theme")
+    page.mouse.move(1,1)
+    page.wait_for_timeout(180)
     shot("home")
-    click("Best practices")
+    click("View results")
+    page.get_by_role("heading",name="Assessment results",exact=True).wait_for()
+    assert page.get_by_text("Incomplete coverage",exact=True).first.is_visible()
+    page.locator(".action > summary").first.click()
+    page.locator(".action[open]").get_by_text("Verification",exact=True).wait_for()
+    fits()
+    page.locator(".action > summary").first.click()
+    shot("summary")
+    click("Review best practices")
     page.get_by_role("heading", name="Best practices and vulnerabilities").wait_for()
     page.get_by_label("Category", exact=True).select_option("Lifecycle and support")
     page.get_by_label("Technology", exact=True).select_option("postgresql")
@@ -81,12 +120,23 @@ def exercise(browser, width, port, key, capture):
     for _ in range(7):
         click("Next")
     click("Finish")
+    for category, scope in (("Vulnerabilities","vulnerabilities"),("Security best practices","security"),
+                            ("Vendor and industry","practices"),("Compliance","compliance")):
+        page.locator(".scope-cards button").filter(has_text=category).click()
+        page.wait_for_selector("#next")
+        assert page.url.endswith("#assess/"+scope)
+        page.click("#next")
+        assert page.input_value("#focus")==scope
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.goto(f"http://localhost:{port}/")
+        page.wait_for_selector(".welcome")
+    navigate(page,"All tools")
     task("Scan workloads")
     assert page.get_by_text("Krino native · Available").is_visible()
     for label in ("Trivy", "Clair", "Grype", "Krino native CVE matching"):
         assert page.get_by_text(label + " · Unavailable").is_visible()
     home()
-    task("Review risks")
+    click("Review risks")
     page.locator("button.finding").filter(has_text="DEMO-123").first.click()
     page.locator("dialog details summary").first.click()
     assert page.get_by_text("Original sample evidence").is_visible()
@@ -97,25 +147,36 @@ def exercise(browser, width, port, key, capture):
     assert page.get_by_text("Conflicting fixes").is_visible()
     click("Close")
     home()
-    task("Remediate vulnerabilities")
+    navigate(page,"Remediation")
+    page.get_by_text("Shared changes and dependencies").click()
     assert page.get_by_text("Shared changes", exact=True).is_visible()
+    page.get_by_label("Across multiple applications only").check()
+    assert page.locator("details.action").count()>0
+    fits()
     for action in ("Request testing", "Approve sample test", "Inspect verification",
                    "Rehearse rollback", "Restart simulation"):
         click(action)
     home()
+    navigate(page,"All tools")
     task("Check compliance")
     assert page.locator("a[href='/poam.json']").is_visible()
     home()
-    task("Explore assets")
+    click("Explore assets")
     page.locator("details > summary").filter(has_text="Forecast · ai_workload · dependencies").first.click()
     assert page.locator("details[open]").get_by_text("Demo GPU", exact=True).is_visible()
     page.locator("summary:visible").filter(has_text="Original sample record").first.click()
     assert "DEMO-003" in page.locator("pre.sample-source:visible").first.inner_text()
     home()
-    for name in ("Configure integrations", "View all tools"):
-        task(name)
-        home()
-    task("Generate reports")
+    navigate(page,"Integrations")
+    page.get_by_text("Vulnerability engines and identity",exact=True).click()
+    for label in ("Trivy", "Clair", "Grype", "Krino native CVE matching"):
+        assert page.get_by_text(label + " · Unavailable").is_visible()
+    page.locator("#connections summary").filter(has_text="VMware").click()
+    page.locator("#connections details").filter(has_text="VMware").get_by_role("link").click()
+    page.wait_for_selector("#next")
+    assert page.input_value("#workloadType")=="vmware"
+    page.goto(f"http://localhost:{port}/")
+    navigate(page,"Reports")
     for path in ("assessment.xlsx", "assessment.html", "assessment.csv",
                  "assessment.json", "assessment.sarif", "sample.json", "poam.json"):
         with page.expect_download() as info:
@@ -134,7 +195,7 @@ def workspace(browser, port, key, reviewer, capture=False):
     def sign_in(token):
         page = browser.new_page(viewport={"width": 1300, "height": 930})
         page.set_default_timeout(10000)
-        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("pageerror", lambda e: errors.append(e.stack or str(e)))
         page.goto(f"http://localhost:{port}/")
         try:
             page.locator("input[name=key]").fill(token)
@@ -144,11 +205,13 @@ def workspace(browser, port, key, reviewer, capture=False):
         return page
 
     analyst = sign_in(key)
-    analyst.get_by_role("link", name="My assessments").click()
+    navigate(analyst,"My assessments")
     analyst.get_by_text("Worker connected").wait_for()
     assert analyst.locator("article").count() == 0
 
     def submit(kind, path, expected):
+        if not analyst.locator("#format").is_visible():
+            analyst.click("#importLink")
         analyst.select_option("#format", kind)
         analyst.set_input_files("#file", path)
         analyst.check("#confirm")
@@ -165,13 +228,13 @@ def workspace(browser, port, key, reviewer, capture=False):
     analyst.locator("article a").first.click()
     analyst.get_by_text("Local evidence", exact=False).first.wait_for()
     assert "Synthetic sample · No live scans" not in analyst.locator("body").inner_text()
-    analyst.get_by_role("button", name="Export", exact=True).click()
+    navigate(analyst,"Reports")
     with analyst.expect_download() as downloaded:
         analyst.get_by_text("Stored assessment input").click()
     from pathlib import Path
     assert downloaded.value.path().read_bytes() == Path("testdata/results.json").read_bytes()
     analyst.get_by_role("button", name="Close", exact=True).click()
-    analyst.get_by_role("link", name="My assessments").click()
+    navigate(analyst,"My assessments")
     submit("snapshot", "testdata/coordination.json", 202)
     analyst.locator("article").first.get_by_text("Catalog", exact=False).first.wait_for()
     if capture:
@@ -180,7 +243,7 @@ def workspace(browser, port, key, reviewer, capture=False):
     target = analyst.url
 
     def decide(page, action):
-        page.locator("button.task").filter(has_text="Review risks").click()
+        page.get_by_role("button",name="Review risks",exact=True).click()
         page.locator("button.finding").filter(has_text="DEMO-123").first.click()
         page.get_by_label("Next step").select_option(action)
         page.get_by_label("Reason").fill("Isolated evaluation test")
@@ -196,7 +259,7 @@ def workspace(browser, port, key, reviewer, capture=False):
     approval.goto(target)
     decide(approval, "approve")
     analyst.goto(target)
-    analyst.get_by_role("button", name="Export", exact=True).click()
+    navigate(analyst,"Reports")
     with analyst.expect_download() as downloaded:
         analyst.get_by_text("Local review history").click()
     import json
@@ -204,7 +267,7 @@ def workspace(browser, port, key, reviewer, capture=False):
     assert [e["action"] for e in events] == ["request", "approve"]
     assert all("key" not in event for event in events)
     # Compare an earlier assessment against a changed capture of the same scope.
-    analyst.goto(f"http://localhost:{port}/local/")
+    analyst.goto(f"http://localhost:{port}/local/#import")
     later = json.loads(Path("testdata/coordination.json").read_bytes())
     later["captured_at"] = "2026-12-13T10:00:00Z"
     later["assets"][0]["runs"][0]["observations"].pop()
@@ -214,7 +277,7 @@ def workspace(browser, port, key, reviewer, capture=False):
     analyst.get_by_text("Changes since", exact=False).first.wait_for()
     assert "1 no longer observed" in analyst.locator("body").inner_text()
     # Check an actual offline posture projection and ensure unneeded fields stay out.
-    analyst.goto(f"http://localhost:{port}/local/")
+    analyst.goto(f"http://localhost:{port}/local/#import")
     analyst.set_viewport_size({"width": 390, "height": 920})
     analyst.select_option("#format", "dpkg-status")
     analyst.fill("#application", "Catalog")
@@ -241,22 +304,36 @@ def workspace(browser, port, key, reviewer, capture=False):
       method: 'POST', headers: {'Content-Type':'application/json','X-Krino-Intent':'local','X-Local-Role':'analyst'},
       body:'{"kind":"worker","samples":3}'})).status""") == 403
     analyst.goto(f"http://localhost:{port}/")
-    analyst.locator("button.task").filter(has_text="Scan workloads").click()
-    analyst.get_by_role("link", name="Run native assessment").click()
+    analyst.locator(".comprehensive").click()
+    analyst.click("#next")
+    assert analyst.input_value("#focus")=="all"
+    analyst.click("#next")
+    analyst.locator("#workerSettings summary").click()
     analyst.select_option("#samples", "8")
-    analyst.click("#run")
+    analyst.click("#next")
+    assert analyst.locator("#stepTitle").evaluate("e=>e===document.activeElement")
+    if capture:
+        analyst.screenshot(path="docs/images/evaluation-wizard.png",full_page=True)
+    assert "8 samples" in analyst.locator("#review").inner_text()
+    analyst.click("#next")
     analyst.locator("#progress").wait_for()
     analyst.click("#cancel")
-    analyst.get_by_text("Sampling cancelled", exact=False).first.wait_for()
+    analyst.wait_for_selector("#samples")
     analyst.locator("#sampling").wait_for(state="hidden")
     assert analyst.locator("article").count() == 4
     analyst.select_option("#samples", "3")
     with analyst.expect_response("**/local/native") as response:
-        analyst.click("#run")
+        analyst.click("#next")
+        analyst.click("#previous")
+        analyst.click("#next")
+        assert "3 samples" in analyst.locator("#review").inner_text()
+        analyst.click("#next")
     assert response.value.status == 202
     job = response.value.json()["job"]
-    report = analyst.locator(f'article a[href="/local/report/{job}/view"]')
+    report = analyst.locator(f'.open-result[href="/local/report/{job}/view"]')
     report.wait_for()
+    assert not analyst.locator("#notice").inner_text()
+    assert analyst.locator("#position").inner_text()=="Step 6 of 6"
     measurements = analyst.request.get(f"http://localhost:{port}/local/report/{job}/assessment.json").json()["practices"]["results"]
     assert any(row["evidence_class"].startswith("Automatically observed") and row["rule"]["id"]=="KR-CTR-1" for row in measurements)
     assert not any("signer" in row["evidence_class"] for row in measurements)
@@ -283,20 +360,48 @@ def workspace(browser, port, key, reviewer, capture=False):
     analyst.get_by_role("button",name="Inspect workload and control checks").click()
     analyst.get_by_text("Network exposure",exact=False).first.click()
     analyst.get_by_text("Internet route reported",exact=False).first.wait_for()
-    analyst.get_by_role("link",name="My assessments").click()
+    navigate(analyst,"My assessments")
     analyst.click("#healthLink")
     analyst.get_by_text("PostgreSQL connected · Worker online",exact=False).wait_for()
-    analyst.click("#importLink")
-    analyst.select_option("#format","configuration")
-    analyst.select_option("#profile","recovery")
+    analyst.click("#guidedLink")
+    analyst.select_option("#workloadType","data")
+    analyst.click("#next")
+    analyst.select_option("#focus","practices")
+    analyst.click("#next")
     analyst.select_option("#technology","postgresql")
-    submit("configuration","testdata/practices.json",202)
-    analyst.locator("article a").first.click()
+    analyst.set_input_files("#file","testdata/practices.json")
+    analyst.check("#confirm")
+    analyst.click("#next")
+    assert "postgresql" in analyst.locator("#review").inner_text()
+    analyst.click("#next")
+    analyst.locator(".open-result").click()
     analyst.get_by_role("button", name="Review best practices",exact=True).click()
     analyst.get_by_label("Category",exact=True).select_option("Backup and recovery")
     analyst.get_by_label("Status",exact=True).select_option("warning")
     assert analyst.locator(".practice-detail").count()==2
     analyst.get_by_text("2 workloads",exact=False).first.wait_for()
+    navigate(analyst,"Integrations")
+    analyst.locator("#connections summary").filter(has_text="Databases").click()
+    analyst.locator("#connections details[open]").get_by_text("Last matching capture",exact=False).wait_for()
+    assert "Imported evidence" in analyst.locator("#connections details[open]").inner_text()
+    analyst.goto(f"http://localhost:{port}/local/#assess/compliance")
+    analyst.click("#next")
+    assert analyst.input_value("#focus")=="compliance"
+    analyst.click("#next")
+    assert analyst.input_value("#method")=="xccdf"
+    analyst.fill("#application","Catalog")
+    analyst.fill("#asset","lab")
+    analyst.fill("#captured","2026-12-10T13:00")
+    content=b'<TestResult xmlns="http://checklists.nist.gov/xccdf/1.2"><target>lab</target><rule-result idref="demo"><result>fail</result></rule-result></TestResult>'
+    analyst.set_input_files("#file",{"name":"lab.xml","mimeType":"application/xml","buffer":content})
+    analyst.check("#confirm")
+    analyst.click("#next")
+    analyst.click("#next")
+    analyst.locator(".open-result").click()
+    analyst.locator("button.area").filter(has_text="Compliance").click()
+    analyst.locator(".practice-detail summary").first.click()
+    analyst.get_by_text("Imported control",exact=False).first.wait_for()
+    assert "fail" in analyst.locator(".practice-detail").first.inner_text()
     assert not errors, errors
     analyst.close()
     approval.close()
@@ -313,7 +418,7 @@ if __name__ == "__main__":
     access = subprocess.check_output(["podman", "exec", "krino-eval-web", "/krino-eval", "key"]).decode()
     with sync_playwright() as tools:
         chrome = tools.chromium.launch(executable_path=args.chromium, headless=True, chromium_sandbox=args.sandbox)
-        for size in (1440, 390):
+        for size in (1440, 1100, 820, 390):
             exercise(chrome, size, args.port, access, args.capture)
         if args.fresh_workspace:
             reviewer = subprocess.check_output(["podman", "exec", "krino-eval-web", "/krino-eval", "reviewer"]).decode()

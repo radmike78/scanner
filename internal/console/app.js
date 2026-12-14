@@ -46,6 +46,8 @@
   const high = list.filter((f) => ['Urgent', 'High'].includes(f.Level));
   const byEngine = new Map(runs.map((r) => [JSON.stringify([r.asset, r.engine]), r]));
   const paths = {
+    moon:'M21 13a9 9 0 1 1-10-10A8 8 0 0 0 21 13Z',
+    sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
     integrations: 'M9 14l6-6m-4-1 2-2a4 4 0 1 1 6 6l-2 2m-4 3-2 2a4 4 0 1 1-6-6l2-2',
     scan: 'M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m8 0h4a1 1 0 0 0 1-1v-4M7 9l5-3 5 3v6l-5 3-5-3zM7 9l5 3 5-3m-5 3v6',
     risks: 'M12 3l10 17H2L12 3zm0 6v5m0 3v.1',
@@ -180,57 +182,93 @@
       buttons,
     );
   }
-  const nav = { home: 'Overview', risks: 'Findings', verify: 'Remediation', tools: 'All tools' };
-  function menu(active) {
-    const tabs = el('nav');
-    tabs.setAttribute('aria-label', 'Main navigation');
-    for (const [id, label] of Object.entries(nav)) {
-      const b = btn('', () => go(id), label);
-      if (id === active) b.setAttribute('aria-current', 'page');
-      tabs.append(b);
+  const local = s.Local || s.Evaluation;
+  function setTheme(theme) {
+    document.documentElement.dataset.theme=theme;
+    try { localStorage.setItem('krino-theme',theme); } catch { /* offline reports may have no storage */ }
+  }
+  let preferred = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try { preferred=localStorage.getItem('krino-theme') || preferred; } catch {}
+  setTheme(preferred==='dark'?'dark':'light');
+
+  function searchTasks() {
+    const q=input('Search tasks, e.g. “Show my risks”');
+    const matches=el('div','stack');
+    const info=el('div','sr');
+    info.setAttribute('role','status');
+    let options=[];
+    function draw() {
+      const words=(q.value.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).filter(w=>
+        !'i want to the a an my can you please how do for on me show is are with this our'.split(' ').includes(w));
+      options=Tasks.filter(t=>words.every(w=>(t.Label+' '+t.Keywords+' '+subtitles[t.ID]).toLowerCase()
+        .includes(w.replace(/(container|image|vm)s$/,'$1').replace(/^fixes$/,'fix'))));
+      matches.replaceChildren(...options.map(t=>link(t.Label,()=>go(t.ID))));
+      if(!options.length) matches.append(link('No matches. Browse all tools',()=>go('tools')));
+      info.textContent=quantity(options.length,'task')+' found';
     }
-    const logo = btn('brand', () => go('home'), el('span', 'mark', 'K'), 'Krino');
-    const mode = s.Evaluation ? 'Local evaluation' : s.Role ? s.Tenant + ' · ' + s.Role : 'Offline report';
-    $('header').replaceChildren(
-      el(
-        'div',
-        'bar',
-        logo,
-        tabs,
-        el(
-          'div',
-          'right',
-          el('span', 'mode', icon('lock'), mode),
-          btn('primary', exports, icon('reports'), 'Export'),
-        ),
-      ),
-    );
-    $('footer').replaceChildren(
-      el(
-        'span',
-        '',
-        p.snapshot_authentication ? 'Signature verified at export' : 'Unsigned snapshot',
-      ),
-      el('code', '', 'SHA-256  ' + p.snapshot_sha256),
-    );
+    q.oninput=draw;
+    q.onkeydown=e=>{if(e.key==='Enter'&&options.length===1) go(options[0].ID);};
+    panel('Find a task',el('div','stack',q,info,matches));
+    draw();
+    q.focus();
+  }
+  function menu(active) {
+    const tabs=el('nav');
+    tabs.setAttribute('aria-label','Main navigation');
+    if(local) {
+      const assessments=el('a','','My assessments');
+      assessments.href='/local/#history';
+      tabs.append(assessments);
+    }
+    for(const [id,label] of [['verify','Remediation'],['reports','Reports'],...(local?[['integrations','Integrations']]:[]),['tools','All tools']]){
+      const action=btn('',()=>go(id),label);
+      if(id===active) action.setAttribute('aria-current','page');
+      tabs.append(action);
+    }
+    function action(label,name,fn){
+      const b=btn('icon-btn',fn,icon(name));
+      b.setAttribute('aria-label',label);
+      b.title=label;
+      return b;
+    }
+    const theme=action('Switch theme','home',()=>{
+      setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
+      paint();
+    });
+    function paint(){
+      const dark=document.documentElement.dataset.theme==='dark';
+      theme.replaceChildren(icon(dark?'sun':'moon'));
+      theme.title='Use '+(dark?'light':'dark')+' theme';
+      theme.setAttribute('aria-label',theme.title);
+    }
+    paint();
+    const toggle=btn('nav-toggle',()=>{
+      const open=tabs.classList.toggle('expanded');
+      toggle.setAttribute('aria-expanded',String(open));
+    },'Menu');
+    tabs.id='navigation';
+    toggle.setAttribute('aria-controls',tabs.id);
+    toggle.setAttribute('aria-expanded','false');
+    const logo=btn('brand',()=>go('home'),el('span','mark','K'),'Krino');
+    const right=el('div','right',action('Search tasks','search',searchTasks),theme,toggle);
+    $('header').replaceChildren(el('div','bar',logo,tabs,right));
+    $('footer').replaceChildren(el('span','',p.snapshot_authentication?'Signature verified at export':'Unsigned snapshot'),
+      el('code','','SHA-256  '+p.snapshot_sha256));
   }
   function go(id, option) {
     if (dialog.open) dialog.close();
+    if (id === 'integrations') return integrations();
     if (id === 'reports') {
       exports();
       return;
     }
     menu(id);
     main.replaceChildren();
-    if (s.Evaluation)
-      main.append(el('div', 'sample-bar', el('strong', '', 'Synthetic sample · No live scans'),
-        row(localLink(), localLink('System health', '#health'), link('Guided tour', () => tour(0)))));
+    if (s.Evaluation) main.append(el('div','context-strip',
+      el('span','sample-chip',icon('inventory'),'Synthetic sample · No live scans'),link('Guided tour',()=>tour(0))));
     if (s.Local) {
-      main.append(el('div', 'sample-bar', el('strong', '', 'Local evidence · ' + s.LocalOrigin + ' · ' + s.Actor), localLink()));
-      if (p.workload_checks?.length && !list.length && (!completed || s.LocalOrigin?.startsWith('Native')) && id !== 'compliance')
-        main.append(el('section', 'box stack', h2('Inventory and control evidence'),
-          text('Vulnerability coverage is incomplete. Open the checks to see the evidence and recommendations.'),
-          link('Inspect workload and control checks', () => go('compliance'))));
+      main.append(el('div','context-strip',el('span','sample-chip',icon('lock'),'Local evidence · '+s.LocalOrigin+' · '+s.Actor),
+        s.Role==='analyst'?localLink('New assessment','#assess/all'):null));
       if (p.comparison) {
         const c = p.comparison;
         if (s.BaselineOrigin) main.append(text('Comparison baseline · ' + s.BaselineOrigin));
@@ -257,7 +295,7 @@
         ),
       );
     }
-    if (id !== 'home') main.append(btn('back', () => go('home'), icon('back'), 'Overview'));
+    if (id !== 'home' && id!=='results') main.append(btn('back', () => go('results'), icon('back'), 'Assessment results'));
     if (p.snapshot_authentication?.policy_incomplete_runs)
       main.append(
         note(
@@ -266,7 +304,7 @@
             ' incomplete runs across the full policy, including outside this view.',
         ),
       );
-    ({ home, practices:practiceReview, integrations, risks: findings, verify: remediation, inventory: coverage, scan, tools, compliance })[
+    ({ home, results:executive, practices:practiceReview, risks: findings, verify: remediation, inventory: coverage, scan, tools, compliance })[
       id
     ](option);
     window.scrollTo(0, 0);
@@ -463,89 +501,112 @@
     live.textContent = message;
   }
   let started = false;
+  const scopes=[
+    ['vulnerabilities','risks','Vulnerabilities','CVEs and exploit risks'],
+    ['security','verify','Security best practices','Hardening and configuration'],
+    ['practices','inventory','Vendor and industry best practices','Health and supportability'],
+    ['compliance','compliance','Compliance','CIS, STIG and standards'],
+  ];
+  function enter(scope) {
+    if(local&&(!s.Local||s.Role==='analyst')) location.assign('/local/#assess/'+scope);
+    else go(scope==='vulnerabilities'?'risks':scope==='compliance'?'compliance':'practices',scope);
+  }
+  function illustration() {
+    const ns='http://www.w3.org/2000/svg';
+    const svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 350 176');
+    svg.setAttribute('aria-hidden','true');
+    function draw(tag,attrs) {
+      const v=document.createElementNS(ns,tag);
+      for(const [k,x] of Object.entries(attrs)) v.setAttribute(k,x);
+      svg.append(v);
+    }
+    for (const r of [54,77,100,123,146]) draw('circle',{cx:201,cy:88,r,opacity:.28});
+    for (const [x,y] of [[78,88],[201,11],[201,165],[301,88],[132,157],[270,19]]) draw('circle',{cx:x,cy:y,r:3,fill:'currentColor'});
+    draw('path',{d:'M201 28l49 19v34q0 39-49 67-49-28-49-67V47z',fill:'#105d54','stroke-width':2});
+    draw('path',{d:'M201 39l39 15v27q0 32-39 55-39-23-39-55V54z',fill:'#137569'});
+    draw('path',{d:'M180 85l15 15 28-31',stroke:'white','stroke-width':6,'stroke-linecap':'round','stroke-linejoin':'round'});
+    return svg;
+  }
   function home() {
-    const q = input('Search tasks, e.g. “Show my risks”');
-    const cards = el('div', 'cards', ...Tasks.slice(0, s.Evaluation || s.Local ? 8 : 4).map(task));
-    const info = el('span', 'sr');
-    info.setAttribute('role', 'status');
-    const search = el('div', 'search', icon('search'), q, el('kbd', '', '/'), info);
-    const found = () => {
-      const words = (q.value.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter(
-        (w) =>
-          !'i want to the a an my can you please how do for on me show is are with this our'
-            .split(' ')
-            .includes(w),
-      );
-      if (!words.length) return Tasks.slice(0, s.Evaluation || s.Local ? 8 : 4);
-      return Tasks.filter((t) =>
-        words.every((w) =>
-          (t.Label + ' ' + t.Keywords + ' ' + subtitles[t.ID])
-            .toLowerCase()
-            .includes(w.replace(/(container|image|vm)s$/, '$1').replace(/^fixes$/, 'fix')),
-        ),
-      );
-    };
-    q.oninput = () => {
-      const matches = found();
-      cards.replaceChildren(...matches.map(task));
-      info.textContent = matches.length + ' tasks found';
-      if (!matches.length) cards.append(link('No matches. Browse all tools', () => go('tools')));
-    };
-    q.onkeydown = (e) => {
-      if (e.key === 'Enter' && found().length === 1) go(found()[0].ID);
-      if (e.key === 'Escape') {
-        q.value = '';
-        q.oninput();
-      }
-    };
-    main.append(el('div', 'hero', el('h1', '', 'What are you looking to do?'), search), cards);
-    main.append(
-      el(
-        'div',
-        'onboard',
-        el('span', 'legend', icon('inventory'), p.scope || 'All supplied applications'),
-        row(link('Best practices', () => go('practices')),btn('link', onboarding, 'Start here', icon('arrow'))),
-      ),
-    );
-    const heading = el(
-      'div',
-      'heading',
-      h2('Assessment overview'),
-      el('span', 'date', icon('clock'), stamp),
-    );
-    main.append(heading);
-    const stats = el('section', 'stats');
-    for (const [title, value, caption, action, tone] of [
-      [
-        'Workloads',
-        total.assets,
-        apps.length + ' application' + (apps.length === 1 ? '' : 's'),
-        () => go('inventory'),
-        '',
-      ],
-      [
-        'Vulnerability findings',
-        list.length,
-        total.distinct_advisories === 1
-          ? '1 distinct advisory'
-          : total.distinct_advisories + ' distinct advisories',
-        () => go('risks'),
-        '',
-      ],
-      ['High priority', high.length, 'High or urgent review', () => go('risks', 'priority'), 'hot'],
-      [
-        'Disagreements',
-        p.overlap.instances_with_disagreements,
-        'Conflicting source claims',
-        () => go('risks', 'dispute'),
-        'warn',
-      ],
-    ])
-      stats.append(
-        btn('stat', action, el('span', '', title), el('b', tone, value), el('small', '', caption)),
-      );
-    main.append(stats);
-    practiceSummary(main);
+    main.append(el('h1','welcome','What are you looking to do?'));
+    const canAssess=s.Evaluation||s.Local&&s.Role==='analyst';
+    const hero=btn('comprehensive',()=>canAssess?enter('all'):go('results'),
+      el('span','hero-copy',el('strong','',canAssess?'Comprehensive assessment':'Assessment overview'),
+        el('span','','Review vulnerabilities, configuration, operational health and compliance.'),
+        el('span','cta',canAssess?'Start assessment':'View results',icon('arrow'))),illustration());
+    main.append(hero,el('div','scope-label','Or choose a focus'));
+    const cards=el('div','cards scope-cards');
+    for(const [id,glyph,title,copy] of scopes){
+      cards.append(btn('task',()=>enter(id),el('span','glyph '+glyph,icon(glyph)),
+        el('span','card-text',el('strong','',title),el('span','muted',copy)),icon('chevron')));
+    }
+    main.append(cards);
+    const heading=h2(s.Evaluation?'Explore the sample assessment':'Current assessment');
+    main.append(el('div','heading',heading,link('View results',()=>go('results'))));
+    metrics();
+    main.append(el('div','onboard',link('Review risks',()=>go('risks')),link('Best practices',()=>go('practices')),
+      link('Explore assets',()=>go('inventory')),btn('link',onboarding,'Start here',icon('arrow'))));
+  }
+
+  function group(r) {
+    return r.rule.category==='hardening'?'security':r.rule.category==='compliance'?'compliance':'practices';
+  }
+  function unresolved(r) {
+    return r.conflict || ['insufficient_evidence','assessment_error','manual_verification_required'].includes(r.status);
+  }
+  function metric(title,n,caption,action,tone=''){
+    return btn('stat',action,el('span','',title),el('b',tone,n),el('small','',caption));
+  }
+  function metrics() {
+    const critical=list.filter(f=>f.Severity?.toLowerCase()==='critical').length;
+    main.append(el('section','stats',
+      metric('Workloads',total.assets,quantity(apps.length,'application'),()=>go('inventory')),
+      metric('Critical findings',critical||(!list.length&&total.incomplete_runs?'—':0),!list.length&&total.incomplete_runs?'Incomplete coverage':'Vulnerability severity',()=>go('risks','critical'),critical?'hot':''),
+      metric('High priority',high.length||(!list.length&&total.incomplete_runs?'—':0),'High or urgent findings',()=>go('risks','priority')),
+      metric('Incomplete runs',total.incomplete_runs,completed+' of '+runs.length+' complete',()=>go('inventory'),total.incomplete_runs?'warn':'')));
+  }
+
+  function executive() {
+    const missing=results.filter(unresolved).length;
+    const skipped=totals.not_assessed||0;
+    const uncovered=practices.uncovered?.length||0;
+    const workloadReview=(p.workload_checks||[]).filter(c=>!['reported','automated_pass'].includes(c.status)).length;
+    const incomplete=total.incomplete_runs||missing||uncovered||skipped||p.snapshot_authentication?.policy_incomplete_runs;
+    main.append(el('div','row wrap',el('h1','','Assessment results'),
+      badge(incomplete?'Incomplete coverage':'Processed · supplied scope',incomplete?'gap':'ok')));
+    main.append(text(stamp+' · '+(p.scope||'All supplied applications')));
+    metrics();
+    const warnings=[];
+    if(total.incomplete_runs) warnings.push(quantity(total.incomplete_runs,'incomplete run'));
+    if(missing) warnings.push(quantity(missing,'check')+' needing evidence or review');
+    if(skipped) warnings.push(skipped+' outside profile');
+    if(uncovered) warnings.push(quantity(uncovered,'workload')+' without a rule pack');
+    if(p.overlap.instances_with_disagreements) warnings.push(quantity(p.overlap.instances_with_disagreements,'scanner disagreement'));
+    if(warnings.length) main.append(el('div','coverage-alert',icon('risks'),el('span','',warnings.join(' · ')),link('Check coverage',()=>go('inventory'))));
+    const areas=el('section','box stack',h2('Findings'));
+    for(const [id,,title] of scopes) {
+      const related=results.filter(r=>group(r)===id);
+      const decided=related.filter(r=>['fail','warning','pass','approved_exception'].includes(r.status));
+      const count=decided.filter(r=>['warning','fail'].includes(r.status)).length;
+      const value=id==='vulnerabilities'?(list.length|| (total.incomplete_runs?'Unknown':0)):decided.length?count:'No decision';
+      areas.append(btn('area',()=>id==='vulnerabilities'?go('risks'):go('practices',id),
+        el('span','',title),el('strong','',String(value)),icon('chevron')));
+    }
+    areas.append(text('Practice counts include failures and warnings. A gap never counts as a pass.'));
+    const plan=el('section','box stack',h2('Priority actions'));
+    const actions=actionGroups();
+    for(const a of actions.slice(0,3)) plan.append(actionDetail(a));
+    if(!actions.length) plan.append(text('No grouped fixes. Review unresolved evidence before deciding.'));
+    plan.append(link('Open remediation',()=>go('verify')));
+    main.append(el('div','split results-grid',areas,plan));
+    main.append(el('div','onboard',link('Review risks',()=>go('risks')),link('Review best practices',()=>go('practices')),
+      link('Inspect workload and control checks',()=>go('compliance')),link('Disagreements',()=>go('risks','dispute'))));
+    if(workloadReview) main.append(text(quantity(workloadReview,'workload or control record')+' needing review.'));
+    if(practices.archived||Date.now()>=Date.parse(practices.review_due)) main.append(note('Rule review required','This catalog is archived or due for review.'));
+    if(practices.approval && Date.now()>=Date.parse(practices.approval.expires_at)) main.append(note('Pack expired','Review exceptions against current approvals.'));
+    const breakdown=el('details','box',el('summary','','Application and engine breakdown'));
+    practiceSummary(breakdown);
     const queue = el(
       'section',
       'box queue',
@@ -593,7 +654,8 @@
         ),
       );
     cover.append(link('View coverage', () => go('inventory')));
-    main.append(el('div', 'split', queue, cover), byApplication());
+    breakdown.append(el('div','split',queue,cover),byApplication());
+    main.append(breakdown);
   }
   function findingRow(f) {
     return btn(
@@ -628,11 +690,12 @@
     const app = select('All applications', apps, draw);
     const filter = select(
       'All priorities',
-      ['High and urgent', 'Disagreements', 'Single source', ...order],
+      ['Critical severity', 'High and urgent', 'Disagreements', 'Single source', ...order],
       draw,
     );
     if (mode?.asset) main.append(note('Workload filter', mode.asset), link('Show all workloads', () => go('risks')));
     if (mode?.app) app.value = mode.app;
+    if (mode === 'critical') filter.value='Critical severity';
     if (mode === 'priority') filter.value = 'High and urgent';
     if (mode === 'dispute') filter.value = 'Disagreements';
     const items = el('section', 'box'),
@@ -651,6 +714,7 @@
           ].some((t) => t.toLowerCase().includes(search.value.toLowerCase())) &&
           (!filter.value ||
             f.Level === filter.value ||
+            (filter.value === 'Critical severity' && f.Severity?.toLowerCase()==='critical') ||
             (filter.value === 'High and urgent' && ['Urgent', 'High'].includes(f.Level)) ||
             (filter.value === 'Disagreements' && f.overlap.disagreements?.length) ||
             (filter.value === 'Single source' && f.engines.length === 1)),
@@ -957,46 +1021,79 @@
       target.append(steps);
     }
   }
-  function remediation() {
-    page(
-      'Remediation',
-      'Review proposed changes and their history. Live verification is unavailable in this workspace.',
-    );
-    if (s.Local) main.append(note('Local review only', 'Open a finding with a proposed change to record a decision. Separate local keys let you test both roles. No changes are executed and closure is a human attestation.'));
-    else if (s.Evaluation) main.append(rehearsal());
-    else if (!s.Role)
-      main.append(
-        note(
-          'Read-only export',
-          'A certificate-authenticated session is required to request or approve testing.',
-        ),
-      );
-    changePlan(main, false);
-    const proposals = p.proposals || [];
-    const box = el('section', 'box stack', h2('Corrective actions'));
-    for (const a of proposals.slice(0, 50))
-      box.append(
-        note(
-          a.change,
-          a.application +
-            ' · ' +
-            (a.advisories.length === 1
-              ? '1 distinct advisory'
-              : a.advisories.length + ' distinct advisories') +
-            ' · ' +
-            quantity(a.instances, 'affected instance'),
-        ),
-      );
-    if (proposals.length > 50)
-      box.append(
-        text(
-          'Showing 50 of ' +
-            proposals.length +
-            ' corrective actions. Use the full export for all groups.',
-        ),
-      );
-    if (!proposals.length) box.append(text('No undisputed corrective actions supplied.'));
+  function actionGroups() {
+    const grouped=new Map();
+    function add(key,title,priority,item) {
+      if(!grouped.has(key)) grouped.set(key,{title,priority,items:[],assets:new Set(),apps:new Set()});
+      const g=grouped.get(key);
+      g.items.push(item);
+      g.assets.add(item.asset);
+      g.apps.add(item.application);
+      if(order.indexOf(priority)<order.indexOf(g.priority)) g.priority=priority;
+    }
+    for(const f of list) {
+      if(!f.proposal||f.signed_decision||f.conflicting_proposals||f.overlap.disagreements?.length||
+        f.overlap.complete_engines!==f.overlap.expected_engines) continue;
+      add(JSON.stringify(['fix',f.proposal,f.component,f.installed]),f.proposal,f.Level,f);
+    }
+    for(const r of results) {
+      if(r.conflict||!['fail','warning'].includes(r.status)) continue;
+      const rule=r.rule;
+      add(JSON.stringify(['rule',rule.action,rule.evidence,rule.expect]),rule.action,r.priority,r);
+    }
+    return [...grouped.values()].sort((a,b)=>order.indexOf(a.priority)-order.indexOf(b.priority)||
+      b.apps.size-a.apps.size||b.assets.size-a.assets.size||b.items.length-a.items.length);
+  }
+  function actionDetail(a) {
+    const first=a.items[0];
+    const d=el('details','action',el('summary','',badge(a.priority,a.priority),a.title,
+      el('small','',quantity(a.assets.size,'workload')+' · '+quantity(a.apps.size,'application'))));
+    d.ontoggle=()=>{
+      if(!d.open||d.childElementCount>1) return;
+      d.append(kv('Applications',[...a.apps].join(', ')),kv('Workloads',[...a.assets].join(', ')));
+      if(first.rule) {
+        const explain=field=>[...new Set(a.items.map(r=>r.rule[field]))].join(' ');
+        d.append(kv('Why it matters',explain('consequence')),kv('Expected benefit','Address the recorded deviation for '+[...new Set(a.items.map(r=>r.rule.title))].join(', ')),
+          kv('Change impact',explain('impact')),kv('Verification',explain('verify')));
+      } else {
+        const count=new Set(a.items.map(f=>f.advisory)).size;
+        d.append(kv('Why it matters',first.component+' '+first.installed+' · '+first.Reasons.join(' ')),
+          kv('Expected benefit','May resolve '+(count===1?'1 distinct advisory':count+' distinct advisories')+' across '+quantity(a.items.length,'instance')+'.'),
+          kv('Change impact','Check dependency compatibility, restart requirements and downtime.'),
+          kv('Verification','Test the candidate, retain a rollback copy and repeat the assessment with equivalent coverage. Require independent closure evidence.'));
+      }
+      for(const item of a.items) d.append(item.rule?practiceDetail(item):findingRow(item));
+    };
+    return d;
+  }
+  function coordinated() {
+    const groups=actionGroups();
+    const box=el('section','box stack',h2('Priority actions'),
+      text('Grouped by change and ranked by urgency, then reach. Review exceptions, approval and rollback before acting.'));
+    const shared=el('input');
+    shared.type='checkbox';
+    const rows=el('div','');
+    function draw(end=15){
+      const shown=groups.filter(g=>!shared.checked||g.apps.size>1);
+      rows.replaceChildren(...shown.slice(0,end).map(actionDetail));
+      if(!shown.length) rows.append(text('No eligible groups. Inspect conflicts and coverage in the review queue.'));
+      if(shown.length>end) rows.append(link('Show more actions',()=>draw(end+15)));
+    }
+    shared.onchange=()=>draw();
+    box.append(el('label','',shared,' Across multiple applications only'),rows);
+    draw();
     main.append(box);
+  }
+  function remediation() {
+    page('Remediation','Review and test proposed changes. No changes are executed here.');
+    if (s.Local) main.append(note('Local review only', 'Separate analyst and reviewer keys record decisions. Closure is a human attestation.'));
+    else if (!s.Evaluation && !s.Role) main.append(note('Read-only export','A certificate-authenticated session is required to request or approve testing.'));
+    coordinated();
+    if(s.Evaluation) main.append(rehearsal());
+    const plans=el('details','box',el('summary','','Shared changes and dependencies'));
+    changePlan(plans,false);
+    for(const a of p.proposals||[]) plans.append(kv(a.application,a.change+' · '+quantity(a.instances,'instance')));
+    main.append(plans);
     const panel = el('section', 'box', h2('Review status'));
     const all = list.filter((f) => f.proposal || f.conflicting_proposals);
     const scope = select(
@@ -1059,7 +1156,6 @@
     }
     draw(50);
     main.append(panel);
-    practicePlan(main);
     checks(main, false, true);
   }
   function coverage(kind) {
@@ -1184,13 +1280,7 @@
     return box;
   }
   function integrations() {
-    page('Configure integrations', 'Choose a local input or check prerequisites for live connections. The evaluation stores no infrastructure credentials.');
-    main.append(row(localLink('Configure native checks', '#native'), localLink('Configure an import'), localLink('System health', '#health')), connections([...engines,
-      ['Kubernetes and OpenShift', 'Approved read-only service account and cluster inventory collector'],
-      ['VMware, Nutanix and OpenShift Virtualization', 'Authorized inventory exports and guest package evidence'],
-      ['GPU and AI workloads', 'Driver inventory and signed model provenance'],
-      ['Enterprise identity', 'A separate platform deployment with tenant enrollment and trusted certificates'],
-    ]), link('Review sample assets', () => go('inventory')));
+    location.assign('/local/#integrations');
   }
   let stage = 0;
   function rehearsal() {
@@ -1220,7 +1310,7 @@
     );
     if (s.Local || s.Evaluation) main.append(el('section', 'box stack',
       h2('Krino native · Available'), text('Measure the running worker or evaluate Kubernetes and OpenShift settings. These checks cover posture only.'),
-      row(localLink('Run native assessment', '#native'), localLink('Import evidence'), localLink('Assessment history', '#history'), localLink('System health', '#health'))));
+      row(localLink('Run native assessment', '#native'), localLink('Import evidence','#import'), localLink('Assessment history', '#history'), localLink('System health', '#health'))));
     main.append(link('Review best practices',()=>go('practices')));
     if (s.Local) main.append(connections(engines));
     if (s.Evaluation) main.append(connections(engines), link('Explore sample results', () => go('risks')));
@@ -1402,12 +1492,13 @@
       d.change.replaceAll('_',' ')+' · '+d.before+' → '+d.after));
     target.append(box);
   }
-  function practiceReview() {
+  function practiceReview(focus) {
     page('Best practices and vulnerabilities','Compare evidence and recommendations. A pass applies only to the recorded setting. Control mappings do not establish compliance.');
     const box=el('section','box stack');
-    const data=results.map(r=>({item:r,technology:r.technology,application:r.application,asset:r.asset,source:r.rule.source.publisher,
+    const data=results.filter(r=>!focus||group(r)===focus).map(r=>({item:r,technology:r.technology,application:r.application,asset:r.asset,source:r.rule.source.publisher,
       category:categoryNames[r.rule.category],severity:r.rule.severity,status:r.status.replaceAll('_',' '),owner:r.owner,priority:r.priority}));
-    for (const f of list) data.push({finding:f,technology:f.kind,application:f.application,asset:f.asset,source:f.engines,
+    if(focus) main.append(el('div','onboard',badge(scopes.find(v=>v[0]===focus)[2]),link('Show all categories',()=>go('practices'))));
+    if(!focus) for (const f of list) data.push({finding:f,technology:f.kind,application:f.application,asset:f.asset,source:f.engines,
       category:categoryNames.vulnerability,severity:(f.Severity||'unknown').toLowerCase(),
       status:f.signed_decision?.verdict || 'reported',owner:caseInfo(f).assigned?.owner || 'Unassigned',priority:f.Level});
     const order=['Urgent','High','Review','Verify','Routine','Monitor','Observe','Reviewed'];
@@ -1438,13 +1529,13 @@
       b.disabled=!n;
       stats.append(b);
     }
-    main.append(stats);
+    if(!focus) main.append(stats);
     if(practices.version) catalogReview();
     practiceDrift(main);
     box.append(summary,filters,rows);
     main.append(box);
     draw();
-    practicePlan(main);
+    if(!focus) practicePlan(main);
   }
   function checks(target, print = false, review = false) {
     const items = p.workload_checks || [];
@@ -1518,6 +1609,10 @@
   }
   function tools() {
     page('All tools', 'Choose a task or inspect a workload group in this assessment.');
+    main.append(link('Assessment results',()=>go('results')));
+    if(local) main.append(el('details','box',el('summary','','Administration and settings'),
+      row(localLink('System health','#health'),localLink('Native checks','#native'),localLink('Advanced import','#import')),
+      text('Use the theme switch in the header. Credentials and reviewer enrollment stay in the local quickstart.')));
     main.append(el('div', 'cards', ...Tasks.filter(t => t.ID !== 'tools').map(task)));
     const box = el('section', 'box stack', h2('Workload groups'));
     if (p.workload_checks?.length) box.append(link('Workload and control evidence', () => go('compliance')));
@@ -1538,11 +1633,10 @@
     if (
       e.key === '/' &&
       !dialog.open &&
-      !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName) &&
-      $('.search input')
+      !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)
     ) {
       e.preventDefault();
-      $('.search input').focus();
+      searchTasks();
     }
   });
   window.addEventListener('beforeprint', () => {
@@ -1634,5 +1728,5 @@
     }
   });
   window.addEventListener('afterprint', () => $('#paper').replaceChildren());
-  go('home');
+  go(s.Local?'results':'home');
 })();

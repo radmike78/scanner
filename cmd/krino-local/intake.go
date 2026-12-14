@@ -15,6 +15,7 @@ import (
 
 type submission struct {
 	Admission   string    `json:"admission,omitempty"`
+	Scope       string    `json:"scope,omitempty"`
 	Technology  string    `json:"technology,omitempty"`
 	Category    string    `json:"category,omitempty"`
 	Format      string    `json:"format"`
@@ -41,6 +42,9 @@ func prepare(input []byte, now time.Time) (platform.Request, error) {
 	if s.Admission != "" && !(s.Format == "pod" && s.Admission == "restricted-linux-1.22+" || s.Format == "openshift" && s.Admission == "restricted-v2-4.18") {
 		return req, invalid
 	}
+	if s.Scope != "" && (s.Category != "" || s.Format == "results" || s.Format == "bundle" || s.Format == "snapshot") {
+		return req, invalid
+	}
 	body := s.Data
 	format := "snapshot"
 	var err error
@@ -54,6 +58,20 @@ func prepare(input []byte, now time.Time) (platform.Request, error) {
 		body, err = report.BundleSnapshot(bytes.NewReader(body))
 	default:
 		body, err = s.project(now)
+	}
+	if err == nil && s.Scope != "" {
+		profile := scopeCategories(s.Scope)
+		if profile == nil {
+			return req, invalid
+		}
+		// Only rewrite projections created above. Never rewrite original evidence.
+		var fields map[string]jsontext.Value
+		if err = json.Unmarshal(body, &fields); err == nil {
+			fields["assessment_profile"], err = json.Marshal(profile)
+			if err == nil {
+				body, err = json.Marshal(fields, json.Deterministic(true))
+			}
+		}
 	}
 	if err != nil || len(body) > maxFile {
 		return req, invalid
@@ -72,6 +90,18 @@ func prepare(input []byte, now time.Time) (platform.Request, error) {
 	p, err := report.ReadPortfolio(bytes.NewReader(normalized), false, "")
 	if err != nil || p.Captured.After(now) || len(p.Coverage) > 2000 || len(p.Findings) > 2000 || len(p.Checks) > 4000 || len(p.Practices.Results) > 2000 {
 		return req, invalid
+	}
+	if s.Scope != "" {
+		applicable := false
+		for _, item := range p.Practices.Results {
+			if item.Status != "not_assessed" && item.Status != "not_applicable" {
+				applicable = true
+				break
+			}
+		}
+		if !applicable {
+			return req, invalid
+		}
 	}
 	return platform.Request{Source: body, Format: format, Feed: fmt.Sprintf("%x", sha256.Sum256(body)), Need: platform.Budget{CPU: 500, Memory: 256}, Timeout: 180, Attempts: 3}, nil
 }
@@ -155,4 +185,19 @@ func (s submission) project(now time.Time) ([]byte, error) {
 		return report.CollectWithPackages(bytes.NewReader(base), bytes.NewReader(collection), packages)
 	}
 	return report.CollectEvidence(bytes.NewReader(base), bytes.NewReader(collection))
+}
+
+// scopeCategories maps guided assessments to existing policy categories.
+// Saved scanner runs and coverage records always retain their original scope.
+func scopeCategories(scope string) []string {
+	switch scope {
+	case "security":
+		return []string{"hardening"}
+	case "practices":
+		return []string{"vendor", "industry", "operations", "performance", "resilience", "recovery", "lifecycle"}
+	case "compliance":
+		return []string{"compliance"}
+	default:
+		return nil
+	}
 }

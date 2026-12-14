@@ -84,7 +84,7 @@ def get(path):
 jobs=get("jobs")["jobs"]
 assert len(jobs)==expected
 if expected:
-    assert sorted(j["origin"] for j in jobs)==["Imported evidence"]*5+["Native · entered settings","Native · running worker"]
+    assert sorted(j["origin"] for j in jobs)==["Imported evidence"]*6+["Native · entered settings","Native · running worker"]
     assert all(j["state"]=="partial" and j["gaps"] for j in jobs if j["origin"].startswith("Native"))
     entry=next(x for x in jobs if x["label"].startswith("Catalog · catalog-api") and x["captured"].startswith("2026-12-13T09:"))
     events=get("report/"+entry["id"]+"/history.json")
@@ -93,17 +93,17 @@ conn.close()
 PY
 }
 
-workspace_state 8080 7
+workspace_state 8080 8
 ./quickstart.sh stop
 if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh --port 8181
 test "$first" = "$(job)"
-workspace_state 8181 7
+workspace_state 8181 8
 podman stop krino-eval-db >/dev/null
 if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh --port 8181
 test "$first" = "$(job)"
-workspace_state 8181 7
+workspace_state 8181 8
 if ./quickstart.sh reset 2>/dev/null; then exit 1; fi
 # Break only the synthetic job reference in this disposable test volume.
 podman exec krino-eval-db sh -ec 'echo invalid > "$PGDATA/$(sha256sum /opt/sample.json | cut -d" " -f1)"'

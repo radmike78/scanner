@@ -39,6 +39,7 @@ func origin(revision string) string {
 }
 
 type settings struct {
+	Scope         string                `json:"scope,omitempty"`
 	Category      string                `json:"category,omitempty"`
 	Configuration *report.Configuration `json:"configuration,omitempty"`
 	Kind          string                `json:"kind"`
@@ -56,9 +57,12 @@ func parseSettings(data []byte) (settings, error) {
 	if json.Unmarshal(data, &v, json.RejectUnknownMembers(true)) != nil {
 		return v, invalid
 	}
+	if v.Scope != "" && (v.Category != "" || v.Scope == "compliance" || scopeCategories(v.Scope) == nil) {
+		return v, invalid
+	}
 	switch v.Kind {
 	case "worker":
-		if v.Category != "" && v.Category != "hardening" && v.Category != "industry" || v != (settings{Kind: "worker", Samples: v.Samples, Category: v.Category}) || v.Samples != 3 && v.Samples != 8 {
+		if v.Category != "" && v.Category != "hardening" && v.Category != "industry" || v != (settings{Kind: "worker", Samples: v.Samples, Category: v.Category, Scope: v.Scope}) || v.Samples != 3 && v.Samples != 8 {
 			return v, invalid
 		}
 	case "kubernetes", "openshift":
@@ -198,7 +202,9 @@ func (v settings) request(worker *report.WorkerEvidence, now time.Time) (platfor
 	run := obj{"engine": "krino-posture", "version": "1", "feed": "local-policy-v1", "status": status, "observations": []obj{}}
 	asset := obj{"id": v.Asset, "application": v.Application, "kind": v.Kind, "posture": posture, "expected": []string{"krino-posture", "vulnerability-assessment"}, "runs": []obj{run}}
 	doc := obj{"schema": "krino.snapshot/v1", "captured_at": now, "assets": []obj{asset}}
-	if v.Category != "" {
+	if v.Scope != "" {
+		doc["assessment_profile"] = scopeCategories(v.Scope)
+	} else if v.Category != "" {
 		doc["assessment_profile"] = []string{v.Category}
 	}
 	if v.Configuration != nil {
