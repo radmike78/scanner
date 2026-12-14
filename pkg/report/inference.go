@@ -14,6 +14,7 @@ type accelerator struct {
 	CUDA   string `json:"cuda"`
 }
 type inferenceExport struct {
+	Export       *gpuExport     `json:"gpu_export,omitempty"`
 	Accelerators []accelerator  `json:"accelerators"`
 	SBOM         jsontext.Value `json:"cyclonedx,omitempty"`
 	Models       []struct {
@@ -27,6 +28,7 @@ type inferenceExport struct {
 	Authentication *bool `json:"authentication,omitempty"`
 }
 type InferenceInventory struct {
+	Toolkit      string        `json:"cuda_toolkit,omitempty"`
 	Devices      []accelerator `json:"accelerators"`
 	Dependencies *int          `json:"dependencies,omitempty"`
 	TLS          *bool         `json:"tls,omitempty"`
@@ -34,6 +36,16 @@ type InferenceInventory struct {
 
 func (e *inferenceExport) project() (*AIEvidence, bool) {
 	i := &InferenceInventory{Devices: e.Accelerators, TLS: e.TLS}
+	if e.Export != nil {
+		if e.Accelerators != nil {
+			return nil, false
+		}
+		var ok bool
+		i.Devices, i.Toolkit, ok = e.Export.devices()
+		if !ok {
+			return nil, false
+		}
+	}
 	result := &AIEvidence{Public: e.Public, Authentication: e.Authentication, Inventory: i}
 	if len(i.Devices) > 64 || len(e.Models) > 128 || len(i.Devices)+len(e.Models) == 0 && e.SBOM == nil {
 		return nil, false
@@ -99,6 +111,12 @@ func (a *assessment) inference(e *AIEvidence) bool {
 	}
 	if !validDigest(a.workload.Posture.Collection) || len(i.Devices) > 64 {
 		return false
+	}
+	if i.Toolkit != "" {
+		if len(i.Devices) == 0 || len(i.Toolkit) > 64 || !dottedVersion.MatchString(i.Toolkit) {
+			return false
+		}
+		a.add("CUDA toolkit", "reported", i.Toolkit, "Verify the loaded CUDA runtime separately. Installed toolkit metadata cannot establish what the service uses.")
 	}
 	for n, d := range i.Devices {
 		if !label(d.Model) || !optionalLabel(d.Driver) || !optionalLabel(d.CUDA) {

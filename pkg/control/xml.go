@@ -61,7 +61,7 @@ func checkXML(raw []byte) (xml.Name, error) {
 			}
 			if root.Space == xccdf && v.Name.Space != xccdf {
 				switch v.Name.Local {
-				case "rule-result", "result", "target", "override", "TestResult":
+				case "profile", "rule-result", "result", "target", "override", "TestResult":
 					return root, Invalid
 				}
 			}
@@ -268,4 +268,23 @@ func readChecklist(raw []byte, target string) ([]Claim, error) {
 		rows = append(rows, Claim{"DISA STIG", ids[0], "manual", result})
 	}
 	return rows, nil
+}
+
+// ProfileResults accepts only a standalone TestResult with a single
+// unambiguous profile reference. Never follow the benchmark href.
+func ProfileResults(raw []byte, target, profile string) ([]Claim, error) {
+	claims, err := Parse(raw, "xccdf", target)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		XMLName  xml.Name `xml:"http://checklists.nist.gov/xccdf/1.2 TestResult"`
+		Profiles []struct {
+			ID string `xml:"idref,attr"`
+		} `xml:"http://checklists.nist.gov/xccdf/1.2 profile"`
+	}
+	if profile == "" || xml.Unmarshal(raw, &doc) != nil || len(doc.Profiles) != 1 || doc.Profiles[0].ID != profile {
+		return nil, Invalid
+	}
+	return claims, nil
 }
