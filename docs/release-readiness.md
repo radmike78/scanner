@@ -19,6 +19,28 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Evaluation freeze · DEPLOY, SUPPLY, ASSURE · 14 December 2026
+
+The reviewed source baseline `470da9f1d832a80701b678fc66e91e58cc064973`
+merged PR #61 after PRs #59 and #60. Main Validation 49237057445,
+Worker isolation 49237057119 and Offline advisory regression 49237057169
+passed. Conditional rootless Podman and pin proposal jobs were skipped.
+The latter regression used bounded inert OCI inputs with Trivy, Grype and
+native matching. Clair was unavailable. All 17 external decisions remain
+open in the [administrator handoff](administrator-acceptance.md).
+
+**Correction at `7dcdb84679b1a8fdcf24c2818cdde768ff911476`** · The
+capture checker accepted positive but changed budgets, altered probe
+timing and a different staging UID. Replayed each platform's job and
+stream templates from `scripts/render_platform.sh` with simulated status.
+The four intended profiles passed. All 16 altered combinations (worker
+memory, staging CPU, readiness failure threshold or staging UID) now fail.
+`python3 -B -m unittest discover -s scripts` passed 21 tests including
+`test_cluster`. This is offline regression evidence for misconfiguration
+controls. The cluster security reviewers still own admitted pod, actual
+runtime enforcement, disruption and credential isolation checks. Use the
+private candidate receipt for exact final merge and CI identifiers.
+
 ## Internal completion review · 14 December 2026
 
 The last column starts with the matching [administrator gates](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates).
