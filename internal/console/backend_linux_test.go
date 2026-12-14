@@ -133,7 +133,23 @@ func TestDatabaseConsole(t *testing.T) {
 	save()
 	_, err = ExportDatabaseCheckpoint(path, backend)
 	must(t, err)
+	candidate := "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	order, err := DatabaseTestOrder(path, backend, 0, candidate)
+	must(t, err)
+	if order.Tenant != "blue" || order.Snapshot != ws.portfolio.Digest || order.Checkpoint != anchor {
+		t.Fatal("wrong order")
+	}
+	if _, err := DatabaseTestOrder(path, backend, 0, order.Baseline); err == nil {
+		t.Fatal("unchanged candidate")
+	}
+	if _, err := DatabaseTestOrder(path, backend, 1, candidate); err == nil {
+		t.Fatal("wrong finding")
+	}
 	anchor.SHA256 = "invalid"
+	save()
+	if _, err := DatabaseTestOrder(path, backend, 0, candidate); err == nil {
+		t.Fatal("wrong checkpoint")
+	}
 	save()
 	if _, err = ExportDatabaseCheckpoint(path, backend); err == nil {
 		t.Fatal("accepted wrong prior checkpoint")
