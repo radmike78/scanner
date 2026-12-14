@@ -19,6 +19,8 @@ with socket.socket() as sock:
 PY
 ./quickstart.sh
 ./quickstart.sh status
+if check=$(./quickstart.sh clair status); then exit 1; fi
+[[ "$check" == *"Local Clair: stopped"* ]]
 if [[ -n "${BROWSER_PYTHON:-}" ]]; then
     "$BROWSER_PYTHON" -IB scripts/evaluation_browser.py --chromium "$(command -v google-chrome)" --sandbox --fresh-workspace
     echo "Authenticated Chromium desktop, mobile and report checks passed"
@@ -54,6 +56,10 @@ assert resp.status==303
 cookie=resp.getheader('Set-Cookie')
 assert all(x in cookie for x in ('HttpOnly','Secure','SameSite=Strict'))
 resp.read()
+conn.request("GET","/local/services",headers={"Cookie":cookie.split(";")[0]})
+resp=conn.getresponse()
+assert resp.status==200
+assert json.loads(resp.read())["services"]==[{"name":"local","kind":"local","state":"stopped"}]
 for path in ['/','/assessment.json','/assessment.xlsx','/assessment.html','/assessment.csv','/assessment.sarif','/sample.json']:
     conn.request('GET',path,headers={'Cookie':cookie.split(';')[0]})
     resp=conn.getresponse()

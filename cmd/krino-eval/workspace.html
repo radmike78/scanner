@@ -59,7 +59,14 @@
 </section>
 <section id="catalog" hidden>
 <h2>Integrations</h2>
-<p>Local assessments use authorized files or settings. Last capture comes from your assessment history. No external accounts are connected.</p>
+<p>Local assessments use authorized files or settings. Last capture comes from your assessment history.</p>
+<details id="serviceCard">
+<summary>Clair and Red Hat Quay</summary>
+<p>Service checks only. A ready service does not establish feed freshness or image coverage.</p>
+<div id="serviceState" aria-live="polite"></div>
+<p>Start the isolated offline service with <code>./quickstart.sh clair start</code>. Check external instances with <code>./quickstart.sh clair status --config /absolute/path/services.json</code> in a private terminal.</p>
+<button type="button" id="readServices" class="quiet">Reload last check</button>
+</details>
 <div id="connections"></div>
 </section>
 

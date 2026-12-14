@@ -154,6 +154,10 @@ def access(port):
 
 
 def main():
+    if sys.argv[1:2] == ["clair"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import clair_service
+        return clair_service.main(sys.argv[2:], prerequisites, owned, run, pod, stop, wait, RESOURCE)
     parser = argparse.ArgumentParser(description="Krino local evaluation")
     parser.add_argument("action", nargs="?", default="start",
                         choices=["start","stop","logs","status","reviewer","reset","uninstall"])

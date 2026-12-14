@@ -1272,7 +1272,7 @@
     ['Krino native CVE matching', 'Authorized inventory and verified advisory feeds'],
     ['Trivy', 'Pinned worker and a fresh, verified vulnerability database'],
     ['Grype', 'Pinned worker and a compatible verified database snapshot'],
-    ['Clair', 'Isolated Clair service, its own PostgreSQL database and updated index'],
+    ['Clair image scans', 'Requires an updated matcher and an authorized image worker. See Integrations for Clair and Quay service checks.'],
   ];
   function connections(items) {
     const box = el('section', 'box stack', h2('Live connections'));

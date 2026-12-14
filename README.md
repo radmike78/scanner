@@ -89,6 +89,14 @@ Trivy, Clair, Grype and Krino CVE assessment remains an external acceptance item
 
 ![Guided worker assessment with partial coverage and a link to review results](docs/images/evaluation-native.png)
 
+### Run Clair or check an existing service
+
+On Linux, run `./quickstart.sh clair start` after startup to run an isolated
+Clair service and dedicated PostgreSQL. Open **Integrations → Clair and
+Red Hat Quay** to review service checks. [Connect multiple existing Clair or
+Quay instances](docs/clair-evaluation.md) with an operator-managed file.
+These checks verify services only. Live image scanning remains unavailable.
+
 ### Evaluate your own files
 
 Open **My assessments → Import evidence** and choose the evidence type. Select a sanitized
