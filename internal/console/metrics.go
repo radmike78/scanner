@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"sync/atomic"
 	"time"
+
+	"github.com/radmike78/scanner/pkg/report"
 )
 
 // Counters are local to one tenant and one process lifetime. No request data,
@@ -31,13 +33,13 @@ func (ws *workspace) probe() (int, bool) {
 	return len(ws.events), !ws.blocked
 }
 
-func (ws *workspace) metrics(w io.Writer, events int, expiry time.Time) error {
+func (ws *workspace) metrics(w io.Writer, view *report.Portfolio, events int, expiry time.Time) error {
 	values := []struct {
 		name, kind string
 		value      any
 	}{
-		{"assessment_timestamp_seconds", "gauge", ws.portfolio.Captured.Unix()},
-		{"incomplete_runs", "gauge", ws.portfolio.Totals.Gaps},
+		{"assessment_timestamp_seconds", "gauge", view.Captured.Unix()},
+		{"incomplete_runs", "gauge", view.Totals.Gaps},
 		{"review_events", "gauge", events},
 		{"review_capacity", "gauge", maxEvents},
 		{"client_expiry_timestamp_seconds", "gauge", expiry.Unix()},

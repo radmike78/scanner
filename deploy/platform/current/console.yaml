@@ -1,0 +1,21 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: krino-console
+  namespace: krino-platform
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: stage
+          args: ["stage", "current"]
+      containers:
+        - name: console
+          args: ["current-console", "--config", "/run/krino/db.json", "--stream=REQUIRED_STREAM", "--policy", "/run/krino/policy.json", "--key", "/run/krino/producer.pem", "--console-config", "/run/krino/console.json"]
+          readinessProbe:
+            exec:
+              command: ["/krino-platform", "stream-ready", "--config", "/run/krino/db.json", "--stream=REQUIRED_STREAM", "--policy", "/run/krino/policy.json", "--key", "/run/krino/producer.pem"]
+      volumes:
+        - name: projected
+          secret:
+            secretName: krino-current

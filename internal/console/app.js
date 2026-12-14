@@ -133,14 +133,15 @@
         'Print or save as PDF',
       ),
     );
-    if (s.Role)
+    if (s.Role) {
+      const base = s.Current ? '/current/' + p.snapshot_sha256 : '';
       buttons.append(
-        download('/assessment.xlsx', 'Excel workbook'),
-        download('/assessment.csv', 'CSV evidence'),
-        download('/assessment.json', 'JSON portfolio'),
-        download('/history.json', 'Review history (JSON)'),
+        download(base + '/assessment.xlsx', 'Excel workbook'),
+        download(base + '/assessment.csv', 'CSV evidence'),
+        download(base + '/assessment.json', 'JSON portfolio'),
       );
-    else
+      if (!s.Current) buttons.append(download('/history.json', 'Review history (JSON)'));
+    } else
       buttons.append(
         text('For an Excel workbook, export this saved assessment with the Krino CLI.'),
         el('code', '', 'krino report --snapshot FILE --format xlsx > assessment.xlsx'),
@@ -204,6 +205,16 @@
           s.Tenant + ' · ' + s.Actor + ' · ' + s.Role + ' · Certificate expires ' + s.Expires,
         ),
       );
+    if (s.Current) {
+      const proof = p.snapshot_authentication;
+      main.append(
+        note(
+          'Signed assessment · read only',
+          'Verified ' + proof.checked_at + '. Valid no later than ' + proof.valid_until +
+            '. Reload for the latest evidence. Review decisions require a fixed assessment.',
+        ),
+      );
+    }
     if (id !== 'home') main.append(btn('back', () => go('home'), icon('back'), 'Overview'));
     if (p.snapshot_authentication?.policy_incomplete_runs)
       main.append(

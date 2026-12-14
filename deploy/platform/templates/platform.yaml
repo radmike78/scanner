@@ -10,13 +10,26 @@
 {{- range $part := splitList "." .Values.databaseIP }}
 {{- if or (gt (atoi $part) 255) (ne (toString (atoi $part)) $part) }}{{ fail "Invalid IP" }}{{ end }}
 {{- end }}
-{{- if not (regexMatch "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$" .Values.job) }}
+{{- if .Values.stream }}
+{{- if or .Values.job (not (regexMatch "^[a-z][a-z0-9_-]{0,47}$" .Values.stream)) }}
+{{- fail "Select a valid stream without a job" }}
+{{- end }}
+{{- else if not (regexMatch "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$" .Values.job) }}
 {{- fail "Select an assessment UUID" }}
 {{- end }}
 {{- range $path := list "base/controls.yaml" "base/worker.yaml" "base/console.yaml" }}
 {{- range $raw := splitList "\n---" ($.Files.Get $path) }}
-{{- $doc := $raw | replace "sha256:REQUIRED_IMAGE_DIGEST" $.Values.digest | replace "REQUIRED_DB_IP" $.Values.databaseIP | replace "REQUIRED_JOB" $.Values.job | fromYaml }}
+{{- $doc := $raw | replace "sha256:REQUIRED_IMAGE_DIGEST" $.Values.digest | replace "REQUIRED_DB_IP" $.Values.databaseIP | replace "REQUIRED_JOB" (default "stream" $.Values.job) | fromYaml }}
 {{- $_ := set $doc.metadata "namespace" $.Release.Namespace }}
+{{- if and $.Values.stream (eq $doc.kind "Deployment") (eq $doc.metadata.name "krino-console") }}
+{{- $patch := $.Files.Get "current/console.yaml" | replace "REQUIRED_STREAM" $.Values.stream | fromYaml }}
+{{- $pod := $doc.spec.template.spec }}
+{{- $mode := $patch.spec.template.spec }}
+{{- $_ := set (first $pod.initContainers) "args" (first $mode.initContainers).args }}
+{{- $_ := set (first $pod.containers) "args" (first $mode.containers).args }}
+{{- $_ := set (first $pod.containers).readinessProbe "exec" (first $mode.containers).readinessProbe.exec }}
+{{- $_ := set (first $pod.volumes).secret "secretName" (first $mode.volumes).secret.secretName }}
+{{- end }}
 {{- if and (eq $doc.kind "Deployment") (eq $.Values.platform "openshift") }}
 {{- $_ := set $doc.spec.template.metadata "annotations" (dict "openshift.io/required-scc" "restricted-v2") }}
 {{- end }}

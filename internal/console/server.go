@@ -36,6 +36,7 @@ type member struct {
 }
 
 type tenant struct {
+	current           CurrentSource
 	backend           ReviewBackend
 	RequireFederation bool        `json:"require_federation,omitempty"`
 	Checkpoint        *Checkpoint `json:"checkpoint,omitempty"`
@@ -109,10 +110,14 @@ func privateFile(path string, limit int64) ([]byte, error) {
 func hashHex(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
 func loadWorkspace(t tenant, state string) (*workspace, error) {
-	if !idPattern.MatchString(t.ID) || t.backend == nil && (t.Results == "") == (t.Snapshot == "") || len(t.Members) == 0 {
+	if !idPattern.MatchString(t.ID) || t.current == nil && t.backend == nil && (t.Results == "") == (t.Snapshot == "") || len(t.Members) == 0 {
 		return nil, errConfig
 	}
 	ws := &workspace{id: t.ID, sources: make(map[string][]byte)}
+	if t.current != nil {
+		ws.current = t.current
+		return ws, nil
+	}
 	for _, m := range t.Members {
 		if m.Role == "analyst" {
 			ws.analysts = append(ws.analysts, m.ID)
@@ -385,6 +390,39 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		deny(503)
 		return
 	}
+	// Keep the verified portfolio request-local. A concurrent renewal cannot
+	// change a response in progress or cause an export of a different digest.
+	view := ws.portfolio
+	path := r.URL.Path
+	if ws.current != nil {
+		if r.Method != "GET" {
+			deny(405)
+			return
+		}
+		if !probe && !metrics && path != "/" && !strings.HasPrefix(path, "/current/") {
+			deny(404)
+			return
+		}
+		var err error
+		view, err = ws.readCurrent(r.Context())
+		if err != nil {
+			ws.counts.storageFailures.Add(1)
+			deny(503)
+			return
+		}
+		if strings.HasPrefix(path, "/current/") {
+			pin, rest, ok := strings.Cut(strings.TrimPrefix(path, "/current/"), "/")
+			if !ok || (rest != "assessment.json" && rest != "assessment.xlsx" && rest != "assessment.csv") {
+				deny(404)
+				return
+			}
+			if pin != view.Digest {
+				deny(409)
+				return
+			}
+			path = "/" + rest
+		}
+	}
 	if ws.sync(r.Context()) != nil {
 		ws.counts.storageFailures.Add(1)
 		deny(503)
@@ -401,7 +439,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-		if ws.metrics(w, n, chain[0].NotAfter) != nil {
+		if ws.metrics(w, view, n, chain[0].NotAfter) != nil {
 			panic(http.ErrAbortHandler)
 		}
 		return
@@ -450,23 +488,23 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		deny(405)
 		return
 	}
-	switch r.URL.Path {
+	switch path {
 	case "/":
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		if err := Render(w, ws.portfolio, Session{Originals: len(ws.sources) > 0, Tenant: ws.id, Role: user.Role, Actor: user.ID, History: events, Analysts: ws.analysts, Expires: chain[0].NotAfter.UTC().Format(time.RFC3339)}); err != nil {
+		if err := Render(w, view, Session{Current: ws.current != nil, Originals: len(ws.sources) > 0, Tenant: ws.id, Role: user.Role, Actor: user.ID, History: events, Analysts: ws.analysts, Expires: chain[0].NotAfter.UTC().Format(time.RFC3339)}); err != nil {
 			panic(http.ErrAbortHandler)
 		}
 	case "/history.json":
 		h.Set("Content-Type", "application/json")
 		h.Set("Content-Disposition", "attachment; filename=history.json")
-		if err := json.MarshalWrite(w, ledger{"krino.history/v1", ws.id, ws.portfolio.Digest, events}); err != nil {
+		if err := json.MarshalWrite(w, ledger{"krino.history/v1", ws.id, view.Digest, events}); err != nil {
 			panic(http.ErrAbortHandler)
 		}
 	case "/assessment.xlsx", "/assessment.csv", "/assessment.json":
-		format := strings.TrimPrefix(r.URL.Path, "/assessment.")
+		format := strings.TrimPrefix(path, "/assessment.")
 		h.Set("Content-Type", map[string]string{"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "json": "application/json", "csv": "text/csv; charset=utf-8"}[format])
 		h.Set("Content-Disposition", "attachment; filename=assessment."+format)
-		if ws.portfolio.Write(w, format) != nil {
+		if view.Write(w, format) != nil {
 			panic(http.ErrAbortHandler)
 		}
 	default:

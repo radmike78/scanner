@@ -21,6 +21,7 @@ var script string
 var style string
 
 type Session struct {
+	Current   bool
 	Originals bool
 	Tenant    string
 	Role      string

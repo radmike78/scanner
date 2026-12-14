@@ -59,7 +59,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	var ttl, attempts, cache int
 	var once, initial bool
 	var prior string
-	if op == "track" || op == "renew" || op == "current" {
+	if op == "track" || op == "renew" || op == "current" || op == "current-console" || op == "stream-ready" {
 		fs.StringVar(&stream, "stream", "", "tenant schedule name")
 		fs.StringVar(&policyPath, "policy", "", "private approved coverage policy")
 		if op != "track" {
@@ -72,7 +72,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		fs.IntVar(&need.Scratch, "scratch", 0, "scratch MiB")
 	}
 	switch op {
-	case "migrate", "history", "fleet", "reap", "streams":
+	case "stream-ready", "migrate", "history", "fleet", "reap", "streams":
 	case "track":
 		fs.IntVar(&interval, "interval", 3600, "maximum seconds between captures")
 	case "renew":
@@ -80,6 +80,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		fs.StringVar(&sigPath, "signature", "", "private path to detached signature")
 		fs.IntVar(&ttl, "timeout", 3600, "maximum job lifetime in seconds")
 		fs.IntVar(&attempts, "attempts", 3, "maximum attempts")
+	case "current-console":
+		fs.StringVar(&consolePath, "console-config", "", "private read-only TLS and role config")
 	case "current":
 		fs.StringVar(&format, "format", "json", "json, html, xlsx, csv or dashboard")
 	case "ready":
@@ -116,7 +118,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "audit":
 		fs.Int64Var(&after, "after", 0, "last sequence received")
 	default:
-		return failure("expected migrate, enroll, ready, track, renew, current, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, audit-backup, verify-audit, review-checkpoint, snapshot or report")
+		return failure("expected migrate, enroll, ready, track, renew, current, current-console, stream-ready, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, audit-backup, verify-audit, review-checkpoint, snapshot or report")
 	}
 	if err := fs.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(os.Stderr)
@@ -152,7 +154,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	switch op {
 	case "ready":
 		return nil
-	case "track", "renew", "current":
+	case "track", "renew", "current", "current-console", "stream-ready":
 		policy, err := platform.Private(policyPath, 4<<20)
 		if err != nil {
 			return err
@@ -163,6 +165,19 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		key, err := platform.Private(keyPath, 4096)
 		if err != nil {
 			return err
+		}
+		if op == "current-console" || op == "stream-ready" {
+			source, err := s.ReadStream(ctx, stream, policy, key)
+			if err != nil {
+				return err
+			}
+			if op == "stream-ready" {
+				check, cancel := context.WithTimeout(ctx, 4*time.Second)
+				defer cancel()
+				_, err := source.Read(check)
+				return err
+			}
+			return console.ServeCurrent(ctx, consolePath, source)
 		}
 		if op == "current" {
 			p, err := s.Current(ctx, stream, policy, key)

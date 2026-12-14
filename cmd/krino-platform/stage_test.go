@@ -17,7 +17,7 @@ func TestStage(t *testing.T) {
 	}
 	valid(os.Mkdir(filepath.Join(src, "..v1"), 0700))
 	valid(os.Symlink("..v1", filepath.Join(src, "..data")))
-	for _, key := range []string{"db.json", "password", "ca.pem", "console.json", "server.crt", "client-ca.pem", "server.key"} {
+	for _, key := range []string{"db.json", "password", "ca.pem", "console.json", "server.crt", "client-ca.pem", "server.key", "producer.pem", "policy.json"} {
 		valid(os.WriteFile(filepath.Join(src, "..v1", key), []byte(key), 0444))
 		valid(os.Symlink("..data/"+key, filepath.Join(src, key)))
 	}
@@ -32,6 +32,17 @@ func TestStage(t *testing.T) {
 	valid(err)
 	if string(data) != "server.key" {
 		t.Fatal("wrong data")
+	}
+	if _, err := os.Stat(filepath.Join(dst, "producer.pem")); !os.IsNotExist(err) {
+		t.Fatal("unexpected producer key")
+	}
+	valid(stageCredentials(src, dst, "current"))
+	for _, key := range []string{"producer.pem", "policy.json"} {
+		b, e := platform.Private(filepath.Join(dst, key), 128)
+		valid(e)
+		if string(b) != key {
+			t.Fatal("bad trust projection")
+		}
 	}
 	valid(os.Remove(filepath.Join(src, "password")))
 	valid(os.Symlink(filepath.Join(dst, "server.key"), filepath.Join(src, "password")))

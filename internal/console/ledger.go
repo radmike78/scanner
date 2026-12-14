@@ -54,6 +54,7 @@ type ledger struct {
 const maxEvents = 4096
 
 type workspace struct {
+	current     CurrentSource
 	backend     ReviewBackend
 	counts      counters
 	id, path    string
