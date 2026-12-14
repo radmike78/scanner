@@ -5,17 +5,57 @@ workstation. The profile runs exactly the checkout's committed HEAD. Uncommitted
 source and untracked files are excluded from the build. Trust the checkout
 before running scripts. There is one evaluation per Linux account.
 
+## Guided assessment
+
+1. Select **Start assessment** for comprehensive checks or choose a focus.
+   The four cards preselect a scope and show compatible inputs.
+2. Choose a technology and scope. **Comprehensive assessment** runs all
+   applicable checks supported by the selected input. An imported snapshot
+   retains its original scope and scanner evidence.
+3. Choose a method when more than one is available. Enter an authorized
+   target or select a file. **Advanced settings** changes worker sampling.
+   For existing single-category workflows, use **My assessments → Native
+   assessment** or **Import evidence**.
+4. Review the technology, scope, target and limitations. Start only after
+   confirming the details. The vulnerability path imports existing results.
+   Trivy, Clair, Grype and native live CVE matching are unavailable here.
+5. Follow the progress of that job. If the browser disconnects, check
+   **History** before submitting again.
+6. Open **Review results**. A dash indicates unavailable counts. Review
+   incomplete runs, checks awaiting evidence and excluded workloads.
+   The executive view counts findings separately from practice failures
+   and warnings. Open a group for the individual evidence and next steps.
+
+**Remediation** groups matching component, installed version and proposed
+change only where the reported coverage is complete and undisputed.
+Practice groups match the evidence field, expectation and corrective action.
+Open a group to inspect impact and verification. Existing reviews, exceptions,
+testing approvals and rollback evidence remain separate from execution.
+
+Use the sun or moon control to change appearance. Only the theme preference
+is stored in the browser. Press **/** to search tasks, **Tab** to navigate
+and **Escape** to close dialogs. **Menu** holds secondary navigation on
+smaller screens. **All tools → Administration and settings** links to health
+and direct assessment forms.
+
+**Integrations** lists capabilities and access requirements. Last capture is
+the latest matching asset kind in local history, including imported evidence.
+It does not imply a live vendor connection. Generic host and VM records may
+lack a vendor-specific kind. Review the original capture to establish identity.
+
 ## Configuration and best practices
 
 Choose **Best practices** on the home page. Native checks and authorized
 imports share the [assessment rules and workflow](practice-assessment.md).
-Profiles select all applicable categories or a single category. Missing
+Guided security checks select hardening. Vendor and industry checks include
+operations, performance, resilience, recovery and lifecycle. Compliance uses
+the control evidence category. Direct forms retain single-category profiles. Missing
 evidence and open scanner coverage remain visible. The separate production
 acceptance requirements still apply.
 
 ## Native assessment
 
-Under **Scan workloads**, choose **Run native assessment** as an analyst.
+Choose **Start assessment → Krino evaluation worker** as an analyst.
 The running-worker target samples the Go heap and goroutine count three
 or eight times, one second apart. It reads the effective UID and projects
 only effective capabilities, no-new-privileges and seccomp filter state
@@ -44,7 +84,7 @@ Exports alone cannot prove local execution.
 
 Use **System health** to inspect database connectivity, registration,
 last worker heartbeat, job activity and the worker scheduling budget.
-**Configure integrations** links to input options and lists live connection
+**Integrations** links to input options and lists live connection
 prerequisites. It does not enroll infrastructure or collect secrets.
 
 ## Experimental Podman Machine
@@ -94,15 +134,15 @@ secrets, customer information and production records out of the evaluation.
 ### Five-minute walkthrough
 
 1. Sign in at the printed localhost address with your analyst key. Open
-   **My assessments**. Start with **Multi-engine results** and choose
+   **My assessments → Import evidence**. Start with **Multi-engine results** and choose
    `testdata/results.json`. This synthetic checkout example includes missing
    coverage. Select the authorization checkbox and **Start assessment**.
 2. Open the partial result, inspect **Review risks** and expand a finding.
-   Compare its individual source claims. **Export** downloads the stored
+   Compare its individual source claims. **Reports** downloads the stored
    input, normalized snapshot, review history or derived reports. A complete
    job means the supplied evidence was processed within its declared scope.
    Krino has no independent proof that a submitted scan ran or its feed is current.
-3. Return to **My assessments**. Choose **Krino snapshot** and select
+3. Return to **My assessments → Import evidence**. Choose **Krino snapshot** and select
    `testdata/coordination.json`. Open a DEMO-123 finding. Use **Next step**
    to assign an owner and due date or request a testing review. Supply a reason.
 4. Run `./quickstart.sh reviewer` in a private terminal. Open a separate

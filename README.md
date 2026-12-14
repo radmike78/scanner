@@ -15,14 +15,17 @@ cd scanner
 ```
 
 Open **[http://localhost:8080](http://localhost:8080)** and paste the local
-access key printed by the launcher. Choose **Scan workloads** to run a native posture check,
-**Guided tour** for the synthetic demo or **My assessments** for imports
-and history.
+access key printed by the launcher. Choose **Start assessment** for the guided workflow or **View results**
+to explore the synthetic portfolio. **My assessments** opens your local
+history. On smaller screens, open **Menu** to find it.
+
 First startup downloads pinned build and PostgreSQL images, builds Krino,
 migrates a private database and starts the local assessment worker. No external
 database, cluster, certificate enrollment or enterprise login is needed.
 
-![Krino local evaluation with eight task choices and assessment totals](docs/images/evaluation-home.png)
+![Krino comprehensive assessment and four focused choices](docs/images/evaluation-home.png)
+
+[Tablet](docs/images/evaluation-home-820.png) · [Mobile](docs/images/evaluation-home-390.png) · [Dark theme](docs/images/evaluation-dark.png)
 
 ### What you can explore
 
@@ -37,6 +40,15 @@ database, cluster, certificate enrollment or enterprise login is needed.
   CSV, JSON or SARIF and use **Print or save as PDF** for a PDF.
 
 ![Risk explanation and expanded observation in the local evaluation](docs/images/evaluation-evidence.png)
+
+### Understand a result
+
+Start with coverage and the most urgent changes. Expand a corrective action
+for affected workloads, consequences and verification steps. Select a finding
+category to inspect the underlying evidence. Use **Remediation** to focus
+on changes shared across applications, and **Reports** to export.
+
+![Executive summary with incomplete coverage and priority actions](docs/images/evaluation-summary.png)
 
 ### Assess configuration and best practices
 
@@ -59,24 +71,27 @@ workloads and groups two under one recovery exercise. See the
 
 ### Run an assessment without a file
 
-Choose **Scan workloads → Run native assessment → Running Krino worker**.
-Select three or eight samples and press **Run assessment**. You can cancel
-during collection. Open the result and select **Inspect workload and
+Choose **Start assessment → Krino evaluation worker** and keep the
+comprehensive scope. Under **Advanced settings**, choose three or eight
+samples. Review the target, then press **Start assessment**. You can cancel
+during collection. Choose **Review results → Inspect workload and
 control checks** to review process identity, privilege settings, seccomp
 and sampled Go memory use. **System health** shows the worker heartbeat,
 budget, database connection and queue activity.
 
-Choose **Kubernetes settings** or **OpenShift settings** for a review of
+Choose **Kubernetes** or **Red Hat OpenShift** for a review of
 workload settings you enter. No cluster credentials are needed. The worker
 only measures itself. Settings checks use your answers. Both remain **partial**
 because vulnerability scanning is unavailable in this profile. Live concurrent
 Trivy, Clair, Grype and Krino CVE assessment remains an external acceptance item.
 
-![Native worker assessment and imported evidence in separate history entries](docs/images/evaluation-native.png)
+[Review an assessment before starting it](docs/images/evaluation-wizard.png)
+
+![Guided worker assessment with partial coverage and a link to review results](docs/images/evaluation-native.png)
 
 ### Evaluate your own files
 
-Open **My assessments** and choose the evidence type. Select a sanitized
+Open **My assessments → Import evidence** and choose the evidence type. Select a sanitized
 test file, confirm authorization and click **Start assessment**. The local
 worker checks the input and prepares a report. Partial coverage stays
 visible. Reopen stored jobs, compare compatible captures and review findings.
