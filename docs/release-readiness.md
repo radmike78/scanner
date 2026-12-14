@@ -1667,3 +1667,27 @@ Offline advisory regression 49227010041 passed. Tree
 0aab855c90e7f3bd9f5ea064ba6f91c01af4ecde matched the local rehearsal.
 Manual rootless Podman was skipped. The fixed inert archive run covered
 Trivy, Grype and native matching only.
+
+## Final internal review from af2e0f80d92c84fae64a2d4be18929341401add5
+
+PR #58 merged with that revision after Validation 49228550102,
+Worker isolation 49228550116 and Offline advisory regression 49228550240.
+Post-merge checks 49230050995, 49230050969 and 49230051007 passed.
+Use the [individual dispositions](gosec-review.md) for the independent
+review handoff. This is engineering evidence only.
+
+At ec2a810fb66a08501d85a55d7a2a9fc302f6b2dd the development run of
+`go mod verify`, `make lint`, `go test -count=1 -shuffle=on -race -p 2 ./...`
+(53 packages) and `python3 -B -m unittest discover -s scripts` (18 tests)
+passed. After moving the probe validity check past the workspace lock,
+`go test -count=2 -race -shuffle=on ./internal/console ./internal/child ./pkg/report`
+and `go vet ./internal/console` passed. The restricted sandbox maps root to
+65534. The Linux executable tests rejected that unknown owner and passed
+on the unmodified host filesystem with root-owned system directories.
+
+| Control scope | Internal evidence and correction | Open check and owner |
+|---|---|---|
+| API, ACCESS · A01/A07, API1/2/3/5, ASVS V7/V8/V9, CWE-367 | TestLateDecisionAuthorization rejects expired authorization during body read, denied publication and cancelled decisions. TestAuthenticatedAPIBoundaries and TestConsoleTLS exercise real loopback mTLS, role, cross-origin, headers, cross-tenant and attachment controls. | IdP owner tests site rotation and revocation. Independent assessor repeats the endpoint inventory under agreed rules. |
+| API, OPS · A06/A09/A10, API4/6, ASVS V2/V16, CWE-770 | TestActorBudget and TestAuthenticatedAPIBoundaries cover per-member concurrency, write limits, shared rotating-key budget, HTTP 429, refill and isolated metrics. | Reliability reviewer tests pre-authentication, distributed limits, load and alert delivery. |
+| REPORT, EXPORT · A08, API10 | TestPortfolioSARIF retains logical locations, policy gaps, evidence and reviewed dispositions. TestCurrentConsole checks stale pins against PostgreSQL. | Reporting owner validates actual target CI readers, accessibility and large exports. |
+| CI, INPUT · A02/A03/A05, SSDF PW.7/PW.8 | Reproduced the Gosec baseline from a clean git archive. TestProgramDirectoryTrust closes the Linux directory trust gap. Trigger fixed archive regression for collector and portfolio changes. | Independent review of all 13 sites, non-Linux ACLs, container analysis and supply chain qualification remain open. |

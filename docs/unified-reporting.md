@@ -435,3 +435,16 @@ inference authentication, host access or flagged grants raise review
 priority for findings on that asset to at least high. This does not assert
 that a particular component is reachable or exploited. The supplied data
 may be stale or incomplete. Verify applicability in the source environment.
+
+### Portfolio SARIF
+
+Use `krino report --snapshot FILE --format sarif --require-complete` or
+the authenticated SARIF download. For a current stream, use the dashboard's
+digest-pinned link. A stale selection returns HTTP 409. This SARIF 2.1.0
+profile uses logical module locations. It cannot supply source file positions.
+It includes one result per instance, the original observations in instance
+properties, and run-level coverage, posture and review metadata. Only a
+verified false-positive review supplies an external suppression. Missing
+policy or scanner coverage sets executionSuccessful to false when the
+assessment records gaps. Check this flag even for an empty results list.
+Use the signed originals for verification and keep exports tenant-private.

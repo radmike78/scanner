@@ -142,3 +142,22 @@ Security engineering must independently review the dispositions, the runner
 trust boundary, privilege separation, rotation and release configuration.
 Other platforms, build tags, live provider credentials and external assurance
 remain separate gates.
+
+## Reproduction from the original checkout
+
+A fresh export of 3cf16c70102348c573457f4817206974f9cc2b5a on Linux
+amd64 produced 87 normal and 90 raw issues with v2.30.0. The 87 tuples
+of rule, file, line and column matched the table exactly. Additional raw
+issues were the checked function offset, legacy Kubernetes certificate bypass
+and credential launcher. The latter two were removed or replaced in PR #57.
+
+Rechecking G204 identified a further assumption. Absolute PATH entries
+can still refer to a writable or current directory. On Linux the child
+resolver now checks ownership and modes along the selected and canonical
+paths, rejects direct placement in shared directories and excludes current
+directory name lookup. TestProgramDirectoryTrust covers both direct and
+symlinked targets. Provision tools under root or the service identity,
+use a dedicated service account, protect all parents and never give that
+identity untrusted code execution. Directory checks cannot protect against
+an administrator or the same account replacing a file. Other systems still
+need native permission review. This repeat analysis is internal.
