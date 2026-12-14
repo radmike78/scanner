@@ -342,6 +342,65 @@ state together until recovery is accepted. Older releases may reject newer
 events. Do not downgrade against a changed ledger, discard later events or
 disable verification to recover service.
 
+## Interactive device sign-in on a managed workstation
+
+Use an approved issuer supporting OIDC over the RFC 8628 device grant,
+a dedicated certificate-bound managed client and a protected terminal.
+This profile performs one read of an independently chosen assessment.
+No console listener is added. It runs on the client workstation, keeping
+issuer egress out of the restricted server deployment.
+
+```sh
+umask 077
+krino device-report --config /run/private/workstation.json --output assessment.json
+```
+
+Confirm the displayed verification URI matches your administrator's
+approved page. Open it in the trusted browser, enter only the short code
+from your own terminal, verify the client identity and approve the
+requested read. Do not share the code or record the terminal. Cancel with
+Ctrl-C. Credentials, device tokens and refresh tokens must never be pasted
+into the CLI. Start again on expiry. Output is a new private JSON file.
+
+Use a regular owner-private profile with these required JSON fields.
+
+| Field | Value |
+|---|---|
+| schema | krino.device/v1 |
+| federation | Same exact issuer, audience, client_id and ed25519_keys as the console |
+| subject | Exact enrolled federated_subject of this user |
+| device_endpoint, token_endpoint, verification_uri | Three distinct fixed HTTPS URLs under the issuer path, with no query or fragment |
+| issuer_ca, console_ca | Absolute paths to separate private PEM trust files for issuer and local server |
+| certificate, key | Absolute private paths to the enrolled TLS client certificate and workstation key. Never export a hardware token key |
+| console_port | Local 127.0.0.1 TLS port, 1024 through 65535 |
+| snapshot_sha256 | Independently approved assessment digest, lowercase hex |
+| current_stream | Optional true for digest-bound current stream downloads |
+
+All files and parent directories must be controlled by the administrator
+or intended user. Only trust an issuer authorized to see the client
+certificate. Require TLS 1.3 at both services. Redirects, discovery,
+proxies, link traversal and provider-selected endpoints are disabled.
+Device authorization requests include openid and krino scopes and a
+fresh 256-bit nonce. The device endpoint returns device_code, user_code,
+verification_uri, expires_in (at most 900 seconds) and optionally interval.
+Use uppercase alphanumeric user codes with optional hyphens. Pending and
+slow_down responses contain only error. Require the issuer to return the
+same nonce inside its EdDSA ID token with typ JWT, pinned kid, iss, sub,
+string aud equal to client_id, iat and exp. ID tokens must be issued
+during this grant with at most 300 seconds of validity.
+
+The token response contains id_token, access_token, token_type Bearer,
+expires_in up to 300 seconds and optionally scope krino. The separately
+verified access token must follow the managed-client profile below.
+Disable additional claims and refresh tokens on this client. Both TLS
+services must verify the client. Neither a caller nor an IdP supplies a
+Krino role. Access tokens stay in process memory. Only a 200 JSON report
+with the expected schema and snapshot digest is saved, up to 16 MiB.
+A SAML enterprise provider would require a separately approved broker
+implementing this precise OIDC profile. Native SAML, enterprise IdP
+compatibility, unattended refresh and browser dashboard sessions are
+outside this flow. Test against disposable tenant identities first.
+
 ## Managed client federation
 
 A managed HTTPS client can require an additional certificate-bound OAuth

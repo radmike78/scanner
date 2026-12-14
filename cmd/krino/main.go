@@ -59,6 +59,8 @@ func run(args []string) error {
 		return fmt.Errorf("a subcommand is required")
 	}
 	switch args[0] {
+	case "device-report":
+		return deviceReport(args[1:])
 	case "console-state":
 		return consoleState(args[1:])
 	case "console":
@@ -143,6 +145,7 @@ func writeUsage(w io.Writer) {
   krino console-state --config PATH preflight
   krino console-state --config PATH --tenant ID checkpoint
   krino console-state --config PATH --tenant ID --key PATH --archive PATH [--expect-sha256 HASH] backup|check|restore
+  krino device-report --config ABSOLUTE_PATH --output NEW_FILE
   krino console   --config ABSOLUTE_PATH    (Linux loopback, mutual TLS)
   krino engine-check [--tools-dir ABSOLUTE_PATH] [--parallel N] [--progress]  (local version diagnostics only)
   krino poam --snapshot FILE --plan FILE --output NEW_FILE
