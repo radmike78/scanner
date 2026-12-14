@@ -19,6 +19,21 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Local Podman evaluation · PR #63
+
+Evaluation only. The 17 production acceptance gates remain open. Base
+`b63838f19b19755ed473c621480c7f1a41fc56f4` includes PRs #1–62. The new
+profile is separate from the private evaluation bundle and production services.
+
+| Requirement | Tested evidence | Boundary |
+|---|---|---|
+| Rootless lifecycle and PostgreSQL worker | [Hosted run](https://github.com/radmike78/scanner/actions/runs/49313421582) on `831f592a70781163b02f6f51016145a303820887` passed on Ubuntu 24.04 with Podman 4.9.3. First attempt rejected tmpfs ownership options. The server now creates its own private key directory. | Synthetic snapshot only. No scanner, feed freshness or production platform acceptance credit. |
+| Authenticated dashboard and exports | `ad4a34ce1d20f7439862a47a35126a50ea877a7b` includes the same-origin form correction. Local Chromium at 1440 and 390 pixels passed all eight tasks, tour, GPU detail, rehearsal, seven downloads and PDF generation against a loopback build with temporary paths and PostgreSQL 17. README captures are from that build. | Local browser check used a host build. The [evaluation workflow](../.github/workflows/evaluation.yml) separately checks Chrome against the Podman deployment on a clean clone. |
+| Security and regression | `make lint`, `go test -race ./cmd/krino-eval ./internal/console` and the Gosec 2.30.0 two-pass check passed locally. 181 files, 13 existing reviewed sites, zero unresolved alerts. | Independent review, live multi-engine accuracy and performance remain outstanding. No macOS or Windows Podman Machine validation. |
+
+See [operations and reproduction steps](evaluation.md). The merge commit and
+its hosted checks are linked from [PR #63](https://github.com/radmike78/scanner/pull/63).
+
 ## Evaluation freeze · DEPLOY, SUPPLY, ASSURE · 14 December 2026
 
 The reviewed source baseline `470da9f1d832a80701b678fc66e91e58cc064973`
