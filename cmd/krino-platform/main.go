@@ -45,6 +45,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return failure("expected a command")
 	}
 	op := args[0]
+	if op == "recovery-manifest" || op == "verify-recovery" {
+		return recovery(ctx, args, out)
+	}
 	if op == "stage" && len(args) == 2 {
 		return stageCredentials("/projected", "/run/krino", args[1])
 	}
@@ -118,7 +121,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "audit":
 		fs.Int64Var(&after, "after", 0, "last sequence received")
 	default:
-		return failure("expected migrate, enroll, ready, track, renew, current, current-console, stream-ready, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, audit-backup, verify-audit, review-checkpoint, snapshot or report")
+		return failure("expected migrate, enroll, ready, track, renew, current, current-console, stream-ready, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, audit-backup, verify-audit, recovery-manifest, verify-recovery, review-checkpoint, snapshot or report")
 	}
 	if err := fs.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(os.Stderr)
