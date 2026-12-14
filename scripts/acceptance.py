@@ -63,12 +63,15 @@ def valid_sha(value):
 
 
 def inventory(root, revision):
-    names = set()
+    require(stat.S_IMODE(root.stat().st_mode) == 0o700)
+    names, parents = set(), set()
     for line in read(root / "SHA256SUMS", 1 << 20).decode("ascii").splitlines():
         expected, name = line.split("  ", 1)
         require(name not in names and re.fullmatch("[A-Za-z0-9_.+/-]{1,512}", name))
         require(all(item not in ("", ".", "..") for item in name.split("/")))
+        require(name != "SHA256SUMS" and len(names) < 4095)
         names.add(name)
+        parents.update(Path(name).parents)
         path = root / name
         require(path.resolve() == path and digest(read(path, 256 << 20)) == expected)
     # Extra deployment templates and unlisted scripts are also changes.
@@ -82,9 +85,14 @@ def inventory(root, revision):
             require(not path.is_symlink() and st.st_uid == os.getuid() and not st.st_mode & 0o077)
             if item in files:
                 require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1)
-                actual.add(str(path.relative_to(root)))
+                relative = str(path.relative_to(root))
+                mode = 0o500 if relative in ("krino", "krino-platform") or relative.endswith(".sh") else 0o400
+                require(stat.S_IMODE(st.st_mode) == mode)
+                actual.add(relative)
+            else:
+                require(path.relative_to(root) in parents and stat.S_IMODE(st.st_mode) == 0o700)
     require(actual == names | {"SHA256SUMS"})
-    require({"krino", "krino-platform", "krino-platform.oci.tar", "scripts/acceptance.py",
+    require({"krino-installer.pyz", "README.txt", "krino", "krino-platform", "krino-platform.oci.tar", "scripts/acceptance.py",
              "prerequisites.json", "LICENSE", "docs/gosec-review.md", "scripts/gosec-reviewed.json",
              "docs/administrator-acceptance.md"} <= names)
     require(parse(read(root / "prerequisites.json"))["scope"] == "private-evaluation")
@@ -189,13 +197,20 @@ def check_podman():
     return {"local_rootless_preflight": True}
 
 
+def safe_trust(path):
+    info = path.lstat()
+    require(info.st_uid in (0, os.getuid()) and not info.st_mode & 0o022 and not path.is_symlink())
+
+
 def verify_gate(folder, trust, revision, gate, now):
     # Fixed names only. Evidence never specifies a path or executable.
     group = folder / gate
     require(not group.is_symlink())
     raw = read(group / "record.json", 32768)
     sig = read(group / "record.sig", 64)
-    key = read(trust / (gate + ".pem"), 4096)
+    key_path = trust / (gate + ".pem")
+    safe_trust(key_path)
+    key = read(key_path, 4096)
     require(len(sig) == 64)
     with tempfile.TemporaryDirectory() as temp:
         base = Path(temp)
@@ -250,7 +265,8 @@ def main():
     if args.mode == "staged":
         return inventory(root, args.revision)
     trust = args.trust.resolve(strict=True)
-    require(trust != root and root not in trust.parents and not trust.stat().st_mode & 0o022)
+    require(trust != root and root not in trust.parents and trust not in root.parents)
+    safe_trust(trust)
     now = datetime.now(timezone.utc)
     results, signers = {}, {}
     for gate in GATES:
