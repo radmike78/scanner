@@ -45,7 +45,7 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | AI | P2 | Tested 0a23699 multi-device, inference TLS, CycloneDX and in-toto subject checks. Tested ddb349f inert manifests, accelerator inventory and inference posture. Not started for complete AI assurance. T2 | AI discovery, GPU/CUDA, model artifacts and provenance, inference security and optional authorized testing. Require GPU lab and inert model fixtures. |
 | POLICY | P2 | Merged 6e9da7f via PR #32. Tested ac28e41 single-subject OSCAL 1.1.3 draft generation and re-import. Merged 19c1ffa5ab12df567b393add9c01c762350067c1 via PR #22 (Validation 49157352116 and Worker isolation 49157351931 passed, Podman skipped). Tested 2edd1ef scoped control file ingestion. Tested ddb349f normalized manual and automated control claims, exceptions, expiry and missing evidence. Tested 76f618f per-kind gap and fingerprint counts. No control verdicts. Tested assessment readiness indicators at 17c080a. Blocked on approved content and baselines | OpenSCAP, DISA STIG, CIS, NIST SP 800-53 and 800-171, CMMC, POA&M, OSCAL, XCCDF, OVAL and checklists. Independent authorization for regulated use. |
 | API | P2 | Tested b528035 signed stream dashboard and digest-bound downloads. Merged 43df273 via PR #26. Tested bdac2b4 mTLS console with tenant-scoped PostgreSQL review history. Tested fa040fd scoped OAuth clients on mutual TLS. Tested 76f618f history scope and key redaction. Tested two-tenant certificate access and approval endpoints at 17c080a. Partial implementation for database-backed workloads. T4, ASVS 5.0 V4/V6/V7/V8, CWE-89/918/862 | OIDC, SAML, CAC/PIV, tenant isolation, RBAC, session and authentication bypass, object/property/function authorization, SSRF, SQL injection, API inventory, rate and business-flow limits, unsafe upstream consumption, audit logs and distributed workers. |
-| DATA | P2 | Merged 0831771 via PR #29. Tested 173f171 full audit export and prefix checks. Tested bdac2b4 schema 3 review append and restore. Merged d7c441d via PR #25. Tested 29545f2 PostgreSQL migrations, forced tenant isolation and isolated backup restoration. Tested f1d94c9 review prefix checkpoints. Tested 76f618f encrypted per-snapshot backup and isolated restore with trusted digest. Tested private single-writer local ledger at 17c080a. Partial implementation for saved assessments. T5 | Versioned migrations, integrity and cryptography, backups, restore, disaster recovery, measured recovery objectives, offline operation and audit retention. |
+| DATA | P2 | Tested 66a38c9 offline dump and audit authentication. Merged 0831771 via PR #29. Tested 173f171 full audit export and prefix checks. Tested bdac2b4 schema 3 review append and restore. Merged d7c441d via PR #25. Tested 29545f2 PostgreSQL migrations, forced tenant isolation and isolated backup restoration. Tested f1d94c9 review prefix checkpoints. Tested 76f618f encrypted per-snapshot backup and isolated restore with trusted digest. Tested private single-writer local ledger at 17c080a. Partial implementation for saved assessments. T5 | Versioned migrations, integrity and cryptography, backups, restore, disaster recovery, measured recovery objectives, offline operation and audit retention. |
 | CONNECT | P2 | Implemented existing integrate and github modules. T4 | Optional ticketing, SIEM, automation, GitOps, CI/CD, registries, cloud, identity and virtualization connectors. Interoperate with CycloneDX, SPDX, SARIF, VEX and OSCAL without requiring replacement of customer systems. |
 | ASSURE | Release | Blocked. Engineering [threat model](threat-model.md), [security plan](security-test-plan.md) and partial control mapping only | Enumerate applicable OWASP Top 10:2025, API Top 10:2023, ASVS 5.0, NIST SSDF, MITRE CWE, SLSA and infrastructure controls with requirement IDs, tests, exceptions and owners. Include design, misconfiguration, cryptography, software integrity, supply chain, logging and exception handling. Run isolated authenticated DAST, adversarial testing and independent penetration assessment. |
 | REVIEW | Release | Blocked. [Architecture](architecture.md), [operating guide](running.md) and [deployment gates](deployment-release-gates.md) are inputs | Complete technical diligence package with architecture, API, dependency and license inventories, reproducible builds, benchmark and security evidence, installation, disconnected support, upgrades, rollback and operations. Require independent review, legal clearance and live infrastructure evidence. |
@@ -1125,3 +1125,29 @@ for Kustomize. The test compares every field outside the separate Secret,
 staging profile, console arguments and signed readiness command. Pinned
 Helm parity runs in private CI. Require live restricted admission, private
 Secret projection, PKI, enforced policy, trust rotation and load tests.
+
+
+### Offline recovery verification · December 14
+
+PR #31 main Worker isolation 49191138474 passed. Validation 49191138414
+was cancelled on the shared main concurrency group. The subsequent
+main revision including #31 and #32 passed Validation 49191397633 and
+Worker isolation 49191397761. PR #33 merged at
+`ea9ad54c1dabee00bd152f0b1b56c0a179ef5138` after Validation
+49191523012 and Worker isolation 49191523002 passed, including pinned
+Helm parity with Kustomize. Manual Podman remained skipped.
+
+Tested `66a38c9a7fdef147eb55019a0a1c5a5592af681e` via
+`make lint`, `go test -count=1 -race ./internal/platform ./cmd/krino-platform`
+and `scripts/test_platform.sh docker`. All passed. Before restoring a
+PostgreSQL 17.12 custom dump to an isolated second database, the test
+verified an independently pinned manifest revision and disposable Ed25519
+signature, dump hash, tenant audit checkpoint and full archive. Rejected
+modified dump contents, alternate signer, wrong revision, symlinks,
+exposed files and tenant mismatch. Restored reviews, signed evidence and
+audit history were rechecked. The CLI never runs a restore itself.
+
+Require separately authorized signing and recovery records, protected
+immutable storage, encryption, isolated database administration, independent
+rollback testing and measured recovery objectives at operational scale.
+The test signer and small local database do not establish those controls.

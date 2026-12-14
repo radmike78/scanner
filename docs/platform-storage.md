@@ -267,3 +267,58 @@ is current, the old link returns 409. Reload and review the replacement
 before exporting. Use the fixed job console with a separate console login
 for approvals, decision history or original reports. Stream views cannot
 submit decisions, choose another job or fall back to earlier results.
+
+## Verify an approved backup before restore
+
+The optional offline commands below bind a complete custom-format
+PostgreSQL dump to one tenant audit archive and its checkpoint. A dump
+can include every tenant. Restrict it to database recovery personnel.
+Use encrypted storage and transport. The manifest provides integrity only.
+Repeat with a separate approval for each tenant whose audit history must
+be checked.
+
+Quiesce all writers and take the audit backup with the independently
+retained prior anchor. Use a trusted PostgreSQL client and an authorized
+backup identity to produce a custom-format dump. Work on a protected host
+under a 0700 directory with absolute paths to regular owner-only files.
+Do not expose credentials on the command line. Set an exclusive output
+path for the manifest.
+
+```sh
+umask 077
+set -C
+pg_dump -Fc --file "$DUMP" "$DATABASE"
+bin/krino-platform recovery-manifest --dump "$DUMP" --tenant "$TENANT" \
+  --audit "$AUDIT" --checkpoint "$ANCHOR" > "$MANIFEST"
+sha256sum "$MANIFEST"
+```
+
+An independent records custodian must check the source, backup point,
+tenant, dump digest, audit prefix and change authorization. Have the
+approved signer sign the exact manifest bytes including the final newline
+with Ed25519. Store the 64-byte signature and separately retain the
+approved SHA-256 in an authenticated recovery register. Never keep a
+signing key in the database, cluster or bundle. Pin the approved public
+key independently as one canonical PEM SubjectPublicKeyInfo file. Select
+the recovery revision from the register, never from the restored media.
+
+On an isolated recovery host, stage a read-only copy under exclusive
+custody. Check available space and PostgreSQL version compatibility.
+Use the trusted application version that created the manifest.
+
+```sh
+bin/krino-platform verify-recovery --dump "$DUMP" --tenant "$TENANT" \
+  --audit "$AUDIT" --checkpoint "$ANCHOR" --manifest "$MANIFEST" \
+  --signature "$SIGNATURE" --key "$APPROVED_PUBLIC_KEY" \
+  --approved-sha256 "$APPROVED_MANIFEST_SHA256"
+```
+
+Proceed only on successful exit and while the same files remain protected
+against replacement. Verification authenticates bytes. It cannot establish
+the safety of SQL, dump consistency or the honesty of the signer. Reject
+untrusted sources. Review the archive contents and restore only into an
+isolated, empty database under the existing recovery procedure. Verify
+roles, migrations, audit prefixes, tenant boundaries, review checkpoints,
+stream currency and workload evidence before switching clients. Preserve
+the prior database for rollback. The verifier never opens a database,
+extracts an archive, runs SQL or performs a restore.

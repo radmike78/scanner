@@ -104,6 +104,21 @@ sed '400s/fixture/changed/' "$tmp/full.audit" >"$tmp/edited"
 if "$tmp/platform" verify-audit --input "$tmp/edited" --checkpoint "$tmp/full.anchor" 2>"$tmp/error"; then exit 1; fi
 "$tmp/platform" audit --config "$tmp/app_a" >"$tmp/log"
 pg_dump -Fc --file "$tmp/backup" platform
+# Independent ephemeral test custodian. Never use the evidence producer key.
+openssl genpkey -algorithm ED25519 -out "$tmp/custodian"
+openssl pkey -in "$tmp/custodian" -pubout -out "$tmp/custodian.pem"
+set_args=(--tenant blue --audit "$tmp/full.audit" --checkpoint "$tmp/full.anchor")
+"$tmp/platform" recovery-manifest "${set_args[@]}" --dump "$tmp/backup" >"$tmp/recovery"
+openssl pkeyutl -sign -inkey "$tmp/custodian" -rawin -in "$tmp/recovery" -out "$tmp/recovery.sig"
+revision=$(sha256sum "$tmp/recovery" | cut -d' ' -f1)
+verify=("$tmp/platform" verify-recovery "${set_args[@]}" --manifest "$tmp/recovery" --signature "$tmp/recovery.sig")
+cp "$tmp/backup" "$tmp/altered"
+printf 'x' >>"$tmp/altered"
+if "${verify[@]}" --dump "$tmp/altered" --key "$tmp/custodian.pem" --approved-sha256 "$revision" 2>"$tmp/error"; then exit 1; fi
+if "${verify[@]}" --dump "$tmp/backup" --key "$tmp/producer.pem" --approved-sha256 "$revision" 2>"$tmp/error"; then exit 1; fi
+if "${verify[@]}" --dump "$tmp/backup" --key "$tmp/custodian.pem" --approved-sha256 "$rev" 2>"$tmp/error"; then exit 1; fi
+"${verify[@]}" --dump "$tmp/backup" --key "$tmp/custodian.pem" --approved-sha256 "$revision"
+echo "Authenticated recovery set before restore and rejected modified dump, foreign signer and wrong revision"
 pg_restore --exit-on-error --single-transaction -d recovered "$tmp/backup"
 for user in read_a app_a review_a; do
   sed 's/"database":"platform"/"database":"recovered"/' "$tmp/$user" >"$tmp/recovered-$user"
