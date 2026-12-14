@@ -17,6 +17,7 @@ import (
 
 func operatorCmd(args []string) error {
 	fs := flag.NewFlagSet("operator", flag.ContinueOnError)
+	falco := fs.String("falco-input", "", "private independently signed Falco export")
 	handoff := fs.String("handoff-dir", "", "private signed inventory output directory")
 	policy := fs.String("handoff-policy", "", "private administrator-approved pod policy")
 	key := fs.String("handoff-key", "", "private Ed25519 PKCS8 file")
@@ -56,6 +57,9 @@ func operatorCmd(args []string) error {
 			return err
 		}
 	}
+	if err := c.ConfigureFalco(*falco); err != nil {
+		return err
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	backoff := *interval
@@ -83,4 +87,23 @@ func operatorCmd(args []string) error {
 		case <-time.After(backoff):
 		}
 	}
+}
+
+func falcoCmd(args []string) error {
+	fs := flag.NewFlagSet("falco-export", flag.ContinueOnError)
+	policy := fs.String("policy", "", "private approved pod policy")
+	key := fs.String("key", "", "private sensor Ed25519 PKCS8 file")
+	input := fs.String("input", "", "private filtered Falco JSON Lines file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New("unexpected arguments")
+	}
+	proof, err := operator.ExportFalco(*policy, *key, *input, time.Now())
+	if err != nil {
+		return err
+	}
+	_, err = os.Stdout.Write(proof)
+	return err
 }

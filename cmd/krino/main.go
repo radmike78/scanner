@@ -87,6 +87,8 @@ func run(args []string) error {
 			}
 		}
 		return scan(args[1:])
+	case "falco-export":
+		return falcoCmd(args[1:])
 	case "operator":
 		return operatorCmd(args[1:])
 	case "admit":
@@ -151,6 +153,7 @@ func writeUsage(w io.Writer) {
   krino tasks     [QUERY | --all]
   krino scan      --cluster NAME [--output FILE] [--skip-namespace NS]... [--max-images N]
   krino scan --registry NAME --store DIR [--enforce] [--fail-on deny]
+  krino falco-export --policy PATH --key PATH --input PATH
   krino operator [--once] [--interval 1m]
   krino admit --store DIR --tls-cert FILE --tls-key FILE [--enforce] [--block-on act|schedule|none] [--unscanned deny|warn|allow]
   krino integrate add KIND NAME [--endpoint URL] [--set k=v]... [--secret role=env:VAR|file:PATH]... [--secret-stdin role]
