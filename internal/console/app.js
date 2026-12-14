@@ -15,6 +15,7 @@
     Tasks.push({ ID: 'integrations', Label: 'Configure integrations', Keywords: 'connect platform identity' },
       { ID: 'tools', Label: 'View all tools', Keywords: 'browse' });
   }
+  Tasks.push({ID:'practices',Label:'Best practices',Keywords:'hardening configuration vendor lifecycle guidance security operations recovery availability performance readiness'});
   const main = $('main'),
     dialog = $('dialog'),
     total = p.totals;
@@ -265,7 +266,7 @@
             ' incomplete runs across the full policy, including outside this view.',
         ),
       );
-    ({ home, integrations, risks: findings, verify: remediation, inventory: coverage, scan, tools, compliance })[
+    ({ home, practices:practiceReview, integrations, risks: findings, verify: remediation, inventory: coverage, scan, tools, compliance })[
       id
     ](option);
     window.scrollTo(0, 0);
@@ -278,6 +279,7 @@
     started = true;
   }
   const subtitles = {
+    practices: 'Review configuration and operations',
     tools: 'Browse by workload type',
     integrations: 'Choose inputs and check prerequisites',
     scan: s.Evaluation || s.Local ? 'Run a native check or import evidence' : 'Review workload coverage',
@@ -291,7 +293,7 @@
     return btn(
       'task',
       () => go(t.ID),
-      row(el('span', 'glyph ' + t.ID, icon(t.ID)), icon('arrow')),
+      row(el('span', 'glyph ' + t.ID, icon(t.ID==='practices'?'compliance':t.ID)), icon('arrow')),
       el('strong', '', t.Label),
       el('span', 'muted', subtitles[t.ID]),
     );
@@ -502,7 +504,7 @@
         'div',
         'onboard',
         el('span', 'legend', icon('inventory'), p.scope || 'All supplied applications'),
-        btn('link', onboarding, 'Start here', icon('arrow')),
+        row(link('Best practices', () => go('practices')),btn('link', onboarding, 'Start here', icon('arrow'))),
       ),
     );
     const heading = el(
@@ -522,7 +524,7 @@
         '',
       ],
       [
-        'Findings',
+        'Vulnerability findings',
         list.length,
         total.distinct_advisories === 1
           ? '1 distinct advisory'
@@ -543,6 +545,7 @@
         btn('stat', action, el('span', '', title), el('b', tone, value), el('small', '', caption)),
       );
     main.append(stats);
+    practiceSummary(main);
     const queue = el(
       'section',
       'box queue',
@@ -553,7 +556,7 @@
     );
     for (const f of list.slice(0, 4)) queue.append(findingRow(f));
     if (!list.length)
-      queue.append(text('No findings reported. Check run status before drawing conclusions.'));
+      queue.append(text('No vulnerability findings reported. Review configuration checks and coverage separately.'));
     const cover = el(
       'section',
       'box',
@@ -1056,6 +1059,7 @@
     }
     draw(50);
     main.append(panel);
+    practicePlan(main);
     checks(main, false, true);
   }
   function coverage(kind) {
@@ -1217,6 +1221,7 @@
     if (s.Local || s.Evaluation) main.append(el('section', 'box stack',
       h2('Krino native · Available'), text('Measure the running worker or evaluate Kubernetes and OpenShift settings. These checks cover posture only.'),
       row(localLink('Run native assessment', '#native'), localLink('Import evidence'), localLink('Assessment history', '#history'), localLink('System health', '#health'))));
+    main.append(link('Review best practices',()=>go('practices')));
     if (s.Local) main.append(connections(engines));
     if (s.Evaluation) main.append(connections(engines), link('Explore sample results', () => go('risks')));
     main.append(
@@ -1238,6 +1243,118 @@
         link('Review workload coverage', () => go('inventory')),
       ),
     );
+  }
+  const categoryNames = {vulnerability:'Vulnerabilities',hardening:'Security configuration',industry:'Industry practices',
+    vendor:'Vendor guidance', operations:'Operational readiness',performance:'Resource management',
+    resilience:'Availability and resilience',recovery:'Backup and recovery',lifecycle:'Lifecycle and support',compliance:'Compliance'};
+  const practices = p.practices || {};
+  const results = practices.results || [];
+  const totals = practices.totals || {};
+  function practiceSummary(target, print = false) {
+    if (!practices.version) return;
+    const box = el('section', 'box stack practice-summary',
+      row(h2('Configuration and best practices'), print ? null : link('Review best practices', () => go('practices'))),
+      text((practices.profile?.map(k=>categoryNames[k]).join(' · ') || 'All applicable categories') + ' · ' + practices.version));
+    if (results.length) {
+      const counts = el('div','practice-counts');
+      for (const [status,n] of Object.entries(totals))
+        counts.append(el('span','',el('b','',String(n)), ' ' + status.replaceAll('_',' ')));
+      box.append(counts);
+    }
+    if (practices.uncovered?.length) box.append(text('No applicable pack for ' + practices.uncovered.join(', ')));
+    if (practices.approval) {
+      const a = practices.approval;
+      box.append(text('Approved pack ' + a.revision + ' · ' + a.reviewer + ' · ' + a.license_ref + ' · valid until ' + a.expires_at),
+        text('Pack SHA-256 ' + a.pack_sha256 + ' · signer ' + a.key_sha256));
+    }
+    target.append(box);
+  }
+  function practiceDetail(r, print = false) {
+    const rule = r.rule;
+    const title = el(print ? 'h3' : 'summary','', rule.title + ' ',
+      badge(r.status.replaceAll('_',' '), r.status === 'pass' ? 'ok' : r.status === 'not_applicable' ? '' : 'gap'),
+      badge(r.priority,r.priority),
+      el('span','practice-id',r.application + ' · ' + r.asset + ' · ' + categoryNames[rule.category]));
+    const box = el(print ? 'section' : 'details','practice-detail',title);
+    function populate() {
+      if (box.children.length > 1) return;
+      box.append(text(rule.id + ' · rev ' + rule.revision + ' · ' + r.technology + ' ' + (r.version || '') + ' · ' + (rule.requirement === 'unsupported' ? 'support boundary' : rule.requirement)),
+        kv('Evidence', rule.evidence + ' = ' + r.observed + ' · expected ' + rule.expect.replaceAll('_',' ')),
+        kv('Origin', r.origin), kv('Scope',r.context),kv('Owner',r.owner),
+        kv('Risk',rule.severity + ' severity · ' + rule.confidence + ' confidence'),
+        kv('Assessment',r.reason), kv('Consequences',rule.consequence));
+      if (r.exception) box.append(kv('Approved exception',r.exception));
+      if (r.conflict) box.append(note('Guidance conflict','Resolve competing policies with both owners before planning a change.'));
+      box.append(kv('Recommendation',rule.action),kv('Change impact',rule.impact),kv('Verify',rule.verify),
+        kv('Exception conditions',rule.exception),kv('Source',rule.source.publisher + ' · ' + rule.source.reference),
+        kv('Source revision',rule.source.revision),kv('Related control',rule.mapping));
+    }
+    if (print) populate();
+    else box.ontoggle = populate;
+    return box;
+  }
+  function practicePlan(target,print=false) {
+    const items=practices.actions || [];
+    if (!items.length) return;
+    const box=el('section','box stack',h2('Corrective actions across workloads'),
+      text('Estimates across the assessment. Confirm dependencies and obtain approval before making changes.'));
+    for (const item of items) {
+      box.append(el(print?'div':'details','',el(print?'strong':'summary','',item.action + '  ·  ' + quantity(item.assets.length,'workload')),
+        text(item.applications.join(' · ')),text('Workloads · ' + item.assets.join(', ')),text('Rules · ' + item.rules.join(', '))));
+    }
+    target.append(box);
+  }
+  function practiceDrift(target,print=false) {
+    const changes=p.comparison?.practice_changes;
+    if (!changes?.length) return;
+    const box=el(print?'section':'details','box',el(print?'h2':'summary','',quantity(changes.length,'practice change')),
+      text('An observed pass records evidence at capture. It cannot independently close a remediation.'));
+    for (const d of changes) box.append(kv(d.application+' · '+d.asset+' · '+d.rule_id,
+      d.change.replaceAll('_',' ')+' · '+d.before+' → '+d.after));
+    target.append(box);
+  }
+  function practiceReview() {
+    page('Best practices and vulnerabilities','Compare evidence and recommendations. A pass applies only to the recorded setting. Control mappings do not establish compliance.');
+    const box=el('section','box stack');
+    const data=results.map(r=>({item:r,technology:r.technology,application:r.application,asset:r.asset,source:r.rule.source.publisher,
+      category:categoryNames[r.rule.category],severity:r.rule.severity,status:r.status.replaceAll('_',' '),owner:r.owner,priority:r.priority}));
+    for (const f of list) data.push({finding:f,technology:f.kind,application:f.application,asset:f.asset,source:f.engines,
+      category:categoryNames.vulnerability,severity:(f.Severity||'unknown').toLowerCase(),
+      status:f.signed_decision?.verdict || 'reported',owner:caseInfo(f).assigned?.owner || 'Unassigned',priority:f.Level});
+    const order=['Urgent','High','Review','Verify','Routine','Monitor','Observe','Reviewed'];
+    data.sort((a,b)=>order.indexOf(a.priority)-order.indexOf(b.priority));
+    const filters=el('div','practice-filters');
+    const inputs={};
+    for (const [key,title] of Object.entries({category:'Category',status:'Status',technology:'Technology',application:'Application',
+      asset:'Workload',source:'Rule or scanner source',severity:'Severity',owner:'Remediation owner'})) {
+      const options=[...new Set(data.flatMap(d=>d[key]))].sort();
+      inputs[key]=select(title,options,()=>draw());
+      filters.append(inputs[key]);
+    }
+    const summary=el('div','row');
+    const rows=el('div','');
+    const reset=btn('link',()=>{for (const v of Object.values(inputs)) v.value='';draw();},'Clear filters');
+    function draw(limit=30) {
+      const matches=data.filter(d=>Object.entries(inputs).every(([k,v])=>!v.value || [d[k]].flat().includes(v.value)));
+      const title=quantity(matches.length,'matching record');
+      summary.replaceChildren(h2(title),reset);
+      announce(title);
+      rows.replaceChildren(...matches.slice(0,limit).map(d=>d.item?practiceDetail(d.item):findingRow(d.finding)));
+      if (matches.length>limit) rows.append(link('Show more results',()=>draw(limit+30)));
+    }
+    const stats=el('section','stats');
+    for(const [label,n,field,value] of [['Vulnerability instances',list.length,'category','Vulnerabilities'],['Failed checks',totals.fail,'status','fail'],
+        ['Warnings',totals.warning,'status','warning'],['Insufficient evidence',totals.insufficient_evidence,'status','insufficient evidence']]){
+      const b=btn('stat',()=>{for(const v of Object.values(inputs)) v.value='';inputs[field].value=value;draw();},el('span','',label),el('b','',String(n||0)));
+      b.disabled=!n;
+      stats.append(b);
+    }
+    main.append(stats);
+    practiceDrift(main);
+    box.append(summary,filters,rows);
+    main.append(box);
+    draw();
+    practicePlan(main);
   }
   function checks(target, print = false, review = false) {
     const items = p.workload_checks || [];
@@ -1302,7 +1419,7 @@
     ])
       box.append(kv(label, value));
     box.append(link('Inspect run status', () => go('inventory')));
-    main.append(box, readiness());
+    main.append(box, readiness(),link("Review best practices",()=>go("practices")));
     if (s.Evaluation) main.append(el('section', 'box stack', h2('Draft POA&M · Billing'),
       kv('DEMO-CIS-1 · Platform team', 'Restrict network access by 15 January 2027'),
       kv('DEMO-AC · Assurance team', 'Review permissions by 1 February 2027'),
@@ -1386,6 +1503,10 @@
             (r.source_sha256 || ''),
         ),
       );
+    practiceSummary(paper,true);
+    practicePlan(paper,true);
+    practiceDrift(paper,true);
+    for(const r of results) paper.append(practiceDetail(r,true));
     changePlan(paper, true);
     checks(paper, true);
     if (list.length) paper.append(el('h2', 'newpage', 'Findings and evidence'));

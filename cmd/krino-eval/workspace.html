@@ -25,6 +25,7 @@
 <option value="kubernetes">Kubernetes settings</option>
 <option value="openshift">OpenShift settings</option>
 </select></label>
+<label>Assessment profile<select id="category"></select></label>
 <fieldset id="workerSettings">
 <p>Check this process for root access, privileges and seccomp filtering. Sample Go memory and goroutines once per second.</p>
 <label>Observation window<select id="samples"><option value="3">3 samples</option><option value="8">8 samples</option></select></label>
@@ -36,6 +37,11 @@
 <label>Workload ID<input id="workloadID" required maxlength="100"></label>
 <label>Cluster<input id="cluster" required maxlength="100"></label>
 <label>Namespace<input id="namespace" required maxlength="100"></label>
+<details><summary>Best practices and ownership</summary>
+<label>Product version<input id="version" placeholder="4.18" maxlength="30"></label>
+<label>Remediation owner<input id="owner" maxlength="80"></label>
+<label>Business impact<select id="criticality"><option value="">Unknown</option><option>critical</option><option>high</option><option>standard</option><option>low</option></select></label>
+<div id="practiceValues"></div></details>
 <label>Network exposure<select id="exposure"><option value="">Unknown</option><option value="none">None</option><option value="local">Local</option><option value="cluster">Cluster</option><option value="internet">Internet</option></select></label>
 <label>Privileged mode, host namespaces or mounts<select id="access"><option value="">Unknown</option><option value="yes">Enabled</option><option value="no">Disabled</option></select></label>
 </fieldset>
@@ -47,6 +53,7 @@
 <select id="format">
 <optgroup label="Assessment reports">
 <option value="results">Multi-engine results</option>
+<option value="configuration">Configuration and best practices</option>
 <option value="snapshot">Krino snapshot</option>
 <option value="bundle">Native Krino bundle</option>
 </optgroup>
@@ -70,6 +77,7 @@
 <option value="poam">OSCAL POA&amp;M</option>
 </optgroup>
 </select></label>
+<label id="profileLabel" hidden>Assessment profile<select id="profile"></select></label>
 <p id="guide"></p>
 <fieldset id="context" hidden disabled>
 <label>Application<input id="application" required maxlength="100"></label>

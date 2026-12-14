@@ -936,3 +936,18 @@ details > .link {
 .sample-bar { flex-wrap: wrap; }
 .sample-bar .row { flex-wrap: wrap; gap: 18px; }
 .sample-bar a.link { text-decoration: underline; text-underline-offset: 3px; }
+.practice-counts,.practice-filters {display:flex;flex-wrap:wrap;gap:10px}
+.practice-counts span {background:#edf6f4;color:#07594d;padding:6px 11px;border-radius:8px}
+.practice-counts b {font-variant-numeric:tabular-nums}
+.practice-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr))}
+.practice-filters select {min-width:0;width:100%;text-overflow:ellipsis}
+.practice-id {display:block;margin-top:7px;color:var(--muted);font-size:13px;font-weight:450}
+.practice-detail {overflow-wrap:anywhere;min-width:0}
+.practice-detail .kv {padding:8px 0}
+.practice-summary {margin:20px 0}
+.onboard,.onboard .row,.practice-summary .row {flex-wrap:wrap}
+@media(max-width:760px) {
+  .onboard .row {width:100%}
+  .practice-detail .kv {display:block}
+  .practice-detail .kv span {display:block}
+}

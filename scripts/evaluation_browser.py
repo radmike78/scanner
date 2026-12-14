@@ -40,6 +40,20 @@ def exercise(browser, width, port, key, capture):
 
     assert page.locator(".task").count() == 8
     shot("home")
+    click("Best practices")
+    page.get_by_role("heading", name="Best practices and vulnerabilities").wait_for()
+    page.get_by_label("Category", exact=True).select_option("Lifecycle and support")
+    page.get_by_label("Technology", exact=True).select_option("postgresql")
+    page.get_by_label("Status", exact=True).select_option("fail")
+    assert page.locator(".practice-detail").count()==1
+    page.locator(".practice-detail summary").click()
+    page.get_by_text("Upstream support ended", exact=False).first.wait_for()
+    fits()
+    shot("practices")
+    click("Clear filters")
+    page.get_by_label("Category",exact=True).select_option("Vulnerabilities")
+    assert page.locator("button.finding").count()>0
+    home()
     click("Guided tour")
     click("Skip tour")
     click("Guided tour")
@@ -248,6 +262,16 @@ def workspace(browser, port, key, reviewer, capture=False):
     analyst.get_by_role("link",name="My assessments").click()
     analyst.click("#healthLink")
     analyst.get_by_text("PostgreSQL connected · Worker online",exact=False).wait_for()
+    analyst.click("#importLink")
+    analyst.select_option("#format","configuration")
+    analyst.select_option("#profile","recovery")
+    submit("configuration","testdata/practices.json",202)
+    analyst.locator("article a").first.click()
+    analyst.get_by_role("button", name="Review best practices",exact=True).click()
+    analyst.get_by_label("Category",exact=True).select_option("Backup and recovery")
+    analyst.get_by_label("Status",exact=True).select_option("warning")
+    assert analyst.locator(".practice-detail").count()==2
+    analyst.get_by_text("2 workloads",exact=False).first.wait_for()
     assert not errors, errors
     analyst.close()
     approval.close()

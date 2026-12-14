@@ -1,0 +1,75 @@
+{
+  "schema": "krino.configuration/v1",
+  "captured_at": "2026-12-13T09:00:00Z",
+  "assets": [
+    {
+      "id": "orders-db",
+      "application": "Billing",
+      "kind": "postgresql",
+      "configuration": {
+        "version": "14.24",
+        "criticality": "critical",
+        "environment": "production",
+        "owner": "Database team",
+        "architecture": "amd64",
+        "values": {
+          "backups": "true",
+          "restore_tested": "false",
+          "remote_clients": "true",
+          "tls_required": "true"
+        }
+      }
+    },
+    {
+      "id": "checkout-db",
+      "application": "Checkout",
+      "kind": "postgresql",
+      "configuration": {
+        "version": "17.4",
+        "criticality": "critical",
+        "environment": "production",
+        "owner": "Database team",
+        "architecture": "amd64",
+        "values": {
+          "backups": "false",
+          "restore_tested": "false",
+          "remote_clients": "true",
+          "tls_required": "true"
+        }
+      }
+    },
+    {
+      "id": "warehouse-db",
+      "application": "Analytics",
+      "kind": "postgresql",
+      "configuration": {
+        "version": "17.9",
+        "criticality": "critical",
+        "environment": "production",
+        "owner": "Database team",
+        "architecture": "amd64",
+        "values": {
+          "backups": "true",
+          "restore_tested": "true",
+          "remote_clients": "true",
+          "tls_required": "true"
+        }
+      }
+    },
+    {
+      "id": "orders-service",
+      "application": "Billing",
+      "kind": "service",
+      "configuration": {
+        "criticality": "critical",
+        "environment": "production",
+        "owner": "Platform",
+        "values": {
+          "pod": "true",
+          "monitoring": "false",
+          "capacity_review": "false"
+        }
+      }
+    }
+  ]
+}
