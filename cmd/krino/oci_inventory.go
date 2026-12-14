@@ -1,0 +1,45 @@
+package main
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"flag"
+	"github.com/radmike78/scanner/pkg/collect"
+)
+
+// Produce an inventory only. Do not emit credentials, labels or commands.
+func inventoryOCI(args []string) error {
+	fs := flag.NewFlagSet("inventory-oci", flag.ContinueOnError)
+	path := fs.String("input", "", "Krino single-layer archive")
+	digest := fs.String("manifest", "", "independently approved sha256 manifest digest")
+	out := fs.String("output", "", "new private inventory file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *path == "" || *digest == "" || *out == "" || fs.NArg() != 0 {
+		return errors.New("inventory-oci requires input, manifest and output")
+	}
+	f, err := regularInput(*path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	a, _, err := collect.OfflineImage(f, *digest)
+	if err != nil {
+		return err
+	}
+	a.Config = nil
+	a.User = ""
+	a.Binaries = nil
+	raw, err := json.Marshal(a, json.Deterministic(true))
+	if err != nil || len(raw) > 16<<20 {
+		return errors.New("invalid or oversized inventory")
+	}
+	if err = saveSnapshot(*out, raw); err != nil {
+		return err
+	}
+	if a.Partial || len(a.Gaps) > 0 {
+		return errors.New("incomplete inventory saved for review")
+	}
+	return nil
+}
