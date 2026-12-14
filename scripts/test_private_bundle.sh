@@ -18,6 +18,14 @@ openssl pkeyutl -sign -rawin -inkey "$tmp/test.key" -in "$tmp/first/$name.intoto
 check=(python3 -B scripts/private_bundle.py verify "$tmp/first" --public-key "$tmp/test.pem")
 rev=$(git rev-parse HEAD)
 "${check[@]}" --revision "$rev"
+stage=(python3 -B scripts/private_bundle.py stage "$tmp/first" --public-key "$tmp/test.pem" --revision "$rev")
+"${stage[@]}"
+staged="$tmp/first/staged-$rev"
+python3 -IB "$staged/scripts/acceptance.py" staged "$staged" --revision "$rev"
+if "${stage[@]}" 2>"$tmp/error"; then exit 1; fi
+chmod 600 "$staged/README.txt"
+printf x >> "$staged/README.txt"
+if python3 -IB "$staged/scripts/acceptance.py" staged "$staged" --revision "$rev" 2>"$tmp/error"; then exit 1; fi
 if "${check[@]}" --revision "$(printf '0%.0s' {1..40})" 2>"$tmp/error"; then exit 1; fi
 openssl genpkey -algorithm ED25519 -out "$tmp/other.key"
 openssl pkey -in "$tmp/other.key" -pubout -out "$tmp/other.pem"
