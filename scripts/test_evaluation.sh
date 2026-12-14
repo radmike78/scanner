@@ -19,6 +19,8 @@ with socket.socket() as sock:
 PY
 ./quickstart.sh
 ./quickstart.sh status
+if check=$( ./quickstart.sh clair status ); then exit 1; fi
+[[ "$check" == *"Local Clair: stopped"* ]]
 if [[ -n "${BROWSER_PYTHON:-}" ]]; then
     "$BROWSER_PYTHON" -IB scripts/evaluation_browser.py --chromium "$(command -v google-chrome)" --sandbox --fresh-workspace
     echo "Authenticated Chromium desktop, mobile and report checks passed"

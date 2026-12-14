@@ -46,6 +46,9 @@ func TestEvaluation(t *testing.T) {
 	request("POST", origin+"/login", origin, "key="+key+"&x="+strings.Repeat("x", 256), nil, 403)
 	login := request("POST", origin+"/login", origin, "key="+key, nil, 303)
 	c := login.Result().Cookies()[0]
+	request("GET", origin+"/local/services", "", "", nil, 401)
+	request("GET", origin+"/local/services", "", "", c, 200)
+	request("POST", origin+"/local/services", origin, "{}", c, 405)
 	if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode {
 		t.Fatal("unsafe cookie")
 	}

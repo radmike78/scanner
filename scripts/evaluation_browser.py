@@ -168,6 +168,10 @@ def exercise(browser, width, port, key, capture):
     assert "DEMO-003" in page.locator("pre.sample-source:visible").first.inner_text()
     home()
     navigate(page,"Integrations")
+    page.locator("#serviceCard summary").click()
+    page.locator("#readServices").click()
+    page.locator("#serviceState").get_by_text("Stopped",exact=True).or_(page.locator("#serviceState").get_by_text("No checks in this session", exact=False)).first.wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_text("Vulnerability engines and identity",exact=True).click()
     for label in ("Trivy", "Clair", "Grype", "Krino native CVE matching"):
         assert page.get_by_text(label + " · Unavailable").is_visible()

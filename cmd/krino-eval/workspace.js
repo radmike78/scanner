@@ -353,7 +353,31 @@
       box.append(el('p','No usable result. Check the input and worker health.'),restart);
     }
   }
+  const serviceNames={local:'Local Clair · Offline',clair:'Clair indexer','clair-health':'Clair diagnostics',quay:'Quay registry'};
+  const states={ready:'Ready at check',stopped:'Stopped',invalid:'Unexpected response',denied:'Access denied',
+    'tls-error':'Certificate or TLS error',unavailable:'Unavailable'};
+  async function services(){
+    const box=$('serviceState');
+    try{
+      const snapshot=await api('services');
+      if(!snapshot.services.length){
+        box.textContent='No checks in this session. Run ./quickstart.sh clair status to check local readiness.';
+        return;
+      }
+      const at=new Date(snapshot.checked);
+      const stale=Date.now()-at.getTime()>300000;
+      box.replaceChildren(el('p','Last check · '+at.toLocaleString()+(stale?' · Recheck before use':'')));
+      for(const row of snapshot.services){
+        const line=el('div','','row');
+        line.append(el('strong',serviceNames[row.kind]+(row.kind==='local'?'':' · '+row.name)),
+          el('span',states[row.state],row.state==='ready'&&!stale?'badge':'badge warn'));
+        box.append(line);
+      }
+    }catch{box.textContent='Service checks unavailable. Check the current session and launcher version.';}
+  }
+  $('readServices').onclick=services;
   function catalog(jobs,analyst){
+    services();
     $('connections').replaceChildren();
     for(const [id,name,keys,kinds,help] of technologies){
       const card=el('details');
@@ -373,7 +397,7 @@
     const engines=el('details');
     engines.append(el('summary','Vulnerability engines and identity'));
     for(const [name,required] of [['Trivy','Verified database and isolated worker'],['Grype','Compatible database and isolated worker'],
-      ['Clair','Isolated Clair service, PostgreSQL and updated index'],['Krino native CVE matching','Verified feeds and authorized inventory'],
+      ['Clair','Live image scanning requires an updated matcher, authorized image access and a scan worker. See service checks above.'],['Krino native CVE matching','Verified feeds and authorized inventory'],
       ['Enterprise identity','Tenant enrollment and trusted certificates in the enterprise deployment']]){
       engines.append(el('h3',name+' · Unavailable'),el('p',required));
     }

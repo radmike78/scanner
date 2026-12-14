@@ -145,6 +145,10 @@ func dashboard(raw []byte, port, key, reviewer string, workspace *http.Transport
 			}
 			return
 		}
+		if r.URL.Path == "/local/services" {
+			readServices(w, r)
+			return
+		}
 		if local {
 			if workspace == nil {
 				http.NotFound(w, r)
@@ -164,6 +168,9 @@ func dashboard(raw []byte, port, key, reviewer string, workspace *http.Transport
 }
 
 func run() error {
+	if len(os.Args) == 2 && os.Args[1] == "services" {
+		return publishServices(os.Stdin)
+	}
 	if len(os.Args) == 2 && (os.Args[1] == "key" || os.Args[1] == "reviewer" || os.Args[1] == "instance") {
 		var b []byte
 		var err error
