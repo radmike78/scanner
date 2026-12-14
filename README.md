@@ -15,9 +15,9 @@ cd scanner
 ```
 
 Open **[http://localhost:8080](http://localhost:8080)** and paste the local
-access key printed by the launcher. Select **Guided tour** or open any task.
+access key printed by the launcher. Choose **Guided tour** for the synthetic demo or **My assessments** to process your own authorized exports.
 First startup downloads pinned build and PostgreSQL images, builds Krino,
-migrates a private database and runs the assessment worker. No external
+migrates a private database and starts the local assessment worker. No external
 database, cluster, certificate enrollment or enterprise login is needed.
 
 ![Krino local evaluation with eight task choices and assessment totals](docs/images/evaluation-home.png)
@@ -36,11 +36,29 @@ database, cluster, certificate enrollment or enterprise login is needed.
 
 ![Risk explanation and expanded observation in the local evaluation](docs/images/evaluation-evidence.png)
 
-**This profile uses synthetic data only.** Its worker processes a supplied
-snapshot. It cannot run live scanners, import customer data, configure real
-connections, approve production changes or establish compliance. The scanner
-and integration pages explain prerequisites. The sample includes deliberately
-incomplete runs. No vulnerability feed is downloaded or modified.
+### Evaluate your own files
+
+Open **My assessments** and choose the evidence type. Select a sanitized
+test file, confirm authorization and click **Start assessment**. The local
+worker checks the input and prepares a report. Partial coverage stays
+visible. Reopen stored jobs, compare compatible captures and review findings.
+
+- Try **Multi-engine results** with `testdata/results.json` to see partial
+  coverage or **Krino snapshot** with `testdata/coordination.json` to try
+  change requests. Both files are synthetic.
+- Bring your own supported package inventory, pod, VM guest export, AI
+  inventory, control evidence or Krino assessment. See the
+  [file formats and walkthrough](docs/evaluation.md#try-your-own-evidence).
+- To try separate roles, run `./quickstart.sh reviewer` privately and sign
+  into a second browser profile with that key. Local decisions persist but
+  cannot authorize a real change or independently verify a fix.
+
+![My assessments with a stored review exercise and partial result](docs/images/evaluation-workspace.png)
+
+Use a private workstation and sanitized, non-sensitive evaluation data.
+Local assessment files and history persist until reset or uninstall.
+The file workflow does not launch external scanners, connect to live
+infrastructure, authenticate feed freshness or certify compliance.
 
 ### Prerequisites and platform coverage
 
@@ -60,6 +78,7 @@ incomplete runs. No vulnerability feed is downloaded or modified.
 ```sh
 ./quickstart.sh status
 ./quickstart.sh logs
+./quickstart.sh reviewer          # show the local reviewer key privately
 ./quickstart.sh stop
 ./quickstart.sh start --port 8181
 ./quickstart.sh reset --yes       # delete the evaluation data and start fresh

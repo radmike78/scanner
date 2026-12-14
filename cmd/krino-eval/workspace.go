@@ -1,0 +1,100 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	_ "embed"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"regexp"
+	"time"
+)
+
+var localPath = regexp.MustCompile(`^/local/([a-z0-9-]+/)*[a-z0-9-]*([.][a-z]+)?$`)
+
+// The browser cannot supply a destination, forwarding headers or identity.
+// Only this private Unix socket connects the two unprivileged containers.
+func processor() *http.Transport {
+	return &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", "/channel/private/api.sock")
+	}, MaxConnsPerHost: 6, IdleConnTimeout: 10 * time.Second, ResponseHeaderTimeout: 15 * time.Second}
+}
+
+//go:embed workspace.html
+var workspaceHTML string
+
+//go:embed workspace.css
+var workspaceStyle string
+
+//go:embed workspace.js
+var workspaceScript string
+
+var resources = map[string]struct{ kind, content string }{
+	"/local/":              {"text/html; charset=utf-8", workspaceHTML},
+	"/local/workspace.css": {"text/css", workspaceStyle},
+	"/local/workspace.js":  {"text/javascript", workspaceScript},
+}
+
+func forward(w http.ResponseWriter, r *http.Request, transport *http.Transport, path, role, credential string) {
+	if !localPath.MatchString(path) || len(path) > 180 || r.URL.RawPath != "" {
+		http.NotFound(w, r)
+		return
+	}
+	if asset, ok := resources[path]; ok && r.Method == "GET" {
+		w.Header().Set("Content-Type", asset.kind)
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+		if _, err := io.WriteString(w, asset.content); err != nil {
+			return
+		}
+		return
+	}
+	var body io.Reader
+	if r.Method == "POST" {
+		if r.Header.Get("Origin") != "http://"+r.Host || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("X-Krino-Intent") != "local" {
+			http.Error(w, "Invalid local request", 403)
+			return
+		}
+		limit := int64(4096)
+		if path == "/local/submit" {
+			limit = 6 << 20
+		}
+		if r.ContentLength < 1 || r.ContentLength > limit {
+			http.Error(w, "Invalid request size", 413)
+			return
+		}
+		body = http.MaxBytesReader(w, r.Body, limit)
+	} else if r.Method != "GET" {
+		http.Error(w, "Method unavailable", 405)
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, "http://processor", body)
+	if err != nil {
+		http.Error(w, "Invalid path", 400)
+		return
+	}
+	req.URL.Path = path
+	req.Header.Set("X-Local-Role", role)
+	req.Header.Set("X-Local-Key", fmt.Sprintf("%x", sha256.Sum256([]byte(credential))))
+	res, err := transport.RoundTrip(req)
+	if err != nil {
+		http.Error(w, "Assessment worker unavailable. Check quickstart status and logs.", 503)
+		return
+	}
+	defer func() {
+		if res.Body.Close() != nil {
+			return
+		}
+	}()
+	for _, name := range []string{"Content-Type", "Content-Disposition"} {
+		if value := res.Header.Get(name); value != "" {
+			w.Header().Set(name, value)
+		}
+	}
+	w.WriteHeader(res.StatusCode)
+	if _, err = io.Copy(w, res.Body); err != nil {
+		return
+	}
+}

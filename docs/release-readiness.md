@@ -19,6 +19,24 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Local assessment workspace · PR #64
+
+**Evaluation only.** The live four-engine workload and 17 administrator
+gates remain open. See [My assessments](evaluation.md#try-your-own-evidence)
+for formats, sample inputs and retention limits. Do not submit sensitive data.
+
+| Requirement | Implementation and evidence | Outstanding boundary |
+|---|---|---|
+| JOBS, DATA, DEPLOY | `3b7894bc636e47ff452ae4ca23b116931972eece` passed [rootless Podman on a clean clone](https://github.com/radmike78/scanner/actions/runs/49321901560/job/151767207760). The separate local tenant processes supplied files and preserves review history. The browser has no database socket. | Single-user evaluation. Site recovery, sustained load and production isolation still need acceptance. |
+| REPORT, ACCESS, API | `263331bb1f5f2b4b5aba0775eb55b7e6368196da` passed local Chromium with PostgreSQL 17.12 using temporary socket paths and loopback. Two profiles requested and approved testing, read back both events, rejected a role override and compared same-scope captures. The walkthrough also checked a partial Linux inventory, export integrity, rejected format mismatch and desktop and narrow layouts. | Both keys are available to the local operator. Decisions are attestations only. No rollout, independent closure, external identity or live scanner acceptance. |
+| CI, INPUT | On the same source, `go test -count=1 ./...` passed in 55 packages. `go test -race ./cmd/krino-local ./cmd/krino-eval ./internal/console ./pkg/report`, `make lint` and 21 Python tests passed. The two-pass Gosec v2.30.0 gate checked 186 files, 13 previously reviewed sites and zero unresolved alerts. An initial URL construction finding was resolved by separating the request path from the fixed Unix transport and removing redirect handling. | No additional suppressions. Independent security review and authenticated production testing remain required. |
+| INFRA, AI, COMPLIANCE | Input tests process bounded Linux, Windows, pod, VMware, AI and XCCDF records. Standalone projections explicitly report missing vulnerability coverage. | File evidence only. No live collection, approved benchmark execution, certification or feed authentication inferred. |
+
+The [PR and final checks](https://github.com/radmike78/scanner/pull/64)
+track the deployed source. The extended `scripts/test_evaluation.sh` checks
+review persistence after stop and database interruption, and an empty
+workspace after reset.
+
 ## Local Podman evaluation · PR #63
 
 Evaluation only. The 17 production acceptance gates remain open. Base

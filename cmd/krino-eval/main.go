@@ -1,5 +1,5 @@
-// Command krino-eval serves one synthetic, read-only assessment. It never opens
-// a platform connection, accepts uploads or exposes management operations.
+// Command krino-eval serves a read-only example and authenticates local
+// workspace requests. The browser container never mounts PostgreSQL.
 package main
 
 import (
@@ -13,12 +13,14 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/radmike78/scanner/internal/console"
 	"github.com/radmike78/scanner/pkg/report"
 )
 
+const reviewerFile = "/run/evaluation/session/reviewer"
 const tokenFile = "/run/evaluation/session/key"
 
 //go:embed login.html
@@ -32,9 +34,9 @@ type page struct {
 	body []byte
 }
 
-func dashboard(raw []byte, port, key string) (http.Handler, error) {
+func dashboard(raw []byte, port, key, reviewer string, workspace *http.Transport) (http.Handler, error) {
 	n, err := strconv.Atoi(port)
-	if err != nil || n < 1024 || n > 65535 || strconv.Itoa(n) != port || len(key) != 64 {
+	if err != nil || n < 1024 || n > 65535 || strconv.Itoa(n) != port || len(key) != 64 || len(reviewer) != 64 || key == reviewer {
 		return nil, errors.New("invalid settings")
 	}
 	p, err := report.ReadPortfolio(bytes.NewReader(raw), false, "")
@@ -62,7 +64,7 @@ func dashboard(raw []byte, port, key string) (http.Handler, error) {
 		return nil, err
 	}
 	pages["/poam.json"] = page{"application/json", draft}
-	session := rand.Text()
+	session, approval := rand.Text(), rand.Text()
 	cookie := "krino_eval_" + port
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -70,26 +72,48 @@ func dashboard(raw []byte, port, key string) (http.Handler, error) {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
-		if r.Host != "localhost:"+port || r.URL.RawQuery != "" || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		site := r.Header.Get("Sec-Fetch-Site")
+		if site != "" && site != "same-origin" && site != "none" {
+			http.Error(w, "Use localhost directly.", 403)
+			return
+		}
+		if r.Host != "localhost:"+port || r.URL.RawQuery != "" {
 			http.Error(w, "Use the localhost URL from quickstart.", 403)
 			return
 		}
 		if r.Method == "POST" && r.URL.Path == "/login" {
 			r.Body = http.MaxBytesReader(w, r.Body, 256)
-			if r.Header.Get("Origin") != "http://"+r.Host || r.ParseForm() != nil || subtle.ConstantTimeCompare([]byte(r.PostForm.Get("key")), []byte(key)) != 1 {
+			if r.Header.Get("Origin") != "http://"+r.Host || r.ParseForm() != nil {
 				http.Error(w, "Access denied. Return to sign in and check your local key.", 403)
 				return
 			}
-			http.SetCookie(w, &http.Cookie{Name: cookie, Value: session, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
-			http.Redirect(w, r, "/", http.StatusSeeOther)
+			submitted := []byte(r.PostForm.Get("key"))
+			loginSession := session
+			if subtle.ConstantTimeCompare(submitted, []byte(reviewer)) == 1 {
+				loginSession = approval
+			} else if subtle.ConstantTimeCompare(submitted, []byte(key)) != 1 {
+				http.Error(w, "Access denied. Check your current local key.", 403)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: cookie, Value: loginSession, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			destination := "/"
+			if loginSession == approval {
+				destination = "/local/"
+			}
+			http.Redirect(w, r, destination, http.StatusSeeOther)
 			return
 		}
-		if r.Method != "GET" {
+		local := strings.HasPrefix(r.URL.Path, "/local/")
+		if r.Method != "GET" && !local {
 			http.Error(w, "Method unavailable", 405)
 			return
 		}
 		if r.URL.Path == "/ready" {
-			w.WriteHeader(204)
+			if workspace == nil {
+				w.WriteHeader(204)
+			} else {
+				forward(w, r, workspace, "/local/health", "", "")
+			}
 			return
 		}
 		if r.URL.Path == "/login.css" {
@@ -100,12 +124,15 @@ func dashboard(raw []byte, port, key string) (http.Handler, error) {
 			return
 		}
 		data, ok := pages[r.URL.Path]
-		if !ok {
+		if !ok && !local {
 			http.NotFound(w, r)
 			return
 		}
 		c, err := r.Cookie(cookie)
-		if err != nil || subtle.ConstantTimeCompare([]byte(c.Value), []byte(session)) != 1 {
+		role := "analyst"
+		if err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(approval)) == 1 {
+			role = "approver"
+		} else if err != nil || subtle.ConstantTimeCompare([]byte(c.Value), []byte(session)) != 1 {
 			if r.URL.Path != "/" {
 				http.Error(w, "Sign in first", 401)
 				return
@@ -115,6 +142,14 @@ func dashboard(raw []byte, port, key string) (http.Handler, error) {
 			if _, err = fmt.Fprint(w, login); err != nil {
 				return
 			}
+			return
+		}
+		if local {
+			if workspace == nil {
+				http.NotFound(w, r)
+				return
+			}
+			forward(w, r, workspace, r.URL.Path, role, c.Value)
 			return
 		}
 		h.Set("Content-Type", data.kind)
@@ -128,8 +163,14 @@ func dashboard(raw []byte, port, key string) (http.Handler, error) {
 }
 
 func run() error {
-	if len(os.Args) == 2 && os.Args[1] == "key" {
-		b, err := os.ReadFile(tokenFile)
+	if len(os.Args) == 2 && (os.Args[1] == "key" || os.Args[1] == "reviewer") {
+		var b []byte
+		var err error
+		if os.Args[1] == "key" {
+			b, err = os.ReadFile(tokenFile)
+		} else {
+			b, err = os.ReadFile(reviewerFile)
+		}
 		if err != nil {
 			return err
 		}
@@ -143,7 +184,9 @@ func run() error {
 	var secret [32]byte
 	rand.Read(secret[:])
 	key := fmt.Sprintf("%x", secret)
-	handler, err := dashboard(raw, os.Getenv("LOCAL_PORT"), key)
+	rand.Read(secret[:])
+	reviewer := fmt.Sprintf("%x", secret)
+	handler, err := dashboard(raw, os.Getenv("LOCAL_PORT"), key, reviewer, processor())
 	if err != nil {
 		return err
 	}
@@ -153,7 +196,10 @@ func run() error {
 	if err = os.WriteFile(tokenFile, []byte(key), 0600); err != nil {
 		return err
 	}
-	srv := http.Server{Addr: ":8080", Handler: handler, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
+	if err = os.WriteFile(reviewerFile, []byte(reviewer), 0600); err != nil {
+		return err
+	}
+	srv := http.Server{Addr: ":8080", Handler: handler, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
 	return srv.ListenAndServe()
 }
 func main() {

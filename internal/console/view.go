@@ -21,16 +21,19 @@ var script string
 var style string
 
 type Session struct {
-	Sample     json.RawMessage `json:",omitempty"`
-	Evaluation bool            `json:",omitempty"`
-	Current    bool
-	Originals  bool
-	Tenant     string
-	Role       string
-	Actor      string
-	History    []Event
-	Analysts   []string
-	Expires    string
+	Local       bool            `json:",omitempty"`
+	ReportRoot  string          `json:",omitempty"`
+	DecisionURL string          `json:",omitempty"`
+	Sample      json.RawMessage `json:",omitempty"`
+	Evaluation  bool            `json:",omitempty"`
+	Current     bool
+	Originals   bool
+	Tenant      string
+	Role        string
+	Actor       string
+	History     []Event
+	Analysts    []string
+	Expires     string
 }
 
 func hash(s string) string {

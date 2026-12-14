@@ -14,9 +14,11 @@ import time
 
 DB, WEB = "krino-eval-db", "krino-eval-web"
 DATA, EXCHANGE = "krino-eval-data", "krino-eval-exchange"
+PROCESSOR = "krino-eval-processor"
+PEER, CHANNEL = "krino-eval-peer", "krino-eval-channel"
 LABEL = "io.krino.local-evaluation"
 RESOURCE = LABEL + "=v1"
-IMAGES = {DB: "localhost/krino-eval-db:local", WEB: "localhost/krino-eval-web:local"}
+IMAGES = {PROCESSOR: "localhost/krino-eval-processor:local", DB: "localhost/krino-eval-db:local", WEB: "localhost/krino-eval-web:local"}
 
 
 def run(*args, show=False, check=True, timeout=40):
@@ -89,7 +91,7 @@ def build(info, revision):
         run("tar", "-xf", archive, "-C", tmp)
         archive.unlink()
         for name in pending:
-            target = "database" if name == DB else "browser"
+            target = {DB: "database", WEB: "browser", PROCESSOR: "processor"}[name]
             print("Building", target, flush=True)
             run("podman", "build", "--layers", "--target", target, "--label", RESOURCE,
                 "--label", "io.krino.revision=" + revision, "-t", IMAGES[name],
@@ -110,7 +112,7 @@ def ready(port):
 
 def db_ready():
     return run("podman", "exec", DB, "sh", "-ec",
-               "test -f /tmp/initialized && krino-platform ready --config /tmp/reader",
+               "test -f /tmp/initialized && krino-platform ready --config /peer/manager",
                check=False, timeout=10).returncode == 0
 
 
@@ -141,7 +143,7 @@ def launch(name, memory, *args):
 
 
 def access(port):
-    print(f"Krino is ready at http://localhost:{port}  ·  Synthetic evaluation only")
+    print(f"Krino is ready at http://localhost:{port}  ·  Sample and local assessments")
     if sys.stdout.isatty():
         print("Local access key (keep private):", pod("exec", WEB, "/krino-eval", "key"))
     else:
@@ -150,16 +152,16 @@ def access(port):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Krino local synthetic evaluation")
+    parser = argparse.ArgumentParser(description="Krino local evaluation")
     parser.add_argument("action", nargs="?", default="start",
-                        choices=["start","stop","logs","status","reset","uninstall"])
+                        choices=["start","stop","logs","status","reviewer","reset","uninstall"])
     parser.add_argument("--port", type=int, help="localhost port (default 8080 or KRINO_PORT)")
     parser.add_argument("--yes", action="store_true", help="authorize removal of evaluation data")
     args = parser.parse_args()
     info = prerequisites()
     lock = os.open(info["store"]["graphRoot"], os.O_RDONLY)
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    containers = {name: owned("container", name) for name in (WEB, DB)}
+    containers = {name: owned("container", name) for name in (WEB, PROCESSOR, DB)}
     running = all(c and c["State"]["Running"] for c in containers.values())
     if args.action == "logs":
         for name, obj in containers.items():
@@ -172,6 +174,12 @@ def main():
         if binding["HostIp"] != "127.0.0.1":
             raise RuntimeError("Unexpected web binding. Inspect the evaluation containers.")
         actual = int(binding["HostPort"])
+    if args.action == "reviewer":
+        if not running or not sys.stdout.isatty() or not ready(actual):
+            raise RuntimeError("Start Krino and request the evaluation reviewer key in a private terminal.")
+        print("Sign in from a separate browser profile. Local review only.")
+        print("Reviewer key (keep private):", pod("exec", WEB, "/krino-eval", "reviewer"))
+        return
     if args.action == "status":
         if running and db_ready() and ready(actual):
             print(f"Ready at http://localhost:{actual}")
@@ -184,7 +192,7 @@ def main():
     port = args.port if args.port is not None else int(os.getenv("KRINO_PORT", actual or 8080))
     if not 1024 <= port <= 65535:
         parser.error("Use a port from 1024 through 65535.")
-    volumes = {name: owned("volume", name) for name in (DATA, EXCHANGE)}
+    volumes = {name: owned("volume", name) for name in (DATA, EXCHANGE, PEER, CHANNEL)}
     if args.action in ("reset","uninstall"):
         if not args.yes:
             parser.error("This deletes the evaluation database. Repeat with --yes to confirm.")
@@ -218,10 +226,13 @@ def main():
         if not obj:
             pod("volume", "create", "--label", RESOURCE, name)
     launch(DB, "512m", "--network=none", "-v", DATA+":/var/lib/postgresql/data:U",
-           "-v", EXCHANGE+":/exchange:z,U")
+           "-v", EXCHANGE+":/exchange:z,U", "-v", PEER+":/peer:z,U")
     wait(DB, db_ready)
-    launch(WEB, "128m", "--tmpfs", "/run/evaluation:rw,nosuid,nodev,noexec,size=1m,mode=1777", "-v", EXCHANGE+":/exchange:ro,z", "-e", f"LOCAL_PORT={port}",
+    launch(PROCESSOR, "512m", "--network=none", "-e", "GOMEMLIMIT=384MiB",
+           "-v", PEER+":/peer:ro,z", "-v", CHANNEL+":/channel:z,U")
+    launch(WEB, "128m", "--tmpfs", "/run/evaluation:rw,nosuid,nodev,noexec,size=1m,mode=1777", "-v", CHANNEL+":/channel:ro,z", "-v", EXCHANGE+":/exchange:ro,z", "-e", f"LOCAL_PORT={port}",
            "-p", f"127.0.0.1:{port}:8080")
+    wait(PROCESSOR, lambda: ready(port))
     wait(WEB, lambda: ready(port))
     access(port)
 

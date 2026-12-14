@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My assessments · Krino</title>
+<link rel="stylesheet" href="/local/workspace.css">
+<script src="/local/workspace.js" defer></script>
+</head>
+<body>
+<header><nav><a href="/" class="brand"><b>K</b> Krino</a><a href="/">Explore synthetic demo</a></nav></header>
+<main>
+<div class="bar"><span>Local evaluation · <strong id="role">Connecting</strong></span><span id="state" role="status">Checking worker…</span></div>
+<h1>My assessments</h1>
+<p>Use authorized exports on this computer. The local worker checks the evidence and prepares a report. Live scanners and remote connections are unavailable.</p>
+<div class="grid">
+<section id="intake">
+<h2>New assessment</h2>
+<form id="submit">
+<label>Evidence type
+<select id="format">
+<optgroup label="Assessment reports">
+<option value="results">Multi-engine results</option>
+<option value="snapshot">Krino snapshot</option>
+<option value="bundle">Native Krino bundle</option>
+</optgroup>
+<optgroup label="Host inventory">
+<option value="dpkg-status">Debian or Ubuntu package status</option>
+<option value="dpkg-query">Debian package export</option>
+<option value="rpm-query">RPM package export</option>
+<option value="windows-dism">Windows DISM inventory</option>
+<option value="guest">VM management and guest record</option>
+</optgroup>
+<optgroup label="Workloads">
+<option value="pod">Kubernetes pod</option>
+<option value="openshift">OpenShift pod</option>
+<option value="inference">AI inference inventory</option>
+</optgroup>
+<optgroup label="Control evidence">
+<option value="xccdf">OpenSCAP XCCDF results</option>
+<option value="oval">OVAL results</option>
+<option value="ckl">DISA STIG checklist</option>
+<option value="oscal">OSCAL assessment</option>
+<option value="poam">OSCAL POA&amp;M</option>
+</optgroup>
+</select></label>
+<p id="guide"></p>
+<fieldset id="context" hidden disabled>
+<label>Application<input id="application" required maxlength="100"></label>
+<label>Asset or control target ID<input id="asset" required maxlength="200"></label>
+<label id="extra"><span id="prompt"></span><input id="source" required maxlength="100"></label>
+<label>Captured at (local time)<input id="captured" type="datetime-local" required step="1"></label>
+</fieldset>
+<label>Local file · up to 4 MiB<input id="file" type="file" required></label>
+<p>Use sanitized test data only. Reports and review history persist in local PostgreSQL until reset. Do not submit credentials, secrets or customer records.</p>
+<label class="agree"><input type="checkbox" id="confirm" required> I am authorized to process this file locally.</label>
+<button id="enqueue" disabled>Start assessment</button>
+</form>
+</section>
+<section class="jobs">
+<div class="row"><h2>Assessment history</h2><button class="quiet" id="refresh">Refresh</button></div>
+<p id="count"></p>
+<p id="notice" role="alert"></p>
+<div id="list"></div>
+<details><summary>How do I review a change?</summary>
+<p>Open a finding with a proposed fix. Assign it and request testing. To try the reviewer role, run <code>./quickstart.sh reviewer</code> privately and use that key in a separate browser profile. Decisions are local evaluation records. They cannot execute changes or independently verify a fix.</p></details>
+<details><summary>What does completion mean?</summary><p>Processing covers only supplied evidence. A partial result has coverage gaps. Missing findings never prove a fix. No feed freshness, signature or vendor claim is independently established by an import.</p></details>
+</section>
+</div>
+</main></body></html>

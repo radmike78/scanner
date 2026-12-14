@@ -41,6 +41,22 @@ if [ ! -f "$base/enrolled" ]; then
     done
     touch "$base/enrolled"
 fi
+# Existing evaluation volumes receive a separate tenant. The bootstrap
+# socket and privileged peer mapping are never shared with the processor.
+if [ ! -f "$base/local-enrolled" ]; then
+    psql -Xq -v ON_ERROR_STOP=1 -U bootstrap -d postgres <<'SQL'
+SELECT format('CREATE ROLE %I LOGIN', name) FROM unnest(ARRAY['local_manager','local_processor','local_reviews']) AS name
+ WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname=name) \gexec
+SQL
+    for pair in manager:manager processor:worker reviews:console; do
+        login="local_${pair%:*}"
+        enrolled=$(psql -XAtq -v ON_ERROR_STOP=1 -U bootstrap -d platform -c "SELECT count(*) FROM krino.members WHERE login='$login' AND tenant='local' AND kind='${pair#*:}'")
+        if [ "$enrolled" != 1 ]; then
+            krino-platform enroll --config /tmp/migration --login "$login" --tenant local --role "${pair#*:}"
+        fi
+    done
+    touch "$base/local-enrolled"
+fi
 cp /opt/sample.json /tmp/source
 chmod 600 /tmp/source
 revision=$(sha256sum /tmp/source | cut -d' ' -f1)
@@ -59,5 +75,15 @@ cmp /tmp/source /exchange/next
 mv /exchange/next /exchange/sample.json
 pg_ctl -w -m fast stop >/dev/null
 trap - EXIT
+# Runtime socket accepts only scoped local evaluation roles. The processor
+# mounts it read-only. The web service never receives this volume.
+mkdir -p /peer/private
+chmod 700 /peer/private
+printf 'local platform local_manager,local_processor,local_reviews peer map=workspace\n' >/tmp/runtime.hba
+: >/tmp/runtime.ident
+for role in manager processor reviews; do
+    printf 'workspace %s local_%s\n' "$(id -un)" "$role" >>/tmp/runtime.ident
+    printf '{"host":"/peer/private","database":"platform","user":"local_%s","port":5432}\n' "$role" >"/peer/$role"
+done
 touch /tmp/initialized
-exec postgres
+exec postgres -c unix_socket_directories=/peer/private -c hba_file=/tmp/runtime.hba -c ident_file=/tmp/runtime.ident

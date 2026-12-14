@@ -242,3 +242,13 @@ func fromBundle(b *bundle.Bundle) (snapshot, error) {
 	}
 	return s, nil
 }
+
+// BundleSnapshot projects a native bundle without treating inventory as a
+// completed scan. Only normalized observations and posture enter the workspace.
+func BundleSnapshot(input io.Reader) ([]byte, error) {
+	s, _, err := readSnapshot(input, true)
+	if err != nil {
+		return nil, err
+	}
+	return encodeEnriched(s)
+}

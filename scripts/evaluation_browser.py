@@ -92,10 +92,123 @@ def exercise(browser, width, port, key, capture):
     page.close()
 
 
+def workspace(browser, port, key, reviewer, capture=False):
+    errors = []
+
+    def sign_in(token):
+        page = browser.new_page(viewport={"width": 1300, "height": 930})
+        page.set_default_timeout(10000)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(f"http://localhost:{port}/")
+        try:
+            page.locator("input[name=key]").fill(token)
+        except Exception:
+            raise RuntimeError("Local key entry failed") from None
+        page.locator("button").click()
+        return page
+
+    analyst = sign_in(key)
+    analyst.get_by_role("link", name="My assessments").click()
+    analyst.get_by_text("Worker connected").wait_for()
+    assert analyst.locator("article").count() == 0
+
+    def submit(kind, path, expected):
+        analyst.select_option("#format", kind)
+        analyst.set_input_files("#file", path)
+        analyst.check("#confirm")
+        with analyst.expect_response("**/local/submit") as response:
+            analyst.click("#enqueue")
+        assert response.value.status == expected, response.value.status
+        if expected == 202:
+            ticket = response.value.json()["job"]
+            analyst.locator(f'article a[href="/local/report/{ticket}/view"]').wait_for()
+
+    submit("results", "testdata/coordination.json", 422)
+    assert not analyst.locator("article").count()
+    submit("results", "testdata/results.json", 202)
+    analyst.locator("article a").first.click()
+    analyst.get_by_text("Local evidence", exact=False).first.wait_for()
+    assert "Synthetic sample · No live scans" not in analyst.locator("body").inner_text()
+    analyst.get_by_role("button", name="Export", exact=True).click()
+    with analyst.expect_download() as downloaded:
+        analyst.get_by_text("Stored assessment input").click()
+    from pathlib import Path
+    assert downloaded.value.path().read_bytes() == Path("testdata/results.json").read_bytes()
+    analyst.get_by_role("button", name="Close", exact=True).click()
+    analyst.get_by_role("link", name="My assessments").click()
+    submit("snapshot", "testdata/coordination.json", 202)
+    analyst.locator("article").first.get_by_text("Catalog", exact=False).first.wait_for()
+    if capture:
+        analyst.screenshot(path="docs/images/evaluation-workspace.png")
+    analyst.locator("article a").first.click()
+    target = analyst.url
+
+    def decide(page, action):
+        page.locator("button.task").filter(has_text="Review risks").click()
+        page.locator("button.finding").filter(has_text="DEMO-123").first.click()
+        page.get_by_label("Next step").select_option(action)
+        page.get_by_label("Reason").fill("Isolated evaluation test")
+        with page.expect_response("**/decision") as response:
+            page.get_by_role("button", name="Record decision").click()
+        assert response.value.status == 200
+        page.locator("dialog").wait_for(state="hidden")
+
+    decide(analyst, "request")
+    approval = sign_in(reviewer)
+    approval.get_by_text("Worker connected").wait_for()
+    assert not approval.locator("#intake").is_visible()
+    approval.goto(target)
+    decide(approval, "approve")
+    analyst.goto(target)
+    analyst.get_by_role("button", name="Export", exact=True).click()
+    with analyst.expect_download() as downloaded:
+        analyst.get_by_text("Local review history").click()
+    import json
+    events = json.loads(downloaded.value.path().read_bytes())
+    assert [e["action"] for e in events] == ["request", "approve"]
+    assert all("key" not in event for event in events)
+    # Compare an earlier assessment against a changed capture of the same scope.
+    analyst.goto(f"http://localhost:{port}/local/")
+    later = json.loads(Path("testdata/coordination.json").read_bytes())
+    later["captured_at"] = "2026-12-13T10:00:00Z"
+    later["assets"][0]["runs"][0]["observations"].pop()
+    submit("snapshot", {"name": "later.json", "mimeType": "application/json",
+                        "buffer": json.dumps(later).encode()}, 202)
+    analyst.locator("article").first.locator("select").select_option(index=1)
+    analyst.get_by_text("Changes since", exact=False).first.wait_for()
+    assert "1 no longer observed" in analyst.locator("body").inner_text()
+    # Check an actual offline posture projection and ensure unneeded fields stay out.
+    analyst.goto(f"http://localhost:{port}/local/")
+    analyst.set_viewport_size({"width": 390, "height": 920})
+    analyst.select_option("#format", "dpkg-status")
+    analyst.fill("#application", "Catalog")
+    analyst.fill("#asset", "lab-linux")
+    analyst.fill("#source", "Debian 12")
+    analyst.fill("#captured", "2026-12-10T13:00")
+    data = b"Package: toolkit\nVersion: 1.2\nArchitecture: amd64\nStatus: install ok installed\nDescription: omitted-field\n\n"
+    analyst.set_input_files("#file", {"name":"status","mimeType":"text/plain","buffer":data})
+    analyst.check("#confirm")
+    analyst.click("#enqueue")
+    analyst.locator("article").first.get_by_text("lab-linux",exact=False).wait_for()
+    assert analyst.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    analyst.locator("article a").first.click()
+    analyst.get_by_role("button", name="Inspect workload and control checks").click()
+    analyst.get_by_text("Offline package export",exact=False).first.wait_for()
+    assert "omitted-field" not in analyst.content()
+    denied = approval.evaluate("""async () => (await fetch('/local/submit', {
+      method: 'POST', headers: {'Content-Type':'application/json','X-Krino-Intent':'local','X-Local-Role':'analyst'},
+      body:'{}'})).status""")
+    assert denied == 403
+    assert not errors, errors
+    analyst.close()
+    approval.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--capture", action="store_true")
+    parser.add_argument("--fresh-workspace", action="store_true")
     parser.add_argument("--sandbox", action="store_true")
     parser.add_argument("--chromium", default="/usr/bin/chromium")
     args = parser.parse_args()
@@ -104,4 +217,7 @@ if __name__ == "__main__":
         chrome = tools.chromium.launch(executable_path=args.chromium, headless=True, chromium_sandbox=args.sandbox)
         for size in (1440, 390):
             exercise(chrome, size, args.port, access, args.capture)
+        if args.fresh_workspace:
+            reviewer = subprocess.check_output(["podman", "exec", "krino-eval-web", "/krino-eval", "reviewer"]).decode()
+            workspace(chrome, args.port, access, reviewer, args.capture)
         chrome.close()
