@@ -72,7 +72,15 @@ approved manifest SHA-256 without its prefix for cluster checks. Capture
 only the two platform pods from the dedicated namespace. Keep the private
 JSON local. The commands require read-only access to those pods. The check accepts the supplied job or stream command and readiness arguments
 only. Use the unmodified platform profiles, including the staging secret mode.
-A captured spec cannot prove runtime seccomp or network enforcement.
+Keep the published resource quantities on both containers and the 8-second
+readiness timeout, 15-second period and two-failure threshold. Staging and
+the application must share the effective non-root UID because the staged
+credentials are owner-only. With no UID override Kubernetes inherits the
+image UID 65532. OpenShift must supply an admitted nonzero UID. Reject a
+capture with conflicting Ready conditions. For any mismatch compare with
+the pinned render and inspect admission changes. Never edit the capture
+to make it pass. A captured spec cannot prove runtime seccomp or network
+enforcement.
 
 ```sh
 python3 -IB "$ROOT/scripts/acceptance.py" podman
@@ -184,6 +192,36 @@ The installer does not provision databases, run migrations, change
 credentials, install collectors or start services. Review prerequisites
 and licenses for those components separately. Keep the prior verified
 media and authenticated database backup until recovery is accepted.
+
+## Internal baseline and boundaries
+
+**Internally tested within the stated scope.** The CLI and mTLS console
+handle saved assessments, evidence access, report exports and role-separated
+review. PostgreSQL persists tenant workloads, jobs, history and audit records.
+Disposable tests exercise job interruption, key rotation and authenticated
+restore. Offline tests cover signed input checks, archive integrity, selector
+upgrade and rollback. The build emits linked-module inventories and unsigned
+statements. Check the packaged verification receipt against the candidate
+revision before relying on these results.
+
+**Engineering still required.** Inventory scheduling and imported evidence
+do not yet drive a complete four-engine workload scan. Finish worker handoff,
+shared acquisition, isolation and resource accounting with the real Clair
+service and database. Finish live guest, hypervisor, sensor and GPU collection,
+entitled controls, browser identity and independent remediation execution.
+The platform supports brokered SAML. Native SAML is unfinished. Production
+disconnected media, wider connector coverage and release automation remain
+open. Track these items in the matrix even after a preflight succeeds.
+
+**Who can close the remaining work.** Engineering owns missing software.
+A lab administrator must supply controlled systems, trusted endpoint
+identities and approved versions to exercise each integration. Collection
+and enforcement cannot be established from exports or rendered manifests.
+Independent owners must supply accuracy labels, benchmark licenses, signing
+authority, security assessment and legal approval. Those decisions cannot
+be issued by the build service or inferred from a green workflow. Do not
+put production credentials, signing keys or restricted content in this
+handoff.
 
 ## One administrator handoff for the 17 outstanding gates
 
