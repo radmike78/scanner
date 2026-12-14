@@ -397,7 +397,7 @@
     const engines=el('details');
     engines.append(el('summary','Vulnerability engines and identity'));
     for(const [name,required] of [['Trivy','Verified database and isolated worker'],['Grype','Compatible database and isolated worker'],
-      ['Clair','Live image scanning requires an updated matcher, authorized image access and a scan worker. See service checks above.'],['Krino native CVE matching','Verified feeds and authorized inventory'],
+      ['Clair image scans','Live image scanning requires an updated matcher, authorized image access and a scan worker. See service checks above.'],['Krino native CVE matching','Verified feeds and authorized inventory'],
       ['Enterprise identity','Tenant enrollment and trusted certificates in the enterprise deployment']]){
       engines.append(el('h3',name+' · Unavailable'),el('p',required));
     }

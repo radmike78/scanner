@@ -206,3 +206,11 @@ registry or production use. Digest checks establish identity only.
 Review publisher signatures, current security patches, transitive component
 and OS notices, advisory data rights and Red Hat subscriptions separately
 before enabling other uses. The service test uses only empty databases.
+
+The connection checks reference [Clair's index state API](https://github.com/quay/clair/blob/v4.9.0/httptransport/indexer_v1.go)
+and [health endpoints](https://github.com/quay/clair/blob/v4.9.0/introspection/server.go).
+The Quay contract follows [upstream routes](https://github.com/quay/quay/blob/29cb58f49adedbd694da63e67df6b70f4a47d4af/endpoints/web.py)
+and [health results](https://github.com/quay/quay/blob/29cb58f49adedbd694da63e67df6b70f4a47d4af/health/healthcheck.py).
+The implementation uses standard library clients. No Quay client code,
+image, credential or subscription is bundled. Verify per-version support
+on the administrator's authorized Red Hat Quay deployment.

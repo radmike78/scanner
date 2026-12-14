@@ -19,6 +19,34 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Clair and Quay service connections · PR #70
+
+**P0 ENGINE · partial.** [Operator guide](clair-evaluation.md). On top of
+`7354a4350adf3bbcb2c4154c4b03d58529978ae6`, commits `4f2249c`, `cef1649`
+and `a4ab809` implement the isolated optional Clair 4.9.0 and PostgreSQL
+17 pair and named read-only service connections. No production scanner
+endpoint, feed refresh, registry access or workload execution was added.
+
+- 2026-12-14 · Linux rootless Podman [job 152113662554](https://github.com/radmike78/scanner/actions/runs/49418868176/job/152113662554)
+  passed `bash scripts/test_clair_service.sh`. The earlier API check failed
+  on a quoted signing key. The corrected run checked database migrations,
+  an authenticated index state, health and readiness, a non-superuser
+  role, no published ports, restart persistence and removal. The local
+  Docker attempt exhausted temporary storage and supplied no acceptance
+  evidence.
+- `make lint`, `go test -count=1 ./...` (55 packages with tests),
+  `go test -race ./cmd/krino-eval ./pkg/report` and the two-pass Gosec
+  v2.30.0 gate passed locally with zero unresolved alerts.
+  `python3 -B -m unittest discover -s scripts` passed 26 tests including
+  loopback HTTPS profiles, TLS rejection, token permissions, redirect,
+  size and malformed response cases. See the PR checks for final browser
+  and revision evidence.
+- External Clair gateways and Red Hat Quay installations still require
+  authorized HTTPS validation. Quay registry health does not prove Clair
+  health. Index state does not prove feed freshness or detection. Live
+  findings, image handoff, registry permissions and the four-engine
+  benchmark are outstanding under **scanners**. All 17 gates remain open.
+
 ## Guided evaluation after PR #67
 
 **P0 · implemented and internally tested for the local profile.** Baseline
