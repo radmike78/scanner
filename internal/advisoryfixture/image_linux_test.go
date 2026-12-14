@@ -109,17 +109,26 @@ func imagePair(t *testing.T, pins feedLock, db *match.DB, until time.Time) {
 			tasks[j].Key.Platform = "linux/amd64"
 			tasks[j].Key.Config = "inert-oci-v1"
 		}
+		tasks, err = evidencebatch.ImageTasks(a.ID, "linux/amd64", tasks)
+		must(t, err)
+		ctx, cancel := context.WithDeadline(t.Context(), until)
 		start, c := time.Now(), cpu()
 		var batch evidencebatch.Batch
-		results, err := batch.Run(t.Context(), evidencebatch.Budget{CPU: 2000, Memory: 3328, Scratch: 32}, 3, tasks)
+		results, err := batch.Run(ctx, evidencebatch.Budget{CPU: 2000, Memory: 3328, Scratch: 32}, 3, tasks)
+		cancel()
 		if !time.Now().Before(until) {
 			t.Fatal("expired feed")
 		}
+		if err != evidencebatch.ErrIncomplete || len(results) != 4 || results[3].Status != "unavailable" || tasks[3].Key.Engine != "clair" {
+			t.Fatal("missing explicit Clair gap", err)
+		}
 		for j, r := range results {
+			if j != 3 && r.Status != "complete" {
+				t.Errorf("unexpected %s failure", tasks[j].Key.Engine)
+			}
 			t.Logf("oci=%s engine=%s status=%s elapsed_us=%d", a.ID, tasks[j].Key.Engine, r.Status, r.Elapsed.Microseconds())
 		}
 		t.Logf("inert_image=%s wall_us=%d cpu_us=%d", s.version, time.Since(start).Microseconds(), (cpu() - c).Microseconds())
 		reconcile(t, s, a, tasks, results)
-		must(t, err)
 	}
 }

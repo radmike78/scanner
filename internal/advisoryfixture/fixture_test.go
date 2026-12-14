@@ -134,6 +134,10 @@ func reconcile(t *testing.T, s sample, a *asset.Asset, tasks []evidencebatch.Tas
 	var own []finding.Finding
 	runs := []map[string]any{{"engine": "clair", "status": "unavailable"}}
 	gaps := 1
+	if a.Kind == asset.KindContainerImage {
+		runs = nil
+		gaps = 0
+	}
 	for i, r := range results {
 		k := tasks[i].Key
 		status := r.Status
@@ -141,11 +145,15 @@ func reconcile(t *testing.T, s sample, a *asset.Asset, tasks []evidencebatch.Tas
 			status = "unavailable"
 		}
 		run := map[string]any{"engine": k.Engine, "status": status, "version": k.Version, "feed": "sha256:" + k.Feed, "lineage": ghsa}
+		if status == "unavailable" {
+			run = map[string]any{"engine": k.Engine, "status": status}
+		}
 		runs = append(runs, run)
 		if status != "complete" {
 			gaps++
 			continue
 		}
+		run["source_sha256"] = digest(r.Evidence)
 		var findings []finding.Finding
 		if k.Engine == "krino" {
 			must(t, json.Unmarshal(r.Evidence, &own))

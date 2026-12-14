@@ -37,9 +37,22 @@ func TestExerciseRollback(t *testing.T) {
 	file := func(name, kind string, der []byte) string {
 		return save(name, pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}))
 	}
-	for _, mode := range []string{"success", "deny", "failure", "lost", "cancel", "rollback", "mismatch", "wrong-permit"} {
+	for _, mode := range []string{"success", "deny", "failure", "lost", "cancel", "rollback", "mismatch", "wrong-permit", "too-short", "future", "overlong", "expired", "false-restoration"} {
 		t.Run(mode, func(t *testing.T) {
-			order := TestOrder{members: map[string]principal{"member": {}}, Schema: "krino.test-order/v1", Tenant: "blue", Checkpoint: Checkpoint{2, hashHex([]byte("review"))}, Baseline: "sha256:" + hashHex([]byte("baseline")), Candidate: "sha256:" + hashHex([]byte("candidate")), Expires: time.Now().UTC().Add(time.Hour)}
+			order := TestOrder{members: map[string]principal{"member": {}}, Schema: "krino.test-order/v1", Tenant: "blue", Checkpoint: Checkpoint{2, hashHex([]byte("review"))}, Baseline: "sha256:" + hashHex([]byte("baseline")), Candidate: "sha256:" + hashHex([]byte("candidate")), Approved: time.Now().UTC().Add(-time.Hour), Expires: time.Now().UTC().Add(time.Hour)}
+			invalidWindow := true
+			switch mode {
+			case "too-short":
+				order.Expires = time.Now().UTC().Add(time.Minute)
+			case "future":
+				order.Approved = time.Now().UTC().Add(time.Minute)
+			case "overlong":
+				order.Expires = order.Approved.Add(25 * time.Hour)
+			case "expired":
+				order.Expires = time.Now().UTC().Add(-time.Minute)
+			default:
+				invalidWindow = false
+			}
 			raw, err := order.Bytes()
 			must(t, err)
 			permit := save("sig", ed25519.Sign(authority, raw))
@@ -89,6 +102,9 @@ func TestExerciseRollback(t *testing.T) {
 						current = order.Baseline
 					}
 				case "inspect":
+					if mode == "false-restoration" {
+						current = order.Candidate
+					}
 					if mode == "mismatch" {
 						state.Trial = "other"
 					}
@@ -111,6 +127,12 @@ func TestExerciseRollback(t *testing.T) {
 			out, err := ExerciseTest(ctx, order, save("profile", b), permit)
 			mu.Lock()
 			defer mu.Unlock()
+			if invalidWindow {
+				if err != errTransition || out != nil || ops != "" {
+					t.Fatal("reserved invalid window")
+				}
+				return
+			}
 			if mode == "wrong-permit" || mode == "deny" {
 				if err == nil || out != nil || mode == "wrong-permit" && ops != "" || mode == "deny" && ops != "reserve " {
 					t.Fatal("accepted invalid order")
@@ -125,7 +147,7 @@ func TestExerciseRollback(t *testing.T) {
 				if err != nil || !bytes.Contains(out, []byte(order.Baseline)) {
 					t.Fatal(err)
 				}
-			case "rollback", "mismatch":
+			case "rollback", "mismatch", "false-restoration":
 				if err != ErrRollback || out != nil {
 					t.Fatal("lost recovery warning")
 				}

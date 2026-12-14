@@ -184,6 +184,9 @@ func (s *Store) RunAdaptive(ctx context.Context, cap Budget, slots int, size int
 	b := Batch{cache: make(map[Key][]byte)}
 	ids := make([]string, len(tasks))
 	for i, t := range tasks {
+		if t.missing && t.Produce == nil {
+			continue
+		}
 		ids[i], err = cacheID(t.Key)
 		if err != nil {
 			return nil, a, err

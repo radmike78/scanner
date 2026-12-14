@@ -85,7 +85,8 @@ def inventory(root, revision):
                 actual.add(str(path.relative_to(root)))
     require(actual == names | {"SHA256SUMS"})
     require({"krino", "krino-platform", "krino-platform.oci.tar", "scripts/acceptance.py",
-             "prerequisites.json", "LICENSE", "docs/administrator-acceptance.md"} <= names)
+             "prerequisites.json", "LICENSE", "docs/gosec-review.md", "scripts/gosec-reviewed.json",
+             "docs/administrator-acceptance.md"} <= names)
     require(parse(read(root / "prerequisites.json"))["scope"] == "private-evaluation")
     for app in ("krino", "krino-platform"):
         require({app + ".cdx.json", app + ".intoto.json"} <= names)
@@ -93,6 +94,32 @@ def inventory(root, revision):
         config = proof["predicate"]["buildDefinition"]
         require(config["externalParameters"]["revision"] == revision)
     return {"checked_files": len(names), "revision": revision}
+
+
+def check_commands(init, app, role):
+    # Match the deployed profiles, including every argument of the readiness
+    # check. A valid executable prefix alone cannot establish what it checks.
+    db = ["--config", "/run/krino/db.json"]
+    console = ["--console-config", "/run/krino/console.json"]
+    args = app["args"]
+    ready = ["/krino-platform", "ready", *db, "--role", role]
+    profile = role
+    if role == "worker":
+        require(args == ["worker", *db, "--cpu", "500", "--memory", "256"])
+    elif args[0] == "current-console":
+        profile = "current"
+        stream = args[3]
+        require(re.fullmatch(r"--stream=[a-z][a-z0-9_-]{0,47}", stream))
+        common = [*db, stream, "--policy", "/run/krino/policy.json", "--key", "/run/krino/producer.pem"]
+        require(args == ["current-console", *common, *console])
+        ready = ["/krino-platform", "stream-ready", *common]
+    else:
+        job = args[4]
+        require(re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}", job))
+        require(args == ["console", *db, "--job", job, *console])
+    require(init["args"] == ["stage", profile] and not init.get("restartPolicy"))
+    require(app["readinessProbe"]["exec"]["command"] == ready)
+    return profile
 
 
 def check_pods(raw, openshift, image):
@@ -122,13 +149,10 @@ def check_pods(raw, openshift, image):
         init, app = spec["initContainers"][0], spec["containers"][0]
         role = service.removeprefix("krino-")
         require(init["name"] == "stage" and app["name"] == role)
-        current = role == "console" and app["args"][0] == "current-console"
-        profile = "current" if current else role
-        require(init["args"] == ["stage", profile] and (current or app["args"][0] == role))
+        profile = check_commands(init, app, role)
         secret = volumes["projected"]["secret"]
         require(secret["secretName"] == "krino-" + profile and not secret.get("optional"))
-        require(app["readinessProbe"]["exec"]["command"][:2] ==
-                ["/krino-platform", "stream-ready" if current else "ready"])
+        require(secret["defaultMode"] == 0o444 and not secret.get("items"))
         require(len(app["volumeMounts"]) == 1 and len(init["volumeMounts"]) == 2)
         mounts = {m["name"]: m for m in init["volumeMounts"]}
         require(mounts["projected"]["mountPath"] == "/projected" and mounts["projected"]["readOnly"] is True
@@ -138,7 +162,7 @@ def check_pods(raw, openshift, image):
                 and selected["readOnly"] is True)
         for container in spec["initContainers"] + spec["containers"]:
             require(container["image"].endswith("@sha256:" + image))
-            require(not any(container.get(k) for k in ("command", "env", "envFrom", "ports", "lifecycle")))
+            require(not any(container.get(k) for k in ("command", "env", "envFrom", "ports", "lifecycle", "livenessProbe", "startupProbe")))
             require(all(not m.get("subPath") and not m.get("subPathExpr") for m in container["volumeMounts"]))
             sc = {**spec["securityContext"], **container["securityContext"]}
             uid = sc.get("runAsUser", 1)
