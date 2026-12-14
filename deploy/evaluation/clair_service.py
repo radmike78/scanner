@@ -35,7 +35,10 @@ def indexer(run):
     # environment variables, the dashboard or any external request.
     seed = run("podman", "exec", DATABASE, "sh", "-ec",
                "awk '/^    key:/ {print $2}' /var/run/postgresql/config.yaml", timeout=5).stdout.strip()
-    key = base64.b64decode(seed, validate=True)
+    # The generated YAML uses an explicitly quoted base64 scalar.
+    if len(seed) != 46 or seed[0] != '"' or seed[-1] != '"':
+        raise RuntimeError("Invalid local Clair signing key format")
+    key = base64.b64decode(seed[1:-1], validate=True)
     if len(key) != 32:
         return False
 
@@ -116,7 +119,7 @@ def service(action, info, owned, run, pod, stop, wait, resource):
         stop({name: owned("container", name) for name in pair})
         if isinstance(error, RuntimeError):
             raise
-        raise RuntimeError("Clair startup failed. Check rootless storage, service configuration and database migration.") from None
+        raise RuntimeError(f"Clair startup failed ({type(error).__name__}). Check storage, service configuration and migrations.") from None
     return "ready"
 
 
