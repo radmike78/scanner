@@ -1,0 +1,209 @@
+"""Check a private staged evaluation or review captured lab evidence offline."""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import tempfile
+
+
+GATES = {
+    "podman": "rootless worker restrictions restart",
+    "kubernetes": "pods policy handoff disruption",
+    "openshift": "pods policy uid handoff disruption",
+    "runtime": "isolation delivery loss",
+    "database": "migration isolation recovery rotation load",
+    "scanners": "registry clair postgres vulnerable patched truth accuracy resources timing",
+    "linux": "inventory advisory disk",
+    "windows": "inventory servicing disk",
+    "vmware": "mapping guest",
+    "nutanix": "mapping guest",
+    "kubevirt": "mapping guest",
+    "ai": "gpu dependencies provenance inference",
+    "compliance": "entitlement content execution review",
+    "identity": "oidc saml piv revocation separation",
+    "remediation": "approval test rollout rollback closure",
+    "disconnected": "trust install feeds recovery",
+    "security": "scope independent retest",
+}
+
+
+def require(value):
+    if not value:
+        raise ValueError("acceptance check failed")
+
+
+def read(path, limit=4 << 20):
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        st = os.fstat(f.fileno())
+        require(stat.S_ISREG(st.st_mode) and 0 < st.st_size <= limit)
+        data = f.read(limit + 1)
+        require(len(data) == st.st_size)
+        return data
+
+
+def parse(raw):
+    def unique(items):
+        obj = dict(items)
+        require(len(obj) == len(items))
+        return obj
+    return json.loads(raw, object_pairs_hook=unique, parse_constant=lambda _: require(False))
+
+
+def digest(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def valid_sha(value):
+    return re.fullmatch("[0-9a-f]{64}", value) and value != "0" * 64
+
+
+def inventory(root, revision):
+    names = set()
+    for line in read(root / "SHA256SUMS", 1 << 20).decode("ascii").splitlines():
+        expected, name = line.split("  ", 1)
+        require(name not in names and re.fullmatch("[A-Za-z0-9_.+/-]{1,512}", name))
+        require(all(item not in ("", ".", "..") for item in name.split("/")))
+        names.add(name)
+        path = root / name
+        require(path.resolve() == path and digest(read(path, 256 << 20)) == expected)
+    require({"krino", "krino-platform", "krino-platform.oci.tar", "scripts/acceptance.py",
+             "prerequisites.json", "LICENSE", "docs/administrator-acceptance.md"} <= names)
+    require(parse(read(root / "prerequisites.json"))["scope"] == "private-evaluation")
+    for app in ("krino", "krino-platform"):
+        require({app + ".cdx.json", app + ".intoto.json"} <= names)
+        proof = parse(read(root / (app + ".intoto.json")))
+        config = proof["predicate"]["buildDefinition"]
+        require(config["externalParameters"]["revision"] == revision)
+    return {"checked_files": len(names), "revision": revision}
+
+
+def check_pods(raw, openshift, image):
+    require(valid_sha(image))
+    document = parse(raw)
+    require(document["kind"] in ("List", "PodList") and len(document["items"]) == 2)
+    wanted = {"krino-worker", "krino-console"}
+    for pod in document["items"]:
+        meta, spec, status = pod["metadata"], pod["spec"], pod["status"]
+        require(meta["namespace"] == "krino-platform" and not meta.get("deletionTimestamp"))
+        if openshift:
+            require(meta["annotations"]["openshift.io/scc"] == "restricted-v2")
+        service = spec["serviceAccountName"]
+        require(service in wanted and meta["labels"]["app.kubernetes.io/name"] == service)
+        wanted.remove(service)
+        require(spec["automountServiceAccountToken"] is False and
+                not any(spec.get(k) for k in ("hostPID", "hostNetwork", "hostIPC", "ephemeralContainers")))
+        require(all("hostPath" not in v for v in spec["volumes"]))
+        require(status["phase"] == "Running" and
+                any(c["type"] == "Ready" and c["status"] == "True" for c in status["conditions"]))
+        require(len(spec["initContainers"]) == len(spec["containers"]) == 1)
+        require("readinessProbe" in spec["containers"][0])
+        for container in spec["initContainers"] + spec["containers"]:
+            require(container["image"].endswith("@sha256:" + image))
+            sc = {**spec["securityContext"], **container["securityContext"]}
+            require(sc["runAsNonRoot"] is True and sc.get("runAsUser", 1) > 0
+                    and sc["seccompProfile"]["type"] == "RuntimeDefault"
+                    and sc["readOnlyRootFilesystem"] is True and sc["allowPrivilegeEscalation"] is False
+                    and not sc.get("privileged") and not sc["capabilities"].get("add")
+                    and "ALL" in sc["capabilities"]["drop"])
+            for kind in ("requests", "limits"):
+                require({"memory", "cpu", "ephemeral-storage"} <= container["resources"][kind].keys())
+    return {"pod_specs_checked": 2, "image_sha256": image}
+
+
+def check_podman():
+    require(os.getuid() != 0)
+    for query, expected in (("Security.Rootless", b"true"), ("CgroupsVersion", b"v2")):
+        p = subprocess.run(["podman", "info", "--format", "{{.Host." + query + "}}"],
+                           check=True, timeout=15, capture_output=True)
+        require(p.stdout.strip() == expected)
+    return {"local_rootless_preflight": True}
+
+
+def verify_gate(folder, trust, revision, gate, now):
+    # Fixed names only. Evidence never specifies a path or executable.
+    group = folder / gate
+    require(not group.is_symlink())
+    raw = read(group / "record.json", 32768)
+    sig = read(group / "record.sig", 64)
+    key = read(trust / (gate + ".pem"), 4096)
+    require(len(sig) == 64)
+    with tempfile.TemporaryDirectory() as temp:
+        base = Path(temp)
+        for name, data in (("record", raw), ("sig", sig), ("key", key)):
+            (base / name).write_bytes(data)
+        def openssl(*args):
+            return subprocess.run(["openssl", *args], check=True, capture_output=True,
+                                  timeout=15, cwd=base).stdout
+        der = openssl("pkey", "-pubin", "-in", "key", "-outform", "DER")
+        require(len(der) == 44 and der.startswith(bytes.fromhex("302a300506032b6570032100")))
+        (base / "public").write_bytes(der)
+        openssl("pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
+                "-inkey", "public", "-in", "record", "-sigfile", "sig")
+    doc = parse(raw)
+    require(set(doc) == {"schema", "gate", "revision", "reviewed_at", "expires_at", "artifacts"})
+    require(doc["schema"] == "krino.lab-review/v1" and doc["revision"] == revision and doc["gate"] == gate)
+    issued, expiry = (datetime.fromisoformat(doc[k]) for k in ("reviewed_at", "expires_at"))
+    require(issued <= now < expiry)
+    artifacts = doc["artifacts"]
+    require(isinstance(artifacts, dict) and set(artifacts) == set(GATES[gate].split()))
+    require(len(set(artifacts.values())) == len(artifacts))
+    for name, expected in artifacts.items():
+        require(valid_sha(expected) and digest(read(group / (name + ".evidence"), 32 << 20)) == expected)
+    return digest(der)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(dest="mode", required=True)
+    modes.add_parser("podman")
+    modes.add_parser("requirements")
+    for name in ("kubernetes", "openshift"):
+        sub = modes.add_parser(name)
+        sub.add_argument("capture", type=Path)
+        sub.add_argument("--image-sha256", required=True)
+    for name in ("staged", "reviews"):
+        sub = modes.add_parser(name)
+        sub.add_argument("directory", type=Path)
+        sub.add_argument("--revision", required=True)
+        if name == "reviews":
+            sub.add_argument("--trust", type=Path, required=True)
+    args = parser.parse_args()
+    if args.mode == "podman":
+        return check_podman()
+    if args.mode == "requirements":
+        return GATES
+    if args.mode in ("kubernetes", "openshift"):
+        return check_pods(read(args.capture), args.mode == "openshift", args.image_sha256)
+    require(re.fullmatch("[a-f0-9]{40}", args.revision) and args.revision != "0" * 40)
+    root = args.directory.resolve(strict=True)
+    require(root.stat().st_uid == os.getuid() and not root.stat().st_mode & 0o077)
+    if args.mode == "staged":
+        return inventory(root, args.revision)
+    trust = args.trust.resolve(strict=True)
+    require(trust != root and root not in trust.parents and not trust.stat().st_mode & 0o022)
+    now = datetime.now(timezone.utc)
+    results, signers = {}, {}
+    for gate in GATES:
+        try:
+            signers[gate] = verify_gate(root, trust, args.revision, gate, now)
+            results[gate] = "authenticated review"
+        except (ValueError, OSError, KeyError, TypeError, RecursionError, subprocess.SubprocessError):
+            results[gate] = "missing or invalid"
+    if "security" in signers and list(signers.values()).count(signers["security"]) > 1:
+        results["security"] = "separate security reviewer required"
+    print(json.dumps(results, sort_keys=True))
+    if any(v != "authenticated review" for v in results.values()):
+        raise SystemExit(1)
+    return {"authenticated_reviews": len(results), "revision": args.revision}
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(main(), sort_keys=True))
+    except (ValueError, OSError, KeyError, TypeError, RecursionError, subprocess.SubprocessError):
+        raise SystemExit("Acceptance check unavailable or failed") from None

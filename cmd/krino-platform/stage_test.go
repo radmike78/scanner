@@ -44,6 +44,19 @@ func TestStage(t *testing.T) {
 			t.Fatal("bad trust projection")
 		}
 	}
+	valid(os.WriteFile(filepath.Join(src, "client.crl"), []byte("prior"), 0444))
+	valid(stageCredentials(src, dst, "console"))
+	valid(os.Remove(filepath.Join(src, "client.crl")))
+	valid(stageCredentials(src, dst, "console"))
+	for _, key := range []string{"client.crl", "policy.json", "producer.pem"} {
+		if _, err := os.Lstat(filepath.Join(dst, key)); !os.IsNotExist(err) {
+			t.Fatal("old material retained", key)
+		}
+	}
+	valid(stageCredentials(src, dst, "worker"))
+	if _, err := os.Lstat(filepath.Join(dst, "server.key")); !os.IsNotExist(err) {
+		t.Fatal("console key left on worker")
+	}
 	valid(os.Remove(filepath.Join(src, "password")))
 	valid(os.Symlink(filepath.Join(dst, "server.key"), filepath.Join(src, "password")))
 	if stageCredentials(src, dst, "worker") == nil || stageCredentials(src, dst, "manager") == nil {

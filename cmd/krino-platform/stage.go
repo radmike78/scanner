@@ -27,6 +27,13 @@ func stageCredentials(src, dst, role string) error {
 		return err
 	}
 	defer to.Close()
+	// A failed init may leave files in the memory volume. Remove credentials
+	// that are no longer projected before a retry can launch the application.
+	for _, name := range []string{"db.json", "ca.pem", "password", "console.json", "server.crt", "server.key", "client-ca.pem", "producer.pem", "policy.json", "client.crl", "federation.pem"} {
+		if err := to.Remove(name); err != nil && !os.IsNotExist(err) {
+			return failure("credential cleanup")
+		}
+	}
 	if role == "current" {
 		keys = append(keys, "producer.pem", "policy.json")
 	}
@@ -52,11 +59,6 @@ func stageCredentials(src, dst, role string) error {
 		f.Close()
 		if err != nil || int64(len(data)) != st.Size() {
 			return failure("projected data")
-		}
-		// Safe to retry after a failed init. Only this init container has a
-		// writable mount and no application starts before it succeeds.
-		if err := to.Remove(name); err != nil && !os.IsNotExist(err) {
-			return err
 		}
 		out, err := to.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {

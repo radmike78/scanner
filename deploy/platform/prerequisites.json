@@ -1,0 +1,11 @@
+{
+  "schema": "krino.prerequisites/v1",
+  "scope": "private-evaluation",
+  "target": "linux/amd64",
+  "linked_inventory": ["krino.cdx.json", "krino-platform.cdx.json"],
+  "verification": ["independent trusted checkout at approved revision", "Python >=3.11", "OpenSSL 3 with Ed25519", "external trust key and detached signature", "private filesystem with 1 GiB free"],
+  "platform": ["external PostgreSQL with verified TLS and backups", "tenant-specific logins", "mTLS PKI", "accurate UTC clock"],
+  "podman": ["rootless Podman", "subuid and subgid", "delegated cgroup v2", "isolated database network"],
+  "cluster": ["Helm or Kustomize", "restricted namespace", "NetworkPolicy enforcement", "encrypted Secrets", "approved private image digest", "restricted-v2 SCC for OpenShift"],
+  "excluded": ["production signatures", "registry", "scanner engines and databases", "licensed compliance content", "identity provider", "database server", "kernel agent", "guest collectors"]
+}
