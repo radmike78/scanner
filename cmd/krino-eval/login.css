@@ -27,3 +27,9 @@ input { border: 1px solid #889bad; margin: 8px 0; }
 #help { font-size: 14px; }
 button { color: white; background: #064e43; cursor: pointer; border: none; font-weight: 600; }
 :focus-visible { outline: 3px solid #2671d8; outline-offset: 2px; }
+@media(prefers-color-scheme:dark) {
+  :root {color-scheme:dark}
+  body {background:#0d1823;color:#f0f5fa}
+  main {background:#162432;border-color:#33495d}
+  p {color:#b2c4d4}
+}

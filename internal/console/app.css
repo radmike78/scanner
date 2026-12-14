@@ -955,3 +955,109 @@ details > .link {
 .practice-catalog .row,.draft-actions {display:flex;flex-wrap:wrap;gap:12px}
 .draft-field {display:grid;gap:5px;margin:12px 0}
 .draft-field input {width:100%;min-width:0}
+
+/* Task-first overview and assessment summary. */
+@media screen {
+  :root { --wash:#f6f8fa; --soft:#eef4f6; --mint:#e0f4ee; --field:#a6b8c8 }
+  :root[data-theme=dark] {
+    color-scheme:dark;
+    --ink:#f0f5fa; --muted:#b2c4d4; --paper:#162432; --line:#33495d;
+    --wash:#0d1823; --teal:#69dcc3; --soft:#213344; --mint:#153f3a; --field:#60768c;
+  }
+  header,.box,.stats,dialog,.task,select,input:not([type=checkbox]),.skip:focus {background:var(--paper)}
+  input:not([type=checkbox]),select {border-color:var(--field)}
+  input::placeholder {color:var(--muted)}
+  .note,.close,.step,.context {background:var(--soft);color:var(--ink)}
+  .finding,.app-row {border-color:var(--line)}
+  [data-theme=dark] .hot {color:#ff9893}
+  [data-theme=dark] .warn {color:#ffd18c}
+  [data-theme=dark] .primary,[data-theme=dark] .download {background:#075e54}
+  [data-theme=dark] .primary:hover,[data-theme=dark] .download:hover {background:#09786a}
+  [data-theme=dark] :focus-visible {outline-color:#76c8ff}
+}
+[hidden] {display:none!important}
+.bar {gap:30px}
+.bar nav {margin-left:auto;align-items:center;gap:24px}
+.bar nav a,.bar nav button {display:inline-flex;align-items:center;min-height:44px;text-decoration:none;font-weight:600;color:var(--muted);font-size:14px}
+.bar nav [aria-current],.bar nav :hover {color:var(--teal)}
+.bar .right {gap:6px;margin:0}
+.icon-btn {border-radius:10px;width:40px;height:40px;color:var(--muted)}
+.icon-btn:hover {background:var(--soft)}
+.context-strip,.sample-chip,.coverage-alert,.wrap,.row,.onboard {display:flex;flex-wrap:wrap;align-items:center}
+.context-strip {justify-content:space-between;margin-bottom:20px;gap:8px;font-size:14px}
+.sample-chip {gap:7px;font-size:13px;font-weight:600;color:var(--teal)}
+.sample-chip svg {width:16px;height:16px}
+main {padding-top:24px}
+.welcome {font-size:clamp(30px,3.8vw,46px);letter-spacing:-.045em;font-weight:710;text-wrap:balance}
+.comprehensive {isolation:isolate;overflow:hidden;position:relative;margin:26px 0 28px;width:100%;justify-content:flex-start;padding:28px 34px;text-align:left;background:radial-gradient(circle at 84% 55%,#146e63,transparent 40%),linear-gradient(105deg,#073839,#085047);border-radius:19px;color:white;transition:box-shadow .2s}
+.comprehensive:hover {color:white;box-shadow:0 6px 20px #04574836}
+.comprehensive>svg {overflow:visible;position:absolute;right:2%;top:50%;transform:translateY(-50%);width:34%;height:auto;color:#78dac5;stroke-width:1.1;z-index:-1}
+.hero-copy {display:grid;gap:6px;max-width:64%;color:#e1f6f0;font-size:16px;font-weight:420}
+.hero-copy strong {color:white;font-size:clamp(22px,2.5vw,28px);font-weight:670;line-height:1.2;letter-spacing:-.035em}
+.cta {display:flex;align-items:center;gap:14px;width:fit-content;background:#f2fffc;color:#06453c;padding:11px 18px;border-radius:10px;margin-top:13px;font-size:15px;font-weight:670}
+.comprehensive:hover .cta {background:#c7f8ea}
+.scope-label {font-size:17px;font-weight:620}
+.scope-cards {margin-top:14px;gap:14px}
+.scope-cards .task {position:relative;padding:20px;gap:15px;overflow-wrap:normal}
+.scope-cards .task>svg {position:absolute;right:18px;top:31px;color:var(--muted)}
+.card-text {display:grid;gap:6px}
+.card-text strong {line-height:1.24;margin:0;text-wrap:balance}
+.card-text .muted {display:block;line-height:1.4}
+.heading {margin-top:28px}
+.onboard {gap:8px 22px;justify-content:flex-start}
+.coverage-alert {gap:12px;background:var(--soft);padding:12px 16px;margin-top:16px;border-radius:12px;font-size:14px}
+.coverage-alert span {flex:1 1 55%}
+.results-grid {grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+.area {justify-content:space-between;gap:12px;min-height:40px;text-align:left;font-weight:530}
+.area strong {margin-left:auto}
+.area svg {width:16px}
+.action summary {line-height:1.6}
+.action summary small {display:block;margin-top:4px}
+.action summary .badge {margin:0 10px 0 0}
+.action .kv {margin:12px 0}
+@media(max-width:900px){
+  .bar {gap:8px;flex-wrap:wrap;padding-top:12px}
+  .bar .right {margin-left:auto}
+  .bar nav {width:100%;order:3;justify-content:space-between;gap:6px;flex-wrap:wrap}
+  .results-grid {grid-template-columns:minmax(0,1fr)}
+  .comprehensive>svg {width:38%;right:0}
+}
+@media(max-width:680px){
+  .scope-cards {grid-template-columns:minmax(0,1fr);gap:10px}
+  .scope-cards .task {flex-direction:row;align-items:center;padding:15px;gap:12px}
+  .scope-cards .task>svg {position:static;margin-left:auto}
+  .scope-cards .glyph {flex:none}
+  .card-text {gap:3px}
+  .comprehensive {padding:22px;margin:20px 0}
+  .hero-copy {max-width:100%;font-size:14px}
+  .comprehensive>svg {display:none}
+  .bar nav button,.bar nav a {font-size:13px;white-space:normal}
+  .bar nav {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0}
+  .bar nav a {justify-content:center;text-align:center}
+  .sample-chip {font-size:12px}
+  .heading h2 {font-size:19px}
+  .context-strip {margin-bottom:12px}
+  main {padding-top:15px}
+  .kv {display:flex;flex-direction:column;gap:4px}
+  .onboard .link {flex:0 1 auto}
+}
+.nav-toggle {display:none}
+.scope-cards .glyph.inventory {color:#00685e;background:#dcf5ed}
+@media(max-width:900px) {
+  .bar {padding-block:10px;min-height:60px}
+  .bar nav:not(.expanded) {display:none}
+  .nav-toggle {display:inline-flex;border:1px solid var(--line);padding:8px 11px;border-radius:9px;font-size:14px}
+  .bar nav.expanded {display:flex;gap:2px 18px;justify-content:flex-start;padding:4px 0}
+  .bar nav button,.bar nav a {font-size:14px}
+  .bar nav button {border:0;padding:0}
+}
+@media(max-width:480px) {
+  .hero-copy {gap:6px}
+  .hero-copy strong {font-size:21px}
+  .comprehensive {margin:16px 0;padding:19px}
+  .scope-cards .task {padding:13px 14px}
+  .scope-cards {margin-top:10px}
+  .context-strip {gap:3px;font-size:13px}
+  .context-strip .sample-chip {font-size:12px}
+  .heading h2 {font-size:18px}
+}

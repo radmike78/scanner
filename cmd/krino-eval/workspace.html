@@ -8,28 +8,74 @@
 <script src="/local/workspace.js" defer></script>
 </head>
 <body>
-<header><nav><a href="/" class="brand"><b>K</b> Krino</a><a href="/">Explore synthetic demo</a></nav></header>
+<header><nav aria-label="Home and appearance"><a href="/" class="brand"><b>K</b> Krino</a><a href="/">Sample home</a><button id="theme" class="quiet">Switch theme</button></nav></header>
 <main>
 <div class="bar"><span>Local evaluation · <strong id="role">Connecting</strong></span><span id="state" role="status">Checking worker…</span></div>
 <h1>My assessments</h1>
-<p>Run a native posture check or process an authorized file. No external connections or vulnerability scans.</p>
+<p id="intro">Assess the local worker or use an authorized export.</p>
 <div class="switch" aria-label="Assessment views" role="navigation">
-<a href="#native" id="nativeLink">Native assessment</a><a href="#import" id="importLink">Import evidence</a><a href="#history" id="historyLink">History</a><a href="#health" id="healthLink">System health</a>
+<a href="#assess/all" id="guidedLink">New assessment</a><a href="#history" id="historyLink">History</a><a href="#health" id="healthLink">System health</a>
+<a href="#integrations">Integrations</a>
+</div>
+<p id="notice" role="alert"></p>
+<button type="button" id="retry" class="quiet" hidden>Retry connection</button>
+<div id="sampling" hidden>
+<label for="progress" id="phase"></label>
+<progress id="progress"></progress>
+<button type="button" class="quiet" id="cancel">Cancel sampling</button>
 </div>
 <div class="grid">
-<section id="intake">
+<section id="wizard" hidden aria-label="Guided assessment">
+<ol id="steps">
+<li>Technology</li><li>Scope</li><li>Target</li><li>Review</li><li>Progress</li><li>Results</li>
+</ol>
+<p id="position"></p>
+<h2 id="stepTitle" tabindex="-1"></h2>
+<div id="first">
+<label>Workload technology<select id="workloadType"></select></label>
+<p id="typeHelp"></p>
+</div>
+<div id="second">
+<label>Assessment scope<select id="focus"></select></label>
+<p id="scopeHelp"></p>
+</div>
+<div id="third">
+<label>Assessment method<select id="method"></select></label>
+<p id="methodHelp"></p>
+<div id="fields"></div>
+</div>
+<div id="fourth">
+<dl id="review"></dl>
+<p id="limitations"></p>
+<details><summary>Engine availability</summary>
+<p>Trivy, Grype, Clair and native CVE matching are unavailable for live workloads. They require isolated workers, verified feeds and authorized access. Clair also needs its own service and database.</p>
+</details>
+</div>
+<div id="tracking" role="status"></div>
+<div class="row" id="controls">
+<button id="previous" type="button" class="quiet">Back</button>
+<button id="next" type="button">Continue</button>
+</div>
+</section>
+<section id="catalog" hidden>
+<h2>Integrations</h2>
+<p>Local assessments use authorized files or settings. Last capture comes from your assessment history. No external accounts are connected.</p>
+<div id="connections"></div>
+</section>
+
+<section id="intake" hidden>
 <form id="nativeForm" hidden>
 <h2>Run a native check</h2>
-<label>Assessment target<select id="target">
+<label class="quick">Assessment target<select id="target">
 <option value="worker">Running Krino worker</option>
 <option value="kubernetes">Kubernetes settings</option>
 <option value="openshift">OpenShift settings</option>
 </select></label>
-<label>Assessment profile<select id="category"></select></label>
+<label class="quick">Assessment profile<select id="category"></select></label>
 <fieldset id="workerSettings">
 <p>Check this process for root access, privileges and seccomp filtering. Sample Go memory and goroutines once per second.</p>
-<label>Observation window<select id="samples"><option value="3">3 samples</option><option value="8">8 samples</option></select></label>
-<p>Only the local evaluation worker is measured. No host files, other processes or infrastructure are scanned.</p>
+<details><summary>Advanced settings</summary><label>Observation window<select id="samples"><option value="3">3 samples</option><option value="8">8 samples</option></select></label></details>
+<p>Includes root mount and kernel settings visible to this process. No infrastructure changes.</p>
 </fieldset>
 <fieldset id="workload" hidden disabled>
 <p>Evaluate settings you enter. No cluster connection is made. Use non-sensitive test identifiers.</p>
@@ -45,11 +91,11 @@
 <label>Network exposure<select id="exposure"><option value="">Unknown</option><option value="none">None</option><option value="local">Local</option><option value="cluster">Cluster</option><option value="internet">Internet</option></select></label>
 <label>Privileged mode, host namespaces or mounts<select id="access"><option value="">Unknown</option><option value="yes">Enabled</option><option value="no">Disabled</option></select></label>
 </fieldset>
-<button id="run" disabled>Run assessment</button>
+<button class="quick" id="run" disabled>Run assessment</button>
 </form>
-<form id="submit">
+<form id="submit" hidden>
 <h2>Import evidence</h2>
-<label>Evidence type
+<label class="quick">Evidence type
 <select id="format">
 <optgroup label="Assessment reports">
 <option value="results">Multi-engine results</option>
@@ -79,8 +125,8 @@
 <option value="poam">OSCAL POA&amp;M</option>
 </optgroup>
 </select></label>
-<label id="profileLabel" hidden>Assessment profile<select id="profile"></select></label>
-<label id="techLabel" hidden>Technology profile<select id="technology"><option value="">All technologies</option></select></label>
+<label class="quick" id="profileLabel" hidden>Assessment profile<select id="profile"></select></label>
+<label class="quick" id="techLabel" hidden>Technology profile<select id="technology"><option value="">All technologies</option></select></label>
 <label id="policyLabel" hidden>Admission policy (operator attestation)<select id="admission"></select></label>
 <p id="guide"></p>
 <fieldset id="context" hidden disabled>
@@ -92,7 +138,7 @@
 <label>Local file · up to 4 MiB<input id="file" type="file" required></label>
 <p>Use sanitized test data only. Reports and review history persist in local PostgreSQL until reset. Do not submit credentials, secrets or customer records.</p>
 <label class="agree"><input type="checkbox" id="confirm" required> I am authorized to process this file locally.</label>
-<button id="enqueue" disabled>Start assessment</button>
+<button class="quick" id="enqueue" disabled>Start assessment</button>
 </form>
 </section>
 <section id="system" hidden>
@@ -101,15 +147,10 @@
 <p>Trivy, Grype, Clair and native vulnerability matching are unavailable. See Configure integrations in the demo for prerequisites.</p>
 <p>For connection problems, run <code>./quickstart.sh status</code> and <code>./quickstart.sh logs</code> in the checkout.</p>
 </section>
-<section class="jobs">
+<section class="jobs" id="jobs" hidden>
+<div id="shortcuts" class="actions" hidden><a href="#native" id="nativeLink">Native assessment</a><a href="#import" id="importLink">Import evidence</a></div>
 <div class="row"><h2>Assessment history</h2><button class="quiet" id="refresh">Refresh</button></div>
 <p id="count"></p>
-<p id="notice" role="alert"></p>
-<div id="sampling" hidden>
-<label for="progress" id="phase"></label>
-<progress id="progress"></progress>
-<button type="button" class="quiet" id="cancel">Cancel sampling</button>
-</div>
 <div id="list"></div>
 <details><summary>How do I review a change?</summary>
 <p>Open a finding with a proposed fix. Assign it and request testing. To try the reviewer role, run <code>./quickstart.sh reviewer</code> privately and use that key in a separate browser profile. Decisions are local evaluation records. They cannot execute changes or independently verify a fix.</p></details>

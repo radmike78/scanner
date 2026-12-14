@@ -58,6 +58,7 @@ func send(w http.ResponseWriter, status int, v any) {
 }
 
 type entry struct {
+	Kinds     []string   `json:"kinds,omitempty"`
 	Revision  string     `json:"revision"`
 	Origin    string     `json:"origin"`
 	ID        string     `json:"id"`
@@ -94,10 +95,18 @@ func (s *localService) jobs(w http.ResponseWriter, r *http.Request) {
 		var items []struct {
 			Application string
 			Asset       string
+			Kind        string
 		}
 		if e != nil || json.Unmarshal(inventory, &items) != nil || len(items) == 0 {
 			http.Error(w, "Inventory unavailable", 503)
 			return
+		}
+		seen := make(map[string]bool)
+		for _, item := range items {
+			if !seen[item.Kind] {
+				jobs[i].Kinds = append(jobs[i].Kinds, item.Kind)
+				seen[item.Kind] = true
+			}
 		}
 		jobs[i].Scope = fmt.Sprintf("%x", sha256.Sum256(inventory))
 		id := items[0].Asset

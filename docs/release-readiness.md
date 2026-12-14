@@ -19,6 +19,38 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Guided evaluation after PR #67
+
+**P0 · implemented and internally tested for the local profile.** Baseline
+`a034342a6782644f425896242aa25eca48a2a463` and implementation
+`7240da29efcfae465d92bab3aece094733157b6b`. The [evaluation guide](evaluation.md)
+covers the four focused scopes, comprehensive assessment, prerequisites,
+progress and cancellation, coverage-first results, shared corrective actions
+and integration catalog. Scope selection applies to supported evidence only.
+Missing capabilities stay visible. Approval and execution boundaries remain
+in place. The sample portfolio does not represent live infrastructure.
+
+- 2026-12-14 · `make lint`, `go test -count=1 ./...` and
+  `go test -race -count=1 ./cmd/krino ./cmd/krino-local ./cmd/krino-eval ./internal/console ./pkg/report`
+  passed. `python3 -B -m unittest discover -s scripts` passed 24 tests.
+  Gosec v2.30.0 normal and raw scans with `scripts/gosec_gate.py` passed
+  with 13 reviewed findings and zero unresolved. Feed lock freshness passed
+  at test time. Both changed scripts passed `node --check`.
+- Local Chromium with PostgreSQL 17.12 and the evaluation worker passed
+  `scripts/evaluation_browser.py` using temporary service paths and port.
+  The run exercised login and role boundaries, keyboard navigation, both
+  themes, filters, evidence and exports, cancellation, worker measurement,
+  scoped configuration and XCCDF import. Eight jobs were read back.
+  [Desktop](images/evaluation-home.png), [tablet](images/evaluation-home-820.png)
+  and [mobile](images/evaluation-home-390.png) are browser viewport captures.
+  This run caught mobile header clipping, stale progress text and a navigation
+  error. All three were corrected before the passing run.
+- See the linked PR's **Local evaluation** and **Validation** checks for
+  fresh-clone rootless Podman and CI evidence. No local Podman runtime was
+  available. Physical device and independent accessibility review, macOS
+  and Windows Podman Machine testing, concurrent live Trivy, Clair, Grype
+  and Krino workload acceptance and all 17 production gates remain open.
+
 ## Core assessment requirement · configuration, practices and readiness
 
 ### Best-practice expansion after PR #66
