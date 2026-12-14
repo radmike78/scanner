@@ -21,15 +21,24 @@ type PackApproval struct {
 	Expires  time.Time `json:"expires_at"`
 }
 type practicePack struct {
-	Schema     string              `json:"schema"`
-	Snapshot   string              `json:"snapshot_sha256"`
-	Reviewer   string              `json:"reviewer"`
-	License    string              `json:"license_ref"`
-	Revision   string              `json:"revision"`
-	Starts     time.Time           `json:"valid_from"`
-	Expires    time.Time           `json:"expires_at"`
-	Rules      []PracticeRule      `json:"rules"`
-	Exceptions []practiceException `json:"exceptions"`
+	Schema        string              `json:"schema"`
+	CatalogHash   string              `json:"catalog_sha256,omitempty"`
+	Verifications []verification      `json:"verifications,omitempty"`
+	Snapshot      string              `json:"snapshot_sha256"`
+	Reviewer      string              `json:"reviewer"`
+	License       string              `json:"license_ref"`
+	Revision      string              `json:"revision"`
+	Starts        time.Time           `json:"valid_from"`
+	Expires       time.Time           `json:"expires_at"`
+	Rules         []PracticeRule      `json:"rules"`
+	Exceptions    []practiceException `json:"exceptions"`
+}
+type verification struct {
+	Asset     string `json:"asset"`
+	Rule      string `json:"rule_id"`
+	Revision  string `json:"revision"`
+	Observed  string `json:"observed"`
+	Reference string `json:"evidence_sha256"`
 }
 type practiceException struct {
 	Asset     string `json:"asset"`
@@ -74,12 +83,14 @@ func (p *Portfolio) ApplyPracticePack(document, signature, key io.Reader, now ti
 		checkComplexity(raw) != nil || json.Unmarshal(raw, &pack, json.RejectUnknownMembers(true)) != nil ||
 		pack.Schema != "krino.practice-pack/v1" || !label(pack.Reviewer) || !label(pack.License) || !label(pack.Revision) ||
 		pack.Starts.IsZero() || now.Before(pack.Starts) || !now.Before(pack.Expires) || p.Captured.After(now) ||
-		len(pack.Rules) > 32 || len(pack.Exceptions) > 128 || len(pack.Rules)+len(pack.Exceptions) == 0 ||
+		len(pack.Rules) > 32 || len(pack.Exceptions) > 128 || len(pack.Verifications) > 128 || len(pack.Rules)+len(pack.Exceptions)+len(pack.Verifications) == 0 ||
+		pack.CatalogHash != "" && pack.CatalogHash != p.Practices.CatalogHash ||
+		len(pack.Verifications) > 0 && (p.Authentication == nil || !now.Before(p.Authentication.ValidUntil) || pack.CatalogHash == "" || pack.Snapshot != p.Digest) ||
 		(len(pack.Exceptions) > 0 || pack.Snapshot != "") && pack.Snapshot != p.Digest {
 		return invalidPractice
 	}
 	seen := map[string]bool{}
-	rules := catalog()
+	rules := practiceRules(!p.Practices.Archived)
 	for _, rule := range pack.Rules {
 		if !rule.valid() || seen[rule.ID] {
 			return invalidPractice
@@ -91,6 +102,28 @@ func (p *Portfolio) ApplyPracticePack(document, signature, key io.Reader, now ti
 	out, err := p.evaluatePractices(rules, p.Practices.Profile)
 	if err != nil {
 		return err
+	}
+	out.Version, out.Archived = p.Practices.Version, p.Practices.Archived
+	for _, proof := range pack.Verifications {
+		if !validDigest(proof.Reference) || proof.Reference == p.Digest || strings.HasPrefix(proof.Rule, "control/") {
+			return invalidPractice
+		}
+		found := false
+		for i := range out.Results {
+			v := &out.Results[i]
+			if v.Asset != proof.Asset || v.Rule.ID != proof.Rule {
+				continue
+			}
+			if v.Verification != "" || v.Conflict || !slices.Contains([]string{"pass", "fail", "warning"}, v.Status) || proof.Revision != v.Rule.Revision || proof.Observed != v.Observed {
+				return invalidPractice
+			}
+			v.Verification = proof.Reference
+			v.EvidenceClass = "Independent signer confirmation · " + v.EvidenceClass
+			found = true
+		}
+		if !found {
+			return invalidPractice
+		}
 	}
 	out.Approval = &PackApproval{Reviewer: pack.Reviewer, License: pack.License, Revision: pack.Revision, Hash: fmt.Sprintf("%x", sha256.Sum256(raw)), Signer: fp, Checked: now, Expires: pack.Expires}
 	for _, ex := range pack.Exceptions {
@@ -145,7 +178,7 @@ func practiceChanges(previous, current *Practices) []PracticeDelta {
 		if r.Rule.ID == "" {
 			return "absent"
 		}
-		return strings.TrimSpace(r.Status + " · " + r.Observed + " · " + r.Version + " · " + r.Context + " · owner " + r.Owner + " · revision " + r.Rule.Revision + " · " + r.Rule.Source.Revision + " " + r.Exception)
+		return strings.TrimSpace(r.Status + " · " + r.Observed + " · " + r.Version + " · " + r.Context + " · owner " + r.Owner + " · revision " + r.Rule.Revision + " · " + r.Rule.Source.Revision + " " + r.Exception + " " + r.EvidenceClass + " " + r.Verification)
 	}
 	for _, v := range current.Results {
 		b, ok := index[key(v)]
@@ -154,13 +187,15 @@ func practiceChanges(previous, current *Practices) []PracticeDelta {
 		switch {
 		case !ok:
 			label = "new"
-		case !reflect.DeepEqual(b.Rule, v.Rule) || previous.Version != current.Version:
+		case !reflect.DeepEqual(b.Rule, v.Rule):
 			label = "rule_changed"
 		case b.Status == "approved_exception" || v.Status == "approved_exception":
 			if describe(b) == describe(v) {
 				continue
 			}
 			label = "exception_changed"
+		case b.EvidenceClass != v.EvidenceClass || b.Verification != v.Verification:
+			label = "evidence_changed"
 		case b.Conflict != v.Conflict:
 			label = "guidance_changed"
 		case b.Status == v.Status && b.Observed == v.Observed && b.Context == v.Context && b.Version == v.Version && b.Owner == v.Owner:
@@ -178,4 +213,19 @@ func practiceChanges(previous, current *Practices) []PracticeDelta {
 		}
 	}
 	return changes
+}
+
+// ReplayPractices selects a compiled catalog for analysis before applying
+// signatures or comparisons. Snapshot input cannot select an older catalog.
+func (p *Portfolio) ReplayPractices(version string) error {
+	if p.Practices == nil || p.History != nil || p.Practices.Approval != nil || version != practiceVersion && version != legacyCatalog {
+		return invalidPractice
+	}
+	out, err := p.evaluatePractices(practiceRules(version == practiceVersion), p.Practices.Profile)
+	if err != nil {
+		return err
+	}
+	out.Version, out.Archived = version, version == legacyCatalog
+	p.Practices = out
+	return nil
 }

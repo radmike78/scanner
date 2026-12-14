@@ -21,7 +21,7 @@ func reportCmd(w io.Writer, args []string) error {
 	bundle := fs.String("bundle", "", "local Krino bundle")
 	previous := fs.String("previous", "", "earlier input of the same type")
 	app := fs.String("application", "", "exact application label")
-	format := fs.String("format", "json", "json, html, csv, xlsx, sarif or dashboard")
+	format := fs.String("format", "json", "json, html, csv, xlsx, sarif, dashboard or catalog")
 	policy := fs.String("coverage-policy", "", "trusted local krino.coverage/v1 inventory, enforces full coverage")
 	producer := fs.String("snapshot-key", "", "trusted snapshot producer Ed25519 public key in PEM format")
 	sig := fs.String("snapshot-signature", "", "binary detached Ed25519 signature for --snapshot")
@@ -31,6 +31,8 @@ func reportCmd(w io.Writer, args []string) error {
 	signature := fs.String("review-signature", "", "detached Ed25519 signature in binary format")
 	pack := fs.String("rule-pack", "", "local approved krino.practice-pack/v1 JSON")
 	packSig := fs.String("rule-signature", "", "detached binary Ed25519 pack signature")
+	version := fs.String("practice-catalog", "", "built-in practice catalog for offline replay")
+	priorVersion := fs.String("previous-practice-catalog", "", "catalog used for the earlier snapshot")
 	oldPack := fs.String("previous-rule-pack", "", "approved practice pack for the earlier snapshot")
 	oldPackSig := fs.String("previous-rule-signature", "", "detached signature for --previous-rule-pack")
 	packKey := fs.String("rule-key", "", "independently trusted rule approver public key in PEM format")
@@ -40,6 +42,16 @@ func reportCmd(w io.Writer, args []string) error {
 			return nil
 		}
 		return err
+	}
+	if *format == "catalog" {
+		allowed := 1
+		if *version != "" {
+			allowed++
+		}
+		if fs.NArg() != 0 || fs.NFlag() != allowed {
+			return errors.New("catalog accepts only --format catalog and optional --practice-catalog")
+		}
+		return report.WritePracticeCatalog(w, *version)
 	}
 	if fs.NArg() != 0 || (*snapshot == "") == (*bundle == "") {
 		return errors.New("report requires exactly one --snapshot FILE or --bundle FILE")
@@ -93,6 +105,14 @@ func reportCmd(w io.Writer, args []string) error {
 	if err != nil {
 		return err
 	}
+	if *priorVersion != "" && *previous == "" {
+		return errors.New("previous catalog requires an earlier assessment")
+	}
+	if *version != "" {
+		if err := p.ReplayPractices(*version); err != nil {
+			return err
+		}
+	}
 	previousPack := *oldPack != "" || *oldPackSig != ""
 	if previousPack && *previous == "" {
 		return errors.New("previous rules require an earlier snapshot")
@@ -138,6 +158,11 @@ func reportCmd(w io.Writer, args []string) error {
 		old, err := read(*previous, *priorSig)
 		if err != nil {
 			return fmt.Errorf("previous report: %w", err)
+		}
+		if *priorVersion != "" {
+			if err := old.ReplayPractices(*priorVersion); err != nil {
+				return err
+			}
 		}
 		if previousPack {
 			if err := applyPack(old, *oldPack, *oldPackSig); err != nil {

@@ -65,6 +65,8 @@
 <option value="guest">VM management and guest record</option>
 </optgroup>
 <optgroup label="Workloads">
+<option value="oci-config">OCI image configuration</option>
+<option value="vsphere">vSphere HA and VMware Tools</option>
 <option value="pod">Kubernetes pod</option>
 <option value="openshift">OpenShift pod</option>
 <option value="inference">AI inference inventory</option>
@@ -78,6 +80,8 @@
 </optgroup>
 </select></label>
 <label id="profileLabel" hidden>Assessment profile<select id="profile"></select></label>
+<label id="techLabel" hidden>Technology profile<select id="technology"><option value="">All technologies</option></select></label>
+<label id="policyLabel" hidden>Admission policy (operator attestation)<select id="admission"></select></label>
 <p id="guide"></p>
 <fieldset id="context" hidden disabled>
 <label>Application<input id="application" required maxlength="100"></label>

@@ -50,6 +50,27 @@ def exercise(browser, width, port, key, capture):
     page.get_by_text("Upstream support ended", exact=False).first.wait_for()
     fits()
     shot("practices")
+    page.get_by_text("Rule coverage",exact=True).first.wait_for()
+    click("Clear filters")
+    page.get_by_label("Technology",exact=True).select_option("vsphere")
+    page.get_by_label("Status",exact=True).select_option("warning")
+    page.locator(".practice-detail summary").first.click()
+    assert page.locator(".practice-detail a").first.get_attribute("href").startswith("https://developer.broadcom.com/")
+    click("Request exception")
+    page.get_by_label("Review owner").fill("Evaluation reviewer")
+    page.get_by_label("Content permission reference").fill("Internal sample")
+    page.get_by_label("Pack revision").fill("2")
+    page.get_by_label("Expires on (UTC)").fill("2099-01-01")
+    page.get_by_label("Compensating control").fill("Reserve allocation review")
+    page.get_by_label("Evidence SHA-256").fill("a"*64)
+    with page.expect_download() as pending:
+        click("Download unsigned draft")
+    import json
+    draft = json.loads(pending.value.path().read_text())
+    assert draft["exceptions"][0]["rule_id"] == "KR-VSP-1"
+    assert len(draft["snapshot_sha256"])==len(draft["catalog_sha256"])==64
+    assert not draft["rules"]
+    fits()
     click("Clear filters")
     page.get_by_label("Category",exact=True).select_option("Vulnerabilities")
     assert page.locator("button.finding").count()>0
@@ -236,6 +257,9 @@ def workspace(browser, port, key, reviewer, capture=False):
     job = response.value.json()["job"]
     report = analyst.locator(f'article a[href="/local/report/{job}/view"]')
     report.wait_for()
+    measurements = analyst.request.get(f"http://localhost:{port}/local/report/{job}/assessment.json").json()["practices"]["results"]
+    assert any(row["evidence_class"].startswith("Automatically observed") and row["rule"]["id"]=="KR-CTR-1" for row in measurements)
+    assert not any("signer" in row["evidence_class"] for row in measurements)
     assert analyst.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if capture:
         analyst.set_viewport_size({"width": 1300, "height": 930})
@@ -265,6 +289,7 @@ def workspace(browser, port, key, reviewer, capture=False):
     analyst.click("#importLink")
     analyst.select_option("#format","configuration")
     analyst.select_option("#profile","recovery")
+    analyst.select_option("#technology","postgresql")
     submit("configuration","testdata/practices.json",202)
     analyst.locator("article a").first.click()
     analyst.get_by_role("button", name="Review best practices",exact=True).click()

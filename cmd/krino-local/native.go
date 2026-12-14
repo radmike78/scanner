@@ -140,6 +140,19 @@ func (s *sampler) measure(parent context.Context, n int) (*report.WorkerEvidence
 	if data, err := os.ReadFile("/proc/self/status"); err == nil {
 		processFlags(v, string(data))
 	}
+	if raw, err := os.ReadFile("/proc/sys/fs/protected_hardlinks"); err == nil {
+		v.Hardlinks = kernelBool(strings.TrimSpace(string(raw)))
+	}
+	if raw, err := os.ReadFile("/proc/sys/kernel/randomize_va_space"); err == nil {
+		v.ASLR = strings.TrimSpace(string(raw))
+		if v.ASLR == "1" || v.ASLR == "2" || runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64" {
+			supported := true
+			v.ASLRSupported = &supported
+		}
+	}
+	if raw, err := os.ReadFile("/proc/self/mountinfo"); err == nil {
+		v.ReadOnly = rootMount(string(raw))
+	}
 	samples := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
 	for i := 0; i < n; i++ {
 		if i > 0 {
@@ -246,4 +259,29 @@ func (s *localService) system(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	send(w, 200, workers[0])
+}
+
+func kernelBool(v string) *bool {
+	if v != "0" && v != "1" {
+		return nil
+	}
+	b := v == "1"
+	return &b
+}
+
+func rootMount(data string) *bool {
+	var result *bool
+	for _, line := range strings.Split(data, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 7 || fields[4] != "/" {
+			continue
+		}
+		mode, _, _ := strings.Cut(fields[5], ",")
+		if result != nil || mode != "ro" && mode != "rw" {
+			return nil
+		}
+		ro := mode == "ro"
+		result = &ro
+	}
+	return result
 }

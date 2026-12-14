@@ -14,6 +14,8 @@ import (
 )
 
 type submission struct {
+	Admission   string    `json:"admission,omitempty"`
+	Technology  string    `json:"technology,omitempty"`
 	Category    string    `json:"category,omitempty"`
 	Format      string    `json:"format"`
 	Application string    `json:"application"`
@@ -33,7 +35,10 @@ func prepare(input []byte, now time.Time) (platform.Request, error) {
 	if json.Unmarshal(input, &s, json.RejectUnknownMembers(true)) != nil || len(s.Data) == 0 || len(s.Data) > maxFile {
 		return req, invalid
 	}
-	if s.Category != "" && s.Format != "configuration" {
+	if (s.Category != "" || s.Technology != "") && s.Format != "configuration" {
+		return req, invalid
+	}
+	if s.Admission != "" && !(s.Format == "pod" && s.Admission == "restricted-linux-1.22+" || s.Format == "openshift" && s.Admission == "restricted-v2-4.18") {
 		return req, invalid
 	}
 	body := s.Data
@@ -41,7 +46,7 @@ func prepare(input []byte, now time.Time) (platform.Request, error) {
 	var err error
 	switch s.Format {
 	case "configuration":
-		body, err = report.ConfigurationSnapshot(body, s.Category)
+		body, err = report.ConfigurationProfile(body, s.Category, s.Technology)
 	case "snapshot":
 	case "results":
 		format = "results"
@@ -84,6 +89,8 @@ func (s submission) project(now time.Time) ([]byte, error) {
 	var packages *bytes.Reader
 	control := false
 	switch s.Format {
+	case "vsphere", "oci-config":
+		return report.InfrastructureSnapshot(s.Data, s.Format, s.Asset, s.Application, s.Source, s.Captured)
 	case "dpkg-status", "dpkg-query", "rpm-query", "windows-dism":
 		osName := "linux"
 		if s.Format == "windows-dism" {
@@ -118,6 +125,21 @@ func (s submission) project(now time.Time) ([]byte, error) {
 		return nil, invalid
 	}
 	asset := obj{"id": s.Asset, "application": s.Application, "kind": kind, "expected": []string{"vulnerability-assessment"}, "runs": []obj{}}
+	if s.Admission != "" {
+		// Admission scope is supplied by the operator, never inferred from the
+		// client binary, a container image tag or a missing security context.
+		cfg := report.Configuration{Values: map[string]string{}}
+		if s.Format == "openshift" {
+			cfg.Version = "4.18"
+			cfg.Attested = []string{"restricted_v2"}
+		} else {
+			cfg.Attested = []string{"restricted_linux", "restricted_linux_122"}
+		}
+		for _, k := range cfg.Attested {
+			cfg.Values[k] = "true"
+		}
+		asset["configuration"] = cfg
+	}
 	base, err := json.Marshal(obj{"schema": "krino.snapshot/v1", "captured_at": s.Captured, "assets": []obj{asset}}, json.Deterministic(true))
 	if err != nil {
 		return nil, err

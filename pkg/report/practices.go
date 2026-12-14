@@ -25,39 +25,47 @@ type Configuration struct {
 	Exposure     string            `json:"exposure,omitempty"`
 	Complexity   string            `json:"remediation_complexity,omitempty"`
 	Owner        string            `json:"owner,omitempty"`
+	Attested     []string          `json:"attested,omitempty"`
 	Values       map[string]string `json:"values,omitempty"`
 }
 
 type PracticeResult struct {
-	App        string       `json:"application"`
-	Asset      string       `json:"asset"`
-	Technology string       `json:"technology"`
-	Owner      string       `json:"owner"`
-	Version    string       `json:"version,omitempty"`
-	Context    string       `json:"context"`
-	Rule       PracticeRule `json:"rule"`
-	Origin     string       `json:"origin"`
-	Observed   string       `json:"observed"`
-	Status     string       `json:"status"`
-	Priority   string       `json:"priority"`
-	Reason     string       `json:"reason"`
-	Conflict   bool         `json:"conflict,omitempty"`
-	Exception  string       `json:"exception,omitempty"`
+	App           string       `json:"application"`
+	Asset         string       `json:"asset"`
+	Technology    string       `json:"technology"`
+	Owner         string       `json:"owner"`
+	Version       string       `json:"version,omitempty"`
+	Context       string       `json:"context"`
+	Rule          PracticeRule `json:"rule"`
+	EvidenceClass string       `json:"evidence_class"`
+	Verification  string       `json:"verification_sha256,omitempty"`
+	Origin        string       `json:"origin"`
+	Observed      string       `json:"observed"`
+	Status        string       `json:"status"`
+	Priority      string       `json:"priority"`
+	Reason        string       `json:"reason"`
+	Conflict      bool         `json:"conflict,omitempty"`
+	Exception     string       `json:"exception,omitempty"`
 }
 type PracticeAction struct {
-	Action string   `json:"action"`
-	Assets []string `json:"assets"`
-	Apps   []string `json:"applications"`
-	Rules  []string `json:"rules"`
+	Priority string   `json:"priority"`
+	Action   string   `json:"action"`
+	Assets   []string `json:"assets"`
+	Apps     []string `json:"applications"`
+	Rules    []string `json:"rules"`
 }
 type Practices struct {
-	Uncovered []string         `json:"uncovered,omitempty"`
-	Version   string           `json:"version"`
-	Profile   []string         `json:"profile,omitempty"`
-	Approval  *PackApproval    `json:"approval,omitempty"`
-	Results   []PracticeResult `json:"results"`
-	Actions   []PracticeAction `json:"actions,omitempty"`
-	Totals    map[string]int   `json:"totals"`
+	Technology  string           `json:"technology,omitempty"`
+	CatalogHash string           `json:"catalog_sha256"`
+	ReviewDue   time.Time        `json:"review_due"`
+	Archived    bool             `json:"archived,omitempty"`
+	Uncovered   []string         `json:"uncovered,omitempty"`
+	Version     string           `json:"version"`
+	Profile     []string         `json:"profile,omitempty"`
+	Approval    *PackApproval    `json:"approval,omitempty"`
+	Results     []PracticeResult `json:"results"`
+	Actions     []PracticeAction `json:"actions,omitempty"`
+	Totals      map[string]int   `json:"totals"`
 }
 type practiceTarget struct {
 	Configuration
@@ -105,6 +113,14 @@ func target(w workload) (practiceTarget, error) {
 		}
 		t.Configuration = *c
 		t.Values = maps.Clone(c.Values)
+		if len(c.Attested) > len(c.Values) {
+			return t, invalidPractice
+		}
+		for i, key := range c.Attested {
+			if _, ok := c.Values[key]; !ok || slices.Contains(c.Attested[:i], key) {
+				return t, invalidPractice
+			}
+		}
 		for k, v := range t.Values {
 			if !evidenceName.MatchString(k) || k == "version" || (!slices.Contains([]string{"true", "false", "unknown", "error", "manual"}, v) && !numericVersion.MatchString(v)) {
 				return t, invalidPractice
@@ -138,6 +154,12 @@ func target(w workload) (practiceTarget, error) {
 		t.controls = p.Controls
 		if a := p.Worker; a != nil {
 			flag("root", a.Root)
+			flag("read_only_root", a.ReadOnly)
+			flag("protected_hardlinks", a.Hardlinks)
+			if a.ASLR != "" {
+				put("randomize_va_space", a.ASLR)
+			}
+			flag("aslr_supported", a.ASLRSupported)
 			flag("capabilities", a.EffectiveCaps)
 			flag("privilege_gain", a.PrivilegeGain)
 			if a.Unfiltered != nil {
@@ -154,6 +176,10 @@ func target(w workload) (practiceTarget, error) {
 			}
 			if i := a.Inventory; i != nil {
 				flag("digest_pinned", i.Pinned)
+				flag("cap_limit", i.CapLimit)
+				flag("non_root", i.NonRoot)
+				flag("token_automount", i.Token)
+				flag("read_only_root", i.ReadOnly)
 				flag("requests", i.Requests)
 				flag("readiness", i.Ready)
 				flag("privilege_gain", i.Escalation)
@@ -226,7 +252,17 @@ func target(w workload) (practiceTarget, error) {
 
 func (t practiceTarget) check(rule PracticeRule, at time.Time, profile []string) PracticeResult {
 	r := PracticeResult{App: t.app, Asset: t.id, Technology: t.kind, Owner: t.Owner, Version: t.Version, Rule: rule, Origin: t.source, Observed: supplied(t.Values[rule.Evidence])}
-	r.Context = fmt.Sprintf("environment %s · architecture %s · criticality %s · exposure %s · prerequisites %d", supplied(t.Environment), supplied(t.Architecture), supplied(t.Criticality), supplied(t.Exposure), t.dependencies)
+	r.EvidenceClass = "Imported observation"
+	if slices.Contains(t.Attested, rule.Evidence) {
+		r.EvidenceClass = "Human attestation"
+	}
+	if t.Values[rule.Evidence] == "" || t.Values[rule.Evidence] == "unknown" {
+		r.EvidenceClass = "No observation"
+	}
+	if rule.When != "" && slices.Contains(t.Attested, rule.When) {
+		r.Context = "Applicability attested · "
+	}
+	r.Context += fmt.Sprintf("environment %s · architecture %s · criticality %s · exposure %s · prerequisites %d", supplied(t.Environment), supplied(t.Architecture), supplied(t.Criticality), supplied(t.Exposure), t.dependencies)
 	r.Context += " · change complexity " + supplied(t.Complexity)
 	if rule.When != "" {
 		r.Context += " · " + rule.When + "=" + supplied(t.Values[rule.When])
@@ -310,8 +346,11 @@ func (t practiceTarget) verdict(rule PracticeRule, at time.Time, profile []strin
 		if m < rule.MinMajor || rule.MaxMajor > 0 && m > rule.MaxMajor {
 			return "not_applicable", "Outside the rule version range."
 		}
-		if rule.ID == "KR-OCP-1" && !strings.HasPrefix(t.Version+".", "4.18.") {
-			return "manual_verification_required", "Check the SCC documentation for the exact release."
+		if rule.ID == "KR-AD-2" && !slices.Contains([]int{2016, 2019, 2022, 2025}, m) {
+			return "manual_verification_required", "Verify this Windows Server release."
+		}
+		if slices.Contains([]string{"KR-OCP-1", "KR-OCP-3", "KR-OCP-4", "KR-OCP-5"}, rule.ID) && !strings.HasPrefix(t.Version+".", "4.18.") {
+			return "manual_verification_required", "Check the OpenShift documentation for the exact release."
 		}
 	}
 	if rule.Expect == "manual" {
@@ -327,6 +366,30 @@ func (t practiceTarget) verdict(rule PracticeRule, at time.Time, profile []strin
 		return "manual_verification_required", "Obtain a reviewed observation."
 	}
 	switch rule.Expect {
+	case "full_aslr", "rf3_nodes", "nkp_maintenance":
+		if !numericVersion.MatchString(v) || strings.Contains(v, ".") {
+			return bad, "Expected an integer measurement."
+		}
+		n := major(v)
+		if rule.Expect == "full_aslr" {
+			if n > 2 {
+				return bad, "Unknown Linux ASLR mode."
+			}
+			if n != 2 {
+				return "fail", "Full heap randomization requires mode 2."
+			}
+			return "pass", "Mode 2 includes heap randomization."
+		}
+		if rule.Expect == "nkp_maintenance" {
+			if n > 2 {
+				return "fail", "More than two newer NKP upgrade families. Check troubleshooting dates and entitlement."
+			}
+			return "pass", "Within three most recent upgrade families according to supplied inventory. Check patch status separately."
+		}
+		if n < 5 {
+			return "fail", "RF3 requires five or more nodes."
+		}
+		return "pass", "Node floor met. Verify placement and fault domains separately."
 	case "pg_support", "debian_lts", "ubuntu_standard", "windows_extended":
 		return lifecycle(rule, v, at)
 	case "cuda_branch":
@@ -401,8 +464,22 @@ func (p *Portfolio) evaluatePractices(rules []PracticeRule, profile []string) (*
 		})
 	}
 	wg.Wait()
-	out := &Practices{Version: practiceVersion, Profile: profile}
+	out := &Practices{Version: practiceVersion, Profile: profile, Technology: p.technology, ReviewDue: reviewDue}
+	builtins := rules
+	if idx := slices.IndexFunc(rules, func(v PracticeRule) bool { return strings.HasPrefix(v.ID, "org.") }); idx >= 0 {
+		builtins = rules[:idx]
+	}
+	raw, err := catalogBytes(builtins)
+	if err != nil {
+		return nil, err
+	}
+	out.CatalogHash = fmt.Sprintf("%x", sha256.Sum256(raw))
 	for i, part := range results {
+		if p.technology != "" && p.targets[targets[i]].kind != p.technology {
+			for j := range part {
+				part[j].Status, part[j].Priority, part[j].Reason = "not_assessed", "Observe", "Outside the selected technology profile."
+			}
+		}
 		if len(part) == 0 {
 			out.Uncovered = append(out.Uncovered, targets[i])
 		}
@@ -415,6 +492,10 @@ func (p *Portfolio) evaluatePractices(rules []PracticeRule, profile []string) (*
 func (t practiceTarget) control(c ControlEvidence, at time.Time, profile []string) PracticeResult {
 	rule := PracticeRule{ID: "control/" + c.Framework + "/" + c.ID, Revision: "reported", Category: "compliance", Title: c.ID, Description: "Imported control assessment", Technologies: []string{t.kind}, Source: Guidance{c.Framework, c.ID, "Submitted content, revision unverified"}, Evidence: "control", Expect: "manual", Requirement: "conditional", Severity: "unknown", Confidence: "low", Consequence: "Control objective may be unmet.", Action: "Review control " + c.ID + " against the approved benchmark.", Impact: "Confirm applicability with the control owner.", Verify: "Repeat the approved assessment.", Mapping: c.Framework, Exception: "A submitted waiver is not an independently approved exception."}
 	r := t.check(rule, at, profile)
+	r.EvidenceClass = "Imported control"
+	if c.Method == "manual" {
+		r.EvidenceClass = "Human attestation"
+	}
 	r.Observed = strings.TrimSpace(c.Method + " " + c.Result + " " + c.Until)
 	if c.Digest != "" {
 		r.Origin += " · control evidence " + c.Digest
@@ -450,6 +531,7 @@ func (p *Practices) summarize() {
 	p.Actions = nil
 	type actionKey struct{ Evidence, Expect, Action string }
 	groups := map[actionKey]int{}
+	ranks := map[string]int{"Urgent": 3, "High": 2, "Review": 1}
 	type key struct{ asset, field string }
 	expected := map[key]string{}
 	for _, r := range p.Results {
@@ -489,6 +571,9 @@ func (p *Practices) summarize() {
 			p.Actions = append(p.Actions, PracticeAction{Action: r.Rule.Action})
 		}
 		g := &p.Actions[j]
+		if ranks[r.Priority] > ranks[g.Priority] {
+			g.Priority = r.Priority
+		}
 		if !slices.Contains(g.Assets, r.Asset) {
 			g.Assets = append(g.Assets, r.Asset)
 		}
@@ -499,12 +584,19 @@ func (p *Practices) summarize() {
 			g.Rules = append(g.Rules, r.Rule.ID)
 		}
 	}
-	slices.SortStableFunc(p.Actions, func(a, b PracticeAction) int { return cmp.Compare(len(b.Assets), len(a.Assets)) })
+	slices.SortStableFunc(p.Actions, func(a, b PracticeAction) int {
+		return cmp.Or(cmp.Compare(ranks[b.Priority], ranks[a.Priority]), cmp.Compare(len(b.Assets), len(a.Assets)))
+	})
 }
 
 // ConfigurationSnapshot projects a bounded settings export into the same
 // inventory and evidence pipeline as a pod or host. It accepts no scanner runs.
 func ConfigurationSnapshot(data []byte, category string) ([]byte, error) {
+	return ConfigurationProfile(data, category, "")
+}
+
+// ConfigurationProfile keeps every supplied asset visible, including excluded observations.
+func ConfigurationProfile(data []byte, category, technology string) ([]byte, error) {
 	var doc struct {
 		Schema   string    `json:"schema"`
 		Captured time.Time `json:"captured_at"`
@@ -519,7 +611,7 @@ func ConfigurationSnapshot(data []byte, category string) ([]byte, error) {
 		doc.Schema != "krino.configuration/v1" || len(doc.Assets) > 256 {
 		return nil, invalidPractice
 	}
-	s := snapshot{Schema: "krino.snapshot/v1", Captured: doc.Captured}
+	s := snapshot{Technology: technology, Schema: "krino.snapshot/v1", Captured: doc.Captured}
 	if category != "" {
 		s.Profile = []string{category}
 	}

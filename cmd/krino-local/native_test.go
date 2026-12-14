@@ -77,3 +77,16 @@ func TestWorkerUnknownAndCancellation(t *testing.T) {
 		t.Fatal("cancellation failed")
 	}
 }
+
+func TestLocalMountEvidence(t *testing.T) {
+	for _, mode := range []string{"ro", "rw"} {
+		raw := "1 2 3 / / " + mode + ",nodev - overlay overlay rw"
+		v := rootMount(raw)
+		if v == nil || *v != (mode == "ro") || rootMount(raw+"\n"+raw) != nil {
+			t.Fatal("ambiguous mount state")
+		}
+	}
+	if rootMount("1 2 3 / /tmp ro - tmpfs") != nil || kernelBool("2") != nil || *kernelBool("0") || !*kernelBool("1") {
+		t.Fatal("missing support interpreted as measurement")
+	}
+}

@@ -38,14 +38,14 @@ th{color:#436174}summary small,footer,small{font-weight:400;color:#465e70}li{mar
 </dl>
 <p>{{.Counting}}</p>
 {{with .Practices}}<section><h2>Configuration and best practices</h2>
-<p>{{.Version}} · {{if .Profile}}Selected categories {{.Profile}}{{else}}All applicable categories{{end}} · Independent of CVE counts. A pass concerns only the supplied evidence. No certification or authorization to change a workload is implied.</p>
+<p>{{.Version}} · {{if .Archived}}Historical replay · {{end}}Review due {{.ReviewDue}} · SHA-256 {{.CatalogHash}} · {{with .Technology}}Technology {{.}} · {{end}}{{if .Profile}}Selected categories {{.Profile}}{{else}}All applicable categories{{end}} · Independent of CVE counts. A pass concerns only the supplied evidence. No certification or authorization to change a workload is implied.</p>
 {{with .Approval}}<p>Signed pack {{.Revision}} · {{.Reviewer}} · {{.License}} · expires {{.Expires}} · SHA-256 {{.Hash}} · signer {{.Signer}}</p>{{end}}
 <dl>{{range $state,$n:=.Totals}}<div><dt>{{$state}}</dt><dd>{{$n}}</dd></div>{{end}}</dl>
 {{range .Uncovered}}<p class="warn">No applicable pack · {{.}}</p>{{end}}
-{{range .Actions}}<p><b>{{.Action}}</b> · {{len .Assets}} workloads · {{.Apps}} · {{.Rules}}</p>{{end}}
+{{range .Actions}}<p><b>{{.Priority}} · {{.Action}}</b> · {{len .Assets}} workloads · {{.Apps}} · {{.Rules}}</p>{{end}}
 {{range .Results}}<details><summary>{{.App}} / {{.Asset}} · {{.Rule.Category}} · {{.Rule.Title}} · {{.Status}} · {{.Priority}}</summary>
 <p>{{.Rule.ID}} rev {{.Rule.Revision}} · {{.Technology}} {{.Version}} · {{.Context}} · Owner {{.Owner}}</p>
-<p>{{.Rule.Requirement}} · {{.Rule.Severity}} severity · {{.Rule.Confidence}} confidence · {{.Rule.Evidence}} = {{.Observed}} · expected {{.Rule.Expect}} · {{.Origin}}</p>
+<p>{{.Rule.Requirement}} · {{.Rule.Severity}} severity · {{.Rule.Confidence}} confidence · {{.Rule.Evidence}} = {{.Observed}} · expected {{.Rule.Expect}} · {{.EvidenceClass}} · {{.Origin}} {{.Verification}}</p>
 <p>{{.Reason}} {{.Exception}}</p><p>{{.Rule.Action}} {{.Rule.Impact}} {{.Rule.Verify}}</p>
 <p>{{.Rule.Source.Publisher}} · {{.Rule.Source.Reference}} · {{.Rule.Source.Revision}} · {{.Rule.Mapping}}</p></details>{{end}}</section>{{end}}
 <section><h2>How many engines reported each instance?</h2>

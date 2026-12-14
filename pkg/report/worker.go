@@ -5,6 +5,10 @@ import "fmt"
 // WorkerEvidence contains only the evaluation process's own measurements.
 // An imported copy is still a claim, never proof of local execution.
 type WorkerEvidence struct {
+	ASLR          string `json:"randomize_va_space,omitempty"`
+	ASLRSupported *bool  `json:"aslr_supported,omitempty"`
+	ReadOnly      *bool  `json:"read_only_root,omitempty"`
+	Hardlinks     *bool  `json:"protected_hardlinks,omitempty"`
 	Samples       int    `json:"samples"`
 	PeakHeap      uint64 `json:"peak_heap_bytes"`
 	PeakTasks     int    `json:"peak_goroutines"`

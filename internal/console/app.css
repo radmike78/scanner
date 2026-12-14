@@ -951,3 +951,7 @@ details > .link {
   .practice-detail .kv {display:block}
   .practice-detail .kv span {display:block}
 }
+.practice-catalog {margin:16px 0;overflow-wrap:anywhere}
+.practice-catalog .row,.draft-actions {display:flex;flex-wrap:wrap;gap:12px}
+.draft-field {display:grid;gap:5px;margin:12px 0}
+.draft-field input {width:100%;min-width:0}

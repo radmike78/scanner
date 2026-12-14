@@ -241,8 +241,40 @@ func (s *localService) show(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Assessment unavailable or evidence verification failed.", 409)
 		return
 	}
+	entries, e := s.history(r.Context())
+	if e != nil {
+		http.Error(w, "Assessment origin unavailable", 503)
+		return
+	}
+	mark := func(job string, report *report.Portfolio) string {
+		for _, j := range entries {
+			if j.ID != job {
+				continue
+			}
+			label := origin(j.Revision)
+			if label != "Imported evidence" && report.Practices != nil {
+				for i := range report.Practices.Results {
+					result := &report.Practices.Results[i]
+					if result.EvidenceClass == "No observation" {
+						continue
+					}
+					result.EvidenceClass = "Human attestation"
+					if label == "Native · running worker" {
+						result.EvidenceClass = "Automatically observed · evaluation process"
+					}
+				}
+			}
+			return label
+		}
+		return "Imported evidence"
+	}
+	currentOrigin := mark(id, p)
+	var baselineOrigin string
 	if previous != "" {
 		_, base, e := s.db.Evidence(r.Context(), previous)
+		if e == nil {
+			baselineOrigin = mark(previous, base)
+		}
 		if e != nil || !sameScope(p, base) || p.Compare(base) != nil {
 			http.Error(w, "Choose an earlier assessment with the same applications, assets and expected engines.", 409)
 			return
@@ -268,19 +300,7 @@ func (s *localService) show(w http.ResponseWriter, r *http.Request) {
 		case "history.json":
 			err = json.NewEncoder(&out).Encode(session.History)
 		case "view":
-			entries, e := s.history(r.Context())
-			if e != nil {
-				http.Error(w, "Assessment origin unavailable", 503)
-				return
-			}
-			for _, j := range entries {
-				if j.ID == id {
-					session.LocalOrigin = origin(j.Revision)
-				}
-				if previous != "" && j.ID == previous {
-					session.BaselineOrigin = origin(j.Revision)
-				}
-			}
+			session.LocalOrigin, session.BaselineOrigin = currentOrigin, baselineOrigin
 			session.ReportRoot = "/local/report/" + id
 			if previous != "" {
 				session.ReportRoot = "/local/compare/" + previous + "/" + id

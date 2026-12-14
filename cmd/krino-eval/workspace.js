@@ -7,7 +7,11 @@
     selector.replaceChildren(...keys.map(key => new Option(profiles[key],key)));
   }
   choices($('profile'),Object.keys(profiles));
+  for (const kind of ('container running_container oci_image container_image kubernetes k8s openshift openshift_virtualization vsphere esxi vcenter vmware nutanix aos ahv prism nkp rhel ubuntu debian linux linux_host windows_server active_directory postgresql database ai ai_workload ai_inference gpu aws azure gcp network storage ci_cd supply_chain service').split(' '))
+    $('technology').add(new Option(kind.replaceAll('_',' '),kind));
   const notes = {
+    vsphere:'Choose a sanitized dasConfig or toolsVersionStatus2 JSON export and enter the vSphere release. No live connection is made.',
+    'oci-config':'Choose a sanitized OCI image configuration JSON, including os, architecture and config.User. Remove environment variables and credentials.',
     configuration: 'Choose a sanitized krino.configuration/v1 JSON export. Try testdata/practices.json for synthetic data. No credentials or scanner reports.',
     results: 'Choose a krino.results/v1 JSON document with a digest, package inventory and embedded scanner reports. Try testdata/results.json for a synthetic example.',
     snapshot: 'Choose a krino.snapshot/v1 JSON document. Try testdata/coordination.json for a synthetic review exercise.',
@@ -31,11 +35,17 @@
     const type = input.value;
     const contextual = !['results', 'snapshot', 'bundle', 'configuration'].includes(type);
     $('profileLabel').hidden = type !== 'configuration';
+    $('techLabel').hidden = type !== 'configuration';
     const needsCluster = ['pod', 'openshift'].includes(type);
+    $('policyLabel').hidden = !needsCluster;
+    $('admission').replaceChildren(new Option('Unknown',''));
+    if (needsCluster) $('admission').add(type==='pod' ?
+      new Option('Restricted Linux · Kubernetes 1.22 or later','restricted-linux-1.22+') :
+      new Option('Restricted-v2 · OpenShift 4.18','restricted-v2-4.18'));
     $('guide').textContent = notes[type];
     $('context').disabled = $('context').hidden = !contextual;
-    $('extra').hidden = $('source').disabled = !(needsCluster || ['dpkg-status', 'dpkg-query', 'rpm-query', 'windows-dism'].includes(type));
-    $('prompt').textContent = needsCluster ? 'Cluster name' : 'Operating system release';
+    $('extra').hidden = $('source').disabled = !(needsCluster || type === 'vsphere' || ['dpkg-status', 'dpkg-query', 'rpm-query', 'windows-dism'].includes(type));
+    $('prompt').textContent = type === 'vsphere' ? 'vSphere version' : needsCluster ? 'Cluster name' : 'Operating system release';
     $('file').value = '';
     $('confirm').checked = false;
   }
@@ -101,7 +111,7 @@
     choices($('category'), ['', 'hardening','industry', ...(worker ? [] : ['operations','resilience','performance']), ...(openshift ? ['vendor'] : [])]);
     $('practiceValues').replaceChildren();
     if (!worker) {
-      const fields = {digest_pinned:'Images pinned by digest',requests:'CPU and memory requests declared',serves_traffic:'Receives traffic',readiness:'Readiness probes configured',grants_reviewed:'Role grants reviewed without flags'};
+      const fields = {read_only_root:'All root filesystems read-only', restricted_linux:'Restricted Linux pod required', non_root:'Non-root enforcement on every container', restricted_linux_122:'Restricted Linux on Kubernetes 1.22 or later', cap_limit:'ALL dropped with at most NET_BIND_SERVICE restored', no_api_access_needed:'No API access required', token_automount:'Service account token automount enabled',digest_pinned:'Images pinned by digest',requests:'CPU and memory requests declared',serves_traffic:'Receives traffic',readiness:'Readiness probes configured',grants_reviewed:'Role grants reviewed without flags'};
       if (openshift) Object.assign(fields,{restricted_v2:'Restricted-v2 required',privilege_gain:'Privilege escalation allowed'});
       for (const [key,label] of Object.entries(fields)) {
         const control = el('select');
@@ -209,7 +219,8 @@
     const file = $('file').files[0];
     if (!file || file.size < 1 || file.size > 4194304) return notice('Choose a non-empty file up to 4 MiB.');
     const values = { format: input.value };
-    if (input.value === 'configuration') values.category = $('profile').value;
+    if ($('admission').value) values.admission = $('admission').value;
+    if (input.value === 'configuration') Object.assign(values,{category:$('profile').value,technology:$('technology').value});
     if (!$('context').disabled) Object.assign(values, {
       asset: $('asset').value, application: $('application').value,
       captured: new Date($('captured').value).toISOString(),
