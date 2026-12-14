@@ -44,7 +44,18 @@
             }
           ]
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Platform",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "root": "false",
+          "capabilities": "false",
+          "privilege_gain": "false",
+          "seccomp_filter": "false"
+        }
+      }
     },
     {
       "id": "checkout-api",
@@ -76,7 +87,18 @@
             }
           ]
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Platform",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "root": "false",
+          "capabilities": "false",
+          "privilege_gain": "false",
+          "seccomp_filter": "true"
+        }
+      }
     },
     {
       "id": "5079bded-78d7-42bc-ae47-b4aa4fd04137",
@@ -129,7 +151,21 @@
             }
           ]
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Platform",
+        "criticality": "critical",
+        "environment": "production",
+        "values": {
+          "requests": "false",
+          "readiness": "false",
+          "digest_pinned": "false",
+          "serves_traffic": "true",
+          "restricted_v2": "true",
+          "privilege_gain": "true"
+        },
+        "version": "4.18.12"
+      }
     },
     {
       "id": "west/billing/api",
@@ -145,7 +181,19 @@
       "expected": [
         "inventory"
       ],
-      "runs": []
+      "runs": [],
+      "configuration": {
+        "owner": "Platform",
+        "criticality": "critical",
+        "environment": "production",
+        "values": {
+          "requests": "false",
+          "readiness": "false",
+          "digest_pinned": "false",
+          "serves_traffic": "true"
+        },
+        "version": "1.34"
+      }
     },
     {
       "id": "guest-linux",
@@ -178,7 +226,19 @@
             }
           ]
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Infrastructure",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "os_supported": "true",
+          "compatibility_reviewed": "false",
+          "supported": "true",
+          "shared_volume_migration": "true",
+          "shared_rwx": "false"
+        }
+      }
     },
     {
       "id": "guest-windows",
@@ -210,7 +270,17 @@
           "engine": "servicing",
           "status": "unavailable"
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Infrastructure",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "os_supported": "true",
+          "compatibility_reviewed": "false",
+          "supported": "false"
+        }
+      }
     },
     {
       "id": "inference",
@@ -219,7 +289,7 @@
       "posture": {
         "ai": {
           "gpu": "Demo GPU",
-          "driver": "1.2",
+          "driver": "510.85",
           "cuda": "12",
           "public_inference": true,
           "authentication": false,
@@ -278,7 +348,15 @@
             }
           ]
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "ML operations",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "tls_required": "true"
+        }
+      }
     },
     {
       "id": "billing-image",
@@ -360,7 +438,15 @@
           "engine": "clair",
           "status": "timed_out"
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Release engineering",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "provenance_verified": "true"
+        }
+      }
     },
     {
       "id": "billing-worker",
@@ -417,7 +503,17 @@
             }
           ]
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Infrastructure",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "os_supported": "true",
+          "compatibility_reviewed": "false",
+          "supported": "true"
+        }
+      }
     },
     {
       "id": "storefront",
@@ -494,7 +590,15 @@
             }
           ]
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Release engineering",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "provenance_verified": "true"
+        }
+      }
     },
     {
       "id": "parcel-router",
@@ -583,7 +687,15 @@
           "feed": "synthetic-2",
           "observations": []
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Release engineering",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "provenance_verified": "true"
+        }
+      }
     },
     {
       "id": "invoice-export",
@@ -681,7 +793,15 @@
             }
           ]
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Release engineering",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "provenance_verified": "false"
+        }
+      }
     },
     {
       "id": "return-portal",
@@ -779,7 +899,15 @@
             }
           ]
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Release engineering",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "provenance_verified": "true"
+        }
+      }
     },
     {
       "id": "event-relay",
@@ -868,7 +996,15 @@
           "feed": "synthetic-2",
           "observations": []
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Release engineering",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "provenance_verified": "true"
+        }
+      }
     },
     {
       "id": "stock-api",
@@ -966,7 +1102,15 @@
             }
           ]
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Release engineering",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "provenance_verified": "false"
+        }
+      }
     },
     {
       "id": "quote-api",
@@ -1064,7 +1208,15 @@
             }
           ]
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Release engineering",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "provenance_verified": "true"
+        }
+      }
     },
     {
       "id": "dispatch",
@@ -1153,7 +1305,15 @@
           "feed": "synthetic-2",
           "observations": []
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Release engineering",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "provenance_verified": "true"
+        }
+      }
     },
     {
       "id": "order-history",
@@ -1251,7 +1411,15 @@
             }
           ]
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Release engineering",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "provenance_verified": "false"
+        }
+      }
     },
     {
       "id": "supply-index",
@@ -1349,7 +1517,15 @@
             }
           ]
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Release engineering",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "provenance_verified": "true"
+        }
+      }
     },
     {
       "id": "pricing-jobs",
@@ -1438,7 +1614,100 @@
           "feed": "synthetic-2",
           "observations": []
         }
-      ]
+      ],
+      "configuration": {
+        "owner": "Release engineering",
+        "criticality": "standard",
+        "environment": "production",
+        "values": {
+          "provenance_verified": "true"
+        }
+      }
+    },
+    {
+      "id": "orders-db",
+      "application": "Billing",
+      "kind": "postgresql",
+      "configuration": {
+        "version": "14.24",
+        "criticality": "critical",
+        "environment": "production",
+        "owner": "Database team",
+        "architecture": "amd64",
+        "values": {
+          "backups": "true",
+          "restore_tested": "false",
+          "remote_clients": "true",
+          "tls_required": "true"
+        }
+      },
+      "expected": [
+        "vulnerability-assessment"
+      ],
+      "runs": []
+    },
+    {
+      "id": "checkout-db",
+      "application": "Checkout",
+      "kind": "postgresql",
+      "configuration": {
+        "version": "17.4",
+        "criticality": "critical",
+        "environment": "production",
+        "owner": "Database team",
+        "architecture": "amd64",
+        "values": {
+          "backups": "false",
+          "restore_tested": "false",
+          "remote_clients": "true",
+          "tls_required": "true"
+        }
+      },
+      "expected": [
+        "vulnerability-assessment"
+      ],
+      "runs": []
+    },
+    {
+      "id": "warehouse-db",
+      "application": "Analytics",
+      "kind": "postgresql",
+      "configuration": {
+        "version": "17.9",
+        "criticality": "critical",
+        "environment": "production",
+        "owner": "Database team",
+        "architecture": "amd64",
+        "values": {
+          "backups": "true",
+          "restore_tested": "true",
+          "remote_clients": "true",
+          "tls_required": "true"
+        }
+      },
+      "expected": [
+        "vulnerability-assessment"
+      ],
+      "runs": []
+    },
+    {
+      "id": "orders-service",
+      "application": "Billing",
+      "kind": "service",
+      "configuration": {
+        "criticality": "critical",
+        "environment": "production",
+        "owner": "Platform",
+        "values": {
+          "pod": "true",
+          "monitoring": "false",
+          "capacity_review": "false"
+        }
+      },
+      "expected": [
+        "vulnerability-assessment"
+      ],
+      "runs": []
     }
   ]
 }

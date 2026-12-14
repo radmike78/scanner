@@ -37,6 +37,17 @@ th{color:#436174}summary small,footer,small{font-weight:400;color:#465e70}li{mar
 <div><dt>Fix conflicts</dt><dd>{{.Totals.Conflicts}}</dd></div>
 </dl>
 <p>{{.Counting}}</p>
+{{with .Practices}}<section><h2>Configuration and best practices</h2>
+<p>{{.Version}} · {{if .Profile}}Selected categories {{.Profile}}{{else}}All applicable categories{{end}} · Independent of CVE counts. A pass concerns only the supplied evidence. No certification or authorization to change a workload is implied.</p>
+{{with .Approval}}<p>Signed pack {{.Revision}} · {{.Reviewer}} · {{.License}} · expires {{.Expires}} · SHA-256 {{.Hash}} · signer {{.Signer}}</p>{{end}}
+<dl>{{range $state,$n:=.Totals}}<div><dt>{{$state}}</dt><dd>{{$n}}</dd></div>{{end}}</dl>
+{{range .Uncovered}}<p class="warn">No applicable pack · {{.}}</p>{{end}}
+{{range .Actions}}<p><b>{{.Action}}</b> · {{len .Assets}} workloads · {{.Apps}} · {{.Rules}}</p>{{end}}
+{{range .Results}}<details><summary>{{.App}} / {{.Asset}} · {{.Rule.Category}} · {{.Rule.Title}} · {{.Status}} · {{.Priority}}</summary>
+<p>{{.Rule.ID}} rev {{.Rule.Revision}} · {{.Technology}} {{.Version}} · {{.Context}} · Owner {{.Owner}}</p>
+<p>{{.Rule.Requirement}} · {{.Rule.Severity}} severity · {{.Rule.Confidence}} confidence · {{.Rule.Evidence}} = {{.Observed}} · expected {{.Rule.Expect}} · {{.Origin}}</p>
+<p>{{.Reason}} {{.Exception}}</p><p>{{.Rule.Action}} {{.Rule.Impact}} {{.Rule.Verify}}</p>
+<p>{{.Rule.Source.Publisher}} · {{.Rule.Source.Reference}} · {{.Rule.Source.Revision}} · {{.Rule.Mapping}}</p></details>{{end}}</section>{{end}}
 <section><h2>How many engines reported each instance?</h2>
 {{with .Overlap}}<dl>
 <div><dt>One engine</dt><dd>{{.One}}</dd></div>
@@ -51,6 +62,7 @@ th{color:#436174}summary small,footer,small{font-weight:400;color:#465e70}li{mar
 <small>Public key SHA-256 · {{.KeyDigest}}<br>Review SHA-256 · {{.DocumentDigest}}</small></section>{{end}}
 {{with .History}}<section><h2>Changes since {{.Captured.Format "02 Jan 2006 · 15:04:05 UTC"}}</h2>
 <p>{{len .Added}} newly observed · {{.Retained}} still observed · {{len .Absent}} no longer observed · {{.Previous.Gaps}} earlier coverage gaps</p>
+{{range .Practices}}<p>{{.App}} / {{.Asset}} · {{.ID}} · {{.Change}} · {{.Before}} → {{.After}}</p>{{end}}
 {{if .Added}}<details><summary>Newly observed</summary>{{template "identities" .Added}}</details>{{end}}
 {{if .Absent}}<details><summary>No longer observed · closure unverified</summary>{{template "identities" .Absent}}</details>{{end}}
 {{with .PreviousAuthentication}}<p>Earlier snapshot signed by the same producer and checked against the same policy · {{.Gaps}} full-policy gaps.</p>{{end}}<small>Previous SHA-256 · {{.Digest}}</small></section>{{end}}

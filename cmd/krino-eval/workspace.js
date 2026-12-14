@@ -2,7 +2,13 @@
 (() => {
   const $ = id => document.getElementById(id);
   const input = $('format');
+  const profiles = {'':'All applicable practices', hardening:'Security configuration', industry:'Industry practices', vendor:'Vendor guidance', operations:'Operational readiness', performance:'Resource management', resilience:'Availability and resilience', recovery:'Backup and recovery', lifecycle:'Lifecycle and support', compliance:'Compliance'};
+  function choices(selector, keys) {
+    selector.replaceChildren(...keys.map(key => new Option(profiles[key],key)));
+  }
+  choices($('profile'),Object.keys(profiles));
   const notes = {
+    configuration: 'Choose a sanitized krino.configuration/v1 JSON export. Try testdata/practices.json for synthetic data. No credentials or scanner reports.',
     results: 'Choose a krino.results/v1 JSON document with a digest, package inventory and embedded scanner reports. Try testdata/results.json for a synthetic example.',
     snapshot: 'Choose a krino.snapshot/v1 JSON document. Try testdata/coordination.json for a synthetic review exercise.',
     bundle: 'Choose a Krino bundle JSON with asset collection times. Coverage stays unknown or partial.',
@@ -23,7 +29,8 @@
   const notice = message => { $('notice').textContent = message; };
   function pick() {
     const type = input.value;
-    const contextual = !['results', 'snapshot', 'bundle'].includes(type);
+    const contextual = !['results', 'snapshot', 'bundle', 'configuration'].includes(type);
+    $('profileLabel').hidden = type !== 'configuration';
     const needsCluster = ['pod', 'openshift'].includes(type);
     $('guide').textContent = notes[type];
     $('context').disabled = $('context').hidden = !contextual;
@@ -58,7 +65,7 @@
     entry.append(header, el('div', job.origin, 'origin'), el('time', 'Submitted ' + new Date(job.created).toLocaleString()));
     if (job.captured) {
       entry.append(el('p', 'Captured ' + new Date(job.captured).toLocaleString() +
-        ' · ' + (job.origin.startsWith('Native') ? 'Posture only' : job.instances + ' findings') + ' · ' + job.gaps + ' incomplete runs'));
+        ' · ' + (job.origin.startsWith('Native') ? 'Posture only' : job.instances + ' vulnerability findings') + ' · ' + job.gaps + ' incomplete runs'));
       const actions = el('div', '', 'actions');
       const view = el('a', 'Open assessment →');
       view.href = '/local/report/' + job.id + '/view';
@@ -90,6 +97,21 @@
   }
   function choose() {
     const worker = $('target').value === 'worker';
+    const openshift = $('target').value === 'openshift';
+    choices($('category'), ['', 'hardening','industry', ...(worker ? [] : ['operations','resilience','performance']), ...(openshift ? ['vendor'] : [])]);
+    $('practiceValues').replaceChildren();
+    if (!worker) {
+      const fields = {digest_pinned:'Images pinned by digest',requests:'CPU and memory requests declared',serves_traffic:'Receives traffic',readiness:'Readiness probes configured',grants_reviewed:'Role grants reviewed without flags'};
+      if (openshift) Object.assign(fields,{restricted_v2:'Restricted-v2 required',privilege_gain:'Privilege escalation allowed'});
+      for (const [key,label] of Object.entries(fields)) {
+        const control = el('select');
+        control.name = key;
+        control.append(new Option('Unknown',''),new Option('Yes','true'),new Option('No','false'));
+        const holder = el('label',label);
+        holder.append(control);
+        $('practiceValues').append(holder);
+      }
+    }
     $('workerSettings').disabled = $('workerSettings').hidden = !worker;
     $('workload').disabled = $('workload').hidden = worker;
   }
@@ -160,9 +182,11 @@
     event.preventDefault();
     if (submitting) return;
     const kind = $('target').value;
-    const body = {kind};
+    const body = {kind, category: $('category').value};
     if (kind === 'worker') body.samples = Number($('samples').value);
     else Object.assign(body, {
+      configuration: {version:$('version').value,owner:$('owner').value,criticality:$('criticality').value,
+        values:Object.fromEntries([...$('practiceValues').querySelectorAll('select')].filter(x=>x.value).map(x=>[x.name,x.value]))},
       application: $('appName').value, asset: $('workloadID').value, cluster: $('cluster').value,
       namespace: $('namespace').value, exposure: $('exposure').value,
       host_access: $('access').value ? $('access').value === 'yes' : null,
@@ -185,6 +209,7 @@
     const file = $('file').files[0];
     if (!file || file.size < 1 || file.size > 4194304) return notice('Choose a non-empty file up to 4 MiB.');
     const values = { format: input.value };
+    if (input.value === 'configuration') values.category = $('profile').value;
     if (!$('context').disabled) Object.assign(values, {
       asset: $('asset').value, application: $('application').value,
       captured: new Date($('captured').value).toISOString(),

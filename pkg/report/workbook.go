@@ -49,6 +49,11 @@ func (p *Portfolio) writeWorkbook(w io.Writer) error {
 		{"Krino assessment", scope}, {"Captured (UTC)", p.Captured.UTC().Format(time.RFC3339Nano)}, {"Snapshot SHA-256", p.Digest}, {"Authentication", auth},
 		{"Expected runs", n(len(p.Coverage))}, {"Incomplete runs", n(t.Gaps)}, {"Workloads", n(t.Assets)}, {"Distinct advisories", n(t.Advisories)}, {"Affected instances", n(t.Instances)}, {"Source observations", n(t.Observations)}, {"Disagreements", n(p.Overlap.Disagreements)}, {"Conflicting proposals", n(t.Conflicts)}, {"Counting", p.Counting},
 	}
+	if p.Practices != nil {
+		for _, status := range []string{"pass", "fail", "warning", "not_applicable", "not_assessed", "insufficient_evidence", "assessment_error", "approved_exception", "manual_verification_required"} {
+			summary = append(summary, []string{"Practices · " + status, n(p.Practices.Totals[status])})
+		}
+	}
 	if err := worksheet(z, 1, func(write func([]string) error) error {
 		for _, row := range summary {
 			if err := write(row); err != nil {

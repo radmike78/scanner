@@ -14,6 +14,7 @@ import (
 )
 
 type submission struct {
+	Category    string    `json:"category,omitempty"`
 	Format      string    `json:"format"`
 	Application string    `json:"application"`
 	Asset       string    `json:"asset"`
@@ -32,10 +33,15 @@ func prepare(input []byte, now time.Time) (platform.Request, error) {
 	if json.Unmarshal(input, &s, json.RejectUnknownMembers(true)) != nil || len(s.Data) == 0 || len(s.Data) > maxFile {
 		return req, invalid
 	}
+	if s.Category != "" && s.Format != "configuration" {
+		return req, invalid
+	}
 	body := s.Data
 	format := "snapshot"
 	var err error
 	switch s.Format {
+	case "configuration":
+		body, err = report.ConfigurationSnapshot(body, s.Category)
 	case "snapshot":
 	case "results":
 		format = "results"
@@ -59,7 +65,7 @@ func prepare(input []byte, now time.Time) (platform.Request, error) {
 		normalized = out.Bytes()
 	}
 	p, err := report.ReadPortfolio(bytes.NewReader(normalized), false, "")
-	if err != nil || p.Captured.After(now) || len(p.Coverage) > 2000 || len(p.Findings) > 2000 || len(p.Checks) > 4000 {
+	if err != nil || p.Captured.After(now) || len(p.Coverage) > 2000 || len(p.Findings) > 2000 || len(p.Checks) > 4000 || len(p.Practices.Results) > 2000 {
 		return req, invalid
 	}
 	return platform.Request{Source: body, Format: format, Feed: fmt.Sprintf("%x", sha256.Sum256(body)), Need: platform.Budget{CPU: 500, Memory: 256}, Timeout: 180, Attempts: 3}, nil

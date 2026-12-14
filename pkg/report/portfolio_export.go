@@ -62,7 +62,7 @@ func (p *Portfolio) writeRecords(write func([]string) error) error {
 	// Keep rows rectangular, including coverage rows for empty or missing runs.
 	header := []string{"record", "snapshot_sha256", "captured_at", "incomplete_runs", "application", "asset", "kind", "engine", "status", "version", "feed", "advisory", "component", "installed", "ordinal", "disposition", "severity", "epss", "proposal", "conflict", "distinct_advisories", "instances", "assets", "observations", "note",
 		"lineage", "reporting_engines", "expected_engines", "complete_engines", "complete_reporting_engines", "all_declared_reported", "disagreements", "impact", "priority", "rationale",
-		"one_engine", "two_engines", "three_or_more_engines", "instances_with_disagreements", "reviewer", "key_sha256", "review_sha256", "issued_at", "expires_at", "checked_at", "verdict", "evidence_ref", "producer_key_sha256", "policy_sha256", "policy_incomplete_runs", "valid_until", "source_sha256", "source_advisory", "review_priority", "review_reasons", "risk_context", "application_count", "urgent_instances", "review_wave", "prerequisite"}
+		"one_engine", "two_engines", "three_or_more_engines", "instances_with_disagreements", "reviewer", "key_sha256", "review_sha256", "issued_at", "expires_at", "checked_at", "verdict", "evidence_ref", "producer_key_sha256", "policy_sha256", "policy_incomplete_runs", "valid_until", "source_sha256", "source_advisory", "review_priority", "review_reasons", "risk_context", "application_count", "urgent_instances", "review_wave", "prerequisite", "rule_id", "rule_revision", "category", "source", "source_revision", "reference", "observed", "requirement", "owner", "confidence", "remediation_impact", "verify", "mapping", "exception", "policy_version", "expected_value", "rule_title", "context", "consequence"}
 	if err := write(header); err != nil {
 		return err
 	}
@@ -96,6 +96,23 @@ func (p *Portfolio) writeRecords(write func([]string) error) error {
 	}
 	for _, c := range p.Checks {
 		row("workload_check", Identity{App: c.App, Asset: c.Asset, Kind: c.Kind, Component: c.Topic}, map[string]string{"status": c.Status, "note": c.Detail, "rationale": c.Action})
+	}
+	if b := p.Practices; b != nil {
+		if a := b.Approval; a != nil {
+			row("pack_approval", Identity{}, map[string]string{"reviewer": a.Reviewer, "key_sha256": a.Signer, "policy_sha256": a.Hash, "expires_at": a.Expires.Format(time.RFC3339), "checked_at": a.Checked.Format(time.RFC3339), "note": a.License, "rule_revision": a.Revision})
+		}
+		for _, item := range b.Results {
+			r := item.Rule
+			row("practice", Identity{App: item.App, Asset: item.Asset, Kind: item.Technology}, map[string]string{"policy_version": b.Version, "rule_id": r.ID, "rule_title": r.Title, "rule_revision": r.Revision, "category": r.Category, "source": r.Source.Publisher, "source_revision": r.Source.Revision, "reference": r.Source.Reference, "observed": item.Observed, "expected_value": r.Expect, "requirement": r.Requirement, "owner": item.Owner, "confidence": r.Confidence, "remediation_impact": r.Impact, "verify": r.Verify, "mapping": r.Mapping, "exception": item.Exception, "status": item.Status, "version": item.Version, "evidence_ref": r.Evidence, "note": item.Origin, "context": item.Context, "consequence": r.Consequence, "conflict": strconv.FormatBool(item.Conflict), "severity": r.Severity, "proposal": r.Action, "priority": item.Priority, "rationale": item.Reason})
+		}
+		for _, g := range b.Actions {
+			row("practice_action", Identity{}, map[string]string{"proposal": g.Action, "assets": n(len(g.Assets)), "application_count": n(len(g.Apps)), "rule_id": strings.Join(g.Rules, ", ")})
+		}
+	}
+	if p.History != nil {
+		for _, d := range p.History.Practices {
+			row("practice_change", Identity{App: d.App, Asset: d.Asset}, map[string]string{"rule_id": d.ID, "status": d.Change, "note": d.Before, "observed": d.After})
+		}
 	}
 	for _, a := range p.Actions {
 		row("proposal", Identity{App: a.App}, map[string]string{"proposal": a.Change, "distinct_advisories": n(len(a.Advisories)), "instances": n(a.Instances), "assets": n(a.Assets)})

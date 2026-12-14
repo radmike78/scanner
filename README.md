@@ -29,7 +29,7 @@ database, cluster, certificate enrollment or enterprise login is needed.
 - Follow a risk from the executive overview to a component, its exposure,
   business impact and individual scanner observations. Compare four-source
   agreement, conflicting proposals and missing coverage.
-- Explore 21 synthetic workloads across ten applications, including
+- Explore 25 synthetic workloads across ten applications, including
   Kubernetes, OpenShift, Linux, Windows, virtualization and GPU inventory.
 - Review cross-application changes. Rehearse approval, verification and
   rollback in memory. Reloading clears the rehearsal.
@@ -37,6 +37,21 @@ database, cluster, certificate enrollment or enterprise login is needed.
   CSV, JSON or SARIF and use **Print or save as PDF** for a PDF.
 
 ![Risk explanation and expanded observation in the local evaluation](docs/images/evaluation-evidence.png)
+
+### Assess configuration and best practices
+
+Choose **Best practices** below the task cards. Filter the synthetic
+portfolio by category, workload, severity or owner. Open a result to see
+the observed value, source, risk, corrective action and verification steps.
+
+For an assessment with no scanner results, open **My assessments → Import
+evidence → Configuration and best practices**. Select
+[`testdata/practices.json`](testdata/practices.json) and choose all
+applicable practices or **Backup and recovery**. The sample spans four
+workloads and groups two under one recovery exercise. See the
+[rule catalog, evidence format and approval instructions](docs/practice-assessment.md).
+
+![A PostgreSQL lifecycle finding with the scope and evidence visible](docs/images/evaluation-practices.png)
 
 ### Run an assessment without a file
 

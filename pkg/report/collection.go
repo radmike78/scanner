@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -115,10 +117,35 @@ type podExport struct {
 	Object  jsontext.Value   `json:"object"`
 	Alerts  []jsontext.Value `json:"falco,omitempty"`
 }
+
+// A declaration check only. Accept common exported decimal and binary
+// quantities. Do not infer scheduling fitness, convert units or round them.
+// Unsupported forms (including exponents) are insufficient evidence.
+var declaredQuantity = regexp.MustCompile(`^([0-9]+([.][0-9]+)?|[.][0-9]+)([numkMGTPE]|[KMGTPE]i)?$`)
+
+func positiveRequest(raw string) (positive, known bool) {
+	if raw == "" {
+		return false, true
+	}
+	if len(raw) > 64 {
+		return false, false
+	}
+	m := declaredQuantity.FindStringSubmatch(raw)
+	if m == nil {
+		return false, false
+	}
+	return strings.ContainsAny(m[1], "123456789"), true
+}
+
 type podContainer struct {
+	Probe     map[string]jsontext.Value `json:"readinessProbe"`
+	Resources struct {
+		Requests map[string]string `json:"requests"`
+	} `json:"resources"`
 	Image    string `json:"image"`
 	Security struct {
-		Privileged bool `json:"privileged"`
+		Privileged bool  `json:"privileged"`
+		Escalation *bool `json:"allowPrivilegeEscalation"`
 		Windows    struct {
 			HostProcess bool `json:"hostProcess"`
 		} `json:"windowsOptions"`
@@ -160,6 +187,10 @@ type alert struct {
 	} `json:"output_fields"`
 }
 type PodInventory struct {
+	Pinned       *bool    `json:"digest_pinned,omitempty"`
+	Requests     *bool    `json:"requests_declared,omitempty"`
+	Ready        *bool    `json:"readiness_configured,omitempty"`
+	Escalation   *bool    `json:"privilege_gain,omitempty"`
 	ImageDigests []string `json:"image_digests,omitempty"`
 	Unresolved   int      `json:"unresolved,omitempty"`
 	UID          string   `json:"uid"`
@@ -180,6 +211,23 @@ func (e *podExport) project(at time.Time, seen map[[3]string]bool) (*ClusterEvid
 	seen[key] = true
 	inv := &PodInventory{UID: p.Meta.UID}
 	spec := p.Spec
+	requestsKnown := true
+	pinned, requests, ready, escalation, allDeclared := true, true, true, false, true
+	for _, ctr := range spec.Containers {
+		for _, k := range []string{"cpu", "memory"} {
+			positive, known := positiveRequest(ctr.Resources.Requests[k])
+			requestsKnown = requestsKnown && known
+			requests = requests && positive
+		}
+		handlers := 0
+		for _, k := range []string{"httpGet", "exec", "grpc", "tcpSocket"} {
+			var handler map[string]jsontext.Value
+			if raw, ok := ctr.Probe[k]; ok && json.Unmarshal(raw, &handler) == nil && len(handler) > 0 {
+				handlers++
+			}
+		}
+		ready = ready && handlers == 1
+	}
 	host := spec.Network || spec.PID || spec.IPC || spec.Security.Windows.HostProcess
 	for _, v := range spec.Volumes {
 		host = host || v.Path != nil
@@ -190,8 +238,23 @@ func (e *podExport) project(at time.Time, seen map[[3]string]bool) (*ClusterEvid
 				return nil, false
 			}
 			inv.Containers++
+			name, digest, has := strings.Cut(ctr.Image, "@sha256:")
+			pinned = pinned && has && name != "" && validDigest(digest)
+			if ctr.Security.Escalation == nil {
+				allDeclared = false
+			} else if *ctr.Security.Escalation {
+				escalation = true
+			}
 			host = host || ctr.Security.Privileged || ctr.Security.Windows.HostProcess
 		}
+	}
+	inv.Pinned = &pinned
+	if requestsKnown {
+		inv.Requests = &requests
+	}
+	inv.Ready = &ready
+	if allDeclared || escalation {
+		inv.Escalation = &escalation
 	}
 	if e.Alerts != nil {
 		n := len(e.Alerts)

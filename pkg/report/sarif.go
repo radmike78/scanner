@@ -335,5 +335,21 @@ func (p *Portfolio) portfolioSARIF() SARIF {
 		}
 		run.Results = append(run.Results, r)
 	}
+	if b := p.Practices; b != nil {
+		run.Properties["practices"] = b
+		if p.History != nil {
+			run.Properties["practiceChanges"] = p.History.Practices
+		}
+		for _, item := range b.Results {
+			if item.Status != "fail" && item.Status != "warning" {
+				continue
+			}
+			level := "warning"
+			if item.Status == "fail" {
+				level = "error"
+			}
+			run.Results = append(run.Results, Result{RuleID: "practice/" + item.Rule.ID, Level: level, Message: Message{Text: "Review this workload practice and its attached evidence."}, Locations: []Location{{LogicalLocations: []LogicalLocation{{Name: item.Technology, FullyQualifiedName: item.Asset, Kind: "module"}}}}, Properties: map[string]any{"practice": item}})
+		}
+	}
 	return SARIF{Schema: sarifSchema, Version: sarifVersion, Runs: []Run{run}}
 }
