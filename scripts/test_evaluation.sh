@@ -19,6 +19,10 @@ with socket.socket() as sock:
 PY
 ./quickstart.sh
 ./quickstart.sh status
+if [[ -n "${BROWSER_PYTHON:-}" ]]; then
+    "$BROWSER_PYTHON" -IB scripts/evaluation_browser.py --chromium "$(command -v google-chrome)" --sandbox
+    echo "Authenticated Chromium desktop, mobile and report checks passed"
+fi
 test "$(podman port krino-eval-web 8080/tcp)" = '127.0.0.1:8080'
 test -z "$(podman port krino-eval-db)"
 web_id=$(podman inspect --format '{{.Id}}' krino-eval-web)
@@ -62,6 +66,12 @@ if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh --port 8181
 test "$first" = "$(job)"
 if ./quickstart.sh reset 2>/dev/null; then exit 1; fi
+# Break only the synthetic job reference in this disposable test volume.
+podman exec krino-eval-db sh -ec 'echo invalid > "$PGDATA/$(sha256sum /opt/sample.json | cut -d" " -f1)"'
+./quickstart.sh stop
+if ./quickstart.sh --port 8181 > /dev/null 2>&1; then exit 1; fi
+if podman container exists krino-eval-web; then exit 1; fi
+if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh reset --yes
 test "$first" != "$(job)"
 ./quickstart.sh uninstall --yes

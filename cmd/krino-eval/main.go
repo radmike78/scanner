@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
+	_ "embed"
 	"errors"
 	"fmt"
 	"log"
@@ -19,14 +20,12 @@ import (
 )
 
 const tokenFile = "/run/evaluation/session/key"
-const login = `<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1">
-<title>Krino · Local evaluation</title>
-<body><main><h1>Krino · Local evaluation</h1>
-<p>Explore synthetic workloads and findings. Live integrations are disabled.</p>
-<form action="/login" method="post"><label>Local access key
-<input type="password" name="key" required maxlength="64" autocomplete="off" autofocus></label>
-<button>Open dashboard</button></form>
-<p>Run <code>./quickstart.sh</code> again in your terminal to see your key.</p></main></body></html>`
+
+//go:embed login.html
+var login string
+
+//go:embed login.css
+var loginCSS string
 
 type page struct {
 	kind string
@@ -43,7 +42,7 @@ func dashboard(raw []byte, port, key string) (http.Handler, error) {
 		return nil, err
 	}
 	var html bytes.Buffer
-	if err = console.Render(&html, p, console.Session{Evaluation: true}); err != nil {
+	if err = console.Render(&html, p, console.Session{Evaluation: true, Sample: raw}); err != nil {
 		return nil, err
 	}
 	pages := map[string]page{"/": {"text/html; charset=utf-8", html.Bytes()}, "/sample.json": {"application/json", raw}}
@@ -69,7 +68,7 @@ func dashboard(raw []byte, port, key string) (http.Handler, error) {
 		h := w.Header()
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 		if r.Host != "localhost:"+port || r.URL.RawQuery != "" || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 			http.Error(w, "Use the localhost URL from quickstart.", 403)
@@ -93,6 +92,13 @@ func dashboard(raw []byte, port, key string) (http.Handler, error) {
 			w.WriteHeader(204)
 			return
 		}
+		if r.URL.Path == "/login.css" {
+			h.Set("Content-Type", "text/css")
+			if _, err := fmt.Fprint(w, loginCSS); err != nil {
+				return
+			}
+			return
+		}
 		data, ok := pages[r.URL.Path]
 		if !ok {
 			http.NotFound(w, r)
@@ -105,7 +111,7 @@ func dashboard(raw []byte, port, key string) (http.Handler, error) {
 				return
 			}
 			h.Set("Content-Type", "text/html; charset=utf-8")
-			h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+			h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 			if _, err = fmt.Fprint(w, login); err != nil {
 				return
 			}

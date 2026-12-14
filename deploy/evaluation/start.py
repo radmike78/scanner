@@ -67,12 +67,19 @@ def build(info, revision):
         current = owned("image", image)
         if not current or current["Labels"].get("io.krino.revision") != revision:
             pending.append(name)
-    if not pending:
-        return
     host = info["host"]
     if host["cpus"] < 2 or host["memTotal"] < 3500 * 1024**2:
         raise RuntimeError("Allocate at least two CPUs and 4 GiB RAM for the Go build.")
-    if shutil.disk_usage(info["store"]["graphRoot"]).free < 4 * 1024**3:
+    available = next(int(line.split()[1]) for line in Path("/proc/meminfo").read_text().splitlines()
+                     if line.startswith("MemAvailable:"))
+    if len(os.sched_getaffinity(0)) < 2 or available < (2048 if pending else 768) * 1024:
+        raise RuntimeError("Provide two available CPUs and free 2 GiB RAM for builds or 768 MiB for startup.")
+    free = shutil.disk_usage(info["store"]["graphRoot"]).free
+    if not pending:
+        if free < 512 * 1024**2:
+            raise RuntimeError("Free 512 MiB in rootless Podman storage.")
+        return
+    if free < 4 * 1024**3:
         raise RuntimeError("Free 4 GiB in rootless Podman storage before building.")
     with tempfile.TemporaryDirectory() as tmp:
         # A clean, allowlisted context, excluding local files and Git credentials.

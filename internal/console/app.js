@@ -1095,6 +1095,20 @@
           kv('Engine version', r.version || 'Unknown'),
           kv('Feed revision', r.feed || 'Unknown'),
         );
+        if (s.Evaluation) {
+          const asset = s.Sample.assets.find(a => a.id === r.asset);
+          const host = asset.posture?.host;
+          const ai = asset.posture?.ai;
+          const cluster = asset.posture?.kubernetes;
+          if (host) d.append(kv('Platform', host.platform.replaceAll('_', ' ')),
+            kv('Operating system', host.release), kv('Patch status', host.patch_status));
+          if (ai) d.append(kv('Accelerator', ai.gpu), kv('CUDA', ai.cuda), kv('Driver', ai.driver));
+          if (cluster) d.append(kv('Cluster', cluster.cluster), kv('Namespace', cluster.namespace));
+          d.append(link('Review associated findings', () => go('risks', {asset: r.asset})));
+          const original = asset.runs.find(run => run.engine === r.engine);
+          if (original) d.append(el('details', '', el('summary', '', 'Original sample record'),
+            el('pre', 'sample-source', JSON.stringify(original, null, 2))));
+        }
         if (r.source_sha256) d.append(kv('Source SHA-256', r.source_sha256));
         if (s.Role === 'custodian' && s.Originals && r.source_sha256)
           d.append(download('/source/' + r.source_sha256, 'Download original JSON'));

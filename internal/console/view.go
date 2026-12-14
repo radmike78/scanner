@@ -21,7 +21,8 @@ var script string
 var style string
 
 type Session struct {
-	Evaluation bool `json:",omitempty"`
+	Sample     json.RawMessage `json:",omitempty"`
+	Evaluation bool            `json:",omitempty"`
 	Current    bool
 	Originals  bool
 	Tenant     string

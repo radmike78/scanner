@@ -1,16 +1,88 @@
 # Krino
 
-*κρίνω — to separate, and thereby to judge. The root of* criterion *and* critic.
+Krino brings workload findings together, explains what to fix first and
+shows the evidence behind each recommendation.
 
-A vulnerability, configuration and runtime security scanner for containers and
-virtual machines — Linux and Windows — whose product is **triage that ends in
-treatment**.
+## Try Krino locally
 
-Find it, judge it, fix it, and prove the fix works before anyone merges it.
+On a Linux workstation with **rootless Podman**, run the following in a
+private terminal as your regular user.
 
-**Using Krino?** Start with the [user guide](docs/guide.md): what to run, when,
-and how to read the results. The rest of this page and the design documents
-explain how it works and why.
+```sh
+git clone https://github.com/radmike78/scanner.git
+cd scanner
+./quickstart.sh
+```
+
+Open **[http://localhost:8080](http://localhost:8080)** and paste the local
+access key printed by the launcher. Select **Guided tour** or open any task.
+First startup downloads pinned build and PostgreSQL images, builds Krino,
+migrates a private database and runs the assessment worker. No external
+database, cluster, certificate enrollment or enterprise login is needed.
+
+![Krino local evaluation with eight task choices and assessment totals](docs/images/evaluation-home.png)
+
+### What you can explore
+
+- Follow a risk from the executive overview to a component, its exposure,
+  business impact and individual scanner observations. Compare four-source
+  agreement, conflicting proposals and missing coverage.
+- Explore 11 synthetic workloads across seven applications, including
+  Kubernetes, OpenShift, Linux, Windows, virtualization and GPU inventory.
+- Review cross-application changes. Rehearse approval, verification and
+  rollback in memory. Reloading clears the rehearsal.
+- Inspect control evidence and a draft OSCAL POA&M. Download HTML, Excel,
+  CSV, JSON or SARIF and use **Print or save as PDF** for a PDF.
+
+![Risk explanation and expanded observation in the local evaluation](docs/images/evaluation-evidence.png)
+
+**This profile uses synthetic data only.** Its worker processes a supplied
+snapshot. It cannot run live scanners, import customer data, configure real
+connections, approve production changes or establish compliance. The scanner
+and integration pages explain prerequisites. The sample includes deliberately
+incomplete runs. No vulnerability feed is downloaded or modified.
+
+### Prerequisites and platform coverage
+
+- Tested on Ubuntu 24.04 x86-64 with rootless Podman 4.9.3. Use local
+  Podman 4.9 or newer, delegated cgroup v2 CPU, memory and PID controllers,
+  and at least 65,536 subordinate UIDs and GIDs. Other versions and
+  distributions require validation. Use a current Chromium browser.
+- Install Git, Python 3.10+ and tar. Allow two CPUs, 4 GiB RAM with 2 GiB
+  available for the build, and 4 GiB free in Podman storage. Initial setup
+  requires access to Docker Hub and Go module services.
+- The launcher requires a local Linux engine. **macOS and Windows Podman
+  Machine are untested and unsupported by this launcher.** Use a Linux
+  desktop or a Linux VM with a browser inside the VM. Keep the port local.
+
+### Manage the evaluation
+
+```sh
+./quickstart.sh status
+./quickstart.sh logs
+./quickstart.sh stop
+./quickstart.sh start --port 8181
+./quickstart.sh reset --yes       # delete the evaluation data and start fresh
+./quickstart.sh uninstall --yes   # remove the containers, volumes and local image tags
+```
+
+Run `./quickstart.sh` again to retrieve the key in a terminal. A healthy
+instance is reused. Stopping removes its containers and key. Starting again
+creates a new key and reuses the database. To use another port, pass
+`--port 8181` or set `KRINO_PORT=8181`. Use the exact printed localhost URL.
+
+**Troubleshooting.** If the port is busy, choose another. If sign-in fails,
+check the current key and allow localhost cookies. For a failed startup,
+inspect `./quickstart.sh logs` before stopping. Check `podman info`,
+subordinate IDs, free space and registry connectivity. Retry after correcting
+the problem. Never use sudo, mount a host runtime socket or disable SELinux.
+
+See the [evaluation operations and tests](docs/evaluation.md),
+[user guide](docs/guide.md), [deployment gates](docs/deployment-release-gates.md),
+[platform storage](docs/platform-storage.md) and
+[administrator acceptance checklist](docs/administrator-acceptance.md).
+The [release-readiness matrix](docs/release-readiness.md) tracks production
+requirements separately.
 
 ## Open the assessment dashboard
 

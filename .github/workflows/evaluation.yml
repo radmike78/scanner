@@ -17,4 +17,9 @@ jobs:
       - name: Exercise a clean checkout with rootless Podman
         run: |
           podman --version
-          scripts/test_evaluation.sh
+          git clone --no-local . "$RUNNER_TEMP/scanner"
+          cd "$RUNNER_TEMP/scanner"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          "$RUNNER_TOOL_CACHE"/Python/3.12.*/x64/bin/python3.12 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/python" -m pip install --only-binary=:all: --require-hashes -r scripts/evaluation-browser-requirements.txt
+          BROWSER_PYTHON="$RUNNER_TEMP/browser/bin/python" scripts/test_evaluation.sh

@@ -932,3 +932,4 @@ details > .link {
 .glyph.integrations { background: #e5eeff; color: #2d5ec6; }
 .glyph.tools { background: #e9edf3; color: #394d69; }
 .glyph.inventory { background: #e9eaff; color: #5043b1; }
+.sample-source { white-space: pre-wrap; font-size: 14px; }
