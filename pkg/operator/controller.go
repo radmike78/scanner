@@ -21,6 +21,7 @@ import (
 const group = "krino.dev/v1alpha1"
 
 type Controller struct {
+	out       *handoff
 	client    *kubeclient.Client
 	namespace string
 }
@@ -35,16 +36,18 @@ func NewController(ns string, cfg kubeclient.Config) (*Controller, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Controller{c, ns}, nil
+	return &Controller{client: c, namespace: ns}, nil
 }
 
 // Only project fields required for selection and counting. Never retain pod
 // specs, environment variables, annotations or other workload credentials.
 type container struct {
+	Name    string
 	ImageID string
 	State   struct{ Running *struct{} }
 }
 type pod struct {
+	Spec     podSpec
 	Metadata struct {
 		Namespace, UID    string
 		Labels            map[string]string
@@ -197,7 +200,7 @@ func (c *Controller) scans(ctx context.Context, base string, now time.Time) erro
 		return err
 	}
 	var pods []pod
-	var failed, loaded bool
+	var failed, loaded, published bool
 	for _, s := range scans {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -212,7 +215,9 @@ func (c *Controller) scans(ctx context.Context, base string, now time.Time) erro
 		}
 		state, reason, message := "False", "UnsupportedTarget", "Use namespace-local pod selectors. Other targets require a separate worker."
 		var n counts
-		if sels, e := selectors(s.Spec, c.namespace); e == nil {
+		sels, selectionErr := selectors(s.Spec, c.namespace)
+		if selectionErr == nil {
+			var e error
 			if !loaded {
 				pods, err = inventory(ctx, c)
 				loaded = true
@@ -230,6 +235,17 @@ func (c *Controller) scans(ctx context.Context, base string, now time.Time) erro
 		}
 		cond := append([]metav1.Condition(nil), old.Conditions...)
 		set(&cond, s.Generation, now, "InventoryReady", state, reason, message)
+		if c.out != nil && string(s.UID) == c.out.scope.UID {
+			if state == "True" && s.Generation == c.out.scope.Generation && !published && c.out.write(ctx, pods, sels, now) == nil {
+				published = true
+				set(&cond, s.Generation, now, "InventoryExported", "True", "SignedInventory", "Inventory exported. Worker receipt and assessment remain unconfirmed.")
+			} else {
+				failed = true
+				set(&cond, s.Generation, now, "InventoryExported", "False", "HandoffUnavailable", "Check scope, generation, inventory, policy expiry and output storage.")
+			}
+		} else {
+			meta.RemoveStatusCondition(&cond, "InventoryExported")
+		}
 		set(&cond, s.Generation, now, "Ready", "False", "AssessmentPending", "Inventory only. Scanner findings and runtime coverage are unavailable.")
 		const summary = "Inventory only (unassessed)"
 		if old.Phase == "InventoryOnly" && old.Coverage.Summary == summary && int(old.Estate.Images) == n.images && int(old.Estate.RunningContainers) == n.running && reflect.DeepEqual(old.Conditions, cond) {
@@ -240,7 +256,7 @@ func (c *Controller) scans(ctx context.Context, base string, now time.Time) erro
 			failed = true
 		}
 	}
-	if failed {
+	if failed || c.out != nil && !published {
 		return errors.New("scan inventory reconciliation incomplete")
 	}
 	return nil

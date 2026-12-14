@@ -17,7 +17,15 @@ type Renewal struct {
 // Track pins an administrator-supplied policy before processing any producer
 // data. A new feed revision immediately removes the old job from current use.
 func (s *Store) Track(ctx context.Context, stream string, policy []byte, interval int) error {
-	from, until, err := report.CoverageWindow(policy, time.Now())
+	var from, until time.Time
+	var err error
+	if report.IsPodPolicy(policy) {
+		var p report.PodPolicy
+		p, err = report.ParsePodPolicy(policy, time.Now())
+		from, until = p.From, p.Expires
+	} else {
+		from, until, err = report.CoverageWindow(policy, time.Now())
+	}
 	if err != nil {
 		return err
 	}
@@ -29,6 +37,9 @@ func (s *Store) Track(ctx context.Context, stream string, policy []byte, interva
 func verifyRenewal(raw, sig, key, policy []byte) (*report.Portfolio, error) {
 	if len(raw) > 4<<20 || len(policy) > 4<<20 {
 		return nil, invalid
+	}
+	if report.IsPodPolicy(policy) {
+		return report.VerifyPodSnapshot(raw, sig, key, policy, time.Now())
 	}
 	p, err := report.ReadVerifiedPortfolio(bytes.NewReader(raw), bytes.NewReader(sig), bytes.NewReader(key), bytes.NewReader(policy), "", time.Now())
 	if err != nil {

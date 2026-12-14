@@ -143,10 +143,12 @@ type alert struct {
 	} `json:"output_fields"`
 }
 type PodInventory struct {
-	UID        string `json:"uid"`
-	Containers int    `json:"containers"`
-	Alerts     *int   `json:"falco_alerts,omitempty"`
-	Urgent     int    `json:"urgent_alerts,omitempty"`
+	ImageDigests []string `json:"image_digests,omitempty"`
+	Unresolved   int      `json:"unresolved,omitempty"`
+	UID          string   `json:"uid"`
+	Containers   int      `json:"containers"`
+	Alerts       *int     `json:"falco_alerts,omitempty"`
+	Urgent       int      `json:"urgent_alerts,omitempty"`
 }
 
 func (e *podExport) project(at time.Time, seen map[[3]string]bool) (*ClusterEvidence, bool) {
@@ -201,6 +203,21 @@ func (a *assessment) podInventory(c *ClusterEvidence) bool {
 	}
 	if !validDigest(a.workload.Posture.Collection) || !label(i.UID) || c.Cluster == "" || c.Namespace == "" || i.Containers < 1 || i.Containers > 1024 || i.Urgent < 0 || i.Alerts == nil && i.Urgent != 0 {
 		return false
+	}
+	if i.Unresolved < 0 || i.Unresolved > i.Containers || len(i.ImageDigests) > i.Containers-i.Unresolved {
+		return false
+	}
+	for n, img := range i.ImageDigests {
+		if !sourceHash.MatchString(img) || n > 0 && i.ImageDigests[n-1] >= img {
+			return false
+		}
+	}
+	if len(i.ImageDigests) > 0 || i.Unresolved > 0 {
+		state := "reported"
+		if i.Unresolved > 0 {
+			state = "missing"
+		}
+		a.add("Runtime image identity", state, fmt.Sprintf("%d distinct reported SHA-256 IDs · %d unresolved containers", len(i.ImageDigests), i.Unresolved), "Confirm registry manifest identity separately. Runtime IDs may identify image configurations.")
 	}
 	a.add("Pod inventory", "reported", fmt.Sprintf("%s · %d declared containers", i.UID, i.Containers), "Confirm the pod UID and include init and ephemeral containers in assessment.")
 	state, detail := "missing", "No event export"
