@@ -82,6 +82,11 @@ func fixtureWithRevocation(t *testing.T, revoked *big.Int) (config, map[string]*
 			leaf.IPAddresses = []net.IP{net.ParseIP("127.0.0.1")}
 			leaf.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
 		}
+		if id == "viewer" && revoked != nil {
+			policy, err := x509.ParseOID("1.3.6.1.4.1.32473.1")
+			must(t, err)
+			leaf.Policies = []x509.OID{policy}
+		}
 		if id == "expired" {
 			leaf.NotAfter = now.Add(-time.Minute)
 		}

@@ -401,3 +401,26 @@ connections. A stale or invalid configured list blocks startup and offline
 state commands until replaced. Preserve the current trust material in
 disaster recovery procedures. Test issuance, overlap, revocation and
 recovery against a dedicated lab CA before enabling this setting.
+
+### Policy-constrained certificate enrollment
+
+For a managed client certificate, an administrator can set
+`certificate_policy_oid` on the member to one approved canonical dotted
+policy identifier. Confirm the exact policy with the issuing PKI and
+record the verified certificate-to-person mapping before enrolling the
+public key. Never infer a role from an issuer, display name or card number.
+
+This profile requires the existing direct-issuer client CRL configuration.
+It checks the specific policy on the leaf at every request, digital
+signature use, explicit client authentication EKU, the enrolled SPKI,
+lifetime and revocation. CA certificates, anyPolicy configuration and
+unrestricted EKU are rejected. Reissue and overlap keys only after checking
+the new certificate against the same policy. Refresh the signed CRL and
+restart with its independently pinned digest before expiry.
+
+A managed browser can delegate TLS signing to approved CAC/PIV middleware.
+The console never requests a PIN or imports a card private key. Policy
+membership alone cannot establish hardware key custody. Real readers,
+issuer chains, smart card selection, PIN enforcement, removal and revocation
+must be tested by the PKI owner. Multi-tier CRLs and interactive OIDC
+or SAML browser login remain outside this profile.
