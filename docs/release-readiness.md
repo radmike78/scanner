@@ -44,7 +44,7 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | INFRA | P1 | Tested 0a2f9e9 [offline inputs](collection.md#extracted-disks-and-rpm-inventory). Merged 8d15359 via PR #35. Tested 792bb0c dpkg-query and saved DISM ingestion. Tested 0a23699 physical and guest package baselines with vCenter, Prism v3 and KubeVirt identifiers. Tested ddb349f guest and host release, patch and inventory evidence. Existing asset model and synthetic Windows bundle | Linux/Windows host and VM support, supported offline disks, SSH/WinRM and vendor data. Validate modular VMware, Nutanix and OpenShift Virtualization integrations on disposable labs. |
 | AI | P2 | Tested 0a2f9e9 [offline inputs](collection.md#extracted-disks-and-rpm-inventory). Merged bd112b3 via PR #34. Tested de30e76 DSSE and inert artifact measurement. Tested 0a23699 multi-device, inference TLS, CycloneDX and in-toto subject checks. Tested ddb349f inert manifests, accelerator inventory and inference posture. Not started for complete AI assurance. T2 | AI discovery, GPU/CUDA, model artifacts and provenance, inference security and optional authorized testing. Require GPU lab and inert model fixtures. |
 | POLICY | P2 | Tested 0a2f9e9 [offline inputs](collection.md#extracted-disks-and-rpm-inventory). Merged 6e9da7f via PR #32. Tested ac28e41 single-subject OSCAL 1.1.3 draft generation and re-import. Merged 19c1ffa5ab12df567b393add9c01c762350067c1 via PR #22 (Validation 49157352116 and Worker isolation 49157351931 passed, Podman skipped). Tested 2edd1ef scoped control file ingestion. Tested ddb349f normalized manual and automated control claims, exceptions, expiry and missing evidence. Tested 76f618f per-kind gap and fingerprint counts. No control verdicts. Tested assessment readiness indicators at 17c080a. Blocked on approved content and baselines | OpenSCAP, DISA STIG, CIS, NIST SP 800-53 and 800-171, CMMC, POA&M, OSCAL, XCCDF, OVAL and checklists. Independent authorization for regulated use. |
-| API | P2 | Merged ea9ad54 via PR #33. Tested b528035 signed stream dashboard and digest-bound downloads. Merged 43df273 via PR #26. Tested bdac2b4 mTLS console with tenant-scoped PostgreSQL review history. Tested fa040fd scoped OAuth clients on mutual TLS. Tested 76f618f history scope and key redaction. Tested two-tenant certificate access and approval endpoints at 17c080a. Partial implementation for database-backed workloads. T4, ASVS 5.0 V4/V6/V7/V8, CWE-89/918/862 | OIDC, SAML, CAC/PIV, tenant isolation, RBAC, session and authentication bypass, object/property/function authorization, SSRF, SQL injection, API inventory, rate and business-flow limits, unsafe upstream consumption, audit logs and distributed workers. |
+| API | P2 | Tested 7ded15c [interactive device read](assessment-console.md#interactive-device-sign-in-on-a-managed-workstation). Merged ea9ad54 via PR #33. Tested b528035 signed stream dashboard and digest-bound downloads. Merged 43df273 via PR #26. Tested bdac2b4 mTLS console with tenant-scoped PostgreSQL review history. Tested fa040fd scoped OAuth clients on mutual TLS. Tested 76f618f history scope and key redaction. Tested two-tenant certificate access and approval endpoints at 17c080a. Partial implementation for database-backed workloads. T4, ASVS 5.0 V4/V6/V7/V8, CWE-89/918/862 | OIDC, SAML, CAC/PIV, tenant isolation, RBAC, session and authentication bypass, object/property/function authorization, SSRF, SQL injection, API inventory, rate and business-flow limits, unsafe upstream consumption, audit logs and distributed workers. |
 | DATA | P2 | Merged b806b0b via PR #36. Tested 66a38c9 offline dump and audit authentication. Merged 0831771 via PR #29. Tested 173f171 full audit export and prefix checks. Tested bdac2b4 schema 3 review append and restore. Merged d7c441d via PR #25. Tested 29545f2 PostgreSQL migrations, forced tenant isolation and isolated backup restoration. Tested f1d94c9 review prefix checkpoints. Tested 76f618f encrypted per-snapshot backup and isolated restore with trusted digest. Tested private single-writer local ledger at 17c080a. Partial implementation for saved assessments. T5 | Versioned migrations, integrity and cryptography, backups, restore, disaster recovery, measured recovery objectives, offline operation and audit retention. |
 | CONNECT | P2 | Implemented existing integrate and github modules. T4 | Optional ticketing, SIEM, automation, GitOps, CI/CD, registries, cloud, identity and virtualization connectors. Interoperate with CycloneDX, SPDX, SARIF, VEX and OSCAL without requiring replacement of customer systems. |
 | ASSURE | Release | Blocked. Engineering [threat model](threat-model.md), [security plan](security-test-plan.md) and partial control mapping only | Enumerate applicable OWASP Top 10:2025, API Top 10:2023, ASVS 5.0, NIST SSDF, MITRE CWE, SLSA and infrastructure controls with requirement IDs, tests, exceptions and owners. Include design, misconfiguration, cryptography, software integrity, supply chain, logging and exception handling. Run isolated authenticated DAST, adversarial testing and independent penetration assessment. |
@@ -939,6 +939,31 @@ work includes authenticated database network acceptance, active console
 storage, periodic reassessment, capacity and disruption tests, external
 audit retention, recovery objectives and restricted orchestrator installs.
 
+
+### Managed workstation login and integration evidence · December 14
+
+At 7ded15c14c55bebd8c0aee0685265ed8f1787e6b, `make lint` and
+`go test -race -count=1 ./internal/console ./cmd/krino` passed.
+TestDeviceGrant used a temporary TLS issuer and real loopback Krino
+service with client authentication. It exercised a pending grant, ID
+token nonce, certificate-bound access, exact report digest, previous nonce,
+cancellation, redirect, oversized response and foreign verification URI.
+No token was persisted. Required reviewer for ASVS V6/V9/V10 is the
+identity administrator. Enterprise provider compatibility, native SAML,
+physical card testing, browser session review and independent security
+testing remain open. No latency or production acceptance claim.
+
+| PR | Merged commit | Successful PR Validation / Worker isolation |
+|---|---|---|
+| #40 | aa6933d34e0ee86d75efb035dc2dbebfa4cfa4b8 | 49207286733 / 49207286841 |
+| #41 | eb38a2bf66a6bf53dd4a59a53fc22a9baab0ca3f | 49207601459 / 49207601391 |
+| #42 | ee14826c31923c5a65105007085c46c3296db95e | 49208156132 / 49208156136 |
+
+Manual Podman skipped. After a pending validation blocked #40, confirmed
+main Validation 49208014923 and Worker isolation 49208014886 passed on
+a28763b3a0acd31f67a878148df12b990f0401ae. Locally integrated #40 with
+that revision at 5f8b69dcba62aa4404187b6e6d2cd0bf7512b842 and passed
+`scripts/test_platform.sh docker benchmark` before merge.
 
 ### Database review and recovery
 
