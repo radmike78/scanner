@@ -19,6 +19,32 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Core assessment requirement · configuration, practices and readiness
+
+**P0 · implemented in part and internally tested.** Implementation
+`d4098e8abc43aa923338e3b0cf6e1648edf544d2` and evaluation integration
+`2fb6ddb202125a81cf1b854647642ba55e759704` build on PR #65. See the
+[practice workflow and coverage boundaries](practice-assessment.md).
+
+| Requirement | Implementation evidence and remaining work |
+|---|---|
+| Categories and inventory | Existing vulnerability evidence plus 40 versioned predicates across nine additional categories, with imported control records. No scanner quorum or CVSS for non-CVE checks. The 25-workload synthetic portfolio yielded 69 practice results, six fails, 23 warnings, 19 grouped actions and 42 separate vulnerability instances. One workload lacks an applicable pack. |
+| Technology coverage | Initial checks cover containers, Kubernetes, OpenShift, virtualization, guest OS, AD, databases, cloud, networking, storage, GPU, inference and CI/CD. Complete product-specific, version-specific and architecture coverage remains open, including Broadcom guidance, entitled Nutanix matrices, vendor backports, GPU compatibility, cloud and directory integrations. Human platform owners must validate actual exports and lifecycle boundaries. |
+| Sources and execution | Public source links, retrieval hashes, original predicates, bounded parallel execution, profiles, signed CLI organization packs and scoped exceptions. Existing OpenSCAP result and approved XCCDF support retained. OPA and Trivy configuration execution and further CIS, DISA, CISA, NSA, MITRE and vendor content require review, integration and authorized validation. No restricted content shipped. Independent benchmark oracle, license counsel and publisher authenticity review remain open. |
+| Reporting and remediation | Separate status and priority, owner and scope filters, shared recommendations, conflicts, comparison, CSV, Excel, HTML, JSON, SARIF and browser PDF. Preserve original snapshot and exported report together. Durable historical catalog replay, richer exception management in the GUI and independently verified practice closure remain open. No infrastructure changes authorized. |
+| Acceptance | Local tests below exercise code behavior. Independent expected outcomes, live workload evidence, authorized four-engine performance and all 17 production gates remain open. |
+
+Passed `make lint`, `go test -count=1 ./...` (55 packages with tests),
+`go test -race -count=1 ./cmd/krino ./cmd/krino-local ./cmd/krino-eval ./internal/console ./pkg/report`,
+`python3 -B -m unittest discover -s scripts` (24), and Gosec v2.30.0
+normal and suppression-disabled output via `scripts/gosec_gate.py` (192
+files, 13 reviewed sites, zero unresolved). Feed lock validation passed
+on 2026-12-14 UTC. PostgreSQL 17.12 and authenticated Chromium desktop
+and mobile checks passed with disposable local paths. Corrected mobile
+layout overflow and retained the previous workbook rows alongside new
+practice records. See the linked PR runs for fresh-clone Podman lifecycle
+and full automated gate evidence.
+
 ## Evaluation phase 2
 
 **Implemented and tested locally** at `bb29445069d7d618c1f5c89821c5d31c5e64f418`

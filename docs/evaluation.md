@@ -5,6 +5,14 @@ workstation. The profile runs exactly the checkout's committed HEAD. Uncommitted
 source and untracked files are excluded from the build. Trust the checkout
 before running scripts. There is one evaluation per Linux account.
 
+## Configuration and best practices
+
+Choose **Best practices** on the home page. Native checks and authorized
+imports share the [assessment rules and workflow](practice-assessment.md).
+Profiles select all applicable categories or a single category. Missing
+evidence and open scanner coverage remain visible. The separate production
+acceptance requirements still apply.
+
 ## Native assessment
 
 Under **Scan workloads**, choose **Run native assessment** as an analyst.
@@ -112,6 +120,7 @@ secrets, customer information and production records out of the evaluation.
 
 | Input | Accepted data |
 |---|---|
+| Configuration and best practices | [Configuration export](practice-assessment.md#evidence-contract) with up to 256 assets. The worker retains the projected evidence and file digest. |
 | Multi-engine results | [krino.results/v1](unified-reporting.md) with image manifest digest, matching component inventory and embedded engine records. Individual vendor JSON files need the envelope. |
 | Krino snapshot or bundle | Unsigned krino.snapshot/v1 or native bundle. Native bundles are projected onto the report's vulnerability and posture model. |
 | Linux package inventory | A Debian status file, four-column dpkg-query export or two-column RPM export. Select an OS release and provide the correct capture time. |
