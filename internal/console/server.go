@@ -327,20 +327,28 @@ func listen(ctx context.Context, server *http.Server) error {
 	if err != nil {
 		return errors.New("cannot bind private console")
 	}
-	done := make(chan struct{})
+	stop := make(chan struct{})
+	done := make(chan error, 1)
 	go func() {
-		defer close(done)
-		<-ctx.Done()
-		deadline, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+		select {
+		case <-stop:
+			done <- nil
+			return
+		case <-ctx.Done():
+		}
+		deadline, cancel := context.WithTimeout(context.WithoutCancel(ctx), 35*time.Second)
 		defer cancel()
 		if server.Shutdown(deadline) != nil {
-			server.Close()
+			done <- server.Close()
+			return
 		}
+		done <- nil
 	}()
 	err = server.ServeTLS(ln, "", "")
+	close(stop)
+	shutdownErr := <-done
 	if errors.Is(err, http.ErrServerClosed) {
-		<-done
-		return nil
+		return shutdownErr
 	}
 	return errors.New("console stopped unexpectedly")
 }
@@ -537,6 +545,8 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Set("Content-Disposition", "attachment; filename=source-"+key+".json")
 		h.Set("Content-Type", "application/octet-stream")
-		w.Write(ws.sources[key])
+		if _, err := w.Write(ws.sources[key]); err != nil {
+			panic(http.ErrAbortHandler)
+		}
 	}
 }

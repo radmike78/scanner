@@ -84,6 +84,7 @@ jobs:
       - run: go test ./pkg/report -run '^$' -fuzz '^FuzzPortfolio$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/report -run '^$' -fuzz '^FuzzCollection$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/control -run '^$' -fuzz '^FuzzXML$' -fuzztime 15s -parallel 2
+      - run: go test ./pkg/rpmdb -run '^$' -fuzz '^FuzzRecordColumns$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/rpmdb -run '^$' -fuzz '^FuzzRead$' -fuzztime 15s
       - run: go test ./pkg/collect -run '^$' -fuzz '^FuzzFunctionTableHeader$' -fuzztime 15s
       - run: git diff --exit-code -- go.mod go.sum

@@ -14,15 +14,20 @@
 package integrate
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/radmike78/scanner/internal/privatefile"
 )
 
 // Kind is the platform an integration connects to.
@@ -134,8 +139,78 @@ func (s Store) Put(in Integration) error {
 	return s.write(out)
 }
 
-// Remove deletes an integration. Its secrets, which Krino never held, are
-// untouched; revoking them is the platform administrator's step.
+const maxSecret = 1 << 20
+
+// PutWithSecret validates the entire integration before accepting a credential.
+// Rotation creates a new file. Administrators revoke and retire old credentials
+// separately because other configurations can reference them.
+func (s Store) PutWithSecret(in Integration, role string, reader io.Reader) error {
+	if !nameRE.MatchString(in.Name) || specs[in.Kind].Secrets[role] == "" || in.Secrets[role] != "" {
+		return errors.New("invalid name, unsupported or duplicate secret role")
+	}
+	in.Secrets = maps.Clone(in.Secrets)
+	if in.Secrets == nil {
+		in.Secrets = make(map[string]string)
+	}
+	in.Secrets[role] = "file:pending"
+	if err := Validate(in); err != nil {
+		return err
+	}
+	raw, err := io.ReadAll(io.LimitReader(reader, maxSecret+1))
+	defer clear(raw)
+	if err != nil || len(raw) > maxSecret || len(bytes.TrimSpace(raw)) == 0 || bytes.IndexByte(raw, 0) >= 0 {
+		return errors.New("expected a nonempty text credential up to 1 MiB")
+	}
+	parent, err := filepath.Abs(filepath.Dir(s.Path))
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(parent, 0700); err != nil {
+		return err
+	}
+	resolved, err := filepath.EvalSymlinks(parent)
+	if err != nil || resolved != parent {
+		return errors.New("use a direct configuration directory")
+	}
+	info, err := os.Lstat(parent)
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0022 != 0 {
+		return errors.New("unsafe configuration directory")
+	}
+	dir := filepath.Join(parent, "secrets")
+	if err = os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	info, err = os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return errors.New("expected a private secrets directory")
+	}
+	return publishPrivate(dir, "credential-*", bytes.TrimSpace(raw), func(path string) error {
+		in.Secrets[role] = "file:" + path
+		return s.Put(in)
+	})
+}
+
+// publishPrivate never reopens a predictable staging path or truncates an
+// existing credential. Roll back the new file if publication fails.
+func publishPrivate(dir, pattern string, raw []byte, publish func(string) error) error {
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(raw); err == nil {
+		err = f.Sync()
+	}
+	err = errors.Join(err, f.Close())
+	if err == nil {
+		err = publish(f.Name())
+	}
+	if err != nil {
+		return errors.Join(err, os.Remove(f.Name()))
+	}
+	return nil
+}
+
+// Remove deletes an integration. Administrators revoke its credentials separately.
 func (s Store) Remove(name string) error {
 	all, err := s.List()
 	if err != nil {
@@ -164,11 +239,7 @@ func (s Store) write(all []Integration) error {
 	if err != nil {
 		return err
 	}
-	tmp := s.Path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.Path)
+	return publishPrivate(filepath.Dir(s.Path), ".integrations-*", raw, func(tmp string) error { return os.Rename(tmp, s.Path) })
 }
 
 // Validate checks an integration's shape: required settings for its kind,
@@ -182,6 +253,11 @@ func Validate(in Integration) error {
 	}
 	if !known {
 		return fmt.Errorf("unknown kind %q", in.Kind)
+	}
+	for role := range specs[in.Kind].Secrets {
+		if _, exists := in.Settings[role]; exists {
+			return errors.New("supply credentials through a secret reference, never --set")
+		}
 	}
 	for role, ref := range in.Secrets {
 		if !strings.HasPrefix(ref, "env:") && !strings.HasPrefix(ref, "file:") {
@@ -236,19 +312,23 @@ func ResolveSecret(ref string) (string, error) {
 		}
 		return v, nil
 	case strings.HasPrefix(ref, "file:"):
-		p := strings.TrimPrefix(ref, "file:")
-		fi, err := os.Stat(p)
+		p, err := filepath.Abs(strings.TrimPrefix(ref, "file:"))
+		if err != nil {
+			return "", err
+		}
+		fi, err := os.Lstat(p)
 		if err != nil {
 			return "", err
 		}
 		if fi.Mode().Perm()&0o077 != 0 {
 			return "", fmt.Errorf("%s is readable by other users (mode %o); restrict it with chmod 600", p, fi.Mode().Perm())
 		}
-		b, err := os.ReadFile(p) // #nosec G304 -- the operator names the secret file
-		if err != nil {
-			return "", err
+		b, err := privatefile.Read(p, maxSecret)
+		defer clear(b)
+		if err != nil || len(bytes.TrimSpace(b)) == 0 || bytes.IndexByte(b, 0) >= 0 {
+			return "", errors.New("invalid or unavailable private credential file")
 		}
-		return strings.TrimSpace(string(b)), nil
+		return string(bytes.TrimSpace(b)), nil
 	}
 	return "", errors.New("a secret reference must start with env: or file:")
 }

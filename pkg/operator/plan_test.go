@@ -157,3 +157,11 @@ func TestScanGatesOnActionNotSeverity(t *testing.T) {
 		t.Fatal("a scan with no gate configured failed anyway")
 	}
 }
+
+func TestStatusSaturationIsExplicit(t *testing.T) {
+	const limit = 1<<31 - 1
+	s := SummarizeScan(nil, report.Estate{RunningContainers: limit, RunningVMs: 1, Images: -1}, nil, nil)
+	if s.Estate.Images != 0 || s.Coverage.WorkloadsTotal != limit || s.Coverage.Summary != "unavailable" || len(s.Coverage.Gaps) == 0 {
+		t.Fatal("inaccurate coverage")
+	}
+}

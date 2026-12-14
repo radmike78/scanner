@@ -85,3 +85,92 @@ func TestTheReaderRoleIsReadOnlyAndHasNoSecrets(t *testing.T) {
 		t.Error("RBAC read included when not asked for")
 	}
 }
+
+func TestSecretPublication(t *testing.T) {
+	root := t.TempDir()
+	s := Store{Path: filepath.Join(root, "config", "integrations.json")}
+	good := Integration{Name: "lab", Kind: KindKubernetes, Endpoint: "https://lab.invalid"}
+	for _, tc := range []struct{ name, role, endpoint, body string }{
+		{"../outside", "token", good.Endpoint, "fixture"},
+		{"lab", "../token", good.Endpoint, "fixture"},
+		{"lab", "password", good.Endpoint, "fixture"},
+		{"lab", "token", "", "fixture"},
+		{"lab", "token", good.Endpoint, " "},
+		{"lab", "token", good.Endpoint, "abc\x00"},
+		{"lab", "token", good.Endpoint, strings.Repeat("x", maxSecret+1)},
+	} {
+		in := good
+		in.Name, in.Endpoint = tc.name, tc.endpoint
+		if err := s.PutWithSecret(in, tc.role, strings.NewReader(tc.body)); err == nil {
+			t.Fatal("accepted invalid input")
+		}
+	}
+	if _, err := os.Stat(filepath.Dir(s.Path)); !os.IsNotExist(err) {
+		t.Fatal("rejected input wrote files")
+	}
+	var prior string
+	for _, value := range []string{"fixture-one", "fixture-two"} {
+		if err := s.PutWithSecret(good, "token", strings.NewReader(value+"\n")); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Get("lab")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref := got.Secrets["token"]
+		if ref == prior || !filepath.IsAbs(strings.TrimPrefix(ref, "file:")) {
+			t.Fatal("credential not rotated")
+		}
+		if v, err := got.Secret("token"); err != nil || v != value {
+			t.Fatal("incorrect credential")
+		}
+		if prior != "" {
+			if v, err := ResolveSecret(prior); err != nil || v != "fixture-one" {
+				t.Fatal("prior reference overwritten")
+			}
+		}
+		prior = ref
+		raw, err := os.ReadFile(s.Path)
+		if err != nil || strings.Contains(string(raw), value) {
+			t.Fatal("credential in configuration")
+		}
+	}
+	if err := os.WriteFile(s.Path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutWithSecret(good, "token", strings.NewReader("another")); err == nil {
+		t.Fatal("replaced corrupt config")
+	}
+	files, err := os.ReadDir(filepath.Join(filepath.Dir(s.Path), "secrets"))
+	if err != nil || len(files) != 2 {
+		t.Fatal("credential left behind on failed publication")
+	}
+}
+
+func TestRejectUnsafeCredentials(t *testing.T) {
+	root, other := t.TempDir(), t.TempDir()
+	s := Store{Path: filepath.Join(root, "integrations.json")}
+	in := Integration{Name: "test", Kind: KindKubernetes, Endpoint: "https://lab.invalid"}
+	if err := os.Symlink(other, filepath.Join(root, "secrets")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutWithSecret(in, "token", strings.NewReader("fixture")); err == nil {
+		t.Fatal("followed directory symlink")
+	}
+	if entries, err := os.ReadDir(other); err != nil || len(entries) != 0 {
+		t.Fatal("wrote outside store")
+	}
+	in.Settings = map[string]string{"token": "fixture"}
+	if err := s.Put(in); err == nil {
+		t.Fatal("accepted plaintext credential setting")
+	}
+	for _, value := range []string{"\n", strings.Repeat("a", maxSecret+1)} {
+		path := filepath.Join(other, "credential")
+		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ResolveSecret("file:" + path); err == nil {
+			t.Fatal("accepted invalid credential file")
+		}
+	}
+}
