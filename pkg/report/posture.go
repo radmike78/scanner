@@ -48,11 +48,12 @@ type AIEvidence struct {
 	Models         []ModelEvidence     `json:"models"`
 }
 type ModelEvidence struct {
-	Name       string `json:"name"`
-	Format     string `json:"format"`
-	Digest     string `json:"sha256,omitempty"`
-	Signature  string `json:"signature,omitempty"`
-	Provenance string `json:"provenance_sha256,omitempty"`
+	Measurement *ModelMeasurement `json:"dsse_measurement,omitempty"`
+	Name        string            `json:"name"`
+	Format      string            `json:"format"`
+	Digest      string            `json:"sha256,omitempty"`
+	Signature   string            `json:"signature,omitempty"`
+	Provenance  string            `json:"provenance_sha256,omitempty"`
 }
 type ControlEvidence struct {
 	Framework string `json:"framework"`
@@ -270,6 +271,14 @@ func (a *assessment) ai(e *AIEvidence) bool {
 		}
 		if m.Signature == "invalid" || m.Signature == "unsigned" || slices.Contains([]string{"pickle", "pkl", "joblib", "pytorch_pickle"}, strings.ToLower(m.Format)) {
 			status = "review"
+		}
+		if v := m.Measurement; v != nil {
+			if !validDigest(v.SPKI) || !validDigest(v.Builder) || !validDigest(v.Envelope) || v.Bytes < 1 || v.Bytes > MaxModelBytes || m.Signature != "verified" || !validDigest(m.Provenance) {
+				return false
+			}
+			a.add("Model provenance · "+m.Name, "reported",
+				fmt.Sprintf("Producer reports DSSE verification of %d bytes · signer SPKI SHA-256 %s · builder ID SHA-256 %s · envelope SHA-256 %s", v.Bytes, v.SPKI, v.Builder, v.Envelope),
+				"Recheck the envelope and artifact against independent trust inputs. A signature does not establish model safety.")
 		}
 		a.add("Model artifact · "+m.Name, status, m.Format+" · SHA-256 "+supplied(m.Digest)+" · signature claim "+supplied(m.Signature)+" · provenance SHA-256 "+supplied(m.Provenance), "Keep artifacts inert. Verify provenance, signature and safe loading policy independently.")
 	}

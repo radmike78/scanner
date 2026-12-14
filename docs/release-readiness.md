@@ -680,6 +680,26 @@ and local evidence flow only.
   acceptance, accessibility and security review. The active feed lock
   retains its 14 December 07:11:10 UTC Trivy freshness deadline.
 
+## AI · Offline provenance verification · December 14
+
+Tested `01d2824` with regression coverage at
+`de30e76edbdf7e451f183dfba58400a55daaff30`.
+The offline CLI hashes an inert local artifact only after authenticating
+the in-toto DSSE payload under an independently pinned Ed25519 key and
+checking the approved SLSA builder identifier, subject and inventory.
+It reports a producer measurement. Unsafe format warnings and coverage
+gaps remain. No model interpreter, new dependency or remote service is used.
+
+Local `make lint`, `go test -count=1 ./...`, `go test -race -count=1
+./cmd/krino ./pkg/report`, `go build -o "$CLI" ./cmd/krino` and
+`python3 -B scripts/check_model.py "$CLI"` passed. OpenSSL 3.5.7 signed
+a disposable test statement for 77,824 inert bytes. Cases include
+mismatched keys, changed bytes, symlinks, missing predicate fields,
+ambiguous signed subjects, size limits and rejection before artifact I/O.
+No performance or safety inference is drawn. Authorized builder governance,
+revocation, full predicate validation, independent verification, real GPU
+and inference testing remain open.
+
 ## Workload and control evidence increment · 2026-12-13
 
 - PR #16 merged as `7fc13a0ee587ae0452490a7c4950466e3507eb0b`.

@@ -64,6 +64,7 @@ jobs:
         run: |
           python3 -B -m unittest discover -s scripts
           python3 -B scripts/cli_provenance.py build "$RUNNER_TEMP"
+          python3 -B scripts/check_model.py bin/krino
           mkdir -m 700 "$RUNNER_TEMP/platform"
           python3 -B scripts/platform_image.py build "$RUNNER_TEMP/platform"
       - name: Verify operator and admission deployment restrictions
