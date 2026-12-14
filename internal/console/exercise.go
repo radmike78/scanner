@@ -49,6 +49,15 @@ var ErrTrial = errors.New("lab trial failed with confirmed baseline")
 // change authority countersigns these exact bytes. No command, image URL,
 // credentials for a registry, or production destination is accepted.
 func ExerciseTest(ctx context.Context, o TestOrder, path, signature string) ([]byte, error) {
+	// Leave the entire recovery window within the authorization even if
+	// the test loses its reply. Never reserve an expired or future order.
+	const testBudget = 45 * time.Second
+	const recoveryBudget = 32 * time.Second
+	now := time.Now()
+	if o.Schema != "krino.test-order/v1" || o.Approved.IsZero() || now.Before(o.Approved) ||
+		!now.Add(testBudget+recoveryBudget).Before(o.Expires) || o.Expires.After(o.Approved.Add(24*time.Hour)) {
+		return nil, errTransition
+	}
 	raw, err := privateFile(path, 16384)
 	var c labConfig
 	if err != nil || json.Unmarshal(raw, &c, json.RejectUnknownMembers(true)) != nil || c.Schema != "krino.lab/v1" || c.Port < 1024 || c.Port > 65535 || c.Tenant != o.Tenant || len(o.members) == 0 || o.Checkpoint.Events < 1 || !manifest(o.Baseline) || !manifest(o.Candidate) || o.Baseline == o.Candidate {
@@ -116,14 +125,14 @@ func ExerciseTest(ctx context.Context, o TestOrder, path, signature string) ([]b
 	}
 	// Reserve is side-effect free for workloads, with an expiring lock.
 	// Always reconcile after sending a test, even if the reply was lost.
-	deadline := time.Now().Add(45 * time.Second)
-	if ctx.Err() != nil || !deadline.Before(o.Expires) {
+	deadline := time.Now().Add(testBudget)
+	if ctx.Err() != nil || !deadline.Add(recoveryBudget).Before(o.Expires) {
 		return nil, errTransition
 	}
 	testCtx, cancel := context.WithDeadline(ctx, deadline)
 	passed := call(testCtx, "test", o.Candidate)
 	cancel()
-	rollback, end := context.WithTimeout(context.Background(), 32*time.Second)
+	rollback, end := context.WithTimeout(context.Background(), recoveryBudget)
 	defer end()
 	restored := call(rollback, "restore", o.Baseline)
 	confirmed := call(rollback, "inspect", o.Baseline)

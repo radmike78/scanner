@@ -144,3 +144,60 @@ func TestEvidenceNonceAndScope(t *testing.T) {
 		}
 	}
 }
+
+func TestImageCoverageAndReplay(t *testing.T) {
+	dir := t.TempDir()
+	check(t, os.Chmod(dir, 0700))
+	var key [32]byte
+	_, err := rand.Read(key[:])
+	check(t, err)
+	const platform = "linux/amd64"
+	id := "sha256:" + strings.Repeat("a", 64)
+	list := []Task{task("clair"), task("trivy"), task("krino"), task("grype")}
+	for i := range list {
+		list[i].Key.Subject = id
+		list[i].Key.Platform = platform
+		list[i].Key.Feed = strings.Repeat("b", 64)
+	}
+	until := time.Now().Add(time.Hour)
+	run := func(jobs []Task, complete bool) []Result {
+		t.Helper()
+		plan, err := ImageTasks(id, platform, jobs)
+		check(t, err)
+		store, err := NewStore(dir, "blue", 1, key)
+		check(t, err)
+		out, _, err := store.RunAdaptive(t.Context(), Budget{1000, 64, 8}, 4, 10, until, plan)
+		if len(out) != 4 || complete && err != nil || !complete && !errors.Is(err, ErrIncomplete) {
+			t.Fatal("unexpected coverage", err)
+		}
+		return out
+	}
+	run(list, true)
+	partial := run(list[1:], false)
+	if !partial[0].Cached || partial[3].Cached || partial[3].Status != "unavailable" || len(partial[3].Evidence) != 0 {
+		t.Fatal("masked absent producer")
+	}
+	list[1].Key.Feed = strings.Repeat("c", 64)
+	resumed := run(list, true)
+	if resumed[0].Cached || !resumed[1].Cached || resumed[3].Cached {
+		t.Fatal("incorrect invalidation")
+	}
+	for _, k := range []string{"subject", "platform", "feed", "unknown", "duplicate"} {
+		bad := list[0]
+		switch k {
+		case "subject":
+			bad.Key.Subject = "sha256:" + strings.Repeat("b", 64)
+		case "platform":
+			bad.Key.Platform = "linux/arm64"
+		case "feed":
+			bad.Key.Feed = "unknown"
+		case "unknown":
+			bad.Key.Engine = "unsupported"
+		case "duplicate":
+			bad.Key.Engine = "trivy"
+		}
+		if _, err := ImageTasks(id, platform, []Task{bad, list[1]}); err == nil {
+			t.Error("accepted invalid " + k)
+		}
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"sort"
 	"strings"
@@ -78,31 +79,31 @@ func (v *view) remove(p string) {
 	delete(v.binaries, p)
 }
 
-// clear deletes everything under a directory, as an opaque whiteout does.
-func (v *view) clear(dir string) {
-	prefix := dir + "/"
-	for _, m := range []map[string]bool{v.setuid, v.caps} {
-		for k := range m {
-			if strings.HasPrefix(k, prefix) {
-				delete(m, k)
+// Whiteouts affect only the lower filesystem, even when the marker follows
+// a replacement in the tar. Mask whole subtrees without walking the inventory
+// for every deletion. Preserve historical repository origin across layers.
+func overlayIndex[T any](lower, upper map[string]T, hidden map[string]bool) {
+	maps.DeleteFunc(lower, func(name string, _ T) bool {
+		if hidden["."] || hidden[name] {
+			return true
+		}
+		for i := 0; i < len(name); i++ {
+			if name[i] == '/' && hidden[name[:i]] {
+				return true
 			}
 		}
-	}
-	for k := range v.files {
-		if strings.HasPrefix(k, prefix) {
-			delete(v.files, k)
-		}
-	}
-	for k := range v.tools {
-		if strings.HasPrefix(k, prefix) {
-			delete(v.tools, k)
-		}
-	}
-	for k := range v.binaries {
-		if strings.HasPrefix(k, prefix) {
-			delete(v.binaries, k)
-		}
-	}
+		return false
+	})
+	maps.Copy(lower, upper)
+}
+
+func (v *view) overlay(upper *view, hidden map[string]bool) {
+	overlayIndex(v.files, upper.files, hidden)
+	overlayIndex(v.tools, upper.tools, hidden)
+	overlayIndex(v.setuid, upper.setuid, hidden)
+	overlayIndex(v.caps, upper.caps, hidden)
+	overlayIndex(v.binaries, upper.binaries, hidden)
+	maps.Copy(v.contentSets, upper.contentSets)
 }
 
 // toolKind classifies a path in a bin directory.

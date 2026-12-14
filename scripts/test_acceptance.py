@@ -22,9 +22,12 @@ class Acceptance(unittest.TestCase):
             projected = dict(name="projected", mountPath="/projected", readOnly=True)
             cred = dict(name="credentials", mountPath="/run/krino")
             init = dict(container, name="stage", args=["stage", role], volumeMounts=[projected, cred])
-            app = dict(container, name=role, args=[role], volumeMounts=[dict(cred, readOnly=True)],
-                       readinessProbe={"exec": {"command": ["/krino-platform", "ready"]}})
-            volumes = [dict(name="projected", secret=dict(secretName=name)),
+            db = ["--config", "/run/krino/db.json"]
+            tail = (["--cpu", "500", "--memory", "256"] if role == "worker" else
+                    ["--job", "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa", "--console-config", "/run/krino/console.json"])
+            app = dict(container, name=role, args=[role, *db, *tail], volumeMounts=[dict(cred, readOnly=True)],
+                       readinessProbe={"exec": {"command": ["/krino-platform", "ready", *db, "--role", role]}})
+            volumes = [dict(name="projected", secret=dict(secretName=name, defaultMode=292)),
                        dict(name="credentials", emptyDir=dict(medium="Memory", sizeLimit="2Mi"))]
             return dict(metadata=dict(namespace="krino-platform", annotations={"openshift.io/scc": "restricted-v2"},
                                       labels={"app.kubernetes.io/name": name}),
@@ -37,6 +40,12 @@ class Acceptance(unittest.TestCase):
             a.check_pods(json.dumps(dict(kind="List", items=items)), True, "b"*64)
         check()
         c = items[0]["spec"]["containers"][0]
+        for key in ("args", "readinessProbe"):
+            value = c[key] if key == "args" else c[key]["exec"]["command"]
+            value.append("--config=/tmp/foreign")
+            with self.assertRaises(ValueError):
+                check()
+            value.pop()
         c["env"] = [{"name": "UNEXPECTED", "value": "true"}]
         with self.assertRaises(ValueError):
             check()
@@ -54,6 +63,19 @@ class Acceptance(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check()
             obj[name] = old
+
+        spec = items[0]["spec"]
+        spec["volumes"][0]["secret"]["secretName"] = "krino-current"
+        spec["initContainers"][0]["args"] = ["stage", "current"]
+        common = ["--config", "/run/krino/db.json", "--stream=blue", "--policy",
+                  "/run/krino/policy.json", "--key", "/run/krino/producer.pem"]
+        c["args"] = ["current-console", *common, "--console-config", "/run/krino/console.json"]
+        command = ["/krino-platform", "stream-ready", *common]
+        c["readinessProbe"]["exec"]["command"] = command
+        check()
+        command[4] = "--stream=foreign"
+        with self.assertRaises(ValueError):
+            check()
 
     def test_handoff_coverage(self):
         guide = (Path(__file__).resolve().parents[1] / "docs/administrator-acceptance.md").read_text()

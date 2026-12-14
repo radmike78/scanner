@@ -1,0 +1,124 @@
+package collect
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"encoding/json/v2"
+	"strings"
+	"testing"
+)
+
+func packed(t *testing.T, entries ...entryT) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	for _, e := range entries {
+		if err := w.WriteHeader(&tar.Header{Name: e.name, Size: int64(len(e.body)), Typeflag: e.typeflag, Linkname: e.link, Format: tar.FormatUSTAR}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(e.body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// Produce a two-layer layout with independent descriptor and rootfs digests.
+// The replacement precedes its opacity marker in the second layer.
+func layered(t *testing.T, mode string) ([]byte, string) {
+	t.Helper()
+	const oci = "application/vnd.oci.image."
+	encode := func(x any) []byte {
+		b, err := json.Marshal(x)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	var entries []entryT
+	file := func(ref blobRef) string { return "blobs/" + strings.Replace(ref.Digest, ":", "/", 1) }
+	blob := func(kind string, b []byte) blobRef {
+		ref := blobRef{sha(b), oci + kind, len(b)}
+		entries = append(entries, entryT{name: file(ref), body: b})
+		return ref
+	}
+	pkg := func(name string) []byte {
+		return []byte("Package: " + name + "\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1.0\n\n")
+	}
+	base := packed(t, entryT{name: "var/lib/dpkg/status", body: pkg("before")}, entryT{name: "app/package-lock.json", body: []byte(`{"lockfileVersion":3,"packages":{"node_modules/old":{"version":"1"}}}`)})
+	upper := packed(t, entryT{name: "var/lib/dpkg/status", body: pkg("after")}, entryT{name: "var/lib/dpkg/.wh..wh..opq"}, entryT{name: ".wh.app"})
+	var b bytes.Buffer
+	gz := gzip.NewWriter(&b)
+	if _, err := gz.Write(upper); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if mode == "extra" {
+		b.WriteByte(1)
+	}
+	if mode == "corrupt" {
+		b.Bytes()[b.Len()-5] ^= 1
+	}
+	layers := []blobRef{blob("layer.v1.tar", base), blob("layer.v1.tar+gzip", b.Bytes())}
+	diffs := []string{sha(base), sha(upper)}
+	if mode == "wrong-diff" {
+		diffs[1] = diffs[0]
+	}
+	if mode == "wrong-size" {
+		layers[1].Size--
+	}
+	if mode == "wrong-digest" {
+		layers[1].Digest = sha(nil)
+	}
+	if mode == "unknown" {
+		layers[1].Media = oci + "layer.v1.tar+zstd"
+	}
+	cfg := blob("config.v1+json", encode(map[string]any{"os": "linux", "architecture": "amd64", "rootfs": map[string]any{"type": "layers", "diff_ids": diffs}}))
+	manifest := blob("manifest.v1+json", encode(map[string]any{"schemaVersion": 2, "mediaType": oci + "manifest.v1+json", "config": cfg, "layers": layers}))
+	refs := []string{file(layers[0]), file(layers[1])}
+	if mode == "reordered" {
+		refs[0], refs[1] = refs[1], refs[0]
+	}
+	entries = append(entries, entryT{name: "oci-layout", body: []byte(`{"imageLayoutVersion":"1.0.0"}`)},
+		entryT{name: "index.json", body: encode(map[string]any{"schemaVersion": 2, "mediaType": oci + "index.v1+json", "manifests": []blobRef{manifest}})},
+		entryT{name: "manifest.json", body: encode([]map[string]any{{"Config": file(cfg), "Layers": refs, "RepoTags": []string{}}})})
+	return packed(t, entries...), manifest.Digest
+}
+
+func TestOfflineLayers(t *testing.T) {
+	for _, mode := range []string{"valid", "reordered", "wrong-diff", "wrong-digest", "wrong-size", "unknown", "extra", "corrupt"} {
+		t.Run(mode, func(t *testing.T) {
+			data, id := layered(t, mode)
+			a, _, err := OfflineImage(bytes.NewReader(data), id)
+			if mode != "valid" {
+				if err == nil || a != nil {
+					t.Fatal("ambiguous layout accepted")
+				}
+				return
+			}
+			if err != nil || a.ID != id || a.Partial || len(a.Packages) != 1 || a.Packages[0].Name != "after" {
+				t.Fatalf("incorrect overlay %+v %v", a, err)
+			}
+		})
+	}
+}
+
+func TestLayerStructure(t *testing.T) {
+	first := entryT{name: "etc/a", body: []byte("ok")}
+	good := packed(t, first)
+	for _, b := range [][]byte{
+		good[:len(good)-512], append(bytes.Clone(good), good...), packed(t, first, first),
+		packed(t, entryT{name: "../a"}), packed(t, entryT{name: "alias", typeflag: tar.TypeSymlink, link: "etc/a"}),
+		packed(t, entryT{name: ".wh.file", body: []byte("bad")}), packed(t, first, entryT{name: "etc"}),
+	} {
+		if validTarLayer(b) {
+			t.Fatal("ambiguous layer accepted")
+		}
+	}
+}

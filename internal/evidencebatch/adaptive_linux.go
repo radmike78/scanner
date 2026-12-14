@@ -2,10 +2,12 @@ package evidencebatch
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"math"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -113,6 +115,9 @@ func choose(maximum Budget, slots int, size int64, tasks []Task, host resources)
 	fewest := cap
 	fewest.Scratch = math.MaxInt
 	for _, t := range tasks {
+		if t.missing && t.Produce == nil {
+			continue
+		}
 		if !t.Need.valid() {
 			return Admission{}, errors.New("invalid reservation")
 		}
@@ -148,4 +153,39 @@ func (b *Batch) RunAdaptive(ctx context.Context, maximum Budget, slots int, size
 	}
 	results, err := b.Run(ctx, a.Capacity, a.Slots, tasks)
 	return results, a, err
+}
+
+// ImageTasks binds admitted producers to one verified image and platform.
+// The caller verifies the archive and feed authenticity before admission.
+// Always schedule four result slots. Missing integrations cannot turn a partial
+// run into a successful batch, even on replay from a persistent store.
+func ImageTasks(subject, platform string, producers []Task) ([]Task, error) {
+	const prefix = "sha256:"
+	if len(producers) > 4 || !strings.HasPrefix(subject, prefix) || platform == "" || strings.TrimSpace(platform) != platform || len(platform) > 128 {
+		return nil, errors.New("invalid image scope")
+	}
+	digest := strings.TrimPrefix(subject, prefix)
+	if len(digest) != 64 || strings.ToLower(digest) != digest || digest == strings.Repeat("0", 64) {
+		return nil, errors.New("invalid image identity")
+	}
+	if _, err := hex.DecodeString(digest); err != nil {
+		return nil, errors.New("invalid image identity")
+	}
+	engines := []string{"trivy", "grype", "krino", "clair"}
+	tasks := make([]Task, len(engines))
+	for i, name := range engines {
+		tasks[i] = Task{missing: true, Key: Key{Subject: subject, Platform: platform, Engine: name}}
+	}
+	for _, t := range producers {
+		k := t.Key
+		i := slices.Index(engines, k.Engine)
+		if i < 0 || tasks[i].Produce != nil || t.Produce == nil || k.Subject != subject || k.Platform != platform || strings.TrimSpace(k.Version) == "" || strings.TrimSpace(k.Config) == "" || strings.TrimPrefix(k.Feed, prefix) == strings.Repeat("0", 64) {
+			return nil, errors.New("invalid or duplicate image producer")
+		}
+		if _, err := cacheID(k); err != nil {
+			return nil, err
+		}
+		tasks[i] = t
+	}
+	return tasks, nil
 }

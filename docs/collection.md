@@ -385,11 +385,15 @@ does not prove the guest identity or completeness of its vendor advisories.
 Other package managers, raw disk mounting and remote execution are excluded.
 
 Use `krino inventory-oci --input "$ARCHIVE" --manifest "$DIGEST" --output "$INVENTORY"`
-on a verified Krino platform archive. Use the approved OCI **manifest**
-digest including sha256 prefix. This supports the private builder's
-single uncompressed layer, Linux amd64, at most 64 MiB. The collector
-checks the index, Docker references, image identity, configuration and
-layer before inventory. An incomplete inventory returns an error even
+on a verified Linux amd64 archive. Supply the independently approved OCI
+**manifest** digest including the sha256 prefix. The supported layout is one
+OCI 1.0.0 index entry, an untagged Docker manifest referring to the same
+blobs in the same order, and 1–16 distinct raw or gzip USTAR layers.
+Both the archive and the combined expanded layers must fit within 64 MiB.
+Use regular files or directories, at most 32768 entries per layer.
+Links, duplicate names, concatenated gzip streams and extra blobs are rejected.
+Each stored size, digest and uncompressed diff ID must match. Whiteouts
+hide lower-layer contents only. No files are extracted to the host. An incomplete inventory returns an error even
 when written. The installation test compares the platform's linked Go
 modules and standard library with its separately built CycloneDX inventory.
 No application code runs. This inventory command does not claim a

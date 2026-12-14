@@ -300,9 +300,11 @@ func walk(layers []v1.Layer, maxBytes int64) (*view, error) {
 	if maxBytes <= 0 {
 		return nil, fmt.Errorf("layer budget must be positive")
 	}
-	v := newView()
+	lower := newView()
 
 	for _, layer := range layers {
+		v := newView()
+		hidden := map[string]bool{}
 		rc, err := layer.Uncompressed()
 		if err != nil {
 			return nil, err
@@ -312,6 +314,7 @@ func walk(layers []v1.Layer, maxBytes int64) (*view, error) {
 			limited := &io.LimitedReader{R: rc, N: maxBytes}
 			tr := tar.NewReader(limited)
 			remaining := maxBytes
+			names := int64(32 << 20)
 			for {
 				hdr, err := tr.Next()
 				if err == io.EOF {
@@ -339,6 +342,10 @@ func walk(layers []v1.Layer, maxBytes int64) (*view, error) {
 					return fmt.Errorf("layer exceeds logical content budget")
 				}
 				remaining -= hdr.Size
+				names -= int64(len(hdr.Name))
+				if names < 0 || len(hidden) >= 262144 || len(hdr.Name) > 4096 || strings.Count(hdr.Name, "/") > 128 {
+					return fmt.Errorf("layer metadata budget exceeded")
+				}
 				if hdr.Name == "" || path.IsAbs(hdr.Name) || strings.Contains(hdr.Name, "\\") || strings.Contains("/"+hdr.Name+"/", "/../") {
 					return fmt.Errorf("unsafe layer entry path")
 				}
@@ -351,7 +358,7 @@ func walk(layers []v1.Layer, maxBytes int64) (*view, error) {
 				// Whiteouts: .wh..wh..opq clears a directory, .wh.<name>
 				// deletes one entry.
 				if base == ".wh..wh..opq" {
-					v.clear(path.Dir(clean))
+					hidden[path.Dir(clean)] = true
 					continue
 				}
 				if strings.HasPrefix(base, ".wh.") {
@@ -359,11 +366,15 @@ func walk(layers []v1.Layer, maxBytes int64) (*view, error) {
 					if target == "" || target == "." || target == ".." {
 						return fmt.Errorf("invalid layer whiteout")
 					}
-					v.remove(path.Join(path.Dir(clean), target))
+					hidden[path.Join(path.Dir(clean), target)] = true
 					continue
 				}
 				// Any new entry at a path replaces whatever a lower layer had
 				// there, whatever kind of entry either one is.
+				lower.remove(clean)
+				if hdr.Typeflag != tar.TypeDir {
+					hidden[clean] = true
+				}
 				v.remove(clean)
 
 				if hdr.Typeflag == tar.TypeReg || hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
@@ -412,8 +423,9 @@ func walk(layers []v1.Layer, maxBytes int64) (*view, error) {
 		if err != nil {
 			return nil, err
 		}
+		lower.overlay(v, hidden)
 	}
-	return v, nil
+	return lower, nil
 }
 
 // inventory runs each parser over the files that were found.

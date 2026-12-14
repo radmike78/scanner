@@ -30,6 +30,7 @@ func (b Budget) add(r Budget) Budget {
 }
 
 type Task struct {
+	missing bool // reserved for an absent engine, never eligible for cache replay
 	Key     Key
 	Need    Budget
 	Timeout time.Duration
@@ -43,6 +44,8 @@ type Result struct {
 	Evidence []byte
 	Elapsed  time.Duration
 }
+
+var ErrIncomplete = errors.New("incomplete evidence batch")
 
 const maxBody = 1 << 20
 
@@ -65,11 +68,15 @@ func (b *Batch) Run(ctx context.Context, capacity Budget, slots int, tasks []Tas
 	seen := map[Key]bool{}
 	for i, t := range tasks {
 		k := t.Key
-		if seen[k] || k.Subject == "" || k.Platform == "" || k.Engine == "" || k.Version == "" || k.Config == "" || k.Feed == "" || !t.Need.valid() || t.Timeout <= 0 {
+		if seen[k] || k.Subject == "" || k.Platform == "" || k.Engine == "" {
 			return nil, errors.New("invalid or duplicate task")
 		}
 		seen[k] = true
-		if t.Produce == nil {
+		if t.missing && t.Produce == nil {
+			results[i].Status = "unavailable"
+		} else if k.Version == "" || k.Config == "" || k.Feed == "" || !t.Need.valid() || t.Timeout <= 0 {
+			return nil, errors.New("invalid producer")
+		} else if t.Produce == nil {
 			results[i].Status = "unavailable"
 		} else if !t.Need.fits(capacity) {
 			results[i].Status = "insufficient_resources"
@@ -141,7 +148,7 @@ func (b *Batch) Run(ctx context.Context, capacity Budget, slots int, tasks []Tas
 	}
 	for _, r := range results {
 		if r.Status != "complete" {
-			return results, errors.New("incomplete evidence batch")
+			return results, ErrIncomplete
 		}
 	}
 	return results, nil

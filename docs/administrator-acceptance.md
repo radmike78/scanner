@@ -70,8 +70,9 @@ at an existing service.
 In the authorized lab run these checks as the dedicated account. Use the
 approved manifest SHA-256 without its prefix for cluster checks. Capture
 only the two platform pods from the dedicated namespace. Keep the private
-JSON local. The commands require read-only access to those pods. A captured
-spec cannot prove runtime seccomp or network enforcement.
+JSON local. The commands require read-only access to those pods. The check accepts the supplied job or stream command and readiness arguments
+only. Use the unmodified platform profiles, including the staging secret mode.
+A captured spec cannot prove runtime seccomp or network enforcement.
 
 ```sh
 python3 -IB "$ROOT/scripts/acceptance.py" podman
@@ -196,6 +197,42 @@ media and authenticated database backup until recovery is accepted.
 
 ## One administrator handoff for the 17 outstanding gates
 
+**All 17 external decisions are open.** The classifications below describe
+the implementation available for each exercise. Obtain approval and evidence
+for the exact revision under evaluation. A missing prerequisite blocks that
+exercise. Do not sign an incomplete exercise. Keep the remaining engineering
+work with the development team.
+
+* **Implemented and internally tested** — database. The disposable two-tenant
+  lab covered recovery, isolation, authenticated dashboard access, rotation,
+  sustained partial jobs and audit integrity. Site failover and operational
+  objectives still require the DBA exercise below.
+* **Implemented, awaiting external validation** — podman, kubernetes,
+  openshift. Deployment profiles and preflight checks exist. Provision the
+  specified environments to test enforcement, restart and disruption. For
+  Podman also provision a private Linux x64 runner labelled krino-rootless
+  with the protected krino-rootless environment, Go 1.27.5 and verified
+  preloaded modules. Dispatch Worker isolation on main for the rootless job.
+* **Partially implemented** — runtime, scanners, linux, windows, vmware,
+  nutanix, kubevirt, ai, compliance, identity, remediation and disconnected.
+  The rows below describe the required end state. Details of the missing
+  components follow the table. Do not interpret a credential, manifest,
+  inventory, imported assessment or a lab client as an operational integration.
+* **Blocked** — security. Independent assessment needs a separately
+  authorized reviewer, agreed rules of engagement and an isolated deployment.
+  Require a second review of all 87 Gosec dispositions and the exact raw sites
+  in the [private review](gosec-review.md). Require the Validation gosec job
+  in repository protections and review any changed annotation or hash.
+* **Not started in this evaluation** — independent penetration work,
+  production signing, release authorization and externally observed four-engine
+  accuracy trials. These are outstanding parts of the named gates above.
+
+Use a dedicated protected test tenant for remediation. Allow more than 77
+seconds of authorization after reservation for the test and recovery window.
+Ensure the separate runner expires locks and restores on client loss.
+Keep original test and restoration logs and independently observe the final
+baseline digest and health. Stop on an unconfirmed restoration.
+
 The exercise and artifact table above and the profiles here use the same
 gate names as `scripts/acceptance.py requirements`. These are proposed
 qualification environments, not claims that an integration is supported.
@@ -255,8 +292,8 @@ data loss, restart latency and audit continuity after a real interruption.
 ### Capabilities still unavailable for production acceptance
 
 * Continuous scheduling publishes inventory. Full four-engine execution,
-  live Clair integration, verified detection accuracy and general multi-layer
-  OCI input through the offline inventory command remain open.
+  live Clair integration, verified detection accuracy and general OCI
+  compatibility beyond the bounded offline profile remain open.
 * Management and guest exports are not general live hypervisor connectors.
   Windows collection, raw disk attachment, production GPU and inference
   assessment, Falco sensor deployment, licensed benchmark execution and

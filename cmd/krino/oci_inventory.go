@@ -10,7 +10,7 @@ import (
 // Produce an inventory only. Do not emit credentials, labels or commands.
 func inventoryOCI(args []string) error {
 	fs := flag.NewFlagSet("inventory-oci", flag.ContinueOnError)
-	path := fs.String("input", "", "Krino single-layer archive")
+	path := fs.String("input", "", "bounded Linux amd64 OCI archive")
 	digest := fs.String("manifest", "", "independently approved sha256 manifest digest")
 	out := fs.String("output", "", "new private inventory file")
 	if err := fs.Parse(args); err != nil {
