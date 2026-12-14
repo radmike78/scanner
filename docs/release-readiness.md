@@ -1614,3 +1614,22 @@ Console shutdown joins the shutdown goroutine on listener errors.
   each path, bound, command, TLS exception and cryptography finding,
   record disposition or fixes and rerun before release. Passing repository
   checks do not clear this additional check. Keep raw reports private.
+
+## Final security remediation from 3cf16c70102348c573457f4817206974f9cc2b5a
+
+**Internally tested, independent security review required.** This supersedes
+the historical open Gosec counts above for the default Linux amd64 build.
+At abff3e25115ffbc79d241280df78285b67fe8e99 the [site review](gosec-review.md)
+accounts for all 87 v2.30.0 alerts. Two conditional vulnerabilities corrected
+(VEX destination truncation and TLS bypass), 65 unsafe implementations
+corrected, 20 reviewed false positives. Also retired Kubernetes client TLS bypass,
+bounded credential plugins, and rejected partial or malformed threat data.
+See the review for administrator migration requirements and test names.
+
+| Requirement | Evidence on this code revision | Remaining gate and reviewer |
+|---|---|---|
+| A02, A04, A07, API2, API8, ASVS V6/V11/V12 | TLS rejection, private credential and random nonce regression tests passed. | PKI owner verifies deployed trust and rotation. Security engineering reviews key usage and launcher trust. |
+| A05, A10, API4, ASVS V5/V16 | Atomic writes, bounded feeds, command output, overflow, interrupted HTTP response and workbook failure tests passed. | Operations must repeat full catalog memory, storage faults and external recovery exercises. |
+| SSDF PW.7, PW.8, RV.1, RV.2 | scripts/check_gosec.sh passed, 178 files, zero Go errors, zero normal findings, 13 exact raw sites including a previously annotated inventory bound. make lint and go test -count=1 -race -p 2 -shuffle=on ./... passed (53 packages). python3 -B -m unittest discover -s scripts passed (18 tests). | Validation runs both passes. Any unresolved alert blocks release. Repository administrator must enforce required checks and restrict review-list changes. Independent assessment remains mandatory. |
+
+These checks do not cover all ASVS requirements or clear any of the 17 external gates.
