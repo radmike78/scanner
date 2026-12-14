@@ -37,6 +37,22 @@ class FeedReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             lock.validate(self.pins, self.now, newer)
 
+    def test_embedded_expiry(self):
+        path = self.root / "archive"
+        raw = b'{"Version":2,"UpdatedAt":"2026-12-13T01:00:00Z","NextUpdate":"2026-12-14T01:00:00Z"}'
+        with tarfile.open(path, "w:gz") as tar:
+            for name, data in [("metadata.json", raw), ("trivy.db", b"x")]:
+                item = tarfile.TarInfo(name)
+                item.size = len(data)
+                tar.addfile(item, io.BytesIO(data))
+        pin = lock.inspect_trivy(path)
+        lock.check_embedded(path, pin)
+        for field in pin:
+            with self.assertRaises(ValueError):
+                lock.check_embedded(path, {**pin, field: "2026-12-15T01:00:00Z"})
+        with self.assertRaises(ValueError):
+            lock.validate({**self.pins, "extra": {}}, self.now)
+
     def test_manifest_disagreement(self):
         with self.assertRaises(ValueError):
             lock.decode(b'{"archive":"1","archive":"2"}')

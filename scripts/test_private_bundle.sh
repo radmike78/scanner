@@ -31,6 +31,29 @@ cmp "$tmp/install/current/krino-installer.pyz" "$tmp/first/krino-installer.pyz"
 if "${activate[@]}" 2>"$tmp/error"; then exit 1; fi
 if "${activate[@]}" --expected-current "$(printf 'b%.0s' {1..40})" 2>"$tmp/error"; then exit 1; fi
 "${activate[@]}" --expected-current "$rev"
+audit=(python3 -ISB "$tmp/first/krino-installer.pyz" verify "$tmp/first" --prefix "$tmp/install" --revision "$rev" --public-key "$tmp/test.pem")
+"${audit[@]}"
+installed="$tmp/install/release-$rev"
+reject_drift() {
+  if "${audit[@]}" 2>"$tmp/error"; then exit 1; fi
+  if python3 -ISB scripts/acceptance.py staged "$installed" --revision "$rev" 2>"$tmp/error"; then exit 1; fi
+}
+mkdir "$installed/unlisted"
+reject_drift
+rmdir "$installed/unlisted"
+chmod 750 "$installed"
+reject_drift
+chmod 700 "$installed"
+chmod 600 "$installed/README.txt"
+reject_drift
+# Replacing both data and local checksums must still fail the external check.
+printf x >> "$installed/README.txt"
+chmod 600 "$installed/SHA256SUMS"
+(cd "$installed" && sed -i "s/^.*  README.txt$/$(sha256sum README.txt)/" SHA256SUMS)
+chmod 400 "$installed/README.txt" "$installed/SHA256SUMS"
+python3 -ISB scripts/acceptance.py staged "$installed" --revision "$rev"
+if "${audit[@]}" 2>"$tmp/error"; then exit 1; fi
+if "${activate[@]}" --expected-current "$rev" 2>"$tmp/error"; then exit 1; fi
 touch "$tmp/install/current/unauthorized"
 if "${activate[@]}" --expected-current "$rev" 2>"$tmp/error"; then exit 1; fi
 if python3 -IB scripts/acceptance.py staged "$tmp/install/release-$rev" --revision "$rev" 2>"$tmp/error"; then exit 1; fi

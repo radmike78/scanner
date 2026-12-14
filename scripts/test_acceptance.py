@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -85,7 +86,9 @@ class Acceptance(unittest.TestCase):
         self.assertCountEqual(names[1:], a.GATES)
         for name in a.GATES:
             row = next(s for s in handoff.splitlines() if s.startswith(f"| {name} |"))
-            self.assertEqual(len([x for x in row.split("|") if x.strip()]), 4)
+            fields = [x.strip() for x in row.split("|") if x.strip()]
+            self.assertEqual(len(fields), 7)
+            self.assertEqual(fields[-2].split(), a.GATES[name].split())
 
     def test_review(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -106,6 +109,7 @@ class Acceptance(unittest.TestCase):
                 subprocess.run(["openssl", *args], cwd=root, capture_output=True, check=True, timeout=15)
             run("genpkey", "-algorithm", "Ed25519", "-out", "test")
             run("pkey", "-in", "test", "-pubout", "-out", "trust/linux.pem")
+            (root / "trust/linux.pem").chmod(0o600)
             run("pkeyutl", "-sign", "-rawin", "-inkey", "test", "-in", "linux/record.json",
                 "-out", "linux/record.sig")
             def check(revision=rev, at=now):
@@ -121,6 +125,48 @@ class Acceptance(unittest.TestCase):
             (gate / "record.json").write_text("{}")
             with self.assertRaises(subprocess.CalledProcessError):
                 check()
+
+    def test_separate_security_reviewer(self):
+        # Disposable signatures exercise the checker only. No lab result is retained.
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            lab, trust = root / "lab", root / "trust"
+            lab.mkdir(mode=0o700)
+            trust.mkdir(mode=0o700)
+            rev = "a"*40
+            now = datetime.now(timezone.utc)
+            def openssl(*args):
+                subprocess.run(["openssl", *args], cwd=root, check=True, capture_output=True, timeout=15)
+            for key in ("team", "independent"):
+                openssl("genpkey", "-algorithm", "Ed25519", "-out", key)
+            def sign(gate, key):
+                folder = lab / gate
+                public = trust / (gate + ".pem")
+                openssl("pkey", "-in", key, "-pubout", "-out", public)
+                public.chmod(0o600)
+                openssl("pkeyutl", "-sign", "-rawin", "-inkey", key,
+                        "-in", folder / "record.json", "-out", folder / "record.sig")
+            for gate, names in a.GATES.items():
+                folder = lab / gate
+                folder.mkdir()
+                artifacts = {}
+                for name in names.split():
+                    raw = (gate + name).encode()
+                    (folder / (name + ".evidence")).write_bytes(raw)
+                    artifacts[name] = a.digest(raw)
+                doc = dict(schema="krino.lab-review/v1", gate=gate, revision=rev, artifacts=artifacts,
+                           reviewed_at=now.isoformat(), expires_at=(now + timedelta(hours=1)).isoformat())
+                (folder / "record.json").write_text(json.dumps(doc))
+                sign(gate, "team")
+            def check(keys=trust):
+                return subprocess.run([sys.executable, "-ISB", a.__file__, "reviews", lab, "--trust", keys,
+                                       "--revision", rev], capture_output=True, timeout=30)
+            self.assertIn(b"separate security reviewer required", check().stdout)
+            sign("security", "independent")
+            self.assertEqual(check().returncode, 0)
+            self.assertNotEqual(check(root).returncode, 0)
+            (trust / "security.pem").chmod(0o620)
+            self.assertIn(b'"security": "missing or invalid"', check().stdout)
 
     def test_ambiguous_inputs(self):
         with self.assertRaises(ValueError):

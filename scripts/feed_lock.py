@@ -39,7 +39,10 @@ def timestamp(value):
 
 
 def validate(pins, now, prior=None):
+    require(set(pins) == set(LIMITS))
     t, g = pins["trivy"], pins["grype"]
+    require(set(t) == {"archive", "metadata", "bytes", "updated", "expires"})
+    require(set(g) == {"archive", "file", "updated"})
     for digest in [t["archive"], t["metadata"], g["archive"]]:
         require(re.fullmatch("[a-f0-9]{64}", digest))
     require(type(t["bytes"]) is int and 0 < t["bytes"] <= LIMITS["trivy"])
@@ -185,6 +188,12 @@ def check_promotion(pins):
     validate(pins, dt.datetime.now(dt.UTC), prior)
 
 
+def check_embedded(path, pin):
+    # A fresh lock timestamp cannot extend a database's own lifetime.
+    embedded = inspect_trivy(path)
+    require(embedded == {name: pin[name] for name in ("metadata", "updated", "expires")})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["propose", "stage"])
@@ -200,6 +209,8 @@ def main():
         validate(prior, dt.datetime.now(dt.UTC))
         for key in LIMITS:
             path = stage(args.directory, key, prior[key])
+            if key == "trivy":
+                check_embedded(path, prior[key])
             print(path.name)
         validate(prior, dt.datetime.now(dt.UTC))
 

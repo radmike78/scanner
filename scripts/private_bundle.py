@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import zipfile
@@ -19,7 +20,7 @@ INSTALLER = "krino-installer.pyz"
 ARCHIVE = "krino-linux-amd64.zip"
 PROOF = "krino-linux-amd64.intoto.json"
 GUIDES = ("administrator-acceptance", "cli-build", "platform-storage", "assessment-console", "collection",
-          "operator", "feeds", "gosec-review", "release-readiness", "deployment-release-gates")
+          "operator", "feeds", "security-test-plan", "threat-model", "unified-reporting", "gosec-review", "release-readiness", "deployment-release-gates")
 README = """Krino private Linux amd64 evaluation bundle
 Source revision {revision}
 
@@ -40,6 +41,9 @@ approved private digests for each separate component and review its RBAC.
 def statement(directory, revision):
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("full approved git revision required")
+    info = (directory / ARCHIVE).lstat()
+    if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 256 << 20:
+        raise ValueError("expected bounded regular archive")
     recipe = f"{cli.REPO}/blob/{revision}/scripts/private_bundle.py"
     doc = {
         "_type": "https://in-toto.io/Statement/v1",
@@ -192,7 +196,8 @@ def unpack(archive, root):
         names = set(z.namelist())
         required = {"krino", platform.APP, platform.IMAGE, cli.BOM, platform.BOM,
                     cli.PROVENANCE, platform.PROOF, "LICENSE", "SHA256SUMS",
-                    "docs/administrator-acceptance.md", "scripts/acceptance.py",
+                    INSTALLER, "README.txt", "scripts/gosec-reviewed.json", "scripts/acceptance.py",
+                    *("docs/" + item + ".md" for item in GUIDES),
                     "deploy/platform/Chart.yaml", "prerequisites.json"}
         if (not required <= names or len(names) != len(entries) or len(entries) > 4096
                 or sum(e.file_size for e in entries) > 512 << 20
@@ -218,16 +223,29 @@ def unpack(archive, root):
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             with z.open(entry) as src, path.open("xb") as dst:
                 shutil.copyfileobj(src, dst, 1 << 20)
+                dst.flush()
+                os.fchmod(dst.fileno(), mode)
+                os.fsync(dst.fileno())
             if name != "SHA256SUMS" and cli.digest(path) != checks[name]:
                 raise ValueError("checksum mismatch")
-            path.chmod(mode)
+    # Persist children before the release directory becomes selectable.
+    for parent, _, _ in os.walk(root, topdown=False, onerror=raise_walk):
+        fd = os.open(parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
+
+def raise_walk(error):
+    raise error
 
 
 def compare_tree(reference, installed):
     """Require the exact signed tree, including directory and file types."""
     def members(root):
-        if root.is_symlink() or not root.is_dir():
+        st = root.lstat()
+        if not stat.S_ISDIR(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o700 or st.st_uid != os.getuid():
             raise ValueError("unsafe release root")
         result = {}
         for parent, dirs, files in os.walk(root, onerror=raise_walk):
@@ -242,20 +260,17 @@ def compare_tree(reference, installed):
                     raise ValueError("unexpected installation size")
         return result
 
-    def raise_walk(error):
-        raise error
-
     if members(reference) != members(installed):
         raise ValueError("installed tree differs from verified package")
 
 
-def activate(directory, revision, key, prefix, previous):
+def activate(directory, revision, key, prefix, previous, *, verify_only=False):
     """Compare-and-swap only the private evaluation selection. Never run payloads."""
     import fcntl
     import platform as host
     if (os.geteuid() == 0 or host.system() != "Linux" or host.machine() != "x86_64"
             or not prefix.is_absolute() or prefix != prefix.resolve(strict=True)
-            or prefix.stat().st_uid != os.getuid() or prefix.stat().st_mode & 0o077
+            or prefix.stat().st_uid != os.getuid() or stat.S_IMODE(prefix.stat().st_mode) != 0o700
             or not re.fullmatch("[0-9a-f]{40}", revision) or revision == "0"*40
             or (previous and not re.fullmatch("[0-9a-f]{40}", previous))):
         raise ValueError("private unprivileged Linux amd64 installation required")
@@ -263,7 +278,10 @@ def activate(directory, revision, key, prefix, previous):
     destination = prefix / ("release-" + revision)
     descriptor = os.open(prefix, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock = fcntl.LOCK_SH if verify_only else fcntl.LOCK_EX
+        fcntl.flock(descriptor, lock | fcntl.LOCK_NB)
+        if verify_only:
+            previous = revision
         if previous:
             if not current.is_symlink() or os.readlink(current) != "release-" + previous:
                 raise ValueError("wrong prior revision")
@@ -275,10 +293,15 @@ def activate(directory, revision, key, prefix, previous):
             scratch = Path(temp)
             stage(directory, revision, key, scratch)
             source = scratch / ("staged-" + revision)
+            if verify_only:
+                compare_tree(source, destination)
+                print("Verified selected installation against signed bundle", revision)
+                return
             if os.path.lexists(destination):
                 compare_tree(source, destination)
             else:
                 source.rename(destination)
+            os.fsync(descriptor)
             link = scratch / "selector"
             link.symlink_to(destination.name)
             link.replace(current)
@@ -297,6 +320,8 @@ if __name__ == "__main__":
         verify.add_argument("directory", type=Path)
         verify.add_argument("--revision", required=True)
         verify.add_argument("--public-key", type=Path, required=True)
+        if operation == "verify":
+            verify.add_argument("--prefix", type=Path, help="also authenticate the selected installation")
         if operation == "activate":
             verify.add_argument("--prefix", type=Path, required=True)
             verify.add_argument("--expected-current", default="")
@@ -304,6 +329,8 @@ if __name__ == "__main__":
     os.umask(0o077)
     if args.operation == "build":
         build(args.directory)
+    elif args.operation == "verify" and args.prefix is not None:
+        activate(args.directory, args.revision, args.public_key, args.prefix, "", verify_only=True)
     elif args.operation == "activate":
         activate(args.directory, args.revision, args.public_key, args.prefix, args.expected_current)
     elif args.operation == "stage":
