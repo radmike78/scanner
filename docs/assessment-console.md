@@ -381,28 +381,7 @@ For compromise, retire the key immediately. Up to eight keys are allowed.
 Provisioning, issuer compatibility, key custody, OIDC browser login,
 SAML and smart card acceptance need separate enterprise testing.
 
-## Offline client certificate revocation
-
-Optional top-level `client_crl` contains an absolute private file `path`
-and the administrator-approved lowercase `sha256` of the exact DER CRL.
-Obtain the digest separately and protect the configuration against rollback.
-This profile requires a single direct client CA in client_ca with CRL
-signing usage and a subject key identifier. Supply a full signed CRL of
-at most 1 MiB with issuer, authority key ID, number, thisUpdate and
-nextUpdate. Delta, indirect, partitioned and unsupported extensions are
-rejected. A client chain must contain just the leaf and that trusted CA.
-Local certificate fingerprint revocations continue to apply.
-
-Before nextUpdate, independently verify a newer list and number, stage
-it privately under a new name, update the pinned digest, preflight and
-restart. No online CRL or OCSP service is contacted. The in-memory list
-is checked on each request. Expiry denies access including on open
-connections. A stale or invalid configured list blocks startup and offline
-state commands until replaced. Preserve the current trust material in
-disaster recovery procedures. Test issuance, overlap, revocation and
-recovery against a dedicated lab CA before enabling this setting.
-
-### Policy-constrained certificate enrollment
+## Policy-constrained certificate enrollment
 
 For a managed client certificate, an administrator can set
 `certificate_policy_oid` on the member to one approved canonical dotted
@@ -424,3 +403,24 @@ membership alone cannot establish hardware key custody. Real readers,
 issuer chains, smart card selection, PIN enforcement, removal and revocation
 must be tested by the PKI owner. Multi-tier CRLs and interactive OIDC
 or SAML browser login remain outside this profile.
+
+## Offline client certificate revocation
+
+Optional top-level `client_crl` contains an absolute private file `path`
+and the administrator-approved lowercase `sha256` of the exact DER CRL.
+Obtain the digest separately and protect the configuration against rollback.
+This profile requires a single direct client CA in client_ca with CRL
+signing usage and a subject key identifier. Supply a full signed CRL of
+at most 1 MiB with issuer, authority key ID, number, thisUpdate and
+nextUpdate. Delta, indirect, partitioned and unsupported extensions are
+rejected. A client chain must contain just the leaf and that trusted CA.
+Local certificate fingerprint revocations continue to apply.
+
+Before nextUpdate, independently verify a newer list and number, stage
+it privately under a new name, update the pinned digest, preflight and
+restart. No online CRL or OCSP service is contacted. The in-memory list
+is checked on each request. Expiry denies access including on open
+connections. A stale or invalid configured list blocks startup and offline
+state commands until replaced. Preserve the current trust material in
+disaster recovery procedures. Test issuance, overlap, revocation and
+recovery against a dedicated lab CA before enabling this setting.
