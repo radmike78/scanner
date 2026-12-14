@@ -110,21 +110,49 @@ def check_pods(raw, openshift, image):
         wanted.remove(service)
         require(spec["automountServiceAccountToken"] is False and
                 not any(spec.get(k) for k in ("hostPID", "hostNetwork", "hostIPC", "ephemeralContainers")))
-        require(all("hostPath" not in v for v in spec["volumes"]))
+        require(spec["enableServiceLinks"] is False and not spec.get("shareProcessNamespace"))
+        volumes = {v["name"]: v for v in spec["volumes"]}
+        require(len(spec["volumes"]) == 2 and set(volumes) == {"projected", "credentials"})
+        require(set(volumes["projected"]) == {"name", "secret"}
+                and set(volumes["credentials"]) == {"name", "emptyDir"})
+        require(volumes["credentials"]["emptyDir"] == {"medium": "Memory", "sizeLimit": "2Mi"})
         require(status["phase"] == "Running" and
                 any(c["type"] == "Ready" and c["status"] == "True" for c in status["conditions"]))
         require(len(spec["initContainers"]) == len(spec["containers"]) == 1)
-        require("readinessProbe" in spec["containers"][0])
+        init, app = spec["initContainers"][0], spec["containers"][0]
+        role = service.removeprefix("krino-")
+        require(init["name"] == "stage" and app["name"] == role)
+        current = role == "console" and app["args"][0] == "current-console"
+        profile = "current" if current else role
+        require(init["args"] == ["stage", profile] and (current or app["args"][0] == role))
+        secret = volumes["projected"]["secret"]
+        require(secret["secretName"] == "krino-" + profile and not secret.get("optional"))
+        require(app["readinessProbe"]["exec"]["command"][:2] ==
+                ["/krino-platform", "stream-ready" if current else "ready"])
+        require(len(app["volumeMounts"]) == 1 and len(init["volumeMounts"]) == 2)
+        mounts = {m["name"]: m for m in init["volumeMounts"]}
+        require(mounts["projected"]["mountPath"] == "/projected" and mounts["projected"]["readOnly"] is True
+                and mounts["credentials"]["mountPath"] == "/run/krino")
+        selected = app["volumeMounts"][0]
+        require(selected["name"] == "credentials" and selected["mountPath"] == "/run/krino"
+                and selected["readOnly"] is True)
         for container in spec["initContainers"] + spec["containers"]:
             require(container["image"].endswith("@sha256:" + image))
+            require(not any(container.get(k) for k in ("command", "env", "envFrom", "ports", "lifecycle")))
+            require(all(not m.get("subPath") and not m.get("subPathExpr") for m in container["volumeMounts"]))
             sc = {**spec["securityContext"], **container["securityContext"]}
-            require(sc["runAsNonRoot"] is True and sc.get("runAsUser", 1) > 0
+            uid = sc.get("runAsUser", 1)
+            require(type(uid) is int and uid > 0)
+            if openshift:
+                require("runAsUser" in sc)
+            require(sc["runAsNonRoot"] is True
                     and sc["seccompProfile"]["type"] == "RuntimeDefault"
                     and sc["readOnlyRootFilesystem"] is True and sc["allowPrivilegeEscalation"] is False
                     and not sc.get("privileged") and not sc["capabilities"].get("add")
-                    and "ALL" in sc["capabilities"]["drop"])
+                    and sc["capabilities"]["drop"] == ["ALL"])
             for kind in ("requests", "limits"):
-                require({"memory", "cpu", "ephemeral-storage"} <= container["resources"][kind].keys())
+                for key in ("memory", "cpu", "ephemeral-storage"):
+                    require(re.fullmatch(r"[1-9][0-9]*(?:m|Ki|Mi|Gi)?", container["resources"][kind][key]))
     return {"pod_specs_checked": 2, "image_sha256": image}
 
 
@@ -205,7 +233,7 @@ def main():
         try:
             signers[gate] = verify_gate(root, trust, args.revision, gate, now)
             results[gate] = "authenticated review"
-        except (ValueError, OSError, KeyError, TypeError, RecursionError, subprocess.SubprocessError):
+        except (ValueError, OSError, KeyError, IndexError, AttributeError, TypeError, RecursionError, subprocess.SubprocessError):
             results[gate] = "missing or invalid"
     if "security" in signers and list(signers.values()).count(signers["security"]) > 1:
         results["security"] = "separate security reviewer required"
@@ -218,5 +246,5 @@ def main():
 if __name__ == "__main__":
     try:
         print(json.dumps(main(), sort_keys=True))
-    except (ValueError, OSError, KeyError, TypeError, RecursionError, subprocess.SubprocessError):
+    except (ValueError, OSError, KeyError, IndexError, AttributeError, TypeError, RecursionError, subprocess.SubprocessError):
         raise SystemExit("Acceptance check unavailable or failed") from None

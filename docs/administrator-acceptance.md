@@ -180,3 +180,83 @@ The installer does not provision databases, run migrations, change
 credentials, install collectors or start services. Review prerequisites
 and licenses for those components separately. Keep the prior verified
 media and authenticated database backup until recovery is accepted.
+
+## One administrator handoff for the 17 outstanding gates
+
+The exercise and artifact table above and the profiles here use the same
+gate names as `scripts/acceptance.py requirements`. These are proposed
+qualification environments, not claims that an integration is supported.
+Record exact patched versions, image and feed digests, credentials by
+role only, OS build, hardware, time source and license approvals with each
+exercise. Use vendor-supported security patches in the indicated series.
+If an adapter or version combination is unavailable, leave its gate
+blocked. Never grant additional privileges to make the test pass.
+
+First provision two independent test tenants and two clean Linux amd64
+hosts or VMs (start with 4 vCPUs, 8 GiB RAM and 40 GiB SSD per host).
+Use one for restore or independent observation. For scanner and scale
+tests, provision a separate storage volume with room for both cache
+states plus all uncompressed databases, traces and a restore copy.
+Approve the exact corpus, service objectives, accuracy thresholds,
+resource budgets and recovery objectives **before** collecting results.
+Use approved synthetic business data, unique test credentials and PKI,
+no production access. Obtain legal approval of licenses, data rights,
+attribution and redistribution for the exact artifacts, including any
+open-source tools, before transfer. If a required license is unavailable,
+mark the gate blocked.
+
+Each row identifies the required software, rights and responsible
+reviewer. Use the access assignments and evidence names above. The
+reviewer must observe or independently reproduce every required outcome.
+Fail a gate on an unexpected permission, missing negative control, wrong
+identity, stale content, incomplete evidence or missed agreed objective.
+Leave unperformed checks blocked. Neither status may be signed as a pass.
+
+| Gate | Proposed software and licenses | Administrator exercise and pass criteria | Responsible reviewer |
+|---|---|---|---|
+| podman | Linux cgroup v2, rootless Podman 5.x, approved OS and OCI software | Run the rootless check, install the verified archive and submit a tenant job. Reboot and observe recovery. Require effective restrictions, credential separation and denied unapproved egress. | Linux operations lead |
+| kubernetes | Kubernetes 1.35, matching kubectl, Kustomize 5.8.3 or Helm 4, enforcing CNI, approved component licenses | Apply rendered configuration in a restricted namespace. Test both job and stream profiles, remove a worker, suspend and resume the schedule. Observe one current assessment per due slot, scoped credentials and zero cross-tenant access. Verify actual CNI denials. | Cluster security lead |
+| openshift | Licensed OpenShift 4.20, matching oc and supported CNI | Repeat cluster exercise under restricted-v2. Check assigned UID, private volumes, seccomp and no supplemental SCC. Reject any fixed-root or broader grant. | OpenShift security lead |
+| runtime | Supported Falco 0.x and matching approved kernel driver, licensed rule set | Inject a harmless test event and an intentional missing batch via the isolated sensor. Require scoped signatures, correct pod binding and visible stale/loss state. No core pod shares sensor privileges. | Runtime security lead |
+| database | PostgreSQL 17.12 or later patched 17.x, matching pg_dump and pg_restore, TLS 1.3, Prometheus 3 and approved Alertmanager | Run the sustained lab on a disposable checkout, then the site soak separately. Rotate credentials, interrupt a job, test failover and recover to the second host. Require reconciled leases, signed history, rejected altered dumps, alert firing and resolution, measured service and recovery objectives. | DBA and reliability lead |
+| scanners | OCI Distribution 1.1 registry, Trivy 0.77.0, Grype 0.122.1, Clair 4.x with its own supported PostgreSQL, Krino at the candidate SHA. Approve current patches, scanner licenses and advisory data rights. | Use authorized isolated paired workloads with independently adjudicated affected and fixed packages, backports, languages, OS families and architectures. Require identical digests per platform, four real runs with validated feeds, recorded disagreements and no clean status on interruption. Compare repeated cold and warm serial and concurrent trials against preapproved accuracy and resource budgets. | Independent detection and performance assessors |
+| linux | Debian 12 or 13 and RHEL 9 test guests, dpkg 1.x and RPM 4.x, entitled vendor advisories | Freeze guest state. Compare installed versions and baseline results against the package managers and a separate read-only snapshot. Require exact architecture and backport handling. A pending install must prevent a complete result. | Linux patch manager |
+| windows | Licensed Windows Server 2022 or 2025, matching DISM 10 and servicing content | On a disposable guest compare authoritative servicing state before and after patching and with a separately mounted image. Reject pending operations, ambiguous identities and wrong guest association. | Windows patch manager |
+| vmware | Licensed vSphere 8, vCenter REST inventory, read-only VM account | Bind management UUID to separately collected guest and snapshot. Rename and replace the test VM. Require continued identity after rename and rejection of the replacement. | Virtualization administrator |
+| nutanix | Licensed Prism Central with v3 VM API and supported AOS | Reconcile paged inventory with guest UUIDs. Require agreement with console records and a visible gap on missing pages or revoked access. | Nutanix administrator |
+| kubevirt | OpenShift Virtualization 4.20 with kubevirt.io/v1 and subscription | Exercise a guest restart and replacement in a dedicated namespace. Require the expected VM UID, guest association and stale instance rejection. | Virtualization security lead |
+| ai | Supported NVIDIA GPU and licensed driver, compatible CUDA 12.x or 13.x, approved model and data licenses | Compare device, driver, runtime and toolkit against independent readings. Verify dependency inventory and inference exposure. Require trusted inert artifact acceptance and rejection of altered signatures. Never load model code. | AI security owner |
+| compliance | Approved OpenSCAP 1.3.x or 1.4.x, XCCDF 1.2, OVAL 5, OSCAL 1.1.3, applicable DISA release and licensed CIS content | Run approved profiles on synthetic targets. Compare rule IDs and outcomes with independent assessor results. Validate profile signature and POA&M round-trip. Require missing, manual, exception and failed statuses to stay distinct. | Independent control assessor |
+| identity | SAML 2.0 IdP, approved broker with OIDC 1.0 and RFC 8628, Ed25519 token signing, PKI, reader and licensed card middleware | Configure separate member and broker identities using the console guide. Test device, upstream assertion replay, wrong audience, swapped session, expired and revoked cards and tenant separation. Require independent broker logs and denials. A broker-only pass cannot establish native SAML support. | IdP and PKI custodians |
+| remediation | Independent lab runner implementing krino.lab/v1 over TLS 1.3, authorized disposable rollback target, licensed workload images | Sign one exact test order. Test disallowed changes, cancellation, lost reply and watchdog recovery. Observe actual baseline restoration. Require distinct rollout authority and independent post-change evidence before closure. A client response alone is insufficient. | Change manager and independent assessor |
+| disconnected | Isolated Linux amd64 site, Python 3.11+, OpenSSL 3, approved offline mirror and licensed media | Verify installer out of band, stage, activate, migrate a restored copy and roll back without egress. Test revoked and expired content and rollback attempts. Require network trace, dependency inventory, custody records and complete recovery. | Air-gap administrator and release manager |
+| security | Independently approved assessment environment, licensed test tools and signed rules of engagement | Review the consolidated matrix, source, authenticated tenant APIs, supply chain, deployment and recovery. Retest defects. Require written acceptance of residual risk, applicable licensing clearance and no unresolved release-blocking security defects. | Independent security assessor and counsel |
+
+For the sustained engineering replay run `scripts/test_platform.sh docker sustained`
+from an authorized checkout with the locked dependencies, on a disposable,
+otherwise idle Linux host. This tests saved assessment processing. Reserve
+the separate scanner performance gate for actual workload measurements.
+Measure external recovery against the site's agreed objectives, including
+data loss, restart latency and audit continuity after a real interruption.
+
+### Capabilities still unavailable for production acceptance
+
+* Continuous scheduling publishes inventory. Full four-engine execution,
+  live Clair integration, verified detection accuracy and general multi-layer
+  OCI input through the offline inventory command remain open.
+* Management and guest exports are not general live hypervisor connectors.
+  Windows collection, raw disk attachment, production GPU and inference
+  assessment, Falco sensor deployment, licensed benchmark execution and
+  complete independent control mapping still require integration and review.
+* The broker handles upstream SAML. Native SAML, interactive browser
+  dashboard sessions, hardware card assurance and external IdP interoperability
+  are unqualified. The lab trial client needs a separate runner. Automated
+  production rollout, verified rollback and independent closure are open.
+* Cluster admission, privileged isolation, sustained capacity, disaster
+  recovery objectives, production alert delivery and service upgrades need
+  site tests. The evaluation excludes a production signer, external scanners,
+  database services, production PKI, offline feed media, privileged agents,
+  content entitlements and release authorization.
+* Independent security assessment, product-wide ASVS and SSDF review,
+  container vulnerability review, SLSA qualification, license and procurement
+  clearance and any regulatory authorization remain external gates.

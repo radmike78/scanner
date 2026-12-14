@@ -18,17 +18,34 @@ class Acceptance(unittest.TestCase):
                              resources=dict(requests=limits, limits=limits), readinessProbe={"exec": {}},
                              securityContext=dict(readOnlyRootFilesystem=True,
                                  allowPrivilegeEscalation=False, capabilities={"drop": ["ALL"]}))
+            role = name.removeprefix("krino-")
+            projected = dict(name="projected", mountPath="/projected", readOnly=True)
+            cred = dict(name="credentials", mountPath="/run/krino")
+            init = dict(container, name="stage", args=["stage", role], volumeMounts=[projected, cred])
+            app = dict(container, name=role, args=[role], volumeMounts=[dict(cred, readOnly=True)],
+                       readinessProbe={"exec": {"command": ["/krino-platform", "ready"]}})
+            volumes = [dict(name="projected", secret=dict(secretName=name)),
+                       dict(name="credentials", emptyDir=dict(medium="Memory", sizeLimit="2Mi"))]
             return dict(metadata=dict(namespace="krino-platform", annotations={"openshift.io/scc": "restricted-v2"},
                                       labels={"app.kubernetes.io/name": name}),
                         spec=dict(serviceAccountName=name, automountServiceAccountToken=False,
-                                  volumes=[], containers=[container], initContainers=[container],
-                                  securityContext=dict(runAsNonRoot=True, seccompProfile={"type": "RuntimeDefault"})),
+                                  volumes=volumes, containers=[app], initContainers=[init], enableServiceLinks=False,
+                                  securityContext=dict(runAsNonRoot=True, runAsUser=100001, seccompProfile={"type": "RuntimeDefault"})),
                         status=dict(phase="Running", conditions=[dict(type="Ready", status="True")]))
         items = [pod("krino-console"), pod("krino-worker")]
         def check():
             a.check_pods(json.dumps(dict(kind="List", items=items)), True, "b"*64)
         check()
-        for obj, name, value in [(items[0]["spec"], "hostPID", True),
+        c = items[0]["spec"]["containers"][0]
+        c["env"] = [{"name": "UNEXPECTED", "value": "true"}]
+        with self.assertRaises(ValueError):
+            check()
+        del c["env"]
+        for obj, name, value in [(c["volumeMounts"][0], "readOnly", False),
+                                 (c["resources"]["limits"], "cpu", "0"),
+                                 (items[0]["spec"]["securityContext"], "runAsUser", True),
+                                 (items[0]["spec"]["volumes"][1]["emptyDir"], "medium", ""),
+                                 (items[0]["spec"], "hostPID", True),
                                  (items[1]["spec"]["securityContext"], "runAsUser", 0),
                                  (items[1]["metadata"]["annotations"], "openshift.io/scc", "anyuid"),
                                  (items[0]["spec"]["containers"][0], "image", "mutable")]:
@@ -37,6 +54,16 @@ class Acceptance(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check()
             obj[name] = old
+
+    def test_handoff_coverage(self):
+        guide = (Path(__file__).resolve().parents[1] / "docs/administrator-acceptance.md").read_text()
+        handoff = guide.split("## One administrator handoff", 1)[1]
+        names = [line.split("|")[1].strip() for line in handoff.splitlines() if line.startswith("| ")]
+        self.assertEqual(names[0], "Gate")
+        self.assertCountEqual(names[1:], a.GATES)
+        for name in a.GATES:
+            row = next(s for s in handoff.splitlines() if s.startswith(f"| {name} |"))
+            self.assertEqual(len([x for x in row.split("|") if x.strip()]), 4)
 
     def test_review(self):
         with tempfile.TemporaryDirectory() as temp:
