@@ -1713,3 +1713,31 @@ on the unmodified host filesystem with root-owned system directories.
 | API, OPS · A06/A09/A10, API4/6, ASVS V2/V16, CWE-770 | TestActorBudget and TestAuthenticatedAPIBoundaries cover per-member concurrency, write limits, shared rotating-key budget, HTTP 429, refill and isolated metrics. | Reliability reviewer tests pre-authentication, distributed limits, load and alert delivery. |
 | REPORT, EXPORT · A08, API10 | TestPortfolioSARIF retains logical locations, policy gaps, evidence and reviewed dispositions. TestCurrentConsole checks stale pins against PostgreSQL. | Reporting owner validates actual target CI readers, accessibility and large exports. |
 | CI, INPUT · A02/A03/A05, SSDF PW.7/PW.8 | Reproduced the Gosec baseline from a clean git archive. TestProgramDirectoryTrust closes the Linux directory trust gap. Trigger fixed archive regression for collector and portfolio changes. | Independent review of all 13 sites, non-Linux ACLs, container analysis and supply chain qualification remain open. |
+
+### Installed console and build evidence · API, ACCESS, DATA, SUPPLY
+
+PR #59 merged at `21c6a18d6c0a15e89e5f24316350b6da4add230e` after
+Validation 49232643729, Worker isolation 49232643769 and Offline advisory
+regression 49232643748 passed. On its matching development tree,
+`scripts/test_platform.sh docker sustained` processed 240 partial saved
+jobs across two tenants at 28.47 jobs/s in the 128-asset trial. This
+measures the local job path only. No scanner accuracy conclusion follows.
+
+At `eb9411472213998e04357eff7cf7c4fd058fefbf`, 19 Python tests and
+`scripts/test_private_bundle.sh` passed on Linux amd64. Both executable
+inventories now identify their own scope. The service inventory previously
+used the CLI label. The installer regression now starts the actual
+activated binary on loopback with disposable Ed25519 certificates.
+
+* A01/A07, API1/2/3/5/6 and ASVS V7/V8/V9. The installed console rejected
+  an unknown enrollment, cross-role and foreign-origin decisions, approval
+  by the requester and stale submissions. Reports stayed tenant-scoped.
+* A04/A08/A10, API4/8/10 and ASVS V2/V11/V12. The exercise rejected an
+  oversized body, duplicate fields and changed ciphertext even with a
+  recalculated digest. It restored the two-event history byte for byte and
+  refused a replay after restart. Incomplete SARIF stayed incomplete.
+* SSDF PS.2 and PW.8. Repeat the offline advisory regression on package
+  build changes. An inert fixture cannot validate a production workload.
+  The release engineer checks artifact identity. The identity owner, DBA
+  and independent security assessor must repeat applicable tests with the
+  target IdP, recovery objectives and deployment boundary.

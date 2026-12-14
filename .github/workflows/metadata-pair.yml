@@ -7,6 +7,10 @@ on:
       - internal/evidencebatch/**
       - pkg/ingest/**
       - pkg/match/**
+      # Require current feed and fixture evidence on evaluation build changes.
+      - scripts/build_evidence.py
+      - scripts/private_bundle.py
+      - scripts/test_private_bundle.sh
       - scripts/metadata_pair.sh
       - scripts/testdata/inert_images.py
       - pkg/collect/**
@@ -22,6 +26,10 @@ on:
       - internal/evidencebatch/**
       - pkg/ingest/**
       - pkg/match/**
+      # Require current feed and fixture evidence on evaluation build changes.
+      - scripts/build_evidence.py
+      - scripts/private_bundle.py
+      - scripts/test_private_bundle.sh
       - scripts/metadata_pair.sh
       - scripts/testdata/inert_images.py
       - pkg/collect/**

@@ -28,6 +28,7 @@ activate=(python3 -ISB "$tmp/first/krino-installer.pyz" activate "$tmp/first" --
 "${activate[@]}"
 test "$(readlink "$tmp/install/current")" = "release-$rev"
 cmp "$tmp/install/current/krino-installer.pyz" "$tmp/first/krino-installer.pyz"
+python3 -ISB scripts/testdata/installed_console.py "$tmp/install/current/krino"
 if "${activate[@]}" 2>"$tmp/error"; then exit 1; fi
 if "${activate[@]}" --expected-current "$(printf 'b%.0s' {1..40})" 2>"$tmp/error"; then exit 1; fi
 "${activate[@]}" --expected-current "$rev"

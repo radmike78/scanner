@@ -29,6 +29,12 @@ class BuildEvidence(unittest.TestCase):
         self.assertEqual([c["name"] for c in bom["components"]], ["example.org/module", "stdlib"])
         self.assertEqual(bom["metadata"]["component"]["version"], self.revision)
 
+    def test_artifact_scope(self):
+        for app, label in [("krino", "CLI"), ("krino-platform", "platform service")]:
+            metadata = inventory(self.check(self.info), self.revision, "a"*64, app)["metadata"]
+            self.assertEqual(metadata["component"]["name"], app)
+            self.assertIn(label, metadata["properties"][0]["value"])
+
     def test_untrusted_metadata(self):
         for item in self.info["Settings"]:
             with self.subTest(setting=item["Key"]):

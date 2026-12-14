@@ -1,4 +1,4 @@
-"""Check the built CLI against this checkout and emit a linked-module SBOM."""
+"""Check each built executable against this checkout and emit a linked-module SBOM."""
 
 import base64
 import hashlib
@@ -43,6 +43,7 @@ def check_build(info, revision, toolchain, sums, name="krino"):
 
 
 def inventory(modules, revision, digest, app_name="krino"):
+    scope = {"krino": "CLI", "krino-platform": "platform service"}[app_name]
     components = []
     for name, dep in sorted(modules.items()):
         version = dep["Version"]
@@ -60,7 +61,7 @@ def inventory(modules, revision, digest, app_name="krino"):
         "bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
         "metadata": {
             "component": app,
-            "properties": [{"name": "krino:scope", "value": "Linux amd64 CLI, linked Go modules and stdlib"}],
+            "properties": [{"name": "krino:scope", "value": f"Linux amd64 {scope}, linked Go modules and stdlib"}],
         },
         "components": components,
     }
@@ -82,7 +83,7 @@ def main(output, name="krino"):
     data = inventory(modules, revision, digest, name)
     output.write_text(json.dumps(data, indent=2) + "\n")
     print(f"Verified build metadata for {revision} and {len(modules)-1} linked modules")
-    print(f"CLI SHA-256 {digest}")
+    print(f"{name} SHA-256 {digest}")
 
 
 if __name__ == "__main__":
