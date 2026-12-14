@@ -56,6 +56,7 @@ func (s *service) enroll(ws *workspace, m member, required bool) error {
 			return errConfig
 		}
 	}
+	limit := new(allowance)
 	for _, key := range []string{m.Key, m.Next} {
 		if key == "" {
 			continue
@@ -63,7 +64,7 @@ func (s *service) enroll(ws *workspace, m member, required bool) error {
 		if !keyPattern.MatchString(key) || s.users[key].ws != nil {
 			return errConfig
 		}
-		s.users[key] = principal{m, ws}
+		s.users[key] = principal{m, ws, limit}
 	}
 	return nil
 }

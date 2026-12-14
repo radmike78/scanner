@@ -133,6 +133,8 @@ func TestCurrentConsole(t *testing.T) {
 	}
 	get("viewer", "/", 200, latest.Digest)
 	get("viewer", first, 409, "")
+	get("viewer", "/current/"+original.Digest+"/assessment.sarif", 409, "")
+	get("viewer", "/current/"+latest.Digest+"/assessment.sarif", 200, `"executionSuccessful":false`)
 	get("viewer", "/current/"+latest.Digest+"/assessment.json", 200, latest.Digest)
 	get("monitor", "/metrics", 200, "krino_console_incomplete_runs 1")
 }

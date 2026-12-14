@@ -64,7 +64,8 @@ type config struct {
 }
 type principal struct {
 	member
-	ws *workspace
+	ws    *workspace
+	limit *allowance
 }
 type service struct {
 	revocations *revocations
@@ -375,29 +376,35 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.event("access_denied")
 		case code == 400 || code == 413:
 			s.event("input_rejected")
+		case code == 429:
+			authenticated.counts.limited.Add(1)
+			h.Set("Retry-After", "1")
+			s.event("rate_limited")
 		case code == 503:
 			s.event("service_unavailable")
 		}
 		http.Error(w, http.StatusText(code), code)
 	}
-	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 || r.Host != s.host || r.URL.ForceQuery || r.URL.RawQuery != "" || r.URL.RawPath != "" || r.URL.IsAbs() {
+	if r.Host != s.host || r.URL.ForceQuery || r.URL.RawQuery != "" || r.URL.RawPath != "" || r.URL.IsAbs() || len(r.Header.Values("Content-Encoding")) != 0 || len(r.Trailer) != 0 {
 		deny(403)
 		return
 	}
-	chain := r.TLS.VerifiedChains[0]
 	now := time.Now()
-	for _, cert := range chain {
-		if now.Before(cert.NotBefore) || !now.Before(cert.NotAfter) {
-			deny(403)
-			return
-		}
-	}
-	user, ok := s.identify(chain[0], now)
-	if !ok || !s.revocations.allows(chain, now) || !s.verifier.allows(r.Header, user.Subject, chain[0].Raw, now) {
+	user, ok := s.authorize(r, now)
+	if !ok {
 		deny(403)
 		return
+	}
+	stillAuthorized := func() bool {
+		current, ok := s.authorize(r, time.Now())
+		return ok && current == user
 	}
 	authenticated = user.ws
+	if !user.limit.acquire(now, r.Method != "GET") {
+		deny(429)
+		return
+	}
+	defer user.limit.release()
 	s.event("client_authenticated")
 	sites, origins := r.Header.Values("Sec-Fetch-Site"), r.Header.Values("Origin")
 	if len(sites) > 1 || len(sites) == 1 && sites[0] != "none" && sites[0] != "same-origin" ||
@@ -443,7 +450,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if strings.HasPrefix(path, "/current/") {
 			pin, rest, ok := strings.Cut(strings.TrimPrefix(path, "/current/"), "/")
-			if !ok || (rest != "assessment.json" && rest != "assessment.xlsx" && rest != "assessment.csv") {
+			if !ok || (rest != "assessment.json" && rest != "assessment.xlsx" && rest != "assessment.csv" && rest != "assessment.sarif") {
 				deny(404)
 				return
 			}
@@ -461,7 +468,11 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == "GET" && (probe || metrics) {
 		n, ready := ws.probe()
-		if !ready {
+		if !stillAuthorized() {
+			deny(403)
+			return
+		}
+		if !ready || view.Authentication != nil && !time.Now().Before(view.Authentication.ValidUntil) {
 			deny(503)
 			return
 		}
@@ -470,14 +481,9 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-		if ws.metrics(w, view, n, chain[0].NotAfter) != nil {
+		if ws.metrics(w, view, n, r.TLS.VerifiedChains[0][0].NotAfter) != nil {
 			panic(http.ErrAbortHandler)
 		}
-		return
-	}
-	events, ready := ws.history()
-	if !ready {
-		deny(503)
 		return
 	}
 	if r.URL.Path == "/decision" {
@@ -490,12 +496,20 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			deny(413)
 			return
 		}
+		if len(r.Trailer) != 0 || !stillAuthorized() {
+			deny(403)
+			return
+		}
 		var d decision
 		if json.Unmarshal(b, &d, json.RejectUnknownMembers(true)) != nil {
 			deny(400)
 			return
 		}
-		event, err := ws.decide(user.member, d)
+		event, err := ws.commit(r.Context(), user.member, d, stillAuthorized)
+		if err == errAuthorization {
+			deny(403)
+			return
+		}
 		if err == errStore {
 			ws.counts.storageFailures.Add(1)
 			s.event("review_store_failure")
@@ -519,10 +533,30 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		deny(405)
 		return
 	}
+	var events []Event
+	if path == "/" || path == "/history.json" {
+		var ready bool
+		events, ready = ws.history()
+		if !ready {
+			deny(503)
+			return
+		}
+	} else if _, ready := ws.probe(); !ready {
+		deny(503)
+		return
+	}
+	if !stillAuthorized() {
+		deny(403)
+		return
+	}
+	if view.Authentication != nil && !time.Now().Before(view.Authentication.ValidUntil) {
+		deny(503)
+		return
+	}
 	switch path {
 	case "/":
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		if err := Render(w, view, Session{Current: ws.current != nil, Originals: len(ws.sources) > 0, Tenant: ws.id, Role: user.Role, Actor: user.ID, History: events, Analysts: ws.analysts, Expires: chain[0].NotAfter.UTC().Format(time.RFC3339)}); err != nil {
+		if err := Render(w, view, Session{Current: ws.current != nil, Originals: len(ws.sources) > 0, Tenant: ws.id, Role: user.Role, Actor: user.ID, History: events, Analysts: ws.analysts, Expires: r.TLS.VerifiedChains[0][0].NotAfter.UTC().Format(time.RFC3339)}); err != nil {
 			panic(http.ErrAbortHandler)
 		}
 	case "/history.json":
@@ -531,9 +565,9 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err := json.MarshalWrite(w, ledger{"krino.history/v1", ws.id, view.Digest, events}); err != nil {
 			panic(http.ErrAbortHandler)
 		}
-	case "/assessment.xlsx", "/assessment.csv", "/assessment.json":
+	case "/assessment.xlsx", "/assessment.csv", "/assessment.json", "/assessment.sarif":
 		format := strings.TrimPrefix(path, "/assessment.")
-		h.Set("Content-Type", map[string]string{"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "json": "application/json", "csv": "text/csv; charset=utf-8"}[format])
+		h.Set("Content-Type", map[string]string{"sarif": "application/sarif+json", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "json": "application/json", "csv": "text/csv; charset=utf-8"}[format])
 		h.Set("Content-Disposition", "attachment; filename=assessment."+format)
 		if view.Write(w, format) != nil {
 			panic(http.ErrAbortHandler)

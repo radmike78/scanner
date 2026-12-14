@@ -23,12 +23,14 @@ func (p *Portfolio) Write(w io.Writer, format string) error {
 		return json.NewEncoder(w).Encode(p)
 	case "html":
 		return portfolioTemplate.Execute(w, p)
+	case "sarif":
+		return json.NewEncoder(w).Encode(p.portfolioSARIF())
 	case "xlsx":
 		return p.writeWorkbook(w)
 	case "csv":
 		return p.writeCSV(w)
 	default:
-		return errors.New("report format must be json, html, csv or xlsx")
+		return errors.New("report format must be json, html, csv, sarif or xlsx")
 	}
 }
 

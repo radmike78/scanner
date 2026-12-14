@@ -575,3 +575,20 @@ every request. The workstation also rejects spliced sessions. The broker
 cannot assign a local role. This requires an approved compatible mapper,
 an externally tested broker and independent hardware and revocation checks.
 Krino does not terminate SAML itself.
+
+### Authenticated request limits
+
+Each enrolled actor in a console process shares one allowance across old and
+new keys. Up to two simultaneous requests may use the four global slots.
+The initial budget is 60 requests, replenished at five per second. Non-GET
+requests also spend a separate allowance of 12 replenished at one per second.
+These defaults bound work after authentication. They do not limit handshakes
+or coordinate multiple replicas. On HTTP 429 wait at least the Retry-After
+interval. Read current history before deciding whether to retry a change.
+Monitor krino_console_rate_limited_total using the tenant monitor credential.
+
+Decision requests must be unencoded JSON without trailers. The console
+rechecks time, certificate chain validity, retirement, revocation and any
+certificate-bound token after blocking operations and before dispatching a
+write. A cancelled database call can have an uncertain outcome. Verify the
+committed history and revision before retrying.

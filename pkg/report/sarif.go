@@ -8,6 +8,8 @@
 package report
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -28,8 +30,10 @@ type SARIF struct {
 }
 
 type Run struct {
-	Tool    Tool     `json:"tool"`
-	Results []Result `json:"results"`
+	Invocations []Invocation   `json:"invocations,omitempty"`
+	Properties  map[string]any `json:"properties,omitempty"`
+	Tool        Tool           `json:"tool"`
+	Results     []Result       `json:"results"`
 }
 
 type Tool struct {
@@ -283,4 +287,53 @@ func or(a, b string) string {
 		return a
 	}
 	return b
+}
+
+// A portfolio has assessed components, not source-code line numbers. Preserve
+// logical locations and original per-engine evidence without inventing paths.
+type Invocation struct {
+	Success       bool           `json:"executionSuccessful"`
+	Notifications []Notification `json:"toolExecutionNotifications,omitempty"`
+}
+
+type Notification struct {
+	Level   string  `json:"level"`
+	Message Message `json:"message"`
+}
+
+func (p *Portfolio) portfolioSARIF() SARIF {
+	invocation := Invocation{Success: p.Totals.Gaps == 0 && (p.Authentication == nil || p.Authentication.Gaps == 0)}
+	if !invocation.Success {
+		invocation.Notifications = []Notification{{Level: "error", Message: Message{Text: "Incomplete scanner coverage. Inspect the run coverage and policy before using these results."}}}
+	}
+	run := Run{Tool: Tool{Driver: Driver{Name: "Krino"}}, Results: make([]Result, 0, len(p.Findings)), Invocations: []Invocation{invocation}, Properties: map[string]any{
+		"snapshotSha256": p.Digest, "capturedAt": p.Captured, "applicationFilter": p.Scope, "coverage": p.Coverage, "totals": p.Totals, "counting": p.Counting, "workloadChecks": p.Checks,
+	}}
+	if p.Authentication != nil {
+		run.Properties["authentication"] = p.Authentication
+	}
+	if p.Review != nil {
+		run.Properties["signedReview"] = p.Review
+	}
+	// Do not copy free-form evidence strings into SARIF message markup.
+	for _, f := range p.Findings {
+		level := "note"
+		switch f.Risk.Level {
+		case "Urgent":
+			level = "error"
+		case "High", "Review":
+			level = "warning"
+		}
+		id, _ := json.Marshal(f.Identity)
+		r := Result{RuleID: f.Advisory, Level: level, Message: Message{Text: "Review the affected component and the attached scanner evidence."},
+			Locations:    []Location{{LogicalLocations: []LogicalLocation{{Name: f.Component, FullyQualifiedName: f.Asset, Kind: "module"}}}},
+			Fingerprints: map[string]string{"krinoInstance/v1": fmt.Sprintf("%x", sha256.Sum256(id))},
+			Properties:   map[string]any{"instance": f},
+		}
+		if p.Review != nil && f.Decision != nil && f.Decision.Verdict == "false_positive" {
+			r.Suppressions = []Suppression{{Kind: "external", Status: "accepted", Justification: f.Decision.Reason}}
+		}
+		run.Results = append(run.Results, r)
+	}
+	return SARIF{Schema: sarifSchema, Version: sarifVersion, Runs: []Run{run}}
 }
