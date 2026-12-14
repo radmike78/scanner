@@ -51,12 +51,13 @@ type deviceTokens struct {
 	Scope   string `json:"scope,omitempty"`
 }
 type idClaims struct {
-	Issuer   string `json:"iss"`
-	Subject  string `json:"sub"`
-	Audience string `json:"aud"`
-	Nonce    string `json:"nonce"`
-	Expiry   int64  `json:"exp"`
-	Issued   int64  `json:"iat"`
+	SAML     *samlSession `json:"saml,omitempty"`
+	Issuer   string       `json:"iss"`
+	Subject  string       `json:"sub"`
+	Audience string       `json:"aud"`
+	Nonce    string       `json:"nonce"`
+	Expiry   int64        `json:"exp"`
+	Issued   int64        `json:"iat"`
 }
 
 var errLogin = errors.New("device sign-in or authenticated assessment retrieval failed")
@@ -121,7 +122,7 @@ func exchange(ctx context.Context, client *http.Client, endpoint string, values 
 	return data, res.StatusCode, nil
 }
 
-func (v *verifier) idToken(token, subject, nonce string, start, now time.Time) bool {
+func (v *verifier) idToken(token, subject, nonce, access string, start, now time.Time) bool {
 	parts := strings.SplitN(token, ".", 4)
 	if len(parts) != 3 || len(token) > 4096 {
 		return false
@@ -137,7 +138,22 @@ func (v *verifier) idToken(token, subject, nonce string, start, now time.Time) b
 	}
 	data, ok := canonical(parts[1])
 	var c idClaims
-	return ok && json.Unmarshal(data, &c, json.RejectUnknownMembers(true)) == nil && c.Subject == subject && c.Issuer == v.config.Issuer && c.Audience == v.config.Client && c.Nonce == nonce && c.Issued >= start.Unix() && c.Issued <= now.Unix() && c.Expiry > now.Unix() && c.Expiry-c.Issued <= 300
+	if !ok || json.Unmarshal(data, &c, json.RejectUnknownMembers(true)) != nil || !v.acceptsSAML(c.SAML, c.Issued, c.Expiry, now.Unix()) {
+		return false
+	}
+	if c.SAML != nil {
+		// Access signature and mTLS binding checked by allows before this call.
+		parts := strings.SplitN(access, ".", 4)
+		if len(parts) != 3 {
+			return false
+		}
+		raw, ok := canonical(parts[1])
+		var a accessToken
+		if !ok || json.Unmarshal(raw, &a, json.RejectUnknownMembers(true)) != nil || a.SAML == nil || *a.SAML != *c.SAML {
+			return false
+		}
+	}
+	return c.Subject == subject && c.Issuer == v.config.Issuer && c.Audience == v.config.Client && c.Nonce == nonce && c.Issued >= start.Unix() && c.Issued <= now.Unix() && c.Expiry > now.Unix() && c.Expiry-c.Issued <= 300
 }
 
 // DeviceAssessment performs one read. The caller presents the short-lived
@@ -227,7 +243,7 @@ func DeviceAssessment(ctx context.Context, path string, prompt func(string, stri
 		}
 		now := time.Now()
 		auth := "Bearer " + tokens.Access
-		if !v.idToken(tokens.ID, d.Subject, nonce, start, now) || !v.allows(http.Header{"Authorization": {auth}}, d.Subject, pair.Certificate[0], now) {
+		if !v.allows(http.Header{"Authorization": {auth}}, d.Subject, pair.Certificate[0], now) || !v.idToken(tokens.ID, d.Subject, nonce, tokens.Access, start, now) {
 			return nil, errLogin
 		}
 		endpoint := fmt.Sprintf("https://127.0.0.1:%d", d.Port)

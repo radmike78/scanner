@@ -372,7 +372,10 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		deny(403)
 		return
 	}
-	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "none" && site != "same-origin" {
+	sites, origins := r.Header.Values("Sec-Fetch-Site"), r.Header.Values("Origin")
+	if len(sites) > 1 || len(sites) == 1 && sites[0] != "none" && sites[0] != "same-origin" ||
+		len(origins) > 1 || len(origins) == 1 && origins[0] != "https://"+s.host ||
+		(r.Method == "GET" && (r.ContentLength != 0 || len(r.TransferEncoding) > 0)) {
 		deny(403)
 		return
 	}
