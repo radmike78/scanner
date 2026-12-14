@@ -220,6 +220,7 @@ func regularInput(path string) (*os.File, error) {
 func attachCmd(args []string) error {
 	fs := flag.NewFlagSet("attach-evidence", flag.ContinueOnError)
 	format := fs.String("format", "collection", "collection, xccdf, oval, ckl, oscal or poam")
+	files := fs.String("packages", "", "local dpkg-query or Windows DISM export for a single guest collection")
 	asset := fs.String("asset", "", "exact target asset ID required for controls")
 	base := fs.String("snapshot", "", "unsigned inventory snapshot")
 	input := fs.String("input", "", "local collection or saved control evidence")
@@ -245,8 +246,20 @@ func attachCmd(args []string) error {
 		if *asset != "" {
 			return errors.New("collection includes asset identities")
 		}
-		data, err = report.CollectEvidence(s, f)
+		if *files != "" {
+			inventory, e := regularInput(*files)
+			if e != nil {
+				return e
+			}
+			defer inventory.Close()
+			data, err = report.CollectWithPackages(s, f, inventory)
+		} else {
+			data, err = report.CollectEvidence(s, f)
+		}
 	} else {
+		if *files != "" {
+			return errors.New("package exports require collection format")
+		}
 		if *asset == "" {
 			return errors.New("saved controls require --asset")
 		}

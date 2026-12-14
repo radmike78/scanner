@@ -67,6 +67,7 @@ jobs:
           python3 -B scripts/check_model.py bin/krino
           mkdir -m 700 "$RUNNER_TEMP/platform"
           python3 -B scripts/platform_image.py build "$RUNNER_TEMP/platform"
+          python3 -B scripts/check_packages.py bin/krino
       - name: Verify operator and admission deployment restrictions
         run: go test -count=1 ./deploy
       - name: Exercise PostgreSQL tenant isolation, job recovery and restore

@@ -735,6 +735,26 @@ and inference testing remain open.
   `go test -race -count=1 ./pkg/kube ./pkg/integrate ./pkg/report ./internal/console ./cmd/krino`
   passed locally.
 
+## INFRA · Offline package intake · December 14
+
+Tested `792bb0c9f3d25087e0a7813fd6205644707ecf8f` with
+`make lint`, `go test -count=1 ./...` (51 packages passed),
+`go test -race -count=1 ./cmd/krino ./pkg/report`,
+`go build -o "$CLI" ./cmd/krino` and
+`python3 -B scripts/check_packages.py "$CLI"`. All passed. Debian
+dpkg-query 1.22.22 read a disposable two-package database. One installed
+package counted, a removed record was excluded and one required version
+was absent. Changing the export failed digest verification. A synthetic
+DISM export tested installed and superseded package handling. Pending
+installations, duplicates, mixed sources, wrong OS, wrong VM identity
+and row limit violations failed closed. No live guest or raw disk was used.
+
+The existing physical, vCenter, Prism and KubeVirt identity checks bind
+supplied inventory to the assessment. These exports cannot establish origin,
+package completeness, patch status, vendor supersedence or vulnerability
+accuracy. Require approved acquisition, OS and hypervisor labs, Windows DISM
+interoperability, safe offline disk handling and independent performance tests.
+
 ## Operations, deployment and assurance increment · 2026-12-13
 
 - PR #17 merged at `86f5c3e2751fccc439de9721e0fdd01c50901b4e`.

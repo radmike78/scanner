@@ -27,6 +27,12 @@ type collected struct {
 }
 
 func CollectEvidence(snapshotReader, input io.Reader) ([]byte, error) {
+	return CollectWithPackages(snapshotReader, input, nil)
+}
+
+// CollectWithPackages accepts a caller-opened local export for one exact
+// guest. No management or evidence field can select a path.
+func CollectWithPackages(snapshotReader, input, packages io.Reader) ([]byte, error) {
 	s, digest, err := readSnapshot(snapshotReader, false)
 	if err != nil {
 		return nil, err
@@ -38,6 +44,17 @@ func CollectEvidence(snapshotReader, input io.Reader) ([]byte, error) {
 	var doc collection
 	if err != nil || checkComplexity(raw) != nil || json.Unmarshal(raw, &doc, json.RejectUnknownMembers(true)) != nil || doc.Schema != "krino.collection/v1" || doc.Snapshot != digest || len(doc.Items) == 0 || len(doc.Items) > len(s.Assets) {
 		return nil, errors.New("invalid collection or snapshot binding")
+	}
+	if packages != nil {
+		if len(doc.Items) != 1 || doc.Items[0].Guest == nil || !doc.Items[0].Guest.readPackages(packages) {
+			return nil, invalidPosture
+		}
+	} else {
+		for _, item := range doc.Items {
+			if item.Guest != nil && item.Guest.Export != nil {
+				return nil, invalidPosture
+			}
+		}
 	}
 	byID := map[string]*workload{}
 	for i := range s.Assets {
@@ -237,6 +254,8 @@ func (a *assessment) podInventory(c *ClusterEvidence) bool {
 // Vendor inventory identifies the VM. Guest inventory identifies installed
 // software. Neither a power state nor a running guest implies patch currency.
 type guestExport struct {
+	Export   *PackageExport `json:"package_export,omitempty"`
+	omitted  int
 	Platform string         `json:"platform"`
 	Source   string         `json:"source"`
 	ID       string         `json:"id"`
@@ -252,10 +271,12 @@ type installed struct {
 	Version string `json:"version"`
 }
 type MachineInventory struct {
-	Source   string `json:"source"`
-	ID       string `json:"id"`
-	Required int    `json:"required"`
-	Absent   int    `json:"absent"`
+	Export   *PackageExport `json:"package_export,omitempty"`
+	Omitted  int            `json:"noninstalled_records,omitempty"`
+	Source   string         `json:"source"`
+	ID       string         `json:"id"`
+	Required int            `json:"required"`
+	Absent   int            `json:"absent"`
 }
 
 func (e *guestExport) matches() bool {
@@ -294,7 +315,7 @@ func (e *guestExport) project(seen map[[3]string]bool) (*HostEvidence, bool) {
 		return nil, false
 	}
 	seen[k] = true
-	m := &MachineInventory{Source: e.Source, ID: e.ID, Required: len(e.Required)}
+	m := &MachineInventory{Export: e.Export, Omitted: e.omitted, Source: e.Source, ID: e.ID, Required: len(e.Required)}
 	records := map[installed]bool{}
 	for _, p := range e.Packages {
 		if !label(p.Name) || !label(p.Version) || records[p] {
@@ -323,6 +344,14 @@ func (a *assessment) machine(h *HostEvidence) bool {
 	}
 	vm := slices.Contains([]string{"vm", "running_vm", "vm_disk", "virtual_machine"}, a.workload.Kind)
 	if !validDigest(a.workload.Posture.Collection) || !label(m.Source) || !label(m.ID) || m.Required < 0 || m.Required > 512 || m.Absent < 0 || m.Absent > m.Required || (m.Required > 0) != (h.Advisory != "") || h.Platform == "unspecified" || vm && h.Platform == "physical" || a.workload.Kind == "physical" && h.Platform != "physical" {
+		return false
+	}
+	if m.Export != nil {
+		if !m.Export.valid(h.OS) || h.Packages == nil || *h.Packages < 1 || *h.Packages > 10000 || m.Omitted < 0 || m.Omitted > 10000-*h.Packages {
+			return false
+		}
+		a.add("Offline package export", "reported", fmt.Sprintf("%s · %d installed · %d noninstalled or superseded · SHA-256 %s", m.Export.Format, *h.Packages, m.Omitted, m.Export.Digest), "Verify the source and capture date. Inventory does not establish patch currency or full software coverage.")
+	} else if m.Omitted != 0 {
 		return false
 	}
 	a.add("Machine identity", "reported", m.Source+" · "+m.ID, "Verify the mapping from the management plane to the guest inventory.")
