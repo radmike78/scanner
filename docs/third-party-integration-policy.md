@@ -190,3 +190,19 @@ under the PostgreSQL License. No server, database or vendor data is bundled.
 CI uses runner-provided PostgreSQL tools in a disposable directory. Review
 the chosen database distribution, version, licenses, hardening and service
 terms separately before deployment.
+
+### Optional offline Clair service · 2026-12-14
+
+[Project Quay Clair 4.9.0](https://github.com/quay/clair/tree/v4.9.0)
+is Apache-2.0. Reviewed the upstream LICENSE, Dockerfile, go.mod,
+initialization and introspection paths. Direct dependencies include
+ClairCore 1.5.48, config 1.4.3, pgx 5.7.6 and go-jose 3.0.4. The upstream
+service image includes a UBI runtime. Preserve Red Hat terms, upstream
+notices and component licenses. The opt-in Linux lab uses the Project
+Quay 4.9.0 manifest digest returned by the official Quay tag registry
+and the existing PostgreSQL 17 Alpine pin from the evaluation profile.
+No redistribution, copied upstream code, updater downloads, credentialed
+registry or production use. Digest checks establish identity only.
+Review publisher signatures, current security patches, transitive component
+and OS notices, advisory data rights and Red Hat subscriptions separately
+before enabling other uses. The service test uses only empty databases.

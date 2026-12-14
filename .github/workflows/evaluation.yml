@@ -23,3 +23,12 @@ jobs:
           "$RUNNER_TOOL_CACHE"/Python/3.12.*/x64/bin/python3.12 -m venv "$RUNNER_TEMP/browser"
           "$RUNNER_TEMP/browser/bin/python" -m pip install --only-binary=:all: --require-hashes -r scripts/evaluation-browser-requirements.txt
           BROWSER_PYTHON="$RUNNER_TEMP/browser/bin/python" scripts/test_evaluation.sh
+  clair-service:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify isolated offline Clair and PostgreSQL on rootless Podman
+        run: bash scripts/test_clair_service.sh
