@@ -337,6 +337,10 @@ func serveWorker(ctx context.Context, s *platform.Store, capacity platform.Budge
 			slog.Warn("worker drain unavailable")
 		}
 	}()
+	// Check for another burst promptly after useful work. Keep the
+	// established two-second polling rate on a dormant queue.
+	const floor = 125 * time.Millisecond
+	delay := floor
 	for ctx.Err() == nil {
 		state, err := w.Process(ctx)
 		if ctx.Err() != nil {
@@ -346,6 +350,7 @@ func serveWorker(ctx context.Context, s *platform.Store, capacity platform.Budge
 			return err
 		}
 		if state != "idle" {
+			delay = floor
 			slog.Info("assessment job", "state", state)
 		}
 		if once {
@@ -358,7 +363,8 @@ func serveWorker(ctx context.Context, s *platform.Store, capacity platform.Budge
 			select {
 			case <-ctx.Done():
 				return nil
-			case <-time.After(2 * time.Second):
+			case <-time.After(delay):
+				delay = min(2*time.Second, delay*2)
 			}
 		}
 	}
