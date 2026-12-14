@@ -145,3 +145,38 @@ Missing, expired, altered or wrong-revision records fail the command.
 It checks signed records and bytes only. Humans must verify the quality,
 independence and provenance of each exercise. No command certifies
 compliance or authorizes a release.
+
+## Disconnected private evaluation install and rollback
+
+Require Linux x86-64, a dedicated non-root account, a trusted PATH with
+Python 3.11+ and OpenSSL 3, and a private local POSIX filesystem with
+atomic rename, locking and at least 1 GiB free. Transfer the ZIP and
+outer statement plus its approved detached signature. Separately verify
+the SHA-256 of `krino-installer.pyz` against the independently authorized
+build record **before** running it. Obtain the public key and revision
+from the release authority. A digest copied from the same transport
+cannot establish trust. Keep build media separate from the installation.
+
+```sh
+set -eu
+umask 077
+test "$(sha256sum < "$INSTALLER" | cut -d' ' -f1)" = "$APPROVED_INSTALLER_SHA256"
+mkdir -m 700 "$PREFIX"
+python3 -ISB "$INSTALLER" activate "$BUNDLE" --revision "$REVISION" --public-key "$BUILD_KEY" --prefix "$PREFIX"
+python3 -ISB "$PREFIX/current/scripts/acceptance.py" staged "$PREFIX/current" --revision "$REVISION"
+```
+
+This selects an authenticated version directory under the private prefix.
+No Git checkout, Go toolchain, package registry, network or running service
+is needed for activation. Never execute files from an unverified ZIP.
+For upgrades or rollback, first follow the database recovery procedure
+above and stop affected services. Use the target revision's approved
+bundle, signature, verifier and key. Repeat the activation command with
+`--expected-current "$OLD_REVISION"` and omit mkdir. Verify staged files
+and readiness before restarting submissions. The selector changes
+atomically. A missing or modified target, wrong prior revision or invalid
+signature requires investigation. Do not overwrite a suspect release.
+The installer does not provision databases, run migrations, change
+credentials, install collectors or start services. Review prerequisites
+and licenses for those components separately. Keep the prior verified
+media and authenticated database backup until recovery is accepted.

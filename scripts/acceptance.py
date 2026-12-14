@@ -71,6 +71,19 @@ def inventory(root, revision):
         names.add(name)
         path = root / name
         require(path.resolve() == path and digest(read(path, 256 << 20)) == expected)
+    # Extra deployment templates and unlisted scripts are also changes.
+    actual = set()
+    def failed(error):
+        raise error
+    for parent, dirs, files in os.walk(root, onerror=failed):
+        for item in dirs + files:
+            path = Path(parent) / item
+            st = path.lstat()
+            require(not path.is_symlink() and st.st_uid == os.getuid() and not st.st_mode & 0o077)
+            if item in files:
+                require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1)
+                actual.add(str(path.relative_to(root)))
+    require(actual == names | {"SHA256SUMS"})
     require({"krino", "krino-platform", "krino-platform.oci.tar", "scripts/acceptance.py",
              "prerequisites.json", "LICENSE", "docs/administrator-acceptance.md"} <= names)
     require(parse(read(root / "prerequisites.json"))["scope"] == "private-evaluation")
