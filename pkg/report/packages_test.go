@@ -69,26 +69,30 @@ func TestPackageStateLimits(t *testing.T) {
 func FuzzPackageExport(f *testing.F) {
 	f.Add([]byte(sampleDISM), true)
 	f.Add([]byte(sampleDeb), false)
+	f.Add([]byte("kernel:x86_64\t0:6-1.el9\n"), false)
+	f.Add([]byte("Package: sample\nArchitecture: amd64\nStatus: install ok installed\nVersion: 2\n\n"), false)
 	f.Add([]byte("[]"), true)
 	f.Add([]byte("\t\n"), false)
 	f.Fuzz(func(t *testing.T, data []byte, windows bool) {
 		if len(data) > 4<<20 {
 			return
 		}
-		format, os := "dpkg-query", "linux"
+		formats, os := []string{"dpkg-query", "dpkg-status", "rpm-query"}, "linux"
 		if windows {
-			format, os = "windows-dism", "windows"
+			formats, os = []string{"windows-dism"}, "windows"
 		}
-		guest := guestExport{OS: os, Export: &PackageExport{format, fmt.Sprintf("%x", sha256.Sum256(data))}}
-		if !guest.readPackages(bytes.NewReader(data)) {
-			return
-		}
-		if len(guest.Packages) == 0 || guest.omitted < 0 || guest.omitted+len(guest.Packages) > 10000 {
-			t.Fatal("unbounded or empty package projection")
-		}
-		for _, record := range guest.Packages {
-			if !label(record.Name) || !label(record.Version) {
-				t.Fatal("invalid package fields")
+		for _, format := range formats {
+			guest := guestExport{OS: os, Export: &PackageExport{format, fmt.Sprintf("%x", sha256.Sum256(data))}}
+			if !guest.readPackages(bytes.NewReader(data)) {
+				continue
+			}
+			if len(guest.Packages) == 0 || guest.omitted < 0 || guest.omitted+len(guest.Packages) > 10000 {
+				t.Fatal("unbounded or empty package projection")
+			}
+			for _, record := range guest.Packages {
+				if !label(record.Name) || !label(record.Version) {
+					t.Fatal("invalid package fields")
+				}
 			}
 		}
 	})

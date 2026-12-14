@@ -56,6 +56,7 @@ type ModelEvidence struct {
 	Provenance  string            `json:"provenance_sha256,omitempty"`
 }
 type ControlEvidence struct {
+	Approval  string `json:"approval_sha256,omitempty"`
 	Framework string `json:"framework"`
 	ID        string `json:"id"`
 	Method    string `json:"method"`
@@ -338,6 +339,12 @@ func (a *assessment) controls(items []ControlEvidence, at time.Time) bool {
 			return false
 		}
 		detail := c.Method
+		if c.Approval != "" {
+			if !validDigest(c.Approval) || c.Framework != "CIS" && c.Framework != "DISA STIG" || c.Method != "automated" && c.Method != "missing" {
+				return false
+			}
+			detail += " · approval reference " + c.Approval
+		}
 		if c.Result != "" {
 			detail += " · " + c.Result
 		}

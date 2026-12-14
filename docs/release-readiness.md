@@ -26,12 +26,12 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | ENGINE | P0 | Tested 240d6f0 saved reports from four formats with synthetic data. Merged ada2d48 (PR #10), tested 72fc8d7 offline CycloneDX pair only. Merged 8a8100a (PR #8), tested ee428d4 isolated startup only. Implemented native CLI and existing ingest readers. See [engine requirements](multi-engine-performance.md). | Complete and validate native, Trivy, Clair and Grype coverage, profiles, isolated local services, Java/.NET, other ecosystems, SBOM, secrets, malware and configuration. Require exact-version review before tool distribution. |
 | JOBS | P0 | Merged ddddf47 via PR #28. Tested 3eba6df signed intake and renewal. Merged d7c441d via PR #25. Tested 29545f2 persistent saved assessment intake, worker leases and bounded retry. Merged 0c5f153 (PR #11). Tested 9ad81c2 Linux adaptive admission and authenticated local restart cache. Tested 72fc8d7 offline batch admission, cancellation, feed-keyed evidence reuse and partial results. Tested ee428d4 concurrent version checks, process isolation and resource controls. Workload scan orchestration remains unimplemented. T2/T5 | Resource-aware concurrency, shared acquisitions where valid, CPU/memory/disk/network limits, digest/platform keys, separate inventory and feed-aware caches, cancellation, deadlines, progress, backpressure, capped retries and crash recovery. Test interrupted jobs, partial failures, outages, pressure and cache poisoning. |
 | REPORT | P0 | Merged c778f60 (PR #12). Tested 240d6f0 [offline exchange](unified-reporting.md#import-saved-scanner-results) and signed policy regression. Merged 4ea101b, tested ab26331 signed snapshots and independent inventory.  Merged 74aa072, tested 726f25f overlap, shared lineage and signed decisions. Merged a3eb2da (PR #2), tested 954cfce, report/portfolio_test.go and cmd/krino/report_test.go, T3. [Versioned interface and demo](unified-reporting.md#offline-assessment-reports) | Confirm all combinations of container, Kubernetes, VM, application, host and AI workloads. Validate advisory aliases, comparable coverage, shared lineage, stale data, verified false positives, disagreements and adjudication. Never infer a false positive from absence. |
-| ACTION | P0 | Tested c092c2e joint change estimates and review prerequisites. Tested 76f618f owner assignment, UTC deadlines, exception expiry, two-person closure attestation and reopening. Tested 17c080a snapshot-bound testing requests, separation of duties and decision history. No execution. Merged a3eb2da. Tested TestPortfolioTotals and TestDispositionNeedsReview. Exact proposed change counts, source dispositions and conflicts. Existing plan and brief packages | Cross-application remediation optimization, dependencies, ownership, due dates, exceptions, approval history, expiry and closure/reopen proof. Keep observed evidence separate from inferred outcomes. |
+| ACTION | P0 | Tested 6f89ba7 [isolated test orders and rollback evidence](assessment-console.md#isolated-candidate-orders-and-rollback-evidence). Tested c092c2e joint change estimates and review prerequisites. Tested 76f618f owner assignment, UTC deadlines, exception expiry, two-person closure attestation and reopening. Tested 17c080a snapshot-bound testing requests, separation of duties and decision history. No execution. Merged a3eb2da. Tested TestPortfolioTotals and TestDispositionNeedsReview. Exact proposed change counts, source dispositions and conflicts. Existing plan and brief packages | Cross-application remediation optimization, dependencies, ownership, due dates, exceptions, approval history, expiry and closure/reopen proof. Keep observed evidence separate from inferred outcomes. |
 | RISK | P0 | Tested c092c2e shared priorities and disputed context. Tested 17c080a explained review order using supplied evidence. Calibration open. Merged 74aa072, tested 726f25f export of source priority with required explanation and optional impact. Implemented prioritize, ssvc, brief and plan | Validate human explanations, missing inputs, CVSS, EPSS and dates, KEV, SSVC, reachability, runtime, exposure, privileges, business impact and blast radius. Require calibration evidence for forecasts. |
 | HISTORY | P0 | Merged a3eb2da. Tested TestPortfolioComparison. Implemented reeval, feed and runtimeevent | Continuous and incremental reassessment, drift and dependency mapping, evidence retention, immutable snapshots, saved filters and audit history. Verify regression reopening and failed coverage. |
 | EXPORT | P0 | Tested 17c080a browser PDF and XLSX. Cross-reader and larger portfolio validation open. Merged a3eb2da. Tested JSON, CSV, offline HTML, TestPortfolioExportSafety and TestPortfolioBundle. Existing SARIF path. T3, CWE-79/1236, ASVS 5.0 V1 | Reconcile executive, operations, technical and audit views. PDF, Excel, applicable SARIF, owner/environment/cluster/time filters, authorization, redaction, accessibility and print checks. |
 | UX | P0 | Tested c092c2e shared change drill-down. Merged 00c940d (PR #15). Merged 4948b92 (PR #13). Tested 2aa0807 onboarding, keyboard navigation and application drill-down. Tested 17c080a [assessment workspace](assessment-console.md), task search and drill-down on synthetic inputs. Merged CLI task search in be61e3a. Tested synthetic offline report. | Accessible homepage asking “What are you looking to do?”, four guided workflows, natural-language search, secondary all-tools page, onboarding, troubleshooting, defaults, advanced disclosure and accurate capability states. |
-| BENCH | P0 | Measured f765d5a combined tree on saved assessments. Measured ceac59e saved assessment queues only. Fixed metadata pair measured at 72fc8d7. Broad accuracy blocked on independent ground truth. Reporting and diagnostic startup measurements below. | Reproducible comparison of native, Trivy, Clair, Grype and combined results. Vulnerable/patched, vendor backport, multiple OS and language ecosystems, distroless, multi-architecture and varied sizes. Precision, recall, FP/FN, coverage, p50/p95 duration, CPU, peak memory, disk, network, cold/warm, sequential/concurrent. No consensus or count proxy for correctness. |
+| BENCH | P0 | Measured 567eb73 two-tenant scaling and database restart. Measured f765d5a combined tree on saved assessments. Measured ceac59e saved assessment queues only. Fixed metadata pair measured at 72fc8d7. Broad accuracy blocked on independent ground truth. Reporting and diagnostic startup measurements below. | Reproducible comparison of native, Trivy, Clair, Grype and combined results. Vulnerable/patched, vendor backport, multiple OS and language ecosystems, distroless, multi-architecture and varied sizes. Precision, recall, FP/FN, coverage, p50/p95 duration, CPU, peak memory, disk, network, cold/warm, sequential/concurrent. No consensus or count proxy for correctness. |
 | FEEDS | P0 | Merged 9adf467 via PR #30. Tested 8603697 signed private offline import. Trivy pin expires 2026-12-14 19:11:20 UTC. Earlier deadlines below are historical. Tested 3eba6df scheduled policy revision invalidation. Merged abf3f0c via PR #18. Tested 22c521b2d9c0cb14ac25e8db9681bedba36956dc, Trivy valid through 2026-12-14 13:00:50 UTC exclusively. Verified publisher and mirror, staged archives with feed_lock.py stage DIR --check-parent, 9 Python tests plus go test -count=1 ./internal/advisoryfixture ./internal/evidencebatch passed. Grype unchanged. Merged 8cd984d (PR #14), Trivy and Grype refresh. Tested 1b9e6cd Trivy refresh. Tested a88a386 refresh review, snapshot reuse and 0e98440 parent comparison. Merged 4ea101b, tested ab26331 completed-run revision and lineage checks.  Tested feed/TestNeverSyncedIsNotCleanAndIsBlocking, TestFailingSourcesBackOffButAreRetriedWithinTheCap, reeval/TestFailedRefreshIsReported. T1 | Signed disconnected updates, rollback resistance, stale/offline source drills and authenticated lineage. |
 | INPUT | P0 | Tested 240d6f0 bounded result imports, suppression handling and file publication. Merged 4ea101b, tested ab26331 signed input boundaries.  Merged 8e62a51, tested 6bf0ebc input boundaries, TestPortfolioRejectsAmbiguity, FuzzPortfolio, verify/validate_test.go. T2/T3, ASVS 5.0 V1/V2/V5, CWE-20/78/400 | Complete isolated malicious archive, traversal, symlink, expansion bomb, unsafe deserialization, resource exhaustion, command injection, untrusted output and cache integrity cases. |
 | ACCESS | P0 | Tested 29545f2 per-login database scope and role enforcement. Tested fa040fd direct issuer CRLs and sender-constrained access tokens. Tested 76f618f CA-issued URI binding, overlapping pins, retirement and local leaf revocation. Tested 17c080a local mutual TLS, scoped roles and original JSON isolation. Merged 8e62a51, tested 6bf0ebc credential scope and transport, integrate/TestSecretsAreReferencesNeverValues and TestASecretFileOthersCanReadIsRefused. T4, CWE-532/732 | Credential rotation, expiry, unavailable registry, redaction, network outage, unauthorized remediation and privilege escalation drills. |
@@ -41,9 +41,9 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | VERIFY | P1 | Merged 17f7467 via be61e3a and 194673a via 74f61728314313e758fbb9a6325b4cb3a0b84327 (PR #3). Exact manager output, runner limits, scoped summaries, interruption handling and CLI exit gates. T6 | Real manager and Podman validation, signed evidence, rootless candidate isolation, regression tests, authenticated human approvals, authorized rollback, fleet grouping and worker cleanup. |
 | KUBE | P1 | Tested b5ad11d [UTC inventory scheduling](operator.md#scheduled-inventory). Merged ac4c83b via PR #31. Tested 393bce4 [signed operator handoff](operator.md#signed-namespace-inventory) to PostgreSQL. Merged b278ca61ad3ca28d6c3a5f70b6600cb4a523f991 via PR #20 (Validation 49155961297 and Worker isolation 49155961250 passed, manual Podman skipped). Tested 0a23699 saved multi-cluster Pod inventory. Tested 3fc60d7 namespace inventory reconciliation, expiry and group-authorized admission. Merged 86f5c3e via PR #17. Tested ddb349f offline NetworkPolicy coverage and cluster evidence projection. Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Live controller acceptance, scheduled workload execution, transport and cluster worker acceptance, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
 | RUNTIME | P1 | Tested e5f70e9 [independently signed Falco handoff](collection.md#independent-falco-handoff). Merged ae15e071a1bc2de7bf28c883cb6faa55d566a7a4 via PR #21 (Validation 49156663166 and Worker isolation 49156663159 passed, Podman skipped). Tested 0a23699 scoped Falco JSON records. Implemented runtimeevent and correlate. T6 | Live Falco delivery, independent sensor permissions, runtime evidence validation, coverage and loss. |
-| INFRA | P1 | Merged 8d15359 via PR #35. Tested 792bb0c dpkg-query and saved DISM ingestion. Tested 0a23699 physical and guest package baselines with vCenter, Prism v3 and KubeVirt identifiers. Tested ddb349f guest and host release, patch and inventory evidence. Existing asset model and synthetic Windows bundle | Linux/Windows host and VM support, supported offline disks, SSH/WinRM and vendor data. Validate modular VMware, Nutanix and OpenShift Virtualization integrations on disposable labs. |
-| AI | P2 | Merged bd112b3 via PR #34. Tested de30e76 DSSE and inert artifact measurement. Tested 0a23699 multi-device, inference TLS, CycloneDX and in-toto subject checks. Tested ddb349f inert manifests, accelerator inventory and inference posture. Not started for complete AI assurance. T2 | AI discovery, GPU/CUDA, model artifacts and provenance, inference security and optional authorized testing. Require GPU lab and inert model fixtures. |
-| POLICY | P2 | Merged 6e9da7f via PR #32. Tested ac28e41 single-subject OSCAL 1.1.3 draft generation and re-import. Merged 19c1ffa5ab12df567b393add9c01c762350067c1 via PR #22 (Validation 49157352116 and Worker isolation 49157351931 passed, Podman skipped). Tested 2edd1ef scoped control file ingestion. Tested ddb349f normalized manual and automated control claims, exceptions, expiry and missing evidence. Tested 76f618f per-kind gap and fingerprint counts. No control verdicts. Tested assessment readiness indicators at 17c080a. Blocked on approved content and baselines | OpenSCAP, DISA STIG, CIS, NIST SP 800-53 and 800-171, CMMC, POA&M, OSCAL, XCCDF, OVAL and checklists. Independent authorization for regulated use. |
+| INFRA | P1 | Tested 0a2f9e9 [offline inputs](collection.md#extracted-disks-and-rpm-inventory). Merged 8d15359 via PR #35. Tested 792bb0c dpkg-query and saved DISM ingestion. Tested 0a23699 physical and guest package baselines with vCenter, Prism v3 and KubeVirt identifiers. Tested ddb349f guest and host release, patch and inventory evidence. Existing asset model and synthetic Windows bundle | Linux/Windows host and VM support, supported offline disks, SSH/WinRM and vendor data. Validate modular VMware, Nutanix and OpenShift Virtualization integrations on disposable labs. |
+| AI | P2 | Tested 0a2f9e9 [offline inputs](collection.md#extracted-disks-and-rpm-inventory). Merged bd112b3 via PR #34. Tested de30e76 DSSE and inert artifact measurement. Tested 0a23699 multi-device, inference TLS, CycloneDX and in-toto subject checks. Tested ddb349f inert manifests, accelerator inventory and inference posture. Not started for complete AI assurance. T2 | AI discovery, GPU/CUDA, model artifacts and provenance, inference security and optional authorized testing. Require GPU lab and inert model fixtures. |
+| POLICY | P2 | Tested 0a2f9e9 [offline inputs](collection.md#extracted-disks-and-rpm-inventory). Merged 6e9da7f via PR #32. Tested ac28e41 single-subject OSCAL 1.1.3 draft generation and re-import. Merged 19c1ffa5ab12df567b393add9c01c762350067c1 via PR #22 (Validation 49157352116 and Worker isolation 49157351931 passed, Podman skipped). Tested 2edd1ef scoped control file ingestion. Tested ddb349f normalized manual and automated control claims, exceptions, expiry and missing evidence. Tested 76f618f per-kind gap and fingerprint counts. No control verdicts. Tested assessment readiness indicators at 17c080a. Blocked on approved content and baselines | OpenSCAP, DISA STIG, CIS, NIST SP 800-53 and 800-171, CMMC, POA&M, OSCAL, XCCDF, OVAL and checklists. Independent authorization for regulated use. |
 | API | P2 | Merged ea9ad54 via PR #33. Tested b528035 signed stream dashboard and digest-bound downloads. Merged 43df273 via PR #26. Tested bdac2b4 mTLS console with tenant-scoped PostgreSQL review history. Tested fa040fd scoped OAuth clients on mutual TLS. Tested 76f618f history scope and key redaction. Tested two-tenant certificate access and approval endpoints at 17c080a. Partial implementation for database-backed workloads. T4, ASVS 5.0 V4/V6/V7/V8, CWE-89/918/862 | OIDC, SAML, CAC/PIV, tenant isolation, RBAC, session and authentication bypass, object/property/function authorization, SSRF, SQL injection, API inventory, rate and business-flow limits, unsafe upstream consumption, audit logs and distributed workers. |
 | DATA | P2 | Merged b806b0b via PR #36. Tested 66a38c9 offline dump and audit authentication. Merged 0831771 via PR #29. Tested 173f171 full audit export and prefix checks. Tested bdac2b4 schema 3 review append and restore. Merged d7c441d via PR #25. Tested 29545f2 PostgreSQL migrations, forced tenant isolation and isolated backup restoration. Tested f1d94c9 review prefix checkpoints. Tested 76f618f encrypted per-snapshot backup and isolated restore with trusted digest. Tested private single-writer local ledger at 17c080a. Partial implementation for saved assessments. T5 | Versioned migrations, integrity and cryptography, backups, restore, disaster recovery, measured recovery objectives, offline operation and audit retention. |
 | CONNECT | P2 | Implemented existing integrate and github modules. T4 | Optional ticketing, SIEM, automation, GitOps, CI/CD, registries, cloud, identity and virtualization connectors. Interoperate with CycloneDX, SPDX, SARIF, VEX and OSCAL without requiring replacement of customer systems. |
@@ -652,6 +652,20 @@ and local evidence flow only.
   orchestration, private registry, Clair/PostgreSQL, rootless Podman and
   restricted Kubernetes/OpenShift acceptance remain open.
 
+### Candidate and rollback evidence · December 14
+
+Implementation 6f89ba7367e42fa6c56a3352089bdbe7c887e192 passed
+`make lint`, `go test -race -count=1 ./internal/console ./cmd/krino-platform`
+and `scripts/test_platform.sh`. TestDatabaseConsole (0.25 s) checked PostgreSQL
+approval, digest, finding and current checkpoint. TestCandidateEvidence
+checked separate synthetic signatures, test failure, foreign order,
+incomplete coverage, duplicate sources, baseline mismatch and log tampering.
+These are evidence-interface tests only. A release engineer must review
+the candidate independently and run an isolated exercise with retained
+engine outputs and restoration logs. Human closure stays an attestation.
+Production execution, real rollback, independent post-deployment collection
+and acceptance remain open. No performance claim.
+
 ## Assessment and remediation increment · 2026-12-13
 
 - PR #15 merged as `00c940dad1edec473d9688c4065ee659edc155e9`.
@@ -747,6 +761,27 @@ No live runtime coverage or scanner performance measurement.
   (48 packages with tests) and
   `go test -race -count=1 ./pkg/kube ./pkg/integrate ./pkg/report ./internal/console ./cmd/krino`
   passed locally.
+
+### Offline workload and reviewed content inputs · December 14
+
+PR #38 merged at 015d51b0a6b0cf526898d2f97d86163a1009f698
+(Validation 49206401205, Worker isolation 49206401180). PR #39 merged
+at a28763b3a0acd31f67a878148df12b990f0401ae (Validation 49206964119,
+Worker isolation 49206964057). Both passed automated PR workflows.
+The manual Podman job was skipped.
+
+At 0a2f9e9559ab815cf2bd4be318aaa1ceb7ffa45c, `make lint`,
+`go test -race -count=1 ./pkg/report ./pkg/control ./cmd/krino` and
+`go test ./pkg/report -run '^$' -fuzz '^FuzzPackageExport$' -fuzztime 15s -parallel 2`
+passed (8,649 executions). After integrating #39 at f53f8d1158fe87ec5264e0fda74896bd4147baaf,
+`go test -count=1 ./pkg/report ./pkg/control` passed. Covered extracted
+dpkg status, RPM versions, management page identity, device UUID duplicates,
+toolkit versus runtime, approval signature, rule omissions and expiry.
+No external software, model, disk or licensed content executed. Guest
+administrators must confirm extraction integrity and management-to-guest
+identity. AI owners must check real devices and loaded libraries. Compliance
+owners must approve licenses, run OpenSCAP and verify mapped results.
+No performance, live collection or certification claim.
 
 ## INFRA · Offline package intake · December 14
 
@@ -985,6 +1020,33 @@ PR #27 main checks 49178515898 and 49178515916 passed. PR #28 merged
 at `ddddf47cd386381fac4afca5d6519953884fc658` after Validation
 49178571824 and Worker isolation 49178571802 passed. The manual Podman
 job was skipped.
+
+### Two-tenant assessment load · December 14
+
+`scripts/test_platform.sh local benchmark` passed at
+567eb73f8203d3e8b1cd579b297382369e959bfa with PostgreSQL 17 and two
+concurrent worker processes, four queued jobs per tenant per row.
+The first attempt lacked a second worker configuration. Added it and
+preserved primary failures on cleanup. Both tenant queues survived the
+controlled fast restart (0.4385 seconds through TLS readiness). Expired
+SCRAM credentials, offline readiness and foreign report access were denied.
+All 32 jobs stayed partial with one claim each and exact inventory counts.
+
+| Assets per job | Jobs/s | Queue p95 ms blue / green | Worker CPU s | Sampled peak RSS KiB | Database growth bytes | Dashboard ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 2 incl. restart | 200.50 | 621.13 / 607.27 | 0.0205 | 24008 | 49152 | 11.96 |
+| 16 | 157.53 | 115.57 / 100.50 | 0.0479 | 30536 | 245760 | 16.76 |
+| 64 | 75.43 | 131.82 / 115.26 | 0.1258 | 33792 | 491520 | 26.46 |
+| 256 | 27.15 | 241.61 / 230.43 | 0.4528 | 43876 | 1818624 | 53.10 |
+
+Timing spans worker start to final log. CPU includes drain, summed worker
+RSS sampled every ~5 ms may double-count shared pages or miss peaks.
+Queue latency uses database creation and running audit timestamps,
+including preload. Storage uses pg_database_size, excluding WAL.
+Dashboard is one fresh CLI request. Small local samples with synthetic
+saved reports cannot establish capacity, live scanner accuracy, outage
+availability or production recovery objectives. Operations must repeat
+under sustained load with database CPU, I/O and network telemetry.
 
 ### Retention and recovery checkpoints
 

@@ -17,14 +17,14 @@ type PackageExport struct {
 }
 
 func (e PackageExport) valid(os string) bool {
-	return validDigest(e.Digest) && (os == "linux" && e.Format == "dpkg-query" || os == "windows" && e.Format == "windows-dism")
+	return validDigest(e.Digest) && (os == "linux" && (e.Format == "dpkg-query" || e.Format == "dpkg-status" || e.Format == "rpm-query") || os == "windows" && e.Format == "windows-dism")
 }
 
 var (
-	debName     = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+:[a-z0-9][a-z0-9-]*$`)
-	debVersion  = regexp.MustCompile(`^[0-9][a-zA-Z0-9.+:~-]*$`)
-	dismName    = regexp.MustCompile(`^[A-Za-z0-9_.-]+~[0-9A-Fa-f]{16}~[A-Za-z0-9_-]+~[A-Za-z0-9_-]*$`)
-	dismVersion = regexp.MustCompile(`^[0-9]+([.][0-9]+){1,7}$`)
+	debName       = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]+:[a-z0-9][a-z0-9-]*$`)
+	debVersion    = regexp.MustCompile(`^[0-9][a-zA-Z0-9.+:~-]*$`)
+	dismName      = regexp.MustCompile(`^[A-Za-z0-9_.-]+~[0-9A-Fa-f]{16}~[A-Za-z0-9_-]+~[A-Za-z0-9_-]*$`)
+	dottedVersion = regexp.MustCompile(`^[0-9]+([.][0-9]+){1,7}$`)
 )
 
 // Never treat an interrupted install, an unknown state or a duplicate
@@ -40,6 +40,22 @@ func (e *guestExport) readPackages(r io.Reader) bool {
 	}
 	seen := map[string]bool{}
 	switch ref.Format {
+	case "dpkg-status":
+		if !e.statusFile(raw, seen) {
+			return false
+		}
+	case "rpm-query":
+		if !bytes.HasSuffix(raw, []byte("\n")) || bytes.Count(raw, []byte("\n")) > 10000 {
+			return false
+		}
+		for line := range strings.SplitSeq(string(raw[:len(raw)-1]), "\n") {
+			name, version, ok := strings.Cut(line, "\t")
+			if !ok || !label(name) || !label(version) || !rpmPackage.MatchString(name) || !rpmEVR.MatchString(version) || seen[line] {
+				return false
+			}
+			seen[line] = true
+			e.Packages = append(e.Packages, installed{name, version})
+		}
 	case "dpkg-query":
 		if !bytes.HasSuffix(raw, []byte("\n")) || bytes.Count(raw, []byte("\n")) > 10000 {
 			return false
@@ -73,7 +89,7 @@ func (e *guestExport) readPackages(r io.Reader) bool {
 		for _, row := range rows {
 			id := row.Identity
 			last := strings.LastIndexByte(id, '~')
-			if !label(id) || last < 1 || !dismName.MatchString(id[:last]) || !dismVersion.MatchString(id[last+1:]) || seen[strings.ToLower(id)] {
+			if !label(id) || last < 1 || !dismName.MatchString(id[:last]) || !dottedVersion.MatchString(id[last+1:]) || seen[strings.ToLower(id)] {
 				return false
 			}
 			seen[strings.ToLower(id)] = true
