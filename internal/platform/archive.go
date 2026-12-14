@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/radmike78/scanner/internal/fileguard"
 )
 
 const auditSchema = "krino.audit/v1"
@@ -141,7 +143,7 @@ func (s *Store) AuditArchive(ctx context.Context, path string, prior *Anchor) (A
 	if err = os.Link(file.Name(), path); err != nil {
 		return zero, err
 	}
-	d, err := os.Open(dir)
+	d, err := fileguard.Directory(dir)
 	if err != nil {
 		return zero, err
 	}
@@ -158,7 +160,7 @@ func VerifyAudit(path string, a Anchor) error {
 	if err != nil || !filepath.IsAbs(path) || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Size() > maxAuditBytes {
 		return invalid
 	}
-	file, err := os.Open(path)
+	file, err := fileguard.Open(path, maxAuditBytes, true)
 	if err != nil {
 		return err
 	}

@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
 	"github.com/radmike78/scanner/pkg/match"
@@ -174,6 +175,9 @@ func Enrich(ctx context.Context, findings []finding.Finding, opt Options) Result
 func load(ctx context.Context, dir, id string, opt Options) (Record, bool, error) {
 	path := filepath.Join(dir, id+".json")
 	cached, cacheErr := readCache(path)
+	if cacheErr == nil && (cached.ID != id || cached.Fetched.IsZero() || cached.Fetched.After(opt.Now)) {
+		cacheErr = errors.New("invalid cached record identity or time")
+	}
 	if cacheErr == nil && (opt.Offline || opt.Now.Sub(cached.Fetched) < opt.MaxAge) {
 		return cached, false, nil
 	}
@@ -187,17 +191,15 @@ func load(ctx context.Context, dir, id string, opt Options) (Record, bool, error
 		}
 		return Record{}, false, err
 	}
-	if raw, err := json.Marshal(rec); err == nil {
-		tmp := path + ".tmp"
-		if os.WriteFile(tmp, raw, 0o600) == nil {
-			_ = os.Rename(tmp, path)
-		}
+	raw, err := json.Marshal(rec)
+	if err != nil || fileguard.Store(path, raw) != nil {
+		return Record{}, false, errors.New("could not persist CVE record")
 	}
 	return rec, true, nil
 }
 
 func readCache(path string) (Record, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := fileguard.Read(path, 8<<20, false)
 	if err != nil {
 		return Record{}, err
 	}
@@ -225,15 +227,20 @@ func fetch(ctx context.Context, c *http.Client, id string, now time.Time) (Recor
 	if resp.StatusCode != http.StatusOK {
 		return Record{}, fmt.Errorf("CVE service answered %s", resp.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20+1))
 	if err != nil {
 		return Record{}, err
+	}
+	if len(body) > 8<<20 {
+		return Record{}, errors.New("oversized CVE record")
 	}
 	rec, err := Parse(body)
 	if err != nil {
 		return Record{}, err
 	}
-	rec.ID = id
+	if rec.ID != id {
+		return Record{}, errors.New("CVE identity mismatch")
+	}
 	rec.Fetched = now
 	return rec, nil
 }

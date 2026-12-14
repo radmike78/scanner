@@ -17,8 +17,8 @@ package provenance
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os/exec"
 	"sort"
 	"strings"
 
@@ -28,6 +28,8 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	"github.com/radmike78/scanner/pkg/asset"
+
+	"github.com/radmike78/scanner/internal/child"
 )
 
 // Policy is who is expected to have signed the image.
@@ -48,8 +50,12 @@ func (p Policy) set() bool { return (p.Identity != "" && p.Issuer != "") || p.Ke
 type Runner func(ctx context.Context, name string, args ...string) (string, error)
 
 func execRunner(ctx context.Context, name string, args ...string) (string, error) {
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
-	return string(out), err
+	if name != "cosign" || len(args) == 0 || args[0] != "verify" {
+		return "", errors.New("unsupported verifier")
+	}
+	// Only the exit status is evidence. Verifier diagnostics may include credentials.
+	_, err := child.Capture(ctx, "cosign", args, nil)
+	return "", err
 }
 
 // Registry is the part of a registry client the check needs. Tests replace it.

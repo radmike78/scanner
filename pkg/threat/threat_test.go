@@ -165,3 +165,25 @@ func TestStatesReportAFailedSourceAndStaySilentAboutAnUnrequestedOne(t *testing.
 		t.Fatalf("a source that failed to load has no snapshot to offer")
 	}
 }
+
+func TestRejectIncompleteIntelligence(t *testing.T) {
+	kev := write(t, "kev", `{"count":2,"vulnerabilities":[{"cveID":"CVE-2021-44228"}]}`)
+	epss := write(t, "epss", "CVE-2021-44228,0.5\nCVE-2022-1000,NaN\n")
+	in := Load(t.Context(), kev, epss)
+	if len(in.Missing) != 2 || len(in.KEV)+len(in.EPSS) != 0 {
+		t.Fatal("partial feed accepted")
+	}
+	if _, err := open(t.Context(), "http://example.invalid"); err == nil {
+		t.Fatal("plaintext feed")
+	}
+}
+
+func TestFeedFailureIsAtomicAndRedacted(t *testing.T) {
+	for _, line := range []string{"CVE-2022-1000", "CVE-2022-1000,garbage", "CVE-2021-44228,0.1"} {
+		epss := write(t, "scores", "CVE-2021-44228,0.9\n"+line+"\n")
+		in := Load(t.Context(), "https://sensitive@example.invalid", epss)
+		if len(in.EPSS) != 0 || len(in.Missing) != 2 || strings.Contains(strings.Join(in.Missing, " "), "sensitive") || len(in.States(time.Now())) != 2 {
+			t.Fatal("feed failure not isolated")
+		}
+	}
+}

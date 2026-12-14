@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/radmike78/scanner/internal/fileguard"
 )
 
 var invalid = errors.New("private file unavailable")
@@ -18,7 +20,7 @@ func Read(path string, limit int64) ([]byte, error) {
 	if err != nil || !f.Mode().IsRegular() || f.Mode().Perm()&0077 != 0 || f.Size() > limit {
 		return nil, invalid
 	}
-	file, err := os.Open(path)
+	file, err := fileguard.Open(path, limit, true)
 	if err != nil {
 		return nil, invalid
 	}

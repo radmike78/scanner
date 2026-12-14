@@ -187,7 +187,11 @@ func ParseHeader(blob []byte) (Package, error) {
 			if typ != typeInt32 || count < 1 || uint64(off)+4 > uint64(len(data)) {
 				continue
 			}
-			ep := int(int32(binary.BigEndian.Uint32(data[off : off+4])))
+			var epoch int32
+			if _, err := binary.Decode(data[off:off+4], binary.BigEndian, &epoch); err != nil {
+				return Package{}, err
+			}
+			ep := int(epoch)
 			p.Epoch = &ep
 		}
 	}

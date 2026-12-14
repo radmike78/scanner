@@ -71,13 +71,19 @@ func worksheet(z *zip.Writer, number int, records func(func([]string) error) err
 		return err
 	}
 	w := bufio.NewWriter(f)
-	w.WriteString(`<worksheet xmlns="` + sheetNS + `"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="30" customWidth="1"/><col min="2" max="2" width="74" customWidth="1"/><col min="3" max="60" width="24" customWidth="1"/></cols><sheetData>`)
+	if _, err := w.WriteString(`<worksheet xmlns="` + sheetNS + `"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="30" customWidth="1"/><col min="2" max="2" width="74" customWidth="1"/><col min="3" max="60" width="24" customWidth="1"/></cols><sheetData>`); err != nil {
+		return err
+	}
 	count := 0
 	err = records(func(row []string) error {
 		count++
-		w.WriteString("<row>")
+		if _, err := w.WriteString("<row>"); err != nil {
+			return err
+		}
 		for _, s := range row {
-			w.WriteString(`<c t="inlineStr"><is><t xml:space="preserve">`)
+			if _, err := w.WriteString(`<c t="inlineStr"><is><t xml:space="preserve">`); err != nil {
+				return err
+			}
 			s = excelEscape.ReplaceAllStringFunc(s, func(v string) string { return "_x005F_" + v[1:] })
 			if err := xml.EscapeText(w, []byte(s)); err != nil {
 				return err
@@ -92,10 +98,16 @@ func worksheet(z *zip.Writer, number int, records func(func([]string) error) err
 	if err != nil {
 		return err
 	}
-	w.WriteString("</sheetData>")
-	if number == 2 {
-		fmt.Fprintf(w, `<autoFilter ref="A1:BH%d"/>`, count)
+	if _, err := w.WriteString("</sheetData>"); err != nil {
+		return err
 	}
-	w.WriteString("</worksheet>")
+	if number == 2 {
+		if _, err := fmt.Fprintf(w, `<autoFilter ref="A1:BH%d"/>`, count); err != nil {
+			return err
+		}
+	}
+	if _, err := w.WriteString("</worksheet>"); err != nil {
+		return err
+	}
 	return w.Flush()
 }

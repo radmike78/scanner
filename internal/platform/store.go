@@ -98,7 +98,9 @@ func connect(ctx context.Context, c Config) (*Store, error) {
 	err = db.QueryRowContext(ctx, `select current_setting('server_version_num')::int>=150000 and session_user=current_user
  and not (rolsuper or rolbypassrls or rolcreaterole or rolcreatedb or rolreplication) from pg_roles where rolname=session_user`).Scan(&safe)
 	if err != nil || !safe {
-		db.Close()
+		if db.Close() != nil {
+			return nil, errors.New("database session cleanup failed")
+		}
 		return nil, invalid
 	}
 	return &Store{db}, nil

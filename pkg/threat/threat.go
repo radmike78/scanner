@@ -19,15 +19,17 @@ import (
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
 )
@@ -75,14 +77,14 @@ func Load(ctx context.Context, kevSrc, epssSrc string) *Intel {
 
 	if kevSrc != "" {
 		if err := in.loadKEV(ctx, kevSrc); err != nil {
-			in.Missing = append(in.Missing, fmt.Sprintf("CISA KEV (%s): %v", kevSrc, err))
+			in.Missing = append(in.Missing, "CISA KEV (source unavailable or invalid)")
 		} else {
 			in.Loaded = append(in.Loaded, fmt.Sprintf("CISA KEV (%d entries)", len(in.KEV)))
 		}
 	}
 	if epssSrc != "" {
 		if err := in.loadEPSS(ctx, epssSrc); err != nil {
-			in.Missing = append(in.Missing, fmt.Sprintf("EPSS (%s): %v", epssSrc, err))
+			in.Missing = append(in.Missing, "EPSS (source unavailable or invalid)")
 		} else {
 			in.Loaded = append(in.Loaded, fmt.Sprintf("EPSS (%d scores)", len(in.EPSS)))
 		}
@@ -101,15 +103,26 @@ func (in *Intel) loadKEV(ctx context.Context, src string) error {
 		Count           int        `json:"count"`
 		Vulnerabilities []KEVEntry `json:"vulnerabilities"`
 	}
-	if err := json.NewDecoder(rc).Decode(&doc); err != nil {
+	limited := &io.LimitedReader{R: rc, N: 64<<20 + 1}
+	dec := json.NewDecoder(limited)
+	if err := dec.Decode(&doc); err != nil {
 		return err
+	}
+	if dec.Decode(new(any)) != io.EOF || limited.N <= 0 || doc.Count != 0 && len(doc.Vulnerabilities) != doc.Count {
+		return errors.New("incomplete or oversized KEV")
 	}
 	if len(doc.Vulnerabilities) == 0 {
 		return fmt.Errorf("catalogue contained no entries")
 	}
+	entries := map[string]KEVEntry{}
 	for _, v := range doc.Vulnerabilities {
-		in.KEV[strings.ToUpper(v.CVE)] = v
+		id := strings.ToUpper(v.CVE)
+		if _, exists := entries[id]; exists || !strings.HasPrefix(id, "CVE-") {
+			return errors.New("invalid KEV entry")
+		}
+		entries[id] = v
 	}
+	in.KEV = entries
 	return nil
 }
 
@@ -130,7 +143,9 @@ func (in *Intel) loadEPSS(ctx context.Context, src string) error {
 		r = zr
 	}
 
-	cr := csv.NewReader(r)
+	limited := &io.LimitedReader{R: r, N: 128<<20 + 1}
+	scores := map[string]float64{}
+	cr := csv.NewReader(limited)
 	cr.FieldsPerRecord = -1
 	cr.Comment = '#'
 	for {
@@ -141,37 +156,50 @@ func (in *Intel) loadEPSS(ctx context.Context, src string) error {
 		if err != nil {
 			return err
 		}
-		if len(rec) < 2 || !strings.HasPrefix(strings.ToUpper(rec[0]), "CVE-") {
-			continue // header row, or a comment the reader kept
-		}
-		score, err := strconv.ParseFloat(rec[1], 64)
-		if err != nil {
+		if len(rec) >= 2 && len(scores) == 0 && strings.EqualFold(rec[0], "cve") && strings.EqualFold(rec[1], "epss") {
 			continue
 		}
-		in.EPSS[strings.ToUpper(rec[0])] = score
+		if len(rec) < 2 || !strings.HasPrefix(strings.ToUpper(rec[0]), "CVE-") {
+			return errors.New("invalid EPSS record")
+		}
+		id := strings.ToUpper(rec[0])
+		score, err := strconv.ParseFloat(rec[1], 64)
+		if _, exists := scores[id]; exists || err != nil || math.IsNaN(score) || score < 0 || score > 1 {
+			return errors.New("invalid EPSS score")
+		}
+		scores[id] = score
 	}
-	if len(in.EPSS) == 0 {
-		return fmt.Errorf("no scores parsed")
+	if limited.N <= 0 || len(scores) == 0 {
+		return errors.New("oversized or empty EPSS")
 	}
+	in.EPSS = scores
 	return nil
 }
 
 // open reads a URL or a file, so the offline path is the same path.
 func open(ctx context.Context, src string) (io.ReadCloser, error) {
 	if !strings.HasPrefix(src, "http://") && !strings.HasPrefix(src, "https://") {
-		return os.Open(src)
+		return fileguard.Open(src, 128<<20, false)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	if req.URL.Scheme != "https" || req.URL.User != nil {
+		return nil, errors.New("expected HTTPS threat feed")
+	}
+	client := http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(next *http.Request, via []*http.Request) error {
+		if len(via) > 4 || next.URL.Scheme != "https" || next.URL.User != nil {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, fmt.Errorf("%s", resp.Status)
+		return nil, errors.Join(errors.New(resp.Status), resp.Body.Close())
 	}
 	return resp.Body, nil
 }

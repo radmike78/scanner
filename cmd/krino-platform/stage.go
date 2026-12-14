@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"os"
 )
@@ -56,7 +57,7 @@ func stageCredentials(src, dst, role string) error {
 			return err
 		}
 		data, err := io.ReadAll(io.LimitReader(f, (128<<10)+1))
-		f.Close()
+		err = errors.Join(err, f.Close())
 		if err != nil || int64(len(data)) != st.Size() {
 			return failure("projected data")
 		}

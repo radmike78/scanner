@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -18,19 +19,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/radmike78/scanner/pkg/asset"
-	"github.com/radmike78/scanner/pkg/autofix"
-	"github.com/radmike78/scanner/pkg/integrate"
-	"github.com/radmike78/scanner/pkg/verify"
-
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/absorb"
+	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/assistant"
+	"github.com/radmike78/scanner/pkg/autofix"
 	"github.com/radmike78/scanner/pkg/bundle"
 	"github.com/radmike78/scanner/pkg/collect"
 	"github.com/radmike78/scanner/pkg/correlate"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
 	"github.com/radmike78/scanner/pkg/github"
+	"github.com/radmike78/scanner/pkg/integrate"
 	"github.com/radmike78/scanner/pkg/match"
 	"github.com/radmike78/scanner/pkg/plan"
 	"github.com/radmike78/scanner/pkg/prioritize"
@@ -42,6 +42,7 @@ import (
 	"github.com/radmike78/scanner/pkg/report"
 	"github.com/radmike78/scanner/pkg/threat"
 	"github.com/radmike78/scanner/pkg/urgent"
+	"github.com/radmike78/scanner/pkg/verify"
 )
 
 var version = "0.0.1-dev"
@@ -1030,7 +1031,7 @@ func scan(args []string) error {
 	pullSecret := fs.String("pull-secret", "", "Kubernetes image pull secret: a Secret in JSON or YAML, or a bare .dockerconfigjson")
 	anonymous := fs.Bool("anonymous", false, "ignore all stored credentials and pull anonymously")
 	caCert := fs.String("ca-cert", "", "PEM bundle for a registry with an internal certificate authority")
-	skipTLS := fs.Bool("insecure-skip-tls-verify", false, "do not verify the registry certificate; the scan records that its inventory is unverified")
+	skipTLS := fs.Bool("insecure-skip-tls-verify", false, "retired, configure a trusted registry CA instead")
 	kevSrc := fs.String("kev", threat.KEVURL, "CISA KEV catalogue: a URL or a local file, empty to skip")
 	epssSrc := fs.String("epss", threat.EPSSURL, "EPSS scores: a URL or a local file, empty to skip")
 	checkProvenance := fs.Bool("provenance", true, "look for signatures, provenance attestations and SBOMs in the registry (skipped with --offline)")
@@ -1075,16 +1076,14 @@ func scan(args []string) error {
 	if all, err := integrationStore("").List(); err == nil && len(all) > 0 {
 		auth.Integrations = integrate.Keychain(ctx, all)
 	}
-	keychain, order, err := auth.KeychainFor(ref, *skipTLS)
+	if *skipTLS {
+		return errors.New("certificate verification is required, supply the registry CA")
+	}
+	keychain, order, err := auth.KeychainFor(ref, false)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "credentials, in order: %s\n", strings.Join(order, " → "))
-	if *skipTLS {
-		fmt.Fprintln(os.Stderr, "WARNING: certificate verification is disabled for this pull; "+
-			"the registry's identity will not be established and the scan will say so")
-	}
-
+	fmt.Fprintf(os.Stderr, "credentials, in order: %s\n", strings.Join(order, ", "))
 	started := time.Now()
 	a, err := collect.Image(ctx, ref, collect.Options{
 		Platform:      *platform,
@@ -1170,15 +1169,7 @@ func scan(args []string) error {
 
 	b := &bundle.Bundle{Graph: graph, Findings: scored, Feeds: feeds}
 	if *output != "" {
-		f, err := os.Create(*output)
-		if err != nil {
-			return err
-		}
-		if err := b.Write(f); err != nil {
-			f.Close()
-			return err
-		}
-		if err := f.Close(); err != nil {
+		if err := fileguard.Replace(*output, b.Write); err != nil {
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "bundle written to %s\n\n", *output)

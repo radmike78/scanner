@@ -79,7 +79,7 @@ func main() {
 		res, err := viewer.Do(req)
 		require(err)
 		data, err := io.ReadAll(io.LimitReader(res.Body, 1024))
-		res.Body.Close()
+		require(res.Body.Close())
 		require(err)
 		if res.StatusCode != 403 || res.Header.Get("Cache-Control") != "no-store" || string(data) != "Forbidden\n" {
 			panic("authenticated denial boundary")
@@ -87,7 +87,7 @@ func main() {
 	}
 	get(monitor, "/metrics", 200, "krino_console_review_events 2")
 	if r, err := client("").Get(base + "/ready"); err == nil {
-		r.Body.Close()
+		require(r.Body.Close())
 		panic("anonymous connection accepted")
 	}
 	fmt.Println("Containerized loopback mTLS, approved history, dashboard, JSON, XLSX, monitor probes and viewer/monitor denials verified")

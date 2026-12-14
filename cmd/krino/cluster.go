@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
-
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/bundle"
 	"github.com/radmike78/scanner/pkg/collect"
@@ -146,15 +146,7 @@ func clusterScan(args []string) error {
 			b.Graph.Assets[0].Gaps = append(b.Graph.Assets[0].Gaps, "image not scanned: "+f)
 		}
 	}
-	out, err := os.Create(*output)
-	if err != nil {
-		return err
-	}
-	if err := b.Write(out); err != nil {
-		out.Close()
-		return err
-	}
-	if err := out.Close(); err != nil {
+	if err := fileguard.Replace(*output, b.Write); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "\nscanned %d of %d image(s), %d finding(s); bundle %s, cluster objects %s\n",

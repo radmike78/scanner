@@ -85,13 +85,13 @@ func openSQLite(data, wal []byte) (*sqliteDB, error) {
 
 // page returns page n (1-based), from the WAL if it holds a newer copy.
 func (s *sqliteDB) page(n uint32) ([]byte, error) {
-	if n == 0 || int(n) > s.nPages && s.wal[n] == nil {
+	if n == 0 || int64(n) > int64(s.nPages) && s.wal[n] == nil {
 		return nil, fmt.Errorf("page %d out of range", n)
 	}
 	if p, ok := s.wal[n]; ok {
 		return p, nil
 	}
-	if uint64(n) > uint64(len(s.data)/s.pageSize) {
+	if s.pageSize <= 0 || int64(n) > int64(len(s.data)/s.pageSize) {
 		return nil, fmt.Errorf("page %d past end of file", n)
 	}
 	off := int(n-1) * s.pageSize
@@ -107,10 +107,11 @@ func (s *sqliteDB) tableRoot(name string) (uint32, error) {
 			return nil
 		}
 		if cols[0].text() == "table" && strings.EqualFold(cols[1].text(), name) {
-			if cols[3].kind != colInt || cols[3].int <= 0 || cols[3].int > math.MaxUint32 {
+			id := cols[3].int
+			if cols[3].kind != colInt || id <= 0 || id > math.MaxUint32 {
 				return errors.New("invalid root page")
 			}
-			root = uint32(cols[3].int)
+			root = uint32(id)
 		}
 		return nil
 	})
@@ -194,7 +195,10 @@ func (s *sqliteDB) leafCell(pg []byte, off int) (int64, []byte, error) {
 	size, n := varint(pg[off:])
 	// A payload cannot be larger than the files it is stored in; checking
 	// that before allocating keeps a forged size from reserving memory.
-	if n == 0 || size > maxHeader*2 || size > uint64(len(s.data))+uint64(len(s.wal))*uint64(s.pageSize) {
+	if n == 0 || size > maxHeader*2 || s.pageSize < 512 || s.pageSize > 65536 || s.usable < 480 || s.usable > s.pageSize {
+		return 0, nil, errors.New("invalid cell or page size")
+	}
+	if int(size) > len(s.data) && (int(size)-len(s.data)+s.pageSize-1)/s.pageSize > len(s.wal) {
 		return 0, nil, errors.New("bad payload size")
 	}
 	off += n
@@ -222,7 +226,7 @@ func (s *sqliteDB) leafCell(pg []byte, off int) (int64, []byte, error) {
 	out := make([]byte, 0, P)
 	out = append(out, pg[off:off+local]...)
 	if local == P {
-		return int64(rowid), out, nil
+		return signedRowID(rowid), out, nil
 	}
 	if off+local+4 > len(pg) {
 		return 0, nil, errors.New("missing overflow pointer")
@@ -242,7 +246,15 @@ func (s *sqliteDB) leafCell(pg []byte, off int) (int64, []byte, error) {
 		out = append(out, op[4:4+take]...)
 		next = binary.BigEndian.Uint32(op[:4])
 	}
-	return int64(rowid), out, nil
+	return signedRowID(rowid), out, nil
+}
+
+// SQLite rowids use a signed two’s complement 64-bit pattern.
+func signedRowID(v uint64) int64 {
+	if v > math.MaxInt64 {
+		return math.MinInt64 + int64(v&math.MaxInt64)
+	}
+	return int64(v)
 }
 
 // varint decodes SQLite's big-endian variable-length integer (1-9 bytes).
@@ -332,7 +344,7 @@ func recordColumns(rec []byte) ([]column, error) {
 			c.kind, c.int = colInt, int64(t-8)
 		case t >= 12:
 			length := (t - 12) / 2
-			if length > uint64(len(rec)-body) {
+			if length > math.MaxInt || int(length) > len(rec)-body {
 				return nil, errors.New("record value past end")
 			}
 			size, c.kind = int(length), colBlob

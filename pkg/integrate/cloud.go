@@ -37,7 +37,7 @@ var (
 	}
 	entraLogin     = "https://login.microsoftonline.com"
 	armBase        = "https://management.azure.com"
-	googleTokenURL = "https://oauth2.googleapis.com/token"
+	googleTokenURL = "https://oauth2.googleapis.com/token" // #nosec G101 -- Public Google token endpoint URL, no credentials.
 	gkeBase        = "https://container.googleapis.com"
 	cloudHTTP      = &http.Client{Timeout: 30 * time.Second}
 	now            = time.Now

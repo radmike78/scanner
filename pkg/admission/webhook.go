@@ -165,7 +165,9 @@ func (w *Webhook) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	}
 	resp := w.Review(r.Context(), in.Request)
 	rw.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(rw).Encode(review{APIVersion: "admission.k8s.io/v1", Kind: "AdmissionReview", Response: resp})
+	if err := json.NewEncoder(rw).Encode(review{APIVersion: "admission.k8s.io/v1", Kind: "AdmissionReview", Response: resp}); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // object is the part of a workload this webhook reads.

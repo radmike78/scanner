@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/radmike78/scanner/internal/console"
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/report"
 )
 
@@ -52,16 +53,7 @@ func reportCmd(w io.Writer, args []string) error {
 		return errors.New("verified reporting requires --snapshot, --coverage-policy, --snapshot-key, --snapshot-signature and a --previous-signature for any comparison")
 	}
 	now := time.Now()
-	open := func(path string) (*os.File, error) {
-		info, err := os.Stat(path)
-		if err != nil {
-			return nil, err
-		}
-		if !info.Mode().IsRegular() {
-			return nil, errors.New("report input must be a regular file")
-		}
-		return os.Open(path)
-	}
+	open := regularInput
 	read := func(path, sigPath string) (*report.Portfolio, error) {
 		f, err := open(path)
 		if err != nil {
@@ -199,21 +191,10 @@ func saveSnapshot(path string, data []byte) error {
 }
 
 func regularInput(path string) (*os.File, error) {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, errors.New("expected regular results file")
-	}
-	f, err := openResults(path)
+	f, err := fileguard.Open(path, 256<<20, false)
 	if err != nil {
-		return nil, errors.New("cannot open results file")
+		return nil, errors.New("expected regular results file up to 256 MiB")
 	}
-
-	got, err := f.Stat()
-	if err != nil || !got.Mode().IsRegular() || !os.SameFile(info, got) {
-		f.Close()
-		return nil, errors.New("results file changed")
-	}
-
 	return f, nil
 }
 

@@ -39,3 +39,9 @@ func TestAdaptiveAdmission(t *testing.T) {
 	}
 	t.Logf("live admission %+v", a)
 }
+
+func TestQuotaArithmetic(t *testing.T) {
+	if cpuBudget("max", -1) != 0 || cpuBudget("max", int(^uint(0)>>1)) < 1000 || cpuBudget("4503599627370495 1", 3) != 3000 || cpuBudget("5 10", 3) != 500 {
+		t.Fatal("unsafe quota conversion")
+	}
+}

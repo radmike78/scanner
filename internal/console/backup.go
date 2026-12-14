@@ -8,6 +8,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/radmike78/scanner/internal/fileguard"
 )
 
 var errArchive = errors.New("backup failed validation or destination is unavailable")
@@ -76,7 +78,7 @@ func Archive(configPath, tenantID, operation, archivePath, keyPath, expected str
 			return 0, errArchive
 		}
 		raw, err := json.Marshal(ledger{"krino.review-log/v1", ws.id, ws.portfolio.Digest, ws.events})
-		if err != nil || publish(archivePath, aead.Seal(nil, nil, raw, binding)) != nil {
+		if err != nil || publish(archivePath, aead.Seal(nil, nil, raw, binding)) != nil { // #nosec G407 -- NewGCMWithRandomNonce requires nil and prepends a fresh nonce. TestArchive.
 			return 0, errArchive
 		}
 		return len(ws.events), nil
@@ -109,7 +111,7 @@ func Archive(configPath, tenantID, operation, archivePath, keyPath, expected str
 }
 
 func publish(path string, data []byte) error {
-	dir, err := os.Open(filepath.Dir(path))
+	dir, err := fileguard.Directory(filepath.Dir(path))
 	if err != nil {
 		return err
 	}

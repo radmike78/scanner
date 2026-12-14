@@ -24,7 +24,7 @@ var specs = map[Kind]spec{
 		Settings: map[string]string{
 			"ca_file": "PEM CA for the API server (with --endpoint)", "kubeconfig": "path to a kubeconfig (instead of --endpoint)",
 			"context": "kubeconfig context", "allow_exec": "true to let a kubeconfig run its exec credential plugin",
-			"allow_insecure": "true to accept insecure-skip-tls-verify (results are marked unverified)",
+			"allow_insecure": "retired, configure ca_file for verified TLS",
 		},
 		Secrets: map[string]string{"token": "ServiceAccount token (with --endpoint)"},
 		Example: "krino integrate add kubernetes lab --endpoint https://api.lab:6443 --set ca_file=lab-ca.pem --secret-stdin token",
@@ -44,7 +44,7 @@ var specs = map[Kind]spec{
 		Settings: map[string]string{
 			"cluster": "downstream cluster ID (c-m-xxxxxxxx, c-xxxxx or local); a display name works only with an unscoped API key", "ca_file": "PEM CA for the Rancher server, if private",
 		},
-		Secrets: map[string]string{"token": "Rancher API token (token-xxxxx:yyyy), ideally scoped to the cluster"},
+		Secrets: map[string]string{"token": "Rancher API token (token-xxxxx:yyyy), ideally scoped to the cluster"}, // #nosec G101 -- Rancher help placeholder, never sent for authentication.
 		Example: "krino integrate add rancher rke2-prod --endpoint https://rancher.example.com --set cluster=c-m-abc123 --secret token=env:RANCHER_TOKEN",
 	},
 	KindEKS: {
@@ -54,7 +54,7 @@ var specs = map[Kind]spec{
 			"region": "AWS region", "cluster": "EKS cluster name", "role_arn": "IAM role to assume for the scan",
 			"external_id": "ExternalId the role's trust policy requires",
 		},
-		Secrets: map[string]string{"access_key_id": "AWS access key ID", "secret_access_key": "AWS secret access key", "session_token": "session token, for temporary credentials"},
+		Secrets: map[string]string{"access_key_id": "AWS access key ID", "secret_access_key": "AWS secret access key", "session_token": "session token, for temporary credentials"}, // #nosec G101 -- AWS role descriptions displayed by Help, no key material.
 		Example: "krino integrate add eks prod --set region=us-gov-west-1 --set cluster=prod --set role_arn=arn:aws-us-gov:iam::123456789012:role/krino-scanner \\\n    --secret access_key_id=env:AWS_ACCESS_KEY_ID --secret secret_access_key=env:AWS_SECRET_ACCESS_KEY",
 	},
 	KindAKS: {
@@ -82,7 +82,7 @@ var specs = map[Kind]spec{
 			"ca_file": "PEM CA (API server for NKP, Prism Central for NKE)", "cluster": "NKE: cluster name in Prism Central",
 			"username": "NKE: Prism Central user",
 		},
-		Secrets: map[string]string{"token": "NKP: ServiceAccount token", "password": "NKE: Prism Central password"},
+		Secrets: map[string]string{"token": "NKP: ServiceAccount token", "password": "NKE: Prism Central password"}, // #nosec G101 -- Nutanix credential role descriptions only.
 		Example: "krino integrate add nutanix nkp-prod --endpoint https://nkp-api.example:6443 --set ca_file=ca.pem --secret-stdin token",
 	},
 	KindVSphere: {
@@ -112,7 +112,7 @@ var specs = map[Kind]spec{
 			"ca_file":   "PEM CA for a registry with a private certificate authority",
 			"anonymous": "true for a public registry that needs no credential",
 		},
-		Secrets: map[string]string{
+		Secrets: map[string]string{ // #nosec G101 -- Registry help descriptions only, values resolved separately.
 			"password": "password, robot or access token", "token": "bearer token, when there is no username",
 			"access_key_id": "ECR: AWS access key ID", "secret_access_key": "ECR: AWS secret key", "session_token": "ECR: session token",
 			"client_secret": "ACR: service principal secret", "service_account_key": "Artifact Registry: service-account JSON key",

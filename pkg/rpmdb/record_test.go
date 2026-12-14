@@ -29,3 +29,18 @@ func FuzzRecordColumns(f *testing.F) {
 		}
 	})
 }
+
+func TestSQLiteSignedBoundary(t *testing.T) {
+	for v, want := range map[uint64]int64{0: 0, 1<<63 - 1: 1<<63 - 1, 1 << 63: -1 << 63, ^uint64(0): -1} {
+		if signedRowID(v) != want {
+			t.Fatal(v)
+		}
+	}
+	db := sqliteDB{pageSize: 512, nPages: 100, data: make([]byte, 512)}
+	if _, err := db.page(2); err == nil {
+		t.Fatal("page past physical file")
+	}
+	if _, err := db.page(^uint32(0)); err == nil {
+		t.Fatal("overflowing page")
+	}
+}

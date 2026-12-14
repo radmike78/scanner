@@ -8,9 +8,7 @@
 // certificates, and exec credential plugins (how EKS, AKS with Entra, and GKE
 // kubeconfigs authenticate).
 //
-// It never disables certificate verification on its own. A kubeconfig that
-// asks for insecure-skip-tls-verify is honoured only when the caller allows
-// it, and the connection is then marked as unverified.
+// The API server must use verified TLS.
 package kubeclient
 
 import (
@@ -36,8 +34,7 @@ type Config struct {
 	ResponseLimit   int64
 	RejectRedirects bool
 	CAData          []byte
-	// Insecure skips server certificate verification. It is never set by
-	// default; Unverified reports when it was used.
+	// Insecure is retained for compatibility. New refuses this setting.
 	Insecure bool
 	// Token is a static bearer token.
 	Token string
@@ -68,8 +65,8 @@ func New(cfg Config) (*Client, error) {
 		return nil, errors.New("no API server address")
 	}
 	u, err := url.Parse(cfg.Server)
-	if err != nil || u.Scheme != "https" {
-		return nil, fmt.Errorf("API server %q must be an https:// URL", cfg.Server)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("expected an HTTPS API server URL without credentials, query or fragment")
 	}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: cfg.ServerName}
 	if len(cfg.CAData) > 0 {
@@ -80,7 +77,7 @@ func New(cfg Config) (*Client, error) {
 		tlsCfg.RootCAs = pool
 	}
 	if cfg.Insecure {
-		tlsCfg.InsecureSkipVerify = true // #nosec G402 -- only when the caller explicitly allows it; reported as unverified
+		return nil, errors.New("unverified Kubernetes TLS is disabled, configure the cluster CA")
 	}
 	if len(cfg.CertData) > 0 {
 		pair, err := tls.X509KeyPair(cfg.CertData, cfg.KeyData)
@@ -95,9 +92,7 @@ func New(cfg Config) (*Client, error) {
 		cfg.Timeout = 30 * time.Second
 	}
 	hc := &http.Client{Transport: tr, Timeout: cfg.Timeout}
-	if cfg.RejectRedirects {
-		hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	}
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{cfg: cfg, http: hc}, nil
 }
 

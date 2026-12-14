@@ -14,6 +14,7 @@ package lifecycle
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/asset"
 )
 
@@ -179,7 +181,7 @@ func osProduct(p asset.Platform) (string, string) {
 
 func load(ctx context.Context, product string, opt Options) ([]cycle, error) {
 	path := filepath.Join(opt.CacheDir, "eol", product+".json")
-	if fi, err := os.Stat(path); err == nil && (opt.Offline || time.Since(fi.ModTime()) < opt.MaxAge) {
+	if fi, err := os.Lstat(path); err == nil && !fi.ModTime().After(time.Now()) && (opt.Offline || time.Since(fi.ModTime()) < opt.MaxAge) {
 		return readCycles(path)
 	}
 	if opt.Offline {
@@ -200,22 +202,31 @@ func load(ctx context.Context, product string, opt Options) ([]cycle, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("endoflife.date answered %s", resp.Status)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20+1))
 	if err != nil {
 		return nil, err
 	}
 	var cycles []cycle
+	if len(raw) > 4<<20 {
+		return nil, errors.New("lifecycle response too large")
+	}
 	if err := json.Unmarshal(raw, &cycles); err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err == nil {
-		_ = os.WriteFile(path, raw, 0o600)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, err
+	}
+	if err := fileguard.Store(path, raw); err != nil {
+		return nil, err
 	}
 	return cycles, nil
 }
 
 func readCycles(path string) ([]cycle, error) {
-	raw, err := os.ReadFile(path)
+	if st, err := os.Lstat(path); err != nil || st.ModTime().After(time.Now()) {
+		return nil, errors.New("invalid cycle cache")
+	}
+	raw, err := fileguard.Read(path, 4<<20, false)
 	if err != nil {
 		return nil, err
 	}

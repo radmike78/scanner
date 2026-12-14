@@ -13,6 +13,8 @@ import (
 	"unicode"
 
 	"github.com/radmike78/scanner/pkg/report"
+
+	"github.com/radmike78/scanner/internal/fileguard"
 )
 
 func subject(f report.Instance) string {
@@ -189,10 +191,9 @@ func (ws *workspace) saveFile(data []byte) error {
 	if err != nil || os.Rename(tmp.Name(), ws.path) != nil {
 		return errStore
 	}
-	fd, err := os.Open(dir)
+	fd, err := fileguard.Directory(dir)
 	if err == nil {
-		err = fd.Sync()
-		fd.Close()
+		err = errors.Join(fd.Sync(), fd.Close())
 	}
 	if err != nil {
 		ws.blocked = true

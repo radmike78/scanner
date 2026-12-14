@@ -337,7 +337,7 @@ func funcNameTable(data []byte, order binary.ByteOrder) ([]byte, bool) {
 		if v > uint64(len(data)) {
 			return 0, false
 		}
-		return int(v), true // #nosec G115 -- bounded by len(data) above
+		return int(v), true // #nosec G115 -- Unsigned offset bounded above by len(data), representable as int.
 	}
 	var nameIdx int
 	switch magic {
