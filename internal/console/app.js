@@ -139,6 +139,7 @@
         download(base + '/assessment.xlsx', 'Excel workbook'),
         download(base + '/assessment.csv', 'CSV evidence'),
         download(base + '/assessment.json', 'JSON portfolio'),
+        download(base + '/assessment.sarif', 'SARIF findings'),
       );
       if (!s.Current) buttons.append(download('/history.json', 'Review history (JSON)'));
     } else

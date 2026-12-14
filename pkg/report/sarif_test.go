@@ -102,3 +102,39 @@ func TestSummarizeCountsUnobservedFindings(t *testing.T) {
 		t.Fatalf("unobserved = %d, want 1: coverage gaps bound how much the ranking can be trusted", got)
 	}
 }
+
+func TestPortfolioSARIF(t *testing.T) {
+	_, p := importSample(t)
+	data := export(t, p, "sarif")
+	var doc SARIF
+	if err := json.Unmarshal([]byte(data), &doc); err != nil || len(doc.Runs) != 1 || doc.Version != "2.1.0" || data != export(t, p, "sarif") {
+		t.Fatal("invalid or unstable portfolio SARIF", err)
+	}
+	run := doc.Runs[0]
+	if len(run.Results) != p.Totals.Instances || run.Invocations[0].Success || len(run.Invocations[0].Notifications) != 1 || run.Properties["snapshotSha256"] != p.Digest {
+		t.Fatal("lost incomplete coverage")
+	}
+	seen := map[string]bool{}
+	for i, r := range run.Results {
+		key := r.Fingerprints["krinoInstance/v1"]
+		if len(key) != 64 || seen[key] || len(r.Suppressions) != 0 || r.RuleID != p.Findings[i].Advisory || r.Properties["instance"] == nil {
+			t.Fatal("lost attribution or inferred suppression")
+		}
+		seen[key] = true
+	}
+	p.Findings[0].Decision = &Decision{Verdict: "false_positive", Reason: "verified exclusion"}
+	p.Review = &Review{Reviewer: "lab"}
+	if len(p.portfolioSARIF().Runs[0].Results[0].Suppressions) != 1 {
+		t.Fatal("lost signed disposition")
+	}
+	p.Findings = nil
+	p.Totals = Counts{}
+	p.Authentication = &Authentication{Gaps: 1}
+	if p.portfolioSARIF().Runs[0].Invocations[0].Success {
+		t.Fatal("hidden policy gaps")
+	}
+	p.Authentication.Gaps = 0
+	if !p.portfolioSARIF().Runs[0].Invocations[0].Success {
+		t.Fatal("complete invocation")
+	}
+}

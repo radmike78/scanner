@@ -9,7 +9,8 @@ on:
       - pkg/match/**
       - scripts/metadata_pair.sh
       - scripts/testdata/inert_images.py
-      - pkg/collect/offline.go
+      - pkg/collect/**
+      - pkg/report/**
       - scripts/feed_lock.py
       - scripts/offline_feeds.py
       - scripts/test_feed_handoff.sh
@@ -23,7 +24,8 @@ on:
       - pkg/match/**
       - scripts/metadata_pair.sh
       - scripts/testdata/inert_images.py
-      - pkg/collect/offline.go
+      - pkg/collect/**
+      - pkg/report/**
       - scripts/feed_lock.py
       - scripts/offline_feeds.py
       - scripts/test_feed_handoff.sh

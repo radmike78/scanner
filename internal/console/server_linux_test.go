@@ -187,7 +187,7 @@ func TestConsoleTLS(t *testing.T) {
 		!strings.Contains(get("second-monitor", "/metrics", 200), "krino_console_access_denials_total 0\n") {
 		t.Fatal("authentication failure or another tenant contaminated access counters")
 	}
-	for _, path := range []string{"/", "/history.json", "/assessment.json", "/assessment.xlsx", "/assessment.csv", "/source/test", "/decision", "/metrics?tenant=beta"} {
+	for _, path := range []string{"/", "/history.json", "/assessment.json", "/assessment.xlsx", "/assessment.csv", "/assessment.sarif", "/source/test", "/decision", "/metrics?tenant=beta"} {
 		get("monitor", path, 403)
 	}
 	for _, actor := range []string{"analyst", "viewer", "custodian", "approver", "unassigned"} {
@@ -205,7 +205,7 @@ func TestConsoleTLS(t *testing.T) {
 	if !strings.Contains(page, "Demo checkout") || strings.Contains(page, "Forecast") || strings.Contains(page, "example.invalid") {
 		t.Fatal("wrong workspace data")
 	}
-	for _, path := range []string{"/", "/assessment.json", "/assessment.csv"} {
+	for _, path := range []string{"/", "/assessment.json", "/assessment.csv", "/assessment.sarif"} {
 		if data := get("other", path, 200); !strings.Contains(data, "Forecast") || strings.Contains(data, "Demo checkout") {
 			t.Fatal("tenant leak")
 		}
@@ -389,4 +389,9 @@ func BenchmarkReadyLedger(b *testing.B) {
 			b.Fatal("readiness")
 		}
 	}
+}
+
+// Direct state-machine tests supply their own principal outside HTTP.
+func (ws *workspace) decide(m member, d decision) (Event, error) {
+	return ws.commit(context.Background(), m, d, func() bool { return true })
 }

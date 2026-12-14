@@ -26,11 +26,25 @@ func Resolve(name string) (string, error) {
 	if !filepath.IsAbs(path) {
 		return "", errors.New("untrusted program search path")
 	}
-	st, err := os.Stat(path)
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || filepath.Clean(path) != path || !trustedPath(path) || !trustedPath(resolved) {
+		return "", errors.New("untrusted executable location")
+	}
+	if !filepath.IsAbs(name) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", errors.New("unknown working directory")
+		}
+		cwd, err = filepath.EvalSymlinks(cwd)
+		if err != nil || cwd == filepath.Dir(path) || cwd == filepath.Dir(resolved) {
+			return "", errors.New("working directory on executable path")
+		}
+	}
+	st, err := os.Stat(resolved)
 	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0022 != 0 {
 		return "", errors.New("unsafe program permissions")
 	}
-	return path, nil
+	return resolved, nil
 }
 
 type stream struct {
@@ -56,7 +70,7 @@ func Capture(parent context.Context, name string, args, env []string) ([]byte, e
 	}
 	ctx, cancel := context.WithTimeout(parent, time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- Explicitly authorized program resolved outside the workdir, separate argv, bounded streams and deadline.
+	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- Trusted program and directory checks on Linux, separate argv, bounded streams and deadline.
 	cmd.Env = env
 	cmd.WaitDelay = 2 * time.Second
 	stdout, stderr := stream{cancel: cancel}, stream{cancel: cancel}

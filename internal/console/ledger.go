@@ -71,6 +71,7 @@ type workspace struct {
 	originals   map[string]bool
 }
 
+var errAuthorization = errors.New("authorization no longer valid")
 var errTransition = errors.New("invalid decision")
 var errStore = errors.New("review store unavailable")
 
@@ -131,9 +132,12 @@ func (ws *workspace) history() ([]Event, bool) {
 
 // Single writer per state directory. Commit to a private temporary file,
 // fsync, rename, and fail closed on an uncertain directory sync.
-func (ws *workspace) decide(m member, d decision) (Event, error) {
+func (ws *workspace) commit(parent context.Context, m member, d decision, authorized func() bool) (Event, error) {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
+	if parent.Err() != nil || !authorized() {
+		return Event{}, errAuthorization
+	}
 	if ws.blocked {
 		return Event{}, errStore
 	}
@@ -157,8 +161,11 @@ func (ws *workspace) decide(m member, d decision) (Event, error) {
 		if err != nil {
 			return Event{}, errStore
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 		defer cancel()
+		if !authorized() {
+			return Event{}, errAuthorization
+		}
 		ok, err := ws.backend.Append(ctx, len(ws.events), raw)
 		if err != nil {
 			return Event{}, errStore
@@ -166,7 +173,7 @@ func (ws *workspace) decide(m member, d decision) (Event, error) {
 		if !ok {
 			return Event{}, errTransition
 		}
-	} else if err := ws.saveFile(data); err != nil {
+	} else if err := ws.saveFile(data, authorized); err != nil {
 		return Event{}, err
 	}
 	ws.events = next
@@ -175,7 +182,7 @@ func (ws *workspace) decide(m member, d decision) (Event, error) {
 	return e, nil
 }
 
-func (ws *workspace) saveFile(data []byte) error {
+func (ws *workspace) saveFile(data []byte, authorized func() bool) error {
 	dir := filepath.Dir(ws.path)
 	tmp, err := os.CreateTemp(dir, ".review-*")
 	if err != nil {
@@ -187,6 +194,9 @@ func (ws *workspace) saveFile(data []byte) error {
 	}
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
+	}
+	if !authorized() {
+		return errAuthorization
 	}
 	if err != nil || os.Rename(tmp.Name(), ws.path) != nil {
 		return errStore
