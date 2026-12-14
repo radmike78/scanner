@@ -137,6 +137,25 @@ func positiveRequest(raw string) (positive, known bool) {
 	return strings.ContainsAny(m[1], "123456789"), true
 }
 
+// An explicit violation dominates incomplete declarations. Passing requires
+// positive evidence for regular, init and ephemeral containers.
+type allContainers struct{ unknown, failed bool }
+
+func (a *allContainers) observe(v *bool) {
+	if v == nil {
+		a.unknown = true
+	} else if !*v {
+		a.failed = true
+	}
+}
+func (a allContainers) result() *bool {
+	if a.unknown && !a.failed {
+		return nil
+	}
+	pass := !a.failed
+	return &pass
+}
+
 type podContainer struct {
 	Probe     map[string]jsontext.Value `json:"readinessProbe"`
 	Resources struct {
@@ -146,7 +165,13 @@ type podContainer struct {
 	Security struct {
 		Privileged bool  `json:"privileged"`
 		Escalation *bool `json:"allowPrivilegeEscalation"`
-		Windows    struct {
+		ReadOnly   *bool `json:"readOnlyRootFilesystem"`
+		NonRoot    *bool `json:"runAsNonRoot"`
+		Caps       *struct {
+			Drop []string `json:"drop"`
+			Add  []string `json:"add"`
+		} `json:"capabilities"`
+		Windows struct {
 			HostProcess bool `json:"hostProcess"`
 		} `json:"windowsOptions"`
 	} `json:"securityContext"`
@@ -160,9 +185,10 @@ type podObject struct {
 		Created   time.Time `json:"creationTimestamp"`
 	} `json:"metadata"`
 	Spec struct {
-		PID     bool `json:"hostPID"`
-		IPC     bool `json:"hostIPC"`
-		Network bool `json:"hostNetwork"`
+		Token   *bool `json:"automountServiceAccountToken"`
+		PID     bool  `json:"hostPID"`
+		IPC     bool  `json:"hostIPC"`
+		Network bool  `json:"hostNetwork"`
 		Volumes []struct {
 			Path *struct{} `json:"hostPath"`
 		} `json:"volumes"`
@@ -170,6 +196,7 @@ type podObject struct {
 		Init       []podContainer `json:"initContainers"`
 		Ephemeral  []podContainer `json:"ephemeralContainers"`
 		Security   struct {
+			NonRoot *bool `json:"runAsNonRoot"`
 			Windows struct {
 				HostProcess bool `json:"hostProcess"`
 			} `json:"windowsOptions"`
@@ -189,6 +216,10 @@ type alert struct {
 type PodInventory struct {
 	Pinned       *bool    `json:"digest_pinned,omitempty"`
 	Requests     *bool    `json:"requests_declared,omitempty"`
+	Token        *bool    `json:"token_automount,omitempty"`
+	NonRoot      *bool    `json:"non_root,omitempty"`
+	CapLimit     *bool    `json:"cap_limit,omitempty"`
+	ReadOnly     *bool    `json:"read_only_root,omitempty"`
 	Ready        *bool    `json:"readiness_configured,omitempty"`
 	Escalation   *bool    `json:"privilege_gain,omitempty"`
 	ImageDigests []string `json:"image_digests,omitempty"`
@@ -232,12 +263,29 @@ func (e *podExport) project(at time.Time, seen map[[3]string]bool) (*ClusterEvid
 	for _, v := range spec.Volumes {
 		host = host || v.Path != nil
 	}
+	inv.Token = spec.Token
+	var nonRoot, caps, ro allContainers
 	for _, group := range [][]podContainer{spec.Containers, spec.Init, spec.Ephemeral} {
 		for _, ctr := range group {
 			if !label(ctr.Image) {
 				return nil, false
 			}
 			inv.Containers++
+			run := ctr.Security.NonRoot
+			if run == nil {
+				run = spec.Security.NonRoot
+			}
+			nonRoot.observe(run)
+			ro.observe(ctr.Security.ReadOnly)
+			var limit *bool
+			if c := ctr.Security.Caps; c != nil {
+				invalidAdd := slices.ContainsFunc(c.Add, func(s string) bool { return s != "NET_BIND_SERVICE" })
+				if c.Drop != nil || invalidAdd {
+					ok := slices.Contains(c.Drop, "ALL") && !invalidAdd
+					limit = &ok
+				}
+			}
+			caps.observe(limit)
 			name, digest, has := strings.Cut(ctr.Image, "@sha256:")
 			pinned = pinned && has && name != "" && validDigest(digest)
 			if ctr.Security.Escalation == nil {
@@ -248,6 +296,7 @@ func (e *podExport) project(at time.Time, seen map[[3]string]bool) (*ClusterEvid
 			host = host || ctr.Security.Privileged || ctr.Security.Windows.HostProcess
 		}
 	}
+	inv.NonRoot, inv.CapLimit, inv.ReadOnly = nonRoot.result(), caps.result(), ro.result()
 	inv.Pinned = &pinned
 	if requestsKnown {
 		inv.Requests = &requests

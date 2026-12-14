@@ -1,6 +1,9 @@
 package report
 
 import (
+	"encoding/json/v2"
+	"fmt"
+	"io"
 	"strings"
 	"time"
 )
@@ -63,4 +66,36 @@ func identifyRelease(h *HostEvidence) (string, string) {
 		}
 	}
 	return "", ""
+}
+
+var reviewDue = time.Date(2027, 3, 14, 0, 0, 0, 0, time.UTC)
+
+// Include the actual date tables in the digest. A lifecycle window edit
+// changes the assessment even when the human-readable rule text stays fixed.
+func catalogBytes(rules []PracticeRule) ([]byte, error) {
+	dates := map[string]map[string][2]string{}
+	for name, table := range windows {
+		dates[name] = map[string][2]string{}
+		for release, window := range table {
+			dates[name][release] = [2]string{window.start, window.last}
+		}
+	}
+	return json.Marshal(struct {
+		Rules []PracticeRule                  `json:"rules"`
+		Dates map[string]map[string][2]string `json:"service_windows"`
+	}{rules, dates}, json.Deterministic(true))
+}
+
+// WritePracticeCatalog emits exactly the bytes hashed in reports for
+// disconnected comparison. It accepts no user-supplied rule definitions.
+func WritePracticeCatalog(w io.Writer, version string) error {
+	if version != "" && version != practiceVersion && version != legacyCatalog {
+		return invalidPractice
+	}
+	raw, err := catalogBytes(practiceRules(version != legacyCatalog))
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprint(w, string(raw))
+	return err
 }

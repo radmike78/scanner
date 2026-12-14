@@ -65,3 +65,40 @@ func TestAssessmentRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestAdmittedPodProfiles(t *testing.T) {
+	now := time.Now().UTC()
+	pod := []byte(`{"apiVersion":"v1","kind":"Pod","metadata":{"namespace":"dev","uid":"x","creationTimestamp":"2025-01-01T00:00:00Z"},"spec":{"containers":[{"image":"app","securityContext":{"capabilities":{"drop":["ALL"],"add":["OTHER"]}}}]}}`)
+	for _, tc := range []struct{ format, profile, rule string }{{"pod", "restricted-linux-1.22+", "KR-K8S-7"}, {"openshift", "restricted-v2-4.18", "KR-OCP-3"}} {
+		s := submission{Data: pod, Format: tc.format, Admission: tc.profile, Asset: "x", Application: "app", Source: "east", Captured: now}
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := prepare(raw, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := report.ReadPortfolio(bytes.NewReader(req.Source), false, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, r := range p.Practices.Results {
+			if r.Rule.ID == tc.rule {
+				found = r.Status == "fail" && strings.Contains(r.Context, "Applicability attested") && r.EvidenceClass == "Imported observation"
+			}
+		}
+		if !found {
+			t.Fatal(tc)
+		}
+		s.Admission = "unsafe"
+		raw, err = json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = prepare(raw, now); err == nil {
+			t.Fatal("accepted unknown admission")
+		}
+	}
+}

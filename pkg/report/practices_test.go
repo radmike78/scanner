@@ -43,7 +43,7 @@ func TestPracticeCatalog(t *testing.T) {
 			if rule.MinMajor > 0 {
 				target.Version = fmt.Sprint(rule.MinMajor)
 			}
-			if tech == "openshift" {
+			if tech == "openshift" || tech == "openshift_virtualization" {
 				target.Version = "4.18.0"
 			}
 			if rule.When != "" {
@@ -79,7 +79,7 @@ func TestPracticeCatalog(t *testing.T) {
 }
 func TestPracticeOutcomesAndExports(t *testing.T) {
 	p := practiceFixture(t, "")
-	if p.Totals.Instances != 0 || p.Totals.Gaps != 4 || len(p.Practices.Results) != 15 || p.Practices.Totals["manual_verification_required"] != 1 {
+	if p.Totals.Instances != 0 || p.Totals.Gaps != 4 || len(p.Practices.Results) != 18 || p.Practices.Totals["manual_verification_required"] != 1 {
 		t.Fatal(p.Totals, p.Practices.Totals)
 	}
 	for _, item := range []struct{ rule, asset, state string }{
@@ -106,7 +106,7 @@ func TestPracticeOutcomesAndExports(t *testing.T) {
 		}
 	}
 	scoped := practiceFixture(t, "recovery")
-	if scoped.Practices.Totals["not_assessed"] != 12 || len(scoped.Practices.Actions) != 1 {
+	if scoped.Practices.Totals["not_assessed"] != 15 || len(scoped.Practices.Actions) != 1 {
 		t.Fatal(scoped.Practices.Totals)
 	}
 	raw, _ := ConfigurationSnapshot(sample(t, "practices"), "")
@@ -248,7 +248,7 @@ func TestParallelPracticeOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := readSample(t, data, "")
-	if len(p.Practices.Results) != 1000 || export(t, p, "json") != export(t, readSample(t, data, ""), "json") {
+	if len(p.Practices.Results) != 1800 || export(t, p, "json") != export(t, readSample(t, data, ""), "json") {
 		t.Fatal("non-deterministic parallel evaluation")
 	}
 }

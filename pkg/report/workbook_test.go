@@ -57,8 +57,8 @@ func TestWorkbook(t *testing.T) {
 			}
 		}
 		if file.Name == "xl/worksheets/sheet2.xml" {
-			// The 17 existing rows plus four process checks for each container.
-			if rows != 25 || bytes.Count(data, []byte(">practice<")) != 8 {
+			// The 17 existing rows plus five configuration checks for each container.
+			if rows != 27 || bytes.Count(data, []byte(">practice<")) != 10 {
 				t.Fatal("record loss", rows)
 			}
 			for _, token := range []string{"=SUM(1,2) &amp; &lt;img&gt; _x005F_x000D_", "source_sha256", "GHSA-DEMO", "timed_out", "missing", "unavailable"} {

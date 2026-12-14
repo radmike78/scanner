@@ -21,6 +21,35 @@ remediation are authorized.
 
 ## Core assessment requirement · configuration, practices and readiness
 
+### Best-practice expansion after PR #66
+
+**P0 · implemented in part, internally tested.** Baseline
+`c631fd6cf56b460def87694d3d36bfd74528ece4`. Implementation
+`a7dbe45620ccfc9d792ef240abfdf64361be96bc`. This entry supersedes the
+initial counts and source gaps below for the named checks only.
+[Profile, source and replay procedures](practice-assessment.md#configuration-projections).
+
+| Scope | Evidence | Remaining acceptance |
+|---|---|---|
+| 66 built-ins, 26 added | `krino report --format catalog` SHA-256 `919efc51b5f687289b5c18c33237ca4ac0b9d332260d104d4e2ea10a78ddd79a`. Archived v1.0 SHA-256 `92009df6d0f5cf68f169082e7456a505e6fedb2162cde5c045be8a3bfe5fe96a`. Review by 2027-03-14 UTC. | Platform owners must independently review boundary cases and sign expected results per release and architecture. Legal must review licenses and entitled matrices before redistribution. |
+| Vendor and operational guidance | Broadcom HA, Tools, lockdown and backup API references. Nutanix RF3, HA, Prism recovery and NKP maintenance. Container, pod, OpenShift, Linux, AD, database, GPU, cloud, storage and CI/CD scope detailed in linked guide. | Partial coverage only. Product release matrices, platform-specific lifecycle exceptions, advanced interoperability, automatic inventory outside documented collectors and live vendor validation remain open. |
+| Assessment and lifecycle | Local procfs measurements, sanitized vSphere and OCI projections, Pod declarations, technology profiles, signed confirmations and snapshot exceptions, draft downloads, digest-bound replay, comparison and priority grouping. | Signing and approval stay offline. No browser trust enrollment. Independent confirmation content, operator identity and actual closure require separate verification. |
+| Synthetic evaluation | `krino report --snapshot deploy/evaluation/sample.json` produced 134 practice records across 33 workloads, 8 fails, 35 warnings, 44 passes, 39 insufficient, 5 manual, 3 inapplicable, 31 action groups and 42 separate vulnerability instances. One asset lacks an applicable pack. | No live vendor or scanner claims. Windows and macOS Podman Machine, Fedora and enterprise Linux acceptance remain open. Preserve all 17 external gates and concurrent Trivy, Clair, Grype and native workload acceptance. |
+
+Local passes on 2026-12-14 UTC include `make lint`, `go test -count=1 ./...`
+(55 packages with tests), `go test -race -count=1 ./cmd/krino ./cmd/krino-local ./cmd/krino-eval ./internal/console ./pkg/report`,
+`python3 -B -m unittest discover -s scripts` (24), feed lock validation and
+Gosec v2.30.0 normal and suppression-disabled checks via
+`scripts/gosec_gate.py` (193 files, 13 reviewed sites, zero unresolved).
+PostgreSQL 17.12 with local socket path overrides and authenticated Chromium
+at 1440 and 390 pixels passed the evaluation browser exercises and seven-job
+readback. The clean-clone rootless run is tracked separately by the PR's
+Local evaluation workflow. Initial workbook, catalog totals and version
+fixtures were corrected for added records and the exact OpenShift minor.
+Independent review remains mandatory even where automated tests pass.
+
+### Original PR #66 evidence
+
 **P0 · implemented in part and internally tested.** Implementation
 `d4098e8abc43aa923338e3b0cf6e1648edf544d2` and evaluation integration
 `2fb6ddb202125a81cf1b854647642ba55e759704` build on PR #65. See the

@@ -103,10 +103,10 @@ func (p *Portfolio) writeRecords(write func([]string) error) error {
 		}
 		for _, item := range b.Results {
 			r := item.Rule
-			row("practice", Identity{App: item.App, Asset: item.Asset, Kind: item.Technology}, map[string]string{"policy_version": b.Version, "rule_id": r.ID, "rule_title": r.Title, "rule_revision": r.Revision, "category": r.Category, "source": r.Source.Publisher, "source_revision": r.Source.Revision, "reference": r.Source.Reference, "observed": item.Observed, "expected_value": r.Expect, "requirement": r.Requirement, "owner": item.Owner, "confidence": r.Confidence, "remediation_impact": r.Impact, "verify": r.Verify, "mapping": r.Mapping, "exception": item.Exception, "status": item.Status, "version": item.Version, "evidence_ref": r.Evidence, "note": item.Origin, "context": item.Context, "consequence": r.Consequence, "conflict": strconv.FormatBool(item.Conflict), "severity": r.Severity, "proposal": r.Action, "priority": item.Priority, "rationale": item.Reason})
+			row("practice", Identity{App: item.App, Asset: item.Asset, Kind: item.Technology}, map[string]string{"policy_version": b.Version, "rule_id": r.ID, "rule_title": r.Title, "rule_revision": r.Revision, "category": r.Category, "source": r.Source.Publisher, "source_revision": r.Source.Revision, "reference": r.Source.Reference, "observed": item.Observed, "expected_value": r.Expect, "requirement": r.Requirement, "owner": item.Owner, "confidence": r.Confidence, "remediation_impact": r.Impact, "verify": r.Verify, "mapping": r.Mapping, "exception": item.Exception, "status": item.Status, "version": item.Version, "evidence_ref": r.Evidence, "policy_sha256": b.CatalogHash, "note": item.EvidenceClass + " · " + item.Origin + " " + item.Verification, "context": item.Context, "consequence": r.Consequence, "conflict": strconv.FormatBool(item.Conflict), "severity": r.Severity, "proposal": r.Action, "priority": item.Priority, "rationale": item.Reason})
 		}
 		for _, g := range b.Actions {
-			row("practice_action", Identity{}, map[string]string{"proposal": g.Action, "assets": n(len(g.Assets)), "application_count": n(len(g.Apps)), "rule_id": strings.Join(g.Rules, ", ")})
+			row("practice_action", Identity{}, map[string]string{"priority": g.Priority, "proposal": g.Action, "assets": n(len(g.Assets)), "application_count": n(len(g.Apps)), "rule_id": strings.Join(g.Rules, ", ")})
 		}
 	}
 	if p.History != nil {

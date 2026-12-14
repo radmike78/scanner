@@ -53,7 +53,8 @@
           "root": "false",
           "capabilities": "false",
           "privilege_gain": "false",
-          "seccomp_filter": "false"
+          "seccomp_filter": "false",
+          "read_only_root": "false"
         }
       }
     },
@@ -96,7 +97,8 @@
           "root": "false",
           "capabilities": "false",
           "privilege_gain": "false",
-          "seccomp_filter": "true"
+          "seccomp_filter": "true",
+          "read_only_root": "false"
         }
       }
     },
@@ -444,7 +446,9 @@
         "criticality": "standard",
         "environment": "production",
         "values": {
-          "provenance_verified": "true"
+          "provenance_verified": "true",
+          "linux_image": "true",
+          "default_root": "true"
         }
       }
     },
@@ -596,7 +600,9 @@
         "criticality": "standard",
         "environment": "production",
         "values": {
-          "provenance_verified": "true"
+          "provenance_verified": "true",
+          "linux_image": "true",
+          "default_root": "false"
         }
       }
     },
@@ -693,7 +699,9 @@
         "criticality": "standard",
         "environment": "production",
         "values": {
-          "provenance_verified": "true"
+          "provenance_verified": "true",
+          "linux_image": "true",
+          "default_root": "false"
         }
       }
     },
@@ -799,7 +807,9 @@
         "criticality": "standard",
         "environment": "production",
         "values": {
-          "provenance_verified": "false"
+          "provenance_verified": "false",
+          "linux_image": "true",
+          "default_root": "true"
         }
       }
     },
@@ -905,7 +915,9 @@
         "criticality": "standard",
         "environment": "production",
         "values": {
-          "provenance_verified": "true"
+          "provenance_verified": "true",
+          "linux_image": "true",
+          "default_root": "false"
         }
       }
     },
@@ -1002,7 +1014,9 @@
         "criticality": "standard",
         "environment": "production",
         "values": {
-          "provenance_verified": "true"
+          "provenance_verified": "true",
+          "linux_image": "true",
+          "default_root": "false"
         }
       }
     },
@@ -1108,7 +1122,9 @@
         "criticality": "standard",
         "environment": "production",
         "values": {
-          "provenance_verified": "false"
+          "provenance_verified": "false",
+          "linux_image": "true",
+          "default_root": "false"
         }
       }
     },
@@ -1214,7 +1230,9 @@
         "criticality": "standard",
         "environment": "production",
         "values": {
-          "provenance_verified": "true"
+          "provenance_verified": "true",
+          "linux_image": "true",
+          "default_root": "false"
         }
       }
     },
@@ -1311,7 +1329,9 @@
         "criticality": "standard",
         "environment": "production",
         "values": {
-          "provenance_verified": "true"
+          "provenance_verified": "true",
+          "linux_image": "true",
+          "default_root": "false"
         }
       }
     },
@@ -1417,7 +1437,9 @@
         "criticality": "standard",
         "environment": "production",
         "values": {
-          "provenance_verified": "false"
+          "provenance_verified": "false",
+          "linux_image": "true",
+          "default_root": "false"
         }
       }
     },
@@ -1523,7 +1545,9 @@
         "criticality": "standard",
         "environment": "production",
         "values": {
-          "provenance_verified": "true"
+          "provenance_verified": "true",
+          "linux_image": "true",
+          "default_root": "false"
         }
       }
     },
@@ -1620,7 +1644,9 @@
         "criticality": "standard",
         "environment": "production",
         "values": {
-          "provenance_verified": "true"
+          "provenance_verified": "true",
+          "linux_image": "true",
+          "default_root": "false"
         }
       }
     },
@@ -1660,7 +1686,8 @@
           "backups": "false",
           "restore_tested": "false",
           "remote_clients": "true",
-          "tls_required": "true"
+          "tls_required": "true",
+          "fsync": "true"
         }
       },
       "expected": [
@@ -1682,7 +1709,8 @@
           "backups": "true",
           "restore_tested": "true",
           "remote_clients": "true",
-          "tls_required": "true"
+          "tls_required": "true",
+          "fsync": "true"
         }
       },
       "expected": [
@@ -1703,6 +1731,167 @@
           "monitoring": "false",
           "capacity_review": "false"
         }
+      },
+      "expected": [
+        "vulnerability-assessment"
+      ],
+      "runs": []
+    },
+    {
+      "id": "east-compute",
+      "application": "Infrastructure",
+      "kind": "vsphere",
+      "configuration": {
+        "version": "8.0.3",
+        "environment": "production",
+        "criticality": "critical",
+        "owner": "Virtualization",
+        "values": {
+          "ha_enabled": "true",
+          "admission_control": "false",
+          "tools_managed": "true",
+          "tools_incompatible": "true"
+        }
+      },
+      "expected": [
+        "vulnerability-assessment"
+      ],
+      "runs": []
+    },
+    {
+      "id": "east-host-02",
+      "application": "Infrastructure",
+      "kind": "esxi",
+      "configuration": {
+        "version": "8.0.3",
+        "environment": "production",
+        "criticality": "critical",
+        "owner": "Virtualization",
+        "values": {
+          "central_only": "true",
+          "lockdown": "false"
+        }
+      },
+      "expected": [
+        "vulnerability-assessment"
+      ],
+      "runs": []
+    },
+    {
+      "id": "east-management",
+      "application": "Infrastructure",
+      "kind": "vcenter",
+      "configuration": {
+        "version": "8.0.3",
+        "environment": "production",
+        "criticality": "critical",
+        "owner": "Recovery",
+        "values": {
+          "scheduled_backup_required": "true",
+          "backup_enabled": "false"
+        }
+      },
+      "expected": [
+        "vulnerability-assessment"
+      ],
+      "runs": []
+    },
+    {
+      "id": "west-storage",
+      "application": "Infrastructure",
+      "kind": "aos",
+      "configuration": {
+        "version": "7.0",
+        "environment": "production",
+        "criticality": "critical",
+        "owner": "Storage",
+        "values": {
+          "rf3": "true",
+          "nodes": "4"
+        }
+      },
+      "expected": [
+        "vulnerability-assessment"
+      ],
+      "runs": []
+    },
+    {
+      "id": "west-compute",
+      "application": "Infrastructure",
+      "kind": "ahv",
+      "configuration": {
+        "version": "10.0",
+        "environment": "production",
+        "criticality": "critical",
+        "owner": "Virtualization",
+        "values": {
+          "guaranteed_restart_required": "true",
+          "ha_guarantee": "false"
+        }
+      },
+      "expected": [
+        "vulnerability-assessment"
+      ],
+      "runs": []
+    },
+    {
+      "id": "west-control",
+      "application": "Infrastructure",
+      "kind": "prism",
+      "configuration": {
+        "version": "2024.3",
+        "environment": "production",
+        "criticality": "critical",
+        "owner": "Recovery",
+        "values": {
+          "pc_cluster_backup": "true",
+          "pc_backup_target": "false"
+        }
+      },
+      "expected": [
+        "vulnerability-assessment"
+      ],
+      "runs": []
+    },
+    {
+      "id": "payments-vm",
+      "application": "Infrastructure",
+      "kind": "openshift_virtualization",
+      "configuration": {
+        "version": "4.18.8",
+        "environment": "production",
+        "criticality": "critical",
+        "owner": "Cloud",
+        "values": {
+          "live_migration": "true",
+          "post_copy": "true",
+          "migration_network": "false",
+          "shared_volume_migration": "true",
+          "shared_rwx": "true"
+        }
+      },
+      "expected": [
+        "vulnerability-assessment"
+      ],
+      "runs": []
+    },
+    {
+      "id": "payments-batch",
+      "application": "Infrastructure",
+      "kind": "rhel",
+      "configuration": {
+        "version": "9.4",
+        "environment": "production",
+        "criticality": "critical",
+        "owner": "Compute",
+        "values": {
+          "aslr_supported": "true",
+          "randomize_va_space": "1",
+          "protected_hardlinks": "true"
+        },
+        "attested": [
+          "protected_hardlinks"
+        ]
       },
       "expected": [
         "vulnerability-assessment"

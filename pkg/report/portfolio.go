@@ -13,6 +13,7 @@ const counting = "Vulnerability observations only. An instance is one reported a
 
 type Portfolio struct {
 	Practices      *Practices `json:"practices,omitempty"`
+	technology     string
 	targets        map[string]practiceTarget
 	Checks         []Check         `json:"workload_checks,omitempty"`
 	Shared         []SharedChange  `json:"shared_changes,omitempty"`
@@ -137,6 +138,12 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 		if app == "" || a.App == app {
 			p.targets[a.ID] = t
 		}
+	}
+	if s.Technology != "" {
+		if !engineName.MatchString(s.Technology) || !slices.ContainsFunc(s.Assets, func(a workload) bool { return a.Kind == s.Technology }) {
+			return nil, invalidPractice
+		}
+		p.technology = s.Technology
 	}
 	p.Practices, err = p.evaluatePractices(catalog(), s.Profile)
 	if err != nil {

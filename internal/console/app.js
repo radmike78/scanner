@@ -1269,6 +1269,81 @@
     }
     target.append(box);
   }
+  // Authoring stays local. Only the report verifier can admit signed bytes.
+  function policyDraft(item, exception) {
+    const rule=item.rule;
+    const fields=[];
+    function field(label,initial='',max=128) {
+      const input=el('input');
+      input.type='text';
+      input.maxLength=max;
+      input.value=initial;
+      fields.push(el('label','draft-field',label,input));
+      return input;
+    }
+    const reviewer=field('Review owner');
+    const license=field('Content permission reference');
+    const revision=field('Pack revision');
+    const expires=field('Expires on (UTC)');
+    expires.type='date';
+    const name=field(exception?'Compensating control':'Organizational rule ID',exception?'':'org.',exception?256:63);
+    const detail=field(exception?'Evidence SHA-256':'Corrective action',exception?'':rule.action,exception?64:256);
+    const error=text('');
+    error.setAttribute('role','alert');
+    function save() {
+      const end=Date.parse(expires.value);
+      const now=new Date();
+      if (![reviewer,license,revision,name,detail].every(v=>v.value.trim() && v.value===v.value.trim()) ||
+          !(end>now.getTime()) || (exception ? !/^[0-9a-f]{64}$/.test(detail.value) : !/^org\.[a-z0-9._-]+$/.test(name.value))) {
+        error.textContent='Complete all fields, use a future expiry and check the '+(exception?'lowercase evidence digest.':'org. identifier.');
+        return;
+      }
+      const draft={schema:'krino.practice-pack/v1',reviewer:reviewer.value,license_ref:license.value,
+        revision:revision.value,catalog_sha256:practices.catalog_sha256,valid_from:now.toISOString(),
+        expires_at:new Date(end).toISOString(),rules:[],exceptions:[]};
+      if (exception) {
+        draft.snapshot_sha256=p.snapshot_sha256;
+        draft.exceptions.push({asset:item.asset,rule_id:rule.id,revision:rule.revision,
+          compensating_control:name.value,evidence_sha256:detail.value});
+      } else draft.rules.push({...rule,id:name.value,revision:revision.value,action:detail.value});
+      const url=URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)+'\n'],{type:'application/json'}));
+      const a=download(url,'Unsigned draft');
+      a.download='krino-unsigned-draft.json';
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+      dialog.close();
+    }
+    panel(exception?'Request an exception':'Draft an organizational rule',
+      text(item.asset+' · '+rule.id+' · '+rule.title),
+      text('Unsigned local file only. Review scope, rights and all fields offline. An authorized reviewer must sign the final bytes. Verify with krino report before use.'),
+      ...fields,error,btn('primary',save,'Download unsigned draft'));
+  }
+  function catalogReview() {
+    const due=Date.parse(practices.review_due);
+    const approval=practices.approval;
+    const current=Date.now();
+    const checks=results.filter(r=>!['not_applicable','not_assessed'].includes(r.status));
+    const complete=checks.filter(r=>['pass','fail','warning','approved_exception'].includes(r.status)&&!r.conflict);
+    const box=el('section','box stack practice-catalog',
+      row(h2('Rule coverage'),badge(practices.version)),
+      text(complete.length+' of '+checks.length+' in-scope checks have a decision · '+(checks.length-complete.length)+' need evidence or review.'),
+      text('Profile · '+(practices.technology||'All technologies')+' · '+(practices.profile?.map(k=>categoryNames[k]).join(', ')||'All categories')));
+    if(practices.archived || current>=due) box.append(note('Catalog review required','Historical or overdue rules. Compare with the current approved catalog before acting.'));
+    if(approval && Date.parse(approval.expires_at)<=current) box.append(note('Pack expired','Exception decisions are historical. Reassess with current approvals.'));
+    const more=el('details','',el('summary','','Sources, signed rules and exceptions'),
+      text('Built-in review due '+practices.review_due+' · SHA-256 '+practices.catalog_sha256),
+      text('Expand a check to inspect its source or draft an organizational rule. Request an exception on a nonconflicting failure or warning. Approval and key management stay offline.'));
+    const byTech=new Map();
+    for(const r of results){
+      if(!byTech.has(r.technology)) byTech.set(r.technology,new Set());
+      byTech.get(r.technology).add(r.rule.id);
+    }
+    for(const [kind,ids] of byTech) more.append(kv(kind,quantity(ids.size,'distinct rule')));
+    if(approval) more.append(text('Signed by '+approval.reviewer+' · '+approval.revision+' · expires '+approval.expires_at),
+      text('Pack SHA-256 '+approval.pack_sha256+' · signer '+approval.key_sha256));
+    box.append(more);
+    main.append(box);
+  }
   function practiceDetail(r, print = false) {
     const rule = r.rule;
     const title = el(print ? 'h3' : 'summary','', rule.title + ' ',
@@ -1280,14 +1355,28 @@
       if (box.children.length > 1) return;
       box.append(text(rule.id + ' · rev ' + rule.revision + ' · ' + r.technology + ' ' + (r.version || '') + ' · ' + (rule.requirement === 'unsupported' ? 'support boundary' : rule.requirement)),
         kv('Evidence', rule.evidence + ' = ' + r.observed + ' · expected ' + rule.expect.replaceAll('_',' ')),
-        kv('Origin', r.origin), kv('Scope',r.context),kv('Owner',r.owner),
+        kv('Origin', (s.Evaluation?'Synthetic example · ':'') + r.evidence_class+' · '+r.origin), kv('Scope',r.context),kv('Owner',r.owner),
         kv('Risk',rule.severity + ' severity · ' + rule.confidence + ' confidence'),
         kv('Assessment',r.reason), kv('Consequences',rule.consequence));
+      if (r.verification_sha256) box.append(kv('Signed verification evidence',r.verification_sha256));
       if (r.exception) box.append(kv('Approved exception',r.exception));
       if (r.conflict) box.append(note('Guidance conflict','Resolve competing policies with both owners before planning a change.'));
       box.append(kv('Recommendation',rule.action),kv('Change impact',rule.impact),kv('Verify',rule.verify),
         kv('Exception conditions',rule.exception),kv('Source',rule.source.publisher + ' · ' + rule.source.reference),
         kv('Source revision',rule.source.revision),kv('Related control',rule.mapping));
+      if (!print && rule.id.startsWith('KR-') && rule.source.reference.startsWith('https://')) {
+        const doc=el('a','link','Open source documentation ↗');
+        doc.href=rule.source.reference;
+        doc.target='_blank';
+        doc.rel='noreferrer noopener';
+        box.append(doc);
+      }
+      if (!print && !rule.id.startsWith('control/')) {
+        const actions=el('div','draft-actions');
+        if (['true','false'].includes(rule.expect)) actions.append(link('Draft organizational rule',()=>policyDraft(r,false)));
+        if (['fail','warning'].includes(r.status)&&!r.conflict) actions.append(link('Request exception',()=>policyDraft(r,true)));
+        if (actions.childElementCount) box.append(actions);
+      }
     }
     if (print) populate();
     else box.ontoggle = populate;
@@ -1299,7 +1388,7 @@
     const box=el('section','box stack',h2('Corrective actions across workloads'),
       text('Estimates across the assessment. Confirm dependencies and obtain approval before making changes.'));
     for (const item of items) {
-      box.append(el(print?'div':'details','',el(print?'strong':'summary','',item.action + '  ·  ' + quantity(item.assets.length,'workload')),
+      box.append(el(print?'div':'details','',el(print?'strong':'summary','',item.priority + ' · ' + item.action + '  ·  ' + quantity(item.assets.length,'workload')),
         text(item.applications.join(' · ')),text('Workloads · ' + item.assets.join(', ')),text('Rules · ' + item.rules.join(', '))));
     }
     target.append(box);
@@ -1350,6 +1439,7 @@
       stats.append(b);
     }
     main.append(stats);
+    if(practices.version) catalogReview();
     practiceDrift(main);
     box.append(summary,filters,rows);
     main.append(box);

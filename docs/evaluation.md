@@ -19,7 +19,10 @@ Under **Scan workloads**, choose **Run native assessment** as an analyst.
 The running-worker target samples the Go heap and goroutine count three
 or eight times, one second apart. It reads the effective UID and projects
 only effective capabilities, no-new-privileges and seccomp filter state
-from its own Linux process status. Missing fields stay unknown. Heap
+from its own Linux process status. It also reads the root mount mode and
+the ASLR and hard link settings visible to this process through fixed
+procfs paths. These measurements describe the worker's view. They cannot
+establish the state of an entire node or cluster. Missing fields stay unknown. Heap
 samples exclude the other containers and are unsuitable as a platform
 benchmark. No host path, runtime socket or remote target is accepted.
 
@@ -120,12 +123,14 @@ secrets, customer information and production records out of the evaluation.
 
 | Input | Accepted data |
 |---|---|
-| Configuration and best practices | [Configuration export](practice-assessment.md#evidence-contract) with up to 256 assets. The worker retains the projected evidence and file digest. |
+| Configuration and best practices | [Configuration export](practice-assessment.md#evidence-contract) with up to 256 assets. Choose an optional exact technology and category. The worker retains the projected evidence and file digest. |
 | Multi-engine results | [krino.results/v1](unified-reporting.md) with image manifest digest, matching component inventory and embedded engine records. Individual vendor JSON files need the envelope. |
 | Krino snapshot or bundle | Unsigned krino.snapshot/v1 or native bundle. Native bundles are projected onto the report's vulnerability and posture model. |
 | Linux package inventory | A Debian status file, four-column dpkg-query export or two-column RPM export. Select an OS release and provide the correct capture time. |
 | Windows inventory | JSON array with PackageName and PackageState from the supported DISM export. Ambiguous and pending packages fail validation. |
-| Pod | A single exported Kubernetes or OpenShift v1 Pod JSON object with UID, namespace and creation time. Supply the cluster name. Remove secrets before selecting a file. |
+| Pod | A single exported Kubernetes or OpenShift v1 Pod JSON object with UID, namespace and creation time. Supply the cluster name. Optionally attest Restricted Linux 1.22+ or OpenShift restricted-v2 4.18 applicability. Remove secrets before selecting a file. |
+| OCI image configuration | Sanitized image configuration JSON, with OS, architecture and user. This does not process layers or invoke a vulnerability scanner. |
+| vSphere HA and VMware Tools | A [sanitized property projection](practice-assessment.md#configuration-projections) and vSphere version. No session, credentials or endpoint required. |
 | VM | The guest object described in [collection](collection.md), with management identity and installed inventory. Select only the inner guest object, without the items envelope. |
 | AI workload | The inference object from [collection](collection.md) with inventory and model metadata. Never upload actual models. |
 | Control evidence | XCCDF 1.2 results, OVAL, STIG CKL, OSCAL assessment results or POA&M. Supply the exact target ID or subject UUID. This does not execute benchmark content or certify compliance. |

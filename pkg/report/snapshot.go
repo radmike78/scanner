@@ -20,11 +20,12 @@ import (
 // Snapshot is an offline exchange format. Every scanner claim is scoped to an
 // asset and a declared run. Nothing in the document is executed or fetched.
 type snapshot struct {
-	Profile  []string    `json:"assessment_profile,omitempty"`
-	Falco    *falcoProof `json:"falco_proof,omitempty"`
-	Schema   string      `json:"schema"`
-	Captured time.Time   `json:"captured_at"`
-	Assets   []workload  `json:"assets"`
+	Technology string      `json:"practice_technology,omitempty"`
+	Profile    []string    `json:"assessment_profile,omitempty"`
+	Falco      *falcoProof `json:"falco_proof,omitempty"`
+	Schema     string      `json:"schema"`
+	Captured   time.Time   `json:"captured_at"`
+	Assets     []workload  `json:"assets"`
 }
 
 type workload struct {

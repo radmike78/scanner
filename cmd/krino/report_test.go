@@ -19,3 +19,19 @@ func TestReportCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogCLI(t *testing.T) {
+	var out strings.Builder
+	if reportCmd(&out, []string{"--format", "catalog"}) != nil || !strings.Contains(out.String(), "KR-ESX-1") {
+		t.Fatal("catalog export")
+	}
+	out.Reset()
+	if reportCmd(&out, []string{"--snapshot", "../../testdata/portfolio.json", "--practice-catalog", "krino.practices/v1.0"}) != nil || strings.Contains(out.String(), "KR-OCI-2") || !strings.Contains(out.String(), "archived") {
+		t.Fatal("historical replay")
+	}
+	for _, args := range [][]string{{"--format", "catalog", "--require-complete"}, {"--format", "catalog", "--practice-catalog", "arbitrary"}, {"--snapshot", "../../testdata/portfolio.json", "--previous-practice-catalog", "krino.practices/v1.0"}} {
+		if reportCmd(&out, args) == nil {
+			t.Fatal(args)
+		}
+	}
+}
