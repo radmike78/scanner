@@ -11,6 +11,7 @@ package operator
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -114,7 +115,7 @@ func Silences(spec v1alpha1.ExceptionSpec, now time.Time) bool {
 func SummarizeScan(findings []finding.Finding, estate report.Estate, cov map[string]correlate.Coverage, fresh *feed.Report) v1alpha1.ScanStatus {
 	s := report.Summarize(findings)
 
-	var drift int32
+	var drift int
 	for _, f := range findings {
 		if f.Drift {
 			drift++
@@ -127,37 +128,62 @@ func SummarizeScan(findings []finding.Finding, estate report.Estate, cov map[str
 			watched++
 		}
 	}
-	total := estate.RunningContainers + estate.RunningVMs
+	// The API uses int32 counters even on 64-bit controllers. A saturated
+	// summary must carry an explicit coverage gap instead of wrapping to zero.
+	clipped := false
+	count := func(n int) int32 {
+		if n < 0 {
+			clipped = true
+			return 0
+		}
+		if n > math.MaxInt32 {
+			clipped = true
+			return math.MaxInt32
+		}
+		return int32(n)
+	}
+	total := int(count(estate.RunningContainers))
+	vms := int(count(estate.RunningVMs))
+	if vms > math.MaxInt32-total {
+		clipped = true
+		total = math.MaxInt32
+	} else {
+		total += vms
+	}
 	if total == 0 {
 		total = watched
 	}
 
 	status := v1alpha1.ScanStatus{
 		Estate: v1alpha1.EstateStatus{
-			Images:            int32(estate.Images),
-			RunningContainers: int32(estate.RunningContainers),
-			VMDisks:           int32(estate.VMDisks),
-			RunningVMs:        int32(estate.RunningVMs),
-			Nodes:             int32(estate.Nodes),
+			Images:            count(estate.Images),
+			RunningContainers: count(estate.RunningContainers),
+			VMDisks:           count(estate.VMDisks),
+			RunningVMs:        count(estate.RunningVMs),
+			Nodes:             count(estate.Nodes),
 			Windows:           estate.Windows,
 		},
 		Findings: v1alpha1.FindingCounts{
-			Total:      int32(s.Total),
-			ActNow:     int32(s.Act),
-			Scheduled:  int32(s.Schedule),
-			Monitored:  int32(s.Monitor),
-			Suppressed: int32(s.Suppressed),
-			Unobserved: int32(s.Unobserved),
-			Drift:      drift,
+			Total:      count(s.Total),
+			ActNow:     count(s.Act),
+			Scheduled:  count(s.Schedule),
+			Monitored:  count(s.Monitor),
+			Suppressed: count(s.Suppressed),
+			Unobserved: count(s.Unobserved),
+			Drift:      count(drift),
 		},
 		Coverage: v1alpha1.CoverageStatus{
-			WorkloadsWatched: int32(watched),
-			WorkloadsTotal:   int32(total),
+			WorkloadsWatched: count(watched),
+			WorkloadsTotal:   count(total),
 			Summary:          fmt.Sprintf("%d/%d", watched, total),
 			Gaps:             coverageGaps(cov, estate),
 		},
 	}
 
+	if clipped {
+		status.Coverage.Summary = "unavailable"
+		status.Coverage.Gaps = append(status.Coverage.Gaps, "Counts outside the API range were clipped. Review the full assessment.")
+	}
 	if fresh != nil {
 		status.DataFreshness = freshness(*fresh)
 	}

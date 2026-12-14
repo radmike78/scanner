@@ -196,7 +196,7 @@ func ParseHeader(blob []byte) (Package, error) {
 	}
 	if len(basenames) == len(dirIndexes) {
 		for k, b := range basenames {
-			if int(dirIndexes[k]) < len(dirnames) {
+			if uint64(dirIndexes[k]) < uint64(len(dirnames)) {
 				p.Files = append(p.Files, dirnames[dirIndexes[k]]+b)
 			}
 		}

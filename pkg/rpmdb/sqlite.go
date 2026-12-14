@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -90,10 +91,10 @@ func (s *sqliteDB) page(n uint32) ([]byte, error) {
 	if p, ok := s.wal[n]; ok {
 		return p, nil
 	}
-	off := int(n-1) * s.pageSize
-	if off+s.pageSize > len(s.data) {
+	if uint64(n) > uint64(len(s.data)/s.pageSize) {
 		return nil, fmt.Errorf("page %d past end of file", n)
 	}
+	off := int(n-1) * s.pageSize
 	return s.data[off : off+s.pageSize], nil
 }
 
@@ -106,6 +107,9 @@ func (s *sqliteDB) tableRoot(name string) (uint32, error) {
 			return nil
 		}
 		if cols[0].text() == "table" && strings.EqualFold(cols[1].text(), name) {
+			if cols[3].kind != colInt || cols[3].int <= 0 || cols[3].int > math.MaxUint32 {
+				return errors.New("invalid root page")
+			}
 			root = uint32(cols[3].int)
 		}
 		return nil
@@ -286,19 +290,27 @@ func (c column) text() string {
 // recordColumns decodes a record: a header of serial types, then the values.
 func recordColumns(rec []byte) ([]column, error) {
 	hlen, n := varint(rec)
-	if n == 0 || hlen > uint64(len(rec)) || hlen < uint64(n) {
+	if n <= 0 || hlen > uint64(len(rec)) || hlen > 9*(32767+1) {
 		return nil, errors.New("bad record header")
 	}
+	end := int(hlen)
+	if end < n {
+		return nil, errors.New("short record header")
+	}
 	var types []uint64
-	for p := n; p < int(hlen); {
-		t, k := varint(rec[p:int(hlen)])
+	for p := n; p < end; {
+		// SQLite limits a record to at most 32767 columns, even in custom builds.
+		if len(types) >= 32767 {
+			return nil, errors.New("too many record columns")
+		}
+		t, k := varint(rec[p:end])
 		if k == 0 {
 			return nil, errors.New("bad serial type")
 		}
 		types = append(types, t)
 		p += k
 	}
-	body := int(hlen)
+	body := end
 	cols := make([]column, 0, len(types))
 	for _, t := range types {
 		var size int
@@ -307,20 +319,30 @@ func recordColumns(rec []byte) ([]column, error) {
 		case t == 0:
 			c.kind = colNull
 		case t >= 1 && t <= 6:
-			size = []int{0, 1, 2, 3, 4, 6, 8}[t]
+			size = int(t)
+			if t == 5 {
+				size = 6
+			} else if t == 6 {
+				size = 8
+			}
 			c.kind = colInt
 		case t == 7:
 			size, c.kind = 8, colOther
 		case t == 8 || t == 9:
 			c.kind, c.int = colInt, int64(t-8)
-		case t >= 12 && t%2 == 0:
-			size, c.kind = int((t-12)/2), colBlob
-		case t >= 13:
-			size, c.kind = int((t-13)/2), colText
+		case t >= 12:
+			length := (t - 12) / 2
+			if length > uint64(len(rec)-body) {
+				return nil, errors.New("record value past end")
+			}
+			size, c.kind = int(length), colBlob
+			if t%2 != 0 {
+				c.kind = colText
+			}
 		default:
 			return nil, fmt.Errorf("reserved serial type %d", t)
 		}
-		if size < 0 || body+size > len(rec) {
+		if size < 0 || size > len(rec)-body {
 			return nil, errors.New("record value past end")
 		}
 		v := rec[body : body+size]

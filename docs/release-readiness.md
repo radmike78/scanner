@@ -1547,3 +1547,36 @@ Database downgrade, site recovery and live service failover remain open.
 PR #53 merged c241caca52218696ee309b761aa58e99576c3d17 after workflows
 49217760308, 49217759320 and 49217759337. Merge tree
 79f68522ebb7662241dbf97156681af3b5ff0201 matched the combined rehearsal.
+
+### Assurance corrections and remaining review · 2026-12-14
+
+PR #54 merged be0beae21baf65d7a757e0aed2c04f70a28bf8ec after private
+Validation 49219012130 and Worker isolation 49219012208 passed on
+61148bf7897358459e96b41f12ebf441ebeadd92. The combined tree passed
+`scripts/test_platform.sh docker sustained` (two tenants, 240 partial
+jobs in 14.8257 s), `scripts/test_private_bundle.sh`, 17 Python tests,
+shuffled race tests and lint. Manual rootless Podman was skipped.
+
+At ffd8c6fc87540a1e6ada8078d630a5f3e97b56e3 the CLI validates integrations
+before persisting bounded credentials to unique owner-private files. It
+rejects plaintext credential settings, ambiguous registry checks and option
+errors containing raw values. SQLite RPM records now have checked lengths
+and bounded column counts. Invalid operator totals carry an explicit gap.
+Console shutdown joins the shutdown goroutine on listener errors.
+
+* `go test -race -count=1 ./pkg/integrate ./pkg/rpmdb ./cmd/krino ./pkg/operator ./internal/console`
+  and `make lint` passed. The new
+  `go test ./pkg/rpmdb -run '^$' -fuzz '^FuzzRecordColumns$' -fuzztime 20s -parallel 2`
+  passed 484,900 executions on the same decoder. CI runs this target for 15 s.
+* Additional static check **open**. Gosec v2.30.0 (Apache-2.0, development
+  only, Go module h1:67aF6LHa7SAL6QEc4es857GrXTT50gUqmrl0XPhtDx0=),
+  Go 1.27.5, `GOPROXY=off gosec -fmt=json -out=PRIVATE_PATH ./...`
+  exited 1 before and after changes, 174 files, zero parser errors.
+  Alerts fell from 122 to 101. G703 and G118 cleared. Remaining alerts
+  include G101 (6), G104 (34), G115 (16), G204 (3), G301 (4), G304 (33),
+  G306 (2), G402 (1) and G407 (2). No new suppressions.
+  Some alerts involve reference examples and the standard library
+  random-nonce AEAD API. Security engineering must independently review
+  each path, bound, command, TLS exception and cryptography finding,
+  record disposition or fixes and rerun before release. Passing repository
+  checks do not clear this additional check. Keep raw reports private.

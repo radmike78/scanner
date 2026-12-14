@@ -7,6 +7,19 @@ identity infrastructure, operational qualification, legal review and
 release signatures. Preserve [the single readiness matrix](release-readiness.md).
 Do not publish images or sign releases during this procedure.
 
+## Integration credential rotation
+
+Use an operator-owned configuration directory with no links or shared
+writers. Prefer a managed credential reference. For CLI-managed text
+credentials, use the documented secret role with `--secret-stdin` over a
+private pipe (1 MiB maximum). Never use `--set` for secrets. File
+references must resolve to regular private files. Record the previous
+reference securely before rotation. After a successful connection and
+permission check, revoke the old credential and remove its file once all
+consumers have switched. Rotation and removal deliberately leave earlier
+files intact for other consumers. After interruption reconcile unreferenced
+files before restoring access. Do not copy this directory into evidence.
+
 ## Establish trust and stage
 
 Use a disposable, access-controlled lab, approved test identities, synthetic

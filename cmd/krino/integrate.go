@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -9,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -59,7 +57,7 @@ func (m kv) String() string { return "" }
 func (m kv) Set(v string) error {
 	k, val, ok := strings.Cut(v, "=")
 	if !ok || k == "" {
-		return fmt.Errorf("want key=value, got %q", v)
+		return errors.New("want key=value")
 	}
 	m[k] = val
 	return nil
@@ -77,27 +75,20 @@ func integrateAdd(args []string) error {
 	fs.Var(secrets, "secret", "a secret by reference, role=env:VAR or role=file:/path (repeatable). Values are never accepted here")
 	stdinRole := fs.String("secret-stdin", "", "read this secret role's value from stdin and keep it in a file only you can read")
 	path := fs.String("file", "", "integrations file (default $KRINO_INTEGRATIONS or ~/.config/krino/integrations.json)")
-	if err := fs.Parse(args[2:]); err != nil {
-		return err
+	// flag errors can include raw command line credentials.
+	fs.SetOutput(io.Discard)
+	if err := fs.Parse(args[2:]); err != nil || fs.NArg() != 0 {
+		return errors.New("invalid integration options (use --secret role=env:NAME or --secret-stdin role)")
 	}
 	st := integrationStore(*path)
-	if *stdinRole != "" {
-		raw, err := io.ReadAll(bufio.NewReader(os.Stdin))
-		if err != nil {
-			return err
-		}
-		dir := filepath.Join(filepath.Dir(st.Path), "secrets")
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return err
-		}
-		p := filepath.Join(dir, name+"."+*stdinRole)
-		if err := os.WriteFile(p, []byte(strings.TrimSpace(string(raw))+"\n"), 0o600); err != nil {
-			return err
-		}
-		secrets[*stdinRole] = "file:" + p
-	}
 	in := integrate.Integration{Name: name, Kind: kind, Endpoint: *endpoint, Settings: settings, Secrets: secrets, Added: time.Now().UTC()}
-	if err := st.Put(in); err != nil {
+	var err error
+	if *stdinRole != "" {
+		err = st.PutWithSecret(in, *stdinRole, os.Stdin)
+	} else {
+		err = st.Put(in)
+	}
+	if err != nil {
 		return err
 	}
 	fmt.Printf("added %s (%s) to %s\n", name, kind, st.Path)
@@ -260,7 +251,9 @@ func integrateCheck(args []string) error {
 			}
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", mark, c.Label(), c.Level, why)
 		}
-		tw.Flush()
+		if err := tw.Flush(); err != nil {
+			return err
+		}
 	}
 	if !rep.Ready() {
 		return fmt.Errorf("%s cannot scan yet: apply the grant (krino integrate grant %s) and check again", in.Name, in.Name)
@@ -284,6 +277,9 @@ func checkRegistry(ctx context.Context, st integrate.Store, in integrate.Integra
 		if err != nil {
 			return err
 		}
+		if integrate.RegistryHost(ref.Context().RegistryStr()) != integrate.RegistryHost(in.Endpoint) {
+			return errors.New("test image must use this integration’s registry")
+		}
 		if _, err := remote.Head(ref, remote.WithContext(ctx), remote.WithAuthFromKeychain(kc)); err != nil {
 			return fmt.Errorf("%s: cannot read %s with this credential: %w", in.Name, img, err)
 		}
@@ -302,24 +298,31 @@ func checkRegistry(ctx context.Context, st integrate.Store, in integrate.Integra
 		if err != nil {
 			return err
 		}
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/v2/", nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/v2/", nil)
+		if err != nil || req.URL.User != nil || req.URL.Host != host || req.URL.Path != "/v2/" {
+			return errors.New("invalid registry endpoint")
+		}
 		if cfg.Username != "" {
 			req.SetBasicAuth(cfg.Username, cfg.Password)
 		} else if cfg.RegistryToken != "" {
 			req.Header.Set("Authorization", "Bearer "+cfg.RegistryToken)
 		}
-		resp, err := http.DefaultClient.Do(req)
+		// A redirect is not proof that the configured registry accepted a credential.
+		client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		resp, err := client.Do(req)
 		if err != nil {
 			return err
 		}
-		resp.Body.Close()
+		if err := resp.Body.Close(); err != nil {
+			return err
+		}
 		switch resp.StatusCode {
 		case http.StatusOK:
 			fmt.Printf("%s: credential accepted by %s\n", in.Name, host)
 		case http.StatusUnauthorized:
 			fmt.Printf("%s: %s uses token authentication, so the credential can only be proven against an image: "+
 				"set --set test_image=%s/REPO:TAG and check again\n", in.Name, host, host)
-			return nil
+			return errors.New("registry access unverified")
 		default:
 			return fmt.Errorf("%s: %s answered %s", in.Name, host, resp.Status)
 		}
