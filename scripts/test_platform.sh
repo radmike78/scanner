@@ -145,7 +145,22 @@ SQL
 if "$tmp/platform" audit-backup --config "$tmp/recovered-app_a" --output "$tmp/rejected" --prior "$tmp/full.anchor" 2>"$tmp/error"; then exit 1; fi
 test ! -e "$tmp/rejected"
 echo "Verified multi-page audit retention, no overwrite and rejection of modified archives and database rows"
-if [[ ${2:-} == benchmark ]]; then export KRINO_SCALE_TEST=1; fi
+if [[ ${2:-} == benchmark || ${2:-} == sustained ]]; then export KRINO_SCALE_TEST=1; fi
+if [[ ${2:-} == sustained ]]; then
+  # Only these temporary worker logins on this disposable loopback database.
+  export KRINO_TLS_LOAD=1
+  for account in work_a work_c; do
+    openssl rand -hex 32 > "$tmp/$account.pass"
+    LAB_SECRET="$(cat "$tmp/$account.pass")" psql -Xq -v ON_ERROR_STOP=1 -v account="$account" <<'SQL'
+\getenv secret LAB_SECRET
+ALTER ROLE :"account" PASSWORD :'secret';
+SQL
+    printf 'hostssl platform %s 127.0.0.1/32 scram-sha-256\n' "$account" >>"$tmp/data/pg_hba.conf"
+    printf '{"host":"127.0.0.1","database":"platform","port":%d,"user":"%s","ca":"%s/server.pem","password_file":"%s/%s.pass"}\n' \
+      "$port" "$account" "$tmp" "$tmp" "$account" >"$tmp/$account"
+  done
+  pg_ctl -D "$tmp/data" reload >/dev/null
+fi
 python3 -B scripts/measure_tenants.py
 if [[ ${2:-} == benchmark ]]; then
   python3 -B scripts/measure_queue.py
