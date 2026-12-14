@@ -63,3 +63,30 @@ func consoleState(args []string) error {
 	}
 	return err
 }
+
+func deviceReport(args []string) error {
+	fs := flag.NewFlagSet("device-report", flag.ContinueOnError)
+	path := fs.String("config", "", "private workstation client configuration")
+	output := fs.String("output", "", "new private JSON file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 || *output == "" || *path == "" {
+		return errors.New("expected device-report --config PATH --output PATH")
+	}
+	tty, err := os.OpenFile("/dev/tty", os.O_WRONLY, 0)
+	if err != nil {
+		return errors.New("a private controlling terminal is required")
+	}
+	defer tty.Close()
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	data, err := console.DeviceAssessment(ctx, *path, func(uri, code string) error {
+		_, err := fmt.Fprintf(tty, "Open the approved sign-in page %s and enter %s. Never share this code.\n", uri, code)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return saveSnapshot(*output, data)
+}
