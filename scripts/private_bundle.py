@@ -297,10 +297,10 @@ if __name__ == "__main__":
         verify.add_argument("directory", type=Path)
         verify.add_argument("--revision", required=True)
         verify.add_argument("--public-key", type=Path, required=True)
-    args = parser.parse_args()
         if operation == "activate":
             verify.add_argument("--prefix", type=Path, required=True)
             verify.add_argument("--expected-current", default="")
+    args = parser.parse_args()
     os.umask(0o077)
     if args.operation == "build":
         build(args.directory)
