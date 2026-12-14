@@ -1633,3 +1633,37 @@ See the review for administrator migration requirements and test names.
 | SSDF PW.7, PW.8, RV.1, RV.2 | scripts/check_gosec.sh passed, 178 files, zero Go errors, zero normal findings, 13 exact raw sites including a previously annotated inventory bound. make lint and go test -count=1 -race -p 2 -shuffle=on ./... passed (53 packages). python3 -B -m unittest discover -s scripts passed (18 tests). | Validation runs both passes. Any unresolved alert blocks release. Repository administrator must enforce required checks and restrict review-list changes. Independent assessment remains mandatory. |
 
 These checks do not cover all ASVS requirements or clear any of the 17 external gates.
+
+### Workload, rollback and acceptance checks · 2026-12-14
+
+PR #57 head decf2b4e7b6d336239f7411bc438ef5a68a13e9e passed
+`scripts/test_platform.sh docker sustained` and `scripts/test_private_bundle.sh`.
+The isolated two-tenant run processed 240 partial jobs with 128 assets per job
+in 10.3595 s, 23.17 jobs/s. Worker CPU 6.4596 s, sampled summed worker RSS
+43624 KiB, tenant queue p95 181.03 and 180.83 ms, database growth 28614656
+bytes, namespace loopback traffic 143266080 bytes. This is assessment processing,
+with no full scanner performance or production service level inference.
+
+At 8ca482086e71c4c2263548c4f771010fa74875e3 the following checks passed.
+`scripts/check_gosec.sh` reproduced 178 files, zero normal findings and the
+same 13 reviewed raw sites. Reviewed the shifted, still length-checked inventory
+offset and the unchanged random-nonce call in the modified evidence store.
+`make lint`, `go test -count=1 -race -p 2 -shuffle=on ./...` (53 packages)
+and `python3 -B -m unittest discover -s scripts` (18 tests) passed.
+
+| Scope | Implemented and internally tested | Remaining acceptance |
+|---|---|---|
+| Inventory, A08, API4, ASVS V5 | TestOfflineLayers and TestLayerStructure verify a bounded mixed raw and gzip archive. Check all digests, sizes, diff IDs, ordering and type conflicts. Layer deletion now masks descendants and preserves same-layer replacements. | Broader OCI formats and independently collected inventories need lab validation. |
+| Engines, A10, API10 | TestImageCoverageAndReplay binds one subject and platform to four engine slots. A missing engine stays unavailable on encrypted cache replay. Feed changes invalidate the affected result. Fixed-image integration requires an incomplete batch and a visible Clair gap. | No live Clair, unrestricted workload execution, independent accuracy or end-to-end performance acceptance. |
+| Remediation, A01, API5, ASVS V8 | TestExerciseRollback rejects future, expired, overlong and insufficient approval windows before reservation. Both restoration and inspection must confirm the approved baseline. | Separate runner, independent observation, watchdog, rollout and verified closure pending. |
+| Deployment, A02, API8 | test_cluster rejects changed command arguments, readiness scope, exposed credentials and unsafe security contexts. Kustomize render checks passed for job and stream profiles on Kubernetes and OpenShift using synthetic admission status. | Actual admission, UID, storage, egress and runtime controls need site evidence. |
+
+[All 17 administrator decisions](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates)
+remain open. This revision is suitable only for controlled private evaluation.
+
+PR #57 merged as 9c0bbea9d89be34a3963f7d85086d619bb6eab5a after private
+Validation 49227010081 (including Gosec), Worker isolation 49227010454 and
+Offline advisory regression 49227010041 passed. Tree
+0aab855c90e7f3bd9f5ea064ba6f91c01af4ecde matched the local rehearsal.
+Manual rootless Podman was skipped. The fixed inert archive run covered
+Trivy, Grype and native matching only.
