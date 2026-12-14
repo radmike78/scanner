@@ -31,6 +31,11 @@ type bundle struct {
 
 func collect(t *testing.T, generation int) bundle {
 	t.Helper()
+	return collectWithSensor(t, generation, false)
+}
+
+func collectWithSensor(t *testing.T, generation int, runtime bool) bundle {
+	t.Helper()
 	const base = "/apis/krino.dev/v1alpha1/namespaces/blue/"
 	var patched atomic.Bool
 	c := testController(t, func(w http.ResponseWriter, r *http.Request) {
@@ -69,6 +74,14 @@ func collect(t *testing.T, generation int) bundle {
 	}
 	now := time.Now().UTC().Add(-time.Second)
 	p := report.PodPolicy{Schema: "krino.pod-policy/v1", Producer: fmt.Sprintf("%x", sha256.Sum256(der)), Cluster: "west", Namespace: "blue", UID: "scan-1", Generation: 1, App: "checkout", From: now.Add(-time.Hour), Expires: now.Add(time.Hour), MaxAge: 600}
+	sensorPub, sensor, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime {
+		sensorDER, _ := x509.MarshalPKIXPublicKey(sensorPub)
+		p.Sensor = fmt.Sprintf("%x", sha256.Sum256(sensorDER))
+	}
 	data, err := json.Marshal(p)
 	if err != nil {
 		t.Fatal(err)
@@ -93,6 +106,39 @@ func collect(t *testing.T, generation int) bundle {
 	}
 	if err := c.ConfigureHandoff(policy, secret, out); err != nil {
 		t.Fatal(err)
+	}
+	if runtime {
+		if c.ConfigureFalco("") == nil {
+			t.Fatal("missing sensor path")
+		}
+		write := func(name string, data []byte) string {
+			path := filepath.Join(dir, name)
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			return path
+		}
+		keyDER, _ := x509.MarshalPKCS8PrivateKey(sensor)
+		priv := write("sensor", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
+		line := []byte(fmt.Sprintf(`{"time":%q,"priority":"Alert","rule":"private-rule","output":"private-command","output_fields":{"k8s.pod.uid":"p1","k8s.ns.name":"blue","k8s.cluster.name":"west"}}`, now.Add(-time.Minute).Format(time.RFC3339Nano)))
+		proof, err := ExportFalco(policy, priv, write("events", line), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range [][]byte{nil, append(append(bytes.Clone(line), '\n'), line...), bytes.ReplaceAll(line, []byte("west"), []byte("east")), bytes.ReplaceAll(line, []byte("Alert"), []byte("Other")), bytes.Repeat([]byte{'x'}, 65537)} {
+			if _, err := report.SignFalco(data, bad, sensor, now); err == nil {
+				t.Fatal("invalid stream accepted")
+			}
+		}
+		if _, err := report.SignFalco(data, line, key, now); err == nil {
+			t.Fatal("wrong signer")
+		}
+		if _, err := report.PodSnapshotWithFalco(data, now, []report.PodRecord{{UID: "p2", Containers: 1, Unresolved: 1}}, proof); err == nil {
+			t.Fatal("different pod")
+		}
+		if err := c.ConfigureFalco(write("proof", proof)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	err = c.Reconcile(t.Context(), now)
 	if !patched.Load() {
@@ -158,7 +204,7 @@ func TestOperatorDatabaseHandoff(t *testing.T) {
 		t.Cleanup(func() { s.Close() })
 		return s
 	}
-	b := collect(t, 1)
+	b := collectWithSensor(t, 1, true)
 	app, reader, other, worker := open("app_a"), open("read_a"), open("app_b"), open("work_a")
 	if err := app.Track(ctx, "pods", b.policy, 300); err != nil {
 		t.Fatal(err)
@@ -224,5 +270,25 @@ func TestProjectionBoundaries(t *testing.T) {
 	p.Spec.EphemeralContainers = []declared{{Name: "main"}}
 	if _, err := projectPod(p); err == nil {
 		t.Error("accepted duplicate name")
+	}
+}
+
+func TestIndependentFalcoEvidence(t *testing.T) {
+	b := collectWithSensor(t, 1, true)
+	p, err := report.VerifyPodSnapshot(b.body, b.sig, b.public, b.policy, b.now)
+	if err != nil || p.Totals.Gaps != 4 || bytes.Contains(b.body, []byte("private-")) || !bytes.Contains(b.body, []byte(`"urgent_alerts":1`)) || !p.Authentication.ValidUntil.Equal(b.now.Add(9*time.Minute)) {
+		t.Fatal("bad runtime projection", err)
+	}
+	if _, err := report.VerifyPodSnapshot(b.body, b.sig, b.public, b.policy, b.now.Add(9*time.Minute)); err == nil {
+		t.Fatal("stale alert revived")
+	}
+	for _, field := range []string{"urgent_alerts", "urgent", "total"} {
+		forged := bytes.ReplaceAll(b.body, []byte(`"`+field+`":1`), []byte(`"`+field+`":0`))
+		if bytes.Equal(forged, b.body) {
+			t.Fatal("field missing", field)
+		}
+		if _, err := report.VerifyPodSnapshot(forged, ed25519.Sign(b.key, forged), b.public, b.policy, b.now); err == nil {
+			t.Fatal("operator altered sensor claim", field)
+		}
 	}
 }

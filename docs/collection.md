@@ -258,3 +258,47 @@ and a trusted local binary, run
 `python3 -B scripts/check_poam.py "$KRINO" "$SCHEMA"`. The test verifies
 the pinned schema digest before offline validation. These development tools
 are unnecessary for export. No schema or benchmark content is bundled.
+
+## Independent Falco handoff
+
+Use a separate alert stream, key and operator output directory from
+uninterrupted baseline inventory. The optional alert stream requires a
+nonempty report. Its absence cannot establish runtime coverage. There is no
+automatic kernel sensor installation or host mount.
+
+1. In the [operator policy](operator.md#signed-namespace-inventory), pin
+   `falco_key_sha256` to the lowercase SHA-256 hex digest of the sensor
+   Ed25519 public SPKI DER. The operator key must differ. Distribute
+   identical approved policy bytes to exporter, operator and intake.
+2. At the isolated exporter stage a regular owner-private JSON Lines file
+   containing only Falco events for selected pods. Require UTC event times,
+   rule, priority and the three Kubernetes output fields above. Enforce
+   4 MiB per file, 64 KiB per line, 4,096 events and 1,000 pods. Duplicate
+   rule, pod UID and instant combinations fail the batch. Retain the raw
+   file in protected storage with a retention policy for sensitive data.
+3. Run the following as an unprivileged exporter without access to the
+   operator signing key, cluster credentials or database. Use a dedicated
+   private directory and one writer. Transfer only the resulting proof
+   through an authenticated channel to a private read-only mount.
+
+```sh
+set -eu
+umask 077
+tmp=$(mktemp /var/lib/krino-runtime/.proof.XXXXXXXX)
+trap 'rm -f -- "$tmp"' EXIT
+krino falco-export --policy /run/private/pods.json --key /run/private/sensor.pem \
+  --input /run/private/events.jsonl >"$tmp"
+mv "$tmp" /var/lib/krino-runtime/proof.json
+```
+
+4. Add `--falco-input /run/runtime/proof.json` to the operator handoff.
+   The signed summary binds policy and source digests, window and per-UID
+   counts. Both operator and intake verify it. Pod UIDs outside the
+   selection reject the entire batch. Expiry follows the oldest event,
+   subject to policy and renewal limits. Keep clocks synchronized and use
+   short, nonoverlapping windows. Never sum counts across snapshots without
+   checking the source digest and overlap. Output and rule text stay local.
+
+Confirm lost-event alarms, separation of signing keys, sensor permission
+boundaries, transport, clocks and delivery in the administrator lab.
+Runtime records trigger review and cannot close any scanner gap.

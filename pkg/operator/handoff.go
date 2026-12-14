@@ -27,6 +27,7 @@ type handoff struct {
 	scope  report.PodPolicy
 	key    ed25519.PrivateKey
 	dir    string
+	falco  string
 }
 
 // ConfigureHandoff pins administrator-supplied scope and signing material.
@@ -41,17 +42,8 @@ func (c *Controller) ConfigureHandoff(policyPath, keyPath, dir string) error {
 	if err != nil || scope.Namespace != c.namespace {
 		return errHandoff
 	}
-	data, err := privatefile.Read(keyPath, 4096)
+	key, err := readKey(keyPath)
 	if err != nil {
-		return errHandoff
-	}
-	block, rest := pem.Decode(data)
-	if block == nil || block.Type != "PRIVATE KEY" || len(rest) != 0 {
-		return errHandoff
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	key, ok := parsed.(ed25519.PrivateKey)
-	if err != nil || !ok {
 		return errHandoff
 	}
 	pub, err := x509.MarshalPKIXPublicKey(key.Public())
@@ -62,6 +54,55 @@ func (c *Controller) ConfigureHandoff(policyPath, keyPath, dir string) error {
 		return errHandoff
 	}
 	c.out = &handoff{policy: raw, scope: scope, key: key, dir: dir}
+	return nil
+}
+
+func readKey(keyPath string) (ed25519.PrivateKey, error) {
+	data, err := privatefile.Read(keyPath, 4096)
+	if err != nil {
+		return nil, errHandoff
+	}
+	block, rest := pem.Decode(data)
+	if block == nil || block.Type != "PRIVATE KEY" || len(rest) != 0 {
+		return nil, errHandoff
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	key, ok := parsed.(ed25519.PrivateKey)
+	if err != nil || !ok {
+		return nil, errHandoff
+	}
+	return key, nil
+}
+
+// ExportFalco runs outside the operator and has no cluster credentials.
+func ExportFalco(policyPath, keyPath, input string, now time.Time) ([]byte, error) {
+	policy, err := privatefile.Read(policyPath, 8192)
+	if err != nil {
+		return nil, errHandoff
+	}
+	key, err := readKey(keyPath)
+	if err != nil {
+		return nil, errHandoff
+	}
+	raw, err := privatefile.Read(input, 4<<20)
+	if err != nil {
+		return nil, errHandoff
+	}
+	return report.SignFalco(policy, raw, key, now)
+}
+
+// ConfigureFalco requires both a pinned sensor and a read-only input path.
+func (c *Controller) ConfigureFalco(path string) error {
+	if c.out == nil || c.out.scope.Sensor == "" {
+		if path != "" {
+			return errHandoff
+		}
+		return nil
+	}
+	if !filepath.IsAbs(path) {
+		return errHandoff
+	}
+	c.out.falco = path
 	return nil
 }
 
@@ -144,7 +185,17 @@ func (h *handoff) write(ctx context.Context, pods []pod, sels []labels.Selector,
 			break
 		}
 	}
-	body, err := report.PodSnapshot(h.policy, at, records)
+	var body []byte
+	var err error
+	if h.falco != "" {
+		input, e := privatefile.Read(h.falco, 256<<10)
+		if e != nil {
+			return errHandoff
+		}
+		body, err = report.PodSnapshotWithFalco(h.policy, at, records, input)
+	} else {
+		body, err = report.PodSnapshot(h.policy, at, records)
+	}
 	if err != nil || len(body) > 4<<20 || !privateDirectory(h.dir) || ctx.Err() != nil {
 		return errHandoff
 	}

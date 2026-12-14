@@ -100,7 +100,7 @@ func CollectWithPackages(snapshotReader, input, packages io.Reader) ([]byte, err
 }
 
 func encodeEnriched(s *snapshot) ([]byte, error) {
-	raw, err := json.Marshal(s)
+	raw, err := json.Marshal(s, json.Deterministic(true))
 	if err != nil || len(raw) > maxSnapshotBytes {
 		return nil, invalidPosture
 	}
