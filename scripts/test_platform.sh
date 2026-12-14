@@ -54,7 +54,7 @@ export KRINO_TEST_SOCKET="$PGHOST"
 go test -count=1 -race ./internal/platform -run '^TestPostgres' -v
 # Exercise separate CLI processes, validated historical reads and disaster recovery.
 CGO_ENABLED=0 go build -trimpath -mod=readonly -o "$tmp/platform" ./cmd/krino-platform
-for user in app_a read_a work_a work_b migration review_a review_b; do
+for user in app_a app_b read_a work_a work_b migration review_a review_b; do
   printf '{"host":"%s","database":"platform","user":"%s","port":%d}\n' "$PGHOST" "$user" "$port" >"$tmp/$user"
 done
 for pair in review_a:blue review_b:green; do
@@ -85,6 +85,7 @@ grep -q 'Demo checkout' "$tmp/dashboard"
 export KRINO_TEST_JOB="$id" KRINO_TEST_CONFIG_DIR="$tmp"
 go test -count=1 -race ./internal/console -run '^TestDatabaseConsole$' -v
 "$tmp/platform" audit-backup --config "$tmp/app_a" --output "$tmp/first.audit" --initial >"$tmp/first.anchor"
+go test -count=1 -race ./pkg/operator -run '^TestOperatorDatabaseHandoff$' -v
 scripts/test_renewal.sh "$tmp"
 # Force pagination and interleave a foreign tenant in this isolated fixture.
 psql -Xq -v ON_ERROR_STOP=1 -d platform <<'SQL'

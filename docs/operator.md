@@ -3,8 +3,11 @@
 API: [`pkg/apis/krino/v1alpha1`](../pkg/apis/krino/v1alpha1) · manifests:
 [`deploy/`](../deploy) · decisions: [`pkg/operator`](../pkg/operator)
 
-> **Not installable yet.** The control loops are not implemented and no image is
-> published. The manifests define the access the operator will run with.
+> Namespace-local inventory and exception reconciliation are implemented.
+> The signed inventory handoff below is optional. Other resource controllers,
+> live scanner scheduling and cluster acceptance remain open. The resource
+> descriptions and installation examples below describe the intended deployment.
+> No image is published.
 
 ```
 kubectl apply -k deploy/                                 # default: nothing privileged
@@ -115,10 +118,62 @@ an output people are meant to keep: it is the change that closes the finding.
 Setting `verifyFixes` on a `Scan` opens one per act-now finding whose fix the
 scanner can build, bounded by `maxConcurrent`.
 
-## Status of this scaffold
+## Signed namespace inventory
 
-The API types, the generated CRDs, the manifests and the decision logic are
-here and tested. The controller loops themselves — managers, informers, owned
-Jobs and DaemonSets — are the next piece of work, and they are the mechanical
-part: every judgement they need is already written down and covered by tests in
-`pkg/operator`.
+Choose a separate tenant stream, output directory and producer key per Scan.
+Keep the administrative policy and public key independent of the transfer
+directory. Review the selector before pinning its Kubernetes UID and generation.
+The policy is a single JSON object with these fields.
+
+| Field | Required value |
+|---|---|
+| schema | `krino.pod-policy/v1` |
+| producer_key_sha256 | Lowercase SHA-256 hex of Ed25519 public SPKI DER |
+| cluster, namespace | Stable cluster identifier and the operator namespace |
+| scan_uid, generation | Scan UID and positive integer generation |
+| application | Approved application name |
+| valid_from, expires_at | UTC RFC 3339 times. Advance the start for each replacement |
+| max_age_seconds | Integer 1 through 86400. Allow for polling and queue delay |
+
+Provision identical policy bytes at producer and intake. Stage the PKCS8 PEM
+key and policy into regular owner-only files under an administrator-controlled
+path. Use a private 0700 output directory on bounded storage. Do not mount
+database credentials in the operator or grant it access to Secrets. Restart
+after key or policy changes. On the operator use
+
+```sh
+krino operator --interval 1m --handoff-policy /run/private/pods.json \
+  --handoff-key /run/private/key.pem --handoff-dir /run/out
+```
+
+An approved transfer must deliver only the two 0600 output files to an isolated
+intake directory. Keep paths and parents protected against substitution. On
+the intake host, register the stream once, then run renew on a timer. Run the
+existing [platform worker](platform-storage.md) separately. Read current
+evidence with a reader login and the same independently pinned trust material.
+
+```sh
+krino-platform track --config /etc/krino/manager.json --stream west-blue \
+  --policy /etc/krino/pods.json --interval 300
+krino-platform renew --config /etc/krino/manager.json --stream west-blue \
+  --policy /etc/krino/pods.json --key /etc/krino/producer.pem \
+  --input /var/lib/krino/incoming/snapshot.json --signature /var/lib/krino/incoming/snapshot.sig
+krino-platform current --config /etc/krino/reader.json --stream west-blue \
+  --policy /etc/krino/pods.json --key /etc/krino/producer.pem
+```
+
+The exporter requires a nonempty selection of at most 1,000 active pods
+within the snapshot size and complexity limits. It signs the selection,
+including unresolved container counts. Runtime image IDs may refer to
+image configurations. They do not establish registry manifest identity.
+The signature authenticates the producer. It cannot prove completeness of
+its source inventory. Each pod retains four unavailable scanner runs.
+
+`InventoryExported=True` confirms local publication only. A changed Scan
+generation, deletion, empty result or failed collection stops fresh output.
+Previously published evidence remains historical and can still be read as
+current until its validity deadline or policy replacement. Replace the policy
+promptly when authorization changes. A reader racing publication must retry
+the complete pair on the next pass. Never treat failed verification as an
+empty inventory. Live cluster transport, storage permissions and key rotation
+require administrator acceptance.

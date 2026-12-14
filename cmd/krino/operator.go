@@ -17,6 +17,9 @@ import (
 
 func operatorCmd(args []string) error {
 	fs := flag.NewFlagSet("operator", flag.ContinueOnError)
+	handoff := fs.String("handoff-dir", "", "private signed inventory output directory")
+	policy := fs.String("handoff-policy", "", "private administrator-approved pod policy")
+	key := fs.String("handoff-key", "", "private Ed25519 PKCS8 file")
 	once := fs.Bool("once", false, "reconcile once and exit")
 	interval := fs.Duration("interval", time.Minute, "delay between namespace reconciliations")
 	if err := fs.Parse(args); err != nil {
@@ -47,6 +50,11 @@ func operatorCmd(args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if *handoff != "" || *key != "" || *policy != "" {
+		if err := c.ConfigureHandoff(*policy, *key, *handoff); err != nil {
+			return err
+		}
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
