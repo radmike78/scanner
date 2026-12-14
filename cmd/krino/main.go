@@ -71,6 +71,8 @@ func run(args []string) error {
 		return importResultsCmd(os.Stdout, args[1:])
 	case "report":
 		return reportCmd(os.Stdout, args[1:])
+	case "verify-model":
+		return verifyModelCmd(args[1:])
 	case "tasks":
 		return tasks(os.Stdout, args[1:])
 	case "scan":
@@ -142,6 +144,7 @@ func writeUsage(w io.Writer) {
   krino attach-evidence --snapshot FILE --input FILE --output NEW_FILE [--format xccdf|oval|ckl|oscal|poam --asset ID]
   krino import-results --input FILE [--output NEW_FILE] [--require-complete]
   krino report    (--snapshot FILE | --bundle FILE) [--previous FILE] [--application NAME] [--format json|html|csv|xlsx|dashboard] [--require-complete]
+  krino verify-model --snapshot FILE --asset ID --model NAME --artifact FILE --envelope FILE --key FILE --builder ID --output NEW_FILE
   krino tasks     [QUERY | --all]
   krino scan      --cluster NAME [--output FILE] [--skip-namespace NS]... [--max-images N]
   krino scan --registry NAME --store DIR [--enforce] [--fail-on deny]
