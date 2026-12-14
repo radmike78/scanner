@@ -47,7 +47,7 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | API | P2 | Merged ea9ad54 via PR #33. Tested b528035 signed stream dashboard and digest-bound downloads. Merged 43df273 via PR #26. Tested bdac2b4 mTLS console with tenant-scoped PostgreSQL review history. Tested fa040fd scoped OAuth clients on mutual TLS. Tested 76f618f history scope and key redaction. Tested two-tenant certificate access and approval endpoints at 17c080a. Partial implementation for database-backed workloads. T4, ASVS 5.0 V4/V6/V7/V8, CWE-89/918/862 | OIDC, SAML, CAC/PIV, tenant isolation, RBAC, session and authentication bypass, object/property/function authorization, SSRF, SQL injection, API inventory, rate and business-flow limits, unsafe upstream consumption, audit logs and distributed workers. |
 | DATA | P2 | Merged b806b0b via PR #36. Tested 66a38c9 offline dump and audit authentication. Merged 0831771 via PR #29. Tested 173f171 full audit export and prefix checks. Tested bdac2b4 schema 3 review append and restore. Merged d7c441d via PR #25. Tested 29545f2 PostgreSQL migrations, forced tenant isolation and isolated backup restoration. Tested f1d94c9 review prefix checkpoints. Tested 76f618f encrypted per-snapshot backup and isolated restore with trusted digest. Tested private single-writer local ledger at 17c080a. Partial implementation for saved assessments. T5 | Versioned migrations, integrity and cryptography, backups, restore, disaster recovery, measured recovery objectives, offline operation and audit retention. |
 | CONNECT | P2 | Implemented existing integrate and github modules. T4 | Optional ticketing, SIEM, automation, GitOps, CI/CD, registries, cloud, identity and virtualization connectors. Interoperate with CycloneDX, SPDX, SARIF, VEX and OSCAL without requiring replacement of customer systems. |
-| ASSURE | Release | Blocked. Engineering [threat model](threat-model.md), [security plan](security-test-plan.md) and partial control mapping only | Enumerate applicable OWASP Top 10:2025, API Top 10:2023, ASVS 5.0, NIST SSDF, MITRE CWE, SLSA and infrastructure controls with requirement IDs, tests, exceptions and owners. Include design, misconfiguration, cryptography, software integrity, supply chain, logging and exception handling. Run isolated authenticated DAST, adversarial testing and independent penetration assessment. |
+| ASSURE | Release | Partial internal controls and [administrator suite](administrator-acceptance.md) tested at 670816c. Independent verification blocked. Engineering [threat model](threat-model.md), [security plan](security-test-plan.md) and partial control mapping only | Enumerate applicable OWASP Top 10:2025, API Top 10:2023, ASVS 5.0, NIST SSDF, MITRE CWE, SLSA and infrastructure controls with requirement IDs, tests, exceptions and owners. Include design, misconfiguration, cryptography, software integrity, supply chain, logging and exception handling. Run isolated authenticated DAST, adversarial testing and independent penetration assessment. |
 | REVIEW | Release | Blocked. [Architecture](architecture.md), [operating guide](running.md) and [deployment gates](deployment-release-gates.md) are inputs | Complete technical diligence package with architecture, API, dependency and license inventories, reproducible builds, benchmark and security evidence, installation, disconnected support, upgrades, rollback and operations. Require independent review, legal clearance and live infrastructure evidence. |
 
 ## Control action interchange · December 14
@@ -1248,3 +1248,41 @@ combined test checkout returned zero. The merged Git tree ID matched
 `f765d5a5d73bc2e8acf780479e985d608cfbd44e` exactly. This confirms the
 source inputs for the combined measurements, not the identity of binaries
 built with a different commit revision.
+
+### Private evaluation and security verification · December 14
+
+See the [administrator acceptance guide](administrator-acceptance.md).
+Implementation 670816c200836fe5669abe5137faba62c7f881eb passed
+`make lint`, `CGO_ENABLED=0 make build`, `go test -race -count=1 ./cmd/krino-platform`,
+`python3 -B -m unittest discover -s scripts` (16 tests) and
+`scripts/test_private_bundle.sh`. Two local builds produced ZIP SHA-256
+`a1fc0e037d7c1da0afb24ae4d43fd6d02977241cdf4a9e42ec6bb25e62a2e71d`.
+Staging verified a disposable signature and 80 files. Rejected wrong
+revision and key, mutation and overwrite. Init retry could leave optional
+credential files behind. TestStage verifies cleanup before restaging.
+No release key, live smart card, external environment or commercial content
+was used. No production signature or performance threshold is implied.
+
+The following entries extend ASSURE. A and API refer to OWASP Top 10:2025
+and API Top 10:2023 respectively. V refers to ASVS 5.0 chapters. Results
+are scoped regression evidence, not an independent verification. Reviewers
+are required roles awaiting assignment. The assessor must still determine
+applicability and record exceptions for each individual ASVS requirement.
+Historical test names below refer to the implementation evidence in this
+file. T1 through T6 and the threat model remain in force.
+
+| Controls | Implementation and test | Internal result | Remaining limitation | Responsible reviewer |
+|---|---|---|---|---|
+| A01, API1/3/5, V4/V8, CWE-639/862 | Login-bound PostgreSQL RLS, closed role operations, TestPostgres and TestDatabaseConsole | Passed cross-login and viewer denials | Independent object and field authorization review | Tenant security lead |
+| A02, API8, V13, CWE-16 | Restricted Pod templates, TestPlatformDeployment, TestStage and test_acceptance | Local projection and synthetic pod checks passed | Effective SCC, CNI enforcement, credential rotation in cluster | Cluster administrator |
+| A03, SSDF PW.4/PS.2, SLSA build provenance | Locked modules, dependency_checks.sh, linked CycloneDX and test_private_bundle.sh | Hosted dependency gate passed for #39, disposable signature tests passed | Container and toolchain review, release identity, independent rebuild and distribution rights | Supply chain owner and counsel |
+| A04, V11/V12, CWE-295 | TLS SAN and SCRAM checks in test_platform.sh, TestRevocationPolicy | Wrong SAN, password and stale issuer evidence rejected | Enterprise trust chain, revocation availability, key storage | PKI administrator |
+| A05, API10, V1/V5, CWE-79/89/611 | Bound SQL parameters, TestReviewOrderAndEscaping, TestXMLBoundaries and FuzzXML | Escaping and XML component tests passed | Independent database query audit and browser testing | Application security engineer |
+| A06, API6, V2/V15, SSDF PW.1/PW.2 | Approval state machine, TestLifecycle, threat-model.md | Internal separation tests passed | Abuse analysis, real execution and rollback | Change authority |
+| A07, API2, V6/V7/V9/V10, CWE-287 | Mutual TLS and certificate-bound access tokens, TestTokenScope, TestFederatedTLS | Token scope and key binding passed | Interactive OIDC and SAML, hardware-backed identity, enterprise sessions | Identity administrator |
+| A08, API10, V5/V14, CWE-345 | Signed inventory, review checkpoints and audit recovery, TestIndependentFalcoEvidence and test_platform.sh | Altered count, dump, issuer and audit evidence rejected | Independent retention and offline key custody | Audit custodian |
+| A09, V16, CWE-532 | Redacted logs and monitor-only metrics, TestConsoleTLS | Local access controls passed | SIEM delivery, alert routing and retention | Operations security lead |
+| A10, API4, V4/V15, CWE-400 | Queue and decoder budgets, TestPostgres, FuzzPackageExport, measure_tenants.py | Interrupted lease, restart and input limits exercised | Long-duration resource and outage tests | Reliability engineer |
+| API7, V4/V12, CWE-918 | Fixed API destination, redirect rejection, inert XML and model projections, kubeclient tests and TestModelTrustBoundaries | Component tests passed | Independent egress and URL policy assessment | Network security lead |
+| API9, SSDF PO.4/PW.7/PW.8 | Explicit console routes, TestConsoleTLS, go vet, race and parser fuzz workflows | Internal checks passed for #39 | API inventory reconciliation, authenticated DAST, independent penetration test | QA and independent assessor |
+| SSDF PS.1/PS.3/RV.1–3 | Private builds, pinned advisory archives, release evidence and review checkpoints | Private evidence retained for evaluation | Release archive custody, incident response and defect closure exercises | Release manager |
