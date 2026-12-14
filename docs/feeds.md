@@ -96,3 +96,56 @@ The updater daemon itself — the thing that actually fetches, verifies and swap
 — is not implemented here. What exists is the source registry, the freshness
 model, the scheduling logic and the reporting integration, which is the part the
 rest of the system depends on and the part that is easy to get quietly wrong.
+
+## Private offline transfer of the Trivy and Grype regression snapshots
+
+This Linux workflow uses the two archives approved in
+`internal/advisoryfixture/feeds.json`. Keep the checkout, public key and
+rollback state under separate trusted administration. Use the same approved
+revision on both systems. A newer database needs a reviewed pin update.
+The operator needs Python 3.11+, OpenSSL 3 and local storage supporting
+directory locks, hard links and durable rename. Use one writer and private
+0700 directories on an encrypted filesystem.
+
+On the connected preparation host, stage only the reviewed pins in a fresh
+directory. The preparation command verifies them and emits a deterministic
+unsigned krino.feeds/v1 manifest.
+
+```sh
+umask 077
+mkdir "$MEDIA"
+python3 -B scripts/feed_lock.py stage "$MEDIA" --check-parent
+python3 -B scripts/offline_feeds.py prepare "$MEDIA"
+```
+
+After independent approval have the designated signer sign the exact bytes
+of krino-feeds.json with Ed25519. Transfer the two content-addressed archives,
+the manifest and its raw 64-byte krino-feeds.json.sig on approved media.
+Provision the trusted PEM public key separately. Do not copy a private key
+or trust a public key from the delivery. No redistribution is authorized.
+
+On the disconnected host, use initialize only for a new independently
+approved store. Use update on all subsequent deliveries.
+
+```sh
+umask 077
+mkdir "$STORE"
+python3 -B scripts/offline_feeds.py initialize "$STORE" --source "$MEDIA" --key "$TRUSTED_PUBLIC"
+python3 -B scripts/offline_feeds.py active "$STORE" --key "$TRUSTED_PUBLIC"
+# After the next approved checkout and delivery
+python3 -B scripts/offline_feeds.py update "$STORE" --source "$NEXT" --key "$TRUSTED_PUBLIC"
+```
+
+Before every use check the exit status of active. It verifies the signed
+record, current pin set, expiry and file hashes without network access.
+Only on success use the returned filenames in the private store. A failed
+transfer can leave unreferenced verified objects. Do not select them by
+directory listing. Preserve the previous record, archive and approved
+checkout independently. If the store is lost or the key changes, compare
+with those independent records before an administrator provisions a new
+store. Local version checks alone cannot detect replacement of the entire
+store and trusted checkout. Monitor free space and time synchronization.
+
+Private CI uses a temporary test key before the fixed metadata comparison.
+Production signer custody, Cosign integration, broader content distribution
+and live scanner acceptance remain open.

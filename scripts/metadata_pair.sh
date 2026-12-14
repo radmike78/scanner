@@ -20,7 +20,10 @@ fetch trivy.tgz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/
   60000000 c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
 fetch grype.tgz https://github.com/anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz \
   40000000 f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
-python3 -B scripts/feed_lock.py stage "$tmp/snapshots" --check-parent > "$tmp/verified"
+python3 -B scripts/feed_lock.py stage "$tmp/media" --check-parent > "$tmp/approved"
+mkdir "$tmp/snapshots"
+scripts/test_feed_handoff.sh "$tmp/media" "$tmp/snapshots" > "$tmp/verified"
+cmp "$tmp/approved" "$tmp/verified"
 mapfile -t archives < "$tmp/verified"
 [[ ${#archives[@]} == 2 ]]
 # Extract only selected data streams from the verified archives.
@@ -36,7 +39,7 @@ done
   echo 'ced1c210b96d6c27142c6d08b2abcd5a818cc3248c9d98deb23e8f93ed39ac37  trivy' | sha256sum -c -
   echo '322a7839c1c9f6c1b6ac0aa6b61a7d94139b7f24780b82a05b63caab56d4286b  grype' | sha256sum -c -
 )
-CGO_ENABLED=0 go test -trimpath -c -o "$tmp/build/pair" ./internal/advisoryfixture
+GOCACHE="$tmp/go-build-cache" CGO_ENABLED=0 go test -trimpath -c -o "$tmp/build/pair" ./internal/advisoryfixture
 cp internal/advisoryfixture/testdata/1.2.{5,6}.json "$tmp/build/testdata/"
 chmod 0555 "$tmp/build/"{pair,trivy,grype}
 chmod 0755 "$tmp/build/testdata"
@@ -52,6 +55,10 @@ BUILD
 docker build --network=none --pull=false --iidfile "$tmp/id" -t "$tag" "$tmp/build"
 image=$(cat "$tmp/id")
 [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]]
+# Reclaim only our private intermediate files after validating the image.
+# Keep both active feed snapshots and the extracted read-only Trivy database.
+rm -rf -- "$tmp/media" "$tmp/build" "$tmp/go-build-cache"
+rm -- "$tmp/trivy.tgz" "$tmp/grype.tgz"
 # Docker on the disposable runner maps the runner UID to its private bind mounts.
 common=(--rm --pull=never --network=none --read-only --cap-drop=all --security-opt=no-new-privileges
   --user "$(id -u):$(id -g)" --cpus=2 --memory=4g --memory-swap=4g --pids-limit=96
@@ -59,7 +66,9 @@ common=(--rm --pull=never --network=none --read-only --cap-drop=all --security-o
 # SQLite index creation needs external sort space. Only the isolated
 # import gets a disposable, file-size-limited disk mount. The comparison
 # gets neither this directory nor write access to either database.
-test "$(df -B1 --output=avail "$tmp" | tail -1)" -gt 8589934592
+available=$(df -B1 --output=avail "$tmp" | tail -1)
+echo "Free bytes before isolated database import: $available"
+test "$available" -gt 8589934592
 timeout 360s docker run "${common[@]}" --ulimit fsize=5368709120:5368709120 \
   -v "$tmp/import:/stage:rw" -e TMPDIR=/stage -e SQLITE_TMPDIR=/stage \
   -v "$tmp/snapshots/${archives[1]}:/db.tar.zst:ro" -v "$tmp/grype:/grype-data:rw" \
