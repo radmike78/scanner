@@ -15,7 +15,7 @@ func TestEvaluation(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := strings.Repeat("ab", 32)
-	h, err := dashboard(raw, "8080", key)
+	h, err := dashboard(raw, "8080", key, strings.Repeat("cd", 32), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,10 +63,63 @@ func TestEvaluation(t *testing.T) {
 	if !strings.Contains(page.Body.String(), "What are you looking to do?") {
 		t.Fatal("missing dashboard")
 	}
-	if _, err = dashboard(raw[:20], "8080", key); err == nil {
+	if _, err = dashboard(raw[:20], "8080", key, strings.Repeat("cd", 32), nil); err == nil {
 		t.Fatal("accepted incomplete snapshot")
 	}
-	if _, err = dashboard(raw, "80", key); err == nil {
+	if _, err = dashboard(raw, "80", key, strings.Repeat("cd", 32), nil); err == nil {
 		t.Fatal("accepted privileged port")
+	}
+}
+
+func TestLocalBoundaries(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/evaluation/sample.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, review := strings.Repeat("ab", 32), strings.Repeat("cd", 32)
+	h, err := dashboard(raw, "8080", key, review, processor())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const base = "http://localhost:8080"
+	for _, secret := range []string{key, review} {
+		r := httptest.NewRequest("POST", base+"/login", strings.NewReader("key="+secret))
+		r.Header.Set("Origin", base)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 303 {
+			t.Fatal("login")
+		}
+		c := w.Result().Cookies()[0]
+		for _, tc := range []struct {
+			path, method, origin, intent, site string
+			auth                               bool
+			status                             int
+		}{
+			{"/local/jobs", "GET", "", "", "", false, 401},
+			{"/local/", "GET", "", "", "", true, 200},
+			{"/local/", "GET", "", "", "same-site", true, 403},
+			{"/local/submit", "POST", base, "local", "same-origin", false, 401},
+			{"/local/submit", "POST", "http://localhost:9090", "local", "", true, 403},
+			{"/local/submit", "POST", base, "", "", true, 403},
+			{"/local/submit", "POST", base, "local", "cross-site", true, 403},
+			{"/local/../jobs", "GET", "", "", "", true, 404},
+			{"/local/%2e%2e/jobs", "GET", "", "", "", true, 404},
+		} {
+			req := httptest.NewRequest(tc.method, base+tc.path, strings.NewReader("{}"))
+			if tc.auth {
+				req.AddCookie(c)
+			}
+			req.Header.Set("Origin", tc.origin)
+			req.Header.Set("X-Krino-Intent", tc.intent)
+			req.Header.Set("Sec-Fetch-Site", tc.site)
+			req.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			h.ServeHTTP(response, req)
+			if response.Code != tc.status {
+				t.Fatalf("%s status %d", tc.path, response.Code)
+			}
+		}
 	}
 }

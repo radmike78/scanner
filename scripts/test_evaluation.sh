@@ -2,10 +2,10 @@
 # Only run on a disposable runner. Never print the key, HTTP responses or cookies.
 set -euo pipefail
 test "$(id -u)" != 0
-for resource in krino-eval-web krino-eval-db; do
+for resource in krino-eval-web krino-eval-processor krino-eval-db; do
     if podman container exists "$resource"; then exit 1; fi
 done
-for volume in krino-eval-data krino-eval-exchange; do
+for volume in krino-eval-data krino-eval-exchange krino-eval-peer krino-eval-channel; do
     if podman volume exists "$volume"; then exit 1; fi
 done
 test -z "$(git status --porcelain)"
@@ -20,7 +20,7 @@ PY
 ./quickstart.sh
 ./quickstart.sh status
 if [[ -n "${BROWSER_PYTHON:-}" ]]; then
-    "$BROWSER_PYTHON" -IB scripts/evaluation_browser.py --chromium "$(command -v google-chrome)" --sandbox
+    "$BROWSER_PYTHON" -IB scripts/evaluation_browser.py --chromium "$(command -v google-chrome)" --sandbox --fresh-workspace
     echo "Authenticated Chromium desktop, mobile and report checks passed"
 fi
 test "$(podman port krino-eval-web 8080/tcp)" = '127.0.0.1:8080'

@@ -8,7 +8,7 @@
     Session: s,
   } = JSON.parse($('#data').content.textContent);
   $('#data').remove();
-  if (s.Evaluation) {
+  if (s.Evaluation || s.Local) {
     const labels = { scan: 'Scan workloads', verify: 'Remediate vulnerabilities',
       inventory: 'Explore assets', reports: 'Generate reports' };
     for (const task of Tasks) task.Label = labels[task.ID] || task.Label;
@@ -89,6 +89,11 @@
   function link(label, fn) {
     return btn('link', fn, label, icon('arrow'));
   }
+  function localLink(label = 'My assessments') {
+    const a = el('a', 'link', label, icon('arrow'));
+    a.href = '/local/';
+    return a;
+  }
   function input(placeholder) {
     const e = el('input');
     e.type = 'search';
@@ -142,7 +147,7 @@
       ),
     );
     if (s.Role || s.Evaluation) {
-      const base = s.Current ? '/current/' + p.snapshot_sha256 : '';
+      const base = s.Local ? s.ReportRoot : s.Current ? '/current/' + p.snapshot_sha256 : '';
       buttons.append(
         download(base + '/assessment.xlsx', 'Excel workbook'),
         download(base + '/assessment.csv', 'CSV evidence'),
@@ -153,6 +158,12 @@
         download('/assessment.html', 'HTML report'),
         download('/sample.json', 'Original sample evidence'),
         download('/poam.json', 'Draft OSCAL POA&M'),
+      );
+      else if (s.Local) buttons.append(
+        download(base + '/assessment.html', 'HTML report'),
+        download(base + '/snapshot.json', 'Normalized snapshot'),
+        download(base + '/source.json', 'Stored assessment input'),
+        download(base + '/history.json', 'Local review history'),
       );
       else if (!s.Current) buttons.append(download('/history.json', 'Review history (JSON)'));
     } else
@@ -212,8 +223,16 @@
     main.replaceChildren();
     if (s.Evaluation)
       main.append(el('div', 'sample-bar', el('strong', '', 'Synthetic sample · No live scans'),
-        link('Guided tour', () => tour(0))));
-    if (s.Role)
+        row(localLink(), link('Guided tour', () => tour(0)))));
+    if (s.Local) {
+      main.append(el('div', 'sample-bar', el('strong', '', 'Local evidence · ' + s.Actor + ' · No live scans'), localLink()));
+      if (p.comparison) {
+        const c = p.comparison;
+        main.append(note('Changes since ' + new Date(c.previous_capture).toLocaleString(),
+          (c.newly_observed || []).length + ' newly observed · ' + c.still_observed + ' retained · ' +
+          (c.no_longer_observed || []).length + ' no longer observed. Absence does not prove remediation.'));
+      }
+    } else if (s.Role)
       main.append(
         el(
           'div',
@@ -439,7 +458,7 @@
   let started = false;
   function home() {
     const q = input('Search tasks, e.g. “Show my risks”');
-    const cards = el('div', 'cards', ...Tasks.slice(0, s.Evaluation ? 8 : 4).map(task));
+    const cards = el('div', 'cards', ...Tasks.slice(0, s.Evaluation || s.Local ? 8 : 4).map(task));
     const info = el('span', 'sr');
     info.setAttribute('role', 'status');
     const search = el('div', 'search', icon('search'), q, el('kbd', '', '/'), info);
@@ -450,7 +469,7 @@
             .split(' ')
             .includes(w),
       );
-      if (!words.length) return Tasks.slice(0, s.Evaluation ? 8 : 4);
+      if (!words.length) return Tasks.slice(0, s.Evaluation || s.Local ? 8 : 4);
       return Tasks.filter((t) =>
         words.every((w) =>
           (t.Label + ' ' + t.Keywords + ' ' + subtitles[t.ID])
@@ -695,6 +714,7 @@
       body.append(kv('Shared intelligence', f.overlap.shared_lineages.join(', ')));
     if (f.signed_decision) body.append(kv('Review reference', f.signed_decision.evidence_ref));
     body.append(h2('Scanner evidence'), ...f.evidence.map((e) => evidence(f, e)));
+    if (s.Local) body.append(download(s.ReportRoot + '/source.json', 'Download stored evidence'));
     if (s.Evaluation) body.append(download('/sample.json', 'Original sample evidence'));
     if (f.conflicting_proposals)
       body.append(note('Conflicting fixes', 'Resolve the disagreement before proposing a change.'));
@@ -871,9 +891,9 @@
           }
           submit.disabled = choice.disabled = true;
           try {
-            const res = await fetch('/decision', {
+            const res = await fetch(s.Local ? s.DecisionURL : '/decision', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'X-Krino-Intent': 'review' },
+              headers: { 'Content-Type': 'application/json', 'X-Krino-Intent': s.Local ? 'local' : 'review' },
               body: JSON.stringify(data),
             });
             if (!res.ok) throw Error();
@@ -934,7 +954,8 @@
       'Remediation',
       'Review proposed changes and their history. Live verification is unavailable in this workspace.',
     );
-    if (s.Evaluation) main.append(rehearsal());
+    if (s.Local) main.append(note('Local review only', 'Open a finding with a proposed change to record a decision. Separate local keys let you test both roles. No changes are executed and closure is a human attestation.'));
+    else if (s.Evaluation) main.append(rehearsal());
     else if (!s.Role)
       main.append(
         note(
@@ -1155,7 +1176,7 @@
   }
   function integrations() {
     page('Configure integrations', 'Setup guide only. This local profile cannot connect to infrastructure or store credentials.');
-    main.append(connections([...engines,
+    main.append(localLink('Use a supported local export'), connections([...engines,
       ['Kubernetes and OpenShift', 'Approved read-only service account and cluster inventory collector'],
       ['VMware, Nutanix and OpenShift Virtualization', 'Authorized inventory exports and guest package evidence'],
       ['GPU and AI workloads', 'Driver inventory and signed model provenance'],
@@ -1188,6 +1209,9 @@
       'Scan a workload',
       'Live scanning is unavailable here. Review the saved assessment or prepare another local import.',
     );
+    if (s.Local || s.Evaluation) main.append(el('section', 'box stack',
+      h2('Assess your own files'), text('Process a saved assessment, inventory or control export in the isolated local workspace.'), localLink('Open my assessments')));
+    if (s.Local) main.append(connections(engines));
     if (s.Evaluation) main.append(connections(engines), link('Explore sample results', () => go('risks')));
     main.append(
       el(
@@ -1268,7 +1292,7 @@
         runs.filter((r) => r.source_sha256).length + ' of ' + runs.length + ' runs',
       ],
       ['Disagreements', p.overlap.instances_with_disagreements],
-      ['CIS · DISA STIG · OpenSCAP', 'Not assessed'],
+      ['CIS · DISA STIG · OpenSCAP', s.Local ? 'Supplied evidence only' : 'Not assessed'],
     ])
       box.append(kv(label, value));
     box.append(link('Inspect run status', () => go('inventory')));
@@ -1311,7 +1335,7 @@
   window.addEventListener('beforeprint', () => {
     const paper = $('#paper');
     paper.replaceChildren(
-      el('h1', '', s.Evaluation ? 'Krino · Synthetic assessment' : 'Krino assessment'),
+      el('h1', '', s.Evaluation ? 'Krino · Synthetic assessment' : s.Local ? 'Krino · Local evidence' : 'Krino assessment'),
       text(stamp + ' · ' + (p.scope || 'All supplied applications')),
       text('Snapshot SHA-256 ' + p.snapshot_sha256),
       text(

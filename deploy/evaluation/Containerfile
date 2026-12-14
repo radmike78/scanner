@@ -6,7 +6,12 @@ RUN go mod download && go mod verify
 COPY cmd cmd
 COPY internal internal
 COPY pkg pkg
-RUN go build -trimpath -mod=readonly -ldflags="-s -w" -o /out/ ./cmd/krino-platform ./cmd/krino-eval
+RUN go build -trimpath -mod=readonly -ldflags="-s -w" -o /out/ ./cmd/krino-platform ./cmd/krino-eval ./cmd/krino-local
+
+FROM scratch AS processor
+COPY --from=build /out/krino-local /krino-local
+USER 70:70
+ENTRYPOINT ["/krino-local"]
 
 FROM scratch AS browser
 COPY --from=build /out/krino-eval /krino-eval

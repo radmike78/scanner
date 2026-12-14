@@ -1,0 +1,265 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"regexp"
+	"time"
+
+	"github.com/radmike78/scanner/internal/console"
+	"github.com/radmike78/scanner/internal/platform"
+	"github.com/radmike78/scanner/pkg/report"
+)
+
+var jobID = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$")
+
+const maxJobs = 48
+
+type localService struct {
+	db, reviews *platform.Store
+	submit      chan struct{}
+	pages       chan struct{}
+}
+
+func routes(manager, reviews *platform.Store) http.Handler {
+	s := localService{manager, reviews, make(chan struct{}, 1), make(chan struct{}, 2)}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /local/health", func(w http.ResponseWriter, r *http.Request) {
+		tenant, role, err := manager.Ready(r.Context())
+		if err != nil || role != "manager" || tenant != "local" {
+			http.Error(w, "Storage unavailable", 503)
+			return
+		}
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("GET /local/jobs", s.jobs)
+	mux.HandleFunc("POST /local/submit", s.enqueue)
+	mux.HandleFunc("POST /local/cancel/{job}", s.cancel)
+	mux.HandleFunc("POST /local/report/{job}/decision", s.decision)
+	mux.HandleFunc("GET /local/report/{job}/{file}", s.show)
+	mux.HandleFunc("GET /local/compare/{previous}/{job}/{file}", s.show)
+	return mux
+}
+
+func send(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		return
+	}
+}
+
+type entry struct {
+	ID        string     `json:"id"`
+	State     string     `json:"state"`
+	Created   time.Time  `json:"created"`
+	Captured  *time.Time `json:"captured"`
+	Gaps      *int       `json:"gaps"`
+	Instances *int       `json:"instances"`
+	Label     string     `json:"label"`
+}
+
+func (s *localService) history(ctx context.Context) ([]entry, error) {
+	raw, err := s.db.List(ctx, "history", "", 0)
+	if err != nil {
+		return nil, err
+	}
+	var jobs []entry
+	err = json.Unmarshal(raw, &jobs)
+	return jobs, err
+}
+func (s *localService) jobs(w http.ResponseWriter, r *http.Request) {
+	jobs, err := s.history(r.Context())
+	if err != nil {
+		http.Error(w, "History unavailable", 503)
+		return
+	}
+	for i, j := range jobs {
+		if j.Captured == nil {
+			continue
+		}
+		inventory, e := s.db.List(r.Context(), "inventory", j.ID, 0)
+		var items []struct {
+			Application string
+			Asset       string
+		}
+		if e != nil || json.Unmarshal(inventory, &items) != nil || len(items) == 0 {
+			http.Error(w, "Inventory unavailable", 503)
+			return
+		}
+		jobs[i].Label = items[0].Application + " · " + items[0].Asset
+		if len(items) > 1 {
+			jobs[i].Label += " + more"
+		}
+	}
+	send(w, 200, map[string]any{"jobs": jobs, "limit": maxJobs, "role": r.Header.Get("X-Local-Role")})
+}
+
+func (s *localService) enqueue(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-Local-Role") != "analyst" {
+		http.Error(w, "Analyst key required", 403)
+		return
+	}
+	select {
+	case s.submit <- struct{}{}:
+		defer func() { <-s.submit }()
+	default:
+		http.Error(w, "Another file is being checked", 429)
+		return
+	}
+	jobs, err := s.history(r.Context())
+	if err != nil {
+		http.Error(w, "Storage unavailable", 503)
+		return
+	}
+	if len(jobs) >= maxJobs {
+		http.Error(w, "Evaluation capacity reached. Export reports before resetting the evaluation.", 409)
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 6<<20))
+	if err != nil {
+		http.Error(w, "File too large", 413)
+		return
+	}
+	req, err := prepare(data, time.Now().UTC())
+	if err != nil {
+		http.Error(w, "Cannot validate this export. Check the format, target, capture time and evaluation limits. Nothing was queued.", 422)
+		return
+	}
+	receipt, err := s.db.Submit(r.Context(), req)
+	if err != nil {
+		http.Error(w, "Submission unconfirmed. Refresh history before retrying.", 503)
+		return
+	}
+	send(w, 202, receipt)
+}
+
+func (s *localService) cancel(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("job")
+	if r.Header.Get("X-Local-Role") != "analyst" || !jobID.MatchString(id) {
+		http.Error(w, "Invalid cancellation", 403)
+		return
+	}
+	ok, err := s.db.Cancel(r.Context(), id)
+	if err != nil || !ok {
+		http.Error(w, "Job no longer cancellable. Refresh history.", 409)
+		return
+	}
+	w.WriteHeader(204)
+}
+
+func (s *localService) decision(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("job")
+	if !jobID.MatchString(id) {
+		http.NotFound(w, r)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil || len(body) == 0 {
+		http.Error(w, "Invalid decision", 400)
+		return
+	}
+	backend, err := s.reviews.Reviews(r.Context(), id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	_, event, err := console.LocalReview(r.Context(), backend, r.Header.Get("X-Local-Role"), r.Header.Get("X-Local-Key"), body)
+	if err != nil {
+		http.Error(w, "Decision unavailable. Reload this assessment.", 409)
+		return
+	}
+	send(w, 200, event)
+}
+
+var types = map[string]string{"assessment.html": "text/html; charset=utf-8", "assessment.xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "assessment.csv": "text/csv", "assessment.json": "application/json", "assessment.sarif": "application/sarif+json", "snapshot.json": "application/json", "history.json": "application/json", "source.json": "application/json", "view": "text/html; charset=utf-8"}
+
+func sameScope(a, b *report.Portfolio) bool {
+	type asset struct{ app, id, kind, engine string }
+	scope := map[asset]bool{}
+	for _, c := range a.Coverage {
+		scope[asset{c.App, c.Asset, c.Kind, c.Engine}] = true
+	}
+	if len(scope) != len(b.Coverage) {
+		return false
+	}
+	for _, c := range b.Coverage {
+		if !scope[asset{c.App, c.Asset, c.Kind, c.Engine}] {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *localService) show(w http.ResponseWriter, r *http.Request) {
+	id, file, previous := r.PathValue("job"), r.PathValue("file"), r.PathValue("previous")
+	if !jobID.MatchString(id) || types[file] == "" || previous != "" && !jobID.MatchString(previous) {
+		http.NotFound(w, r)
+		return
+	}
+	select {
+	case s.pages <- struct{}{}:
+		defer func() { <-s.pages }()
+	default:
+		http.Error(w, "Another report is loading", 429)
+		return
+	}
+	raw, p, err := s.db.Evidence(r.Context(), id)
+	if err != nil {
+		http.Error(w, "Assessment unavailable or evidence verification failed.", 409)
+		return
+	}
+	if previous != "" {
+		_, base, e := s.db.Evidence(r.Context(), previous)
+		if e != nil || !sameScope(p, base) || p.Compare(base) != nil {
+			http.Error(w, "Choose an earlier assessment with the same applications, assets and expected engines.", 409)
+			return
+		}
+	}
+	var out bytes.Buffer
+	switch file {
+	case "view", "history.json", "source.json":
+		backend, e := s.reviews.Reviews(r.Context(), id)
+		if e != nil {
+			http.Error(w, "Review data unavailable", 503)
+			return
+		}
+		session, _, e := console.LocalReview(r.Context(), backend, r.Header.Get("X-Local-Role"), r.Header.Get("X-Local-Key"), nil)
+		if e != nil {
+			http.Error(w, "Review history unavailable", 503)
+			return
+		}
+		switch file {
+		case "source.json":
+			_, _, source, _ := backend.Source()
+			out.Write(source)
+		case "history.json":
+			err = json.NewEncoder(&out).Encode(session.History)
+		case "view":
+			session.ReportRoot = "/local/report/" + id
+			if previous != "" {
+				session.ReportRoot = "/local/compare/" + previous + "/" + id
+			}
+			session.DecisionURL = "/local/report/" + id + "/decision"
+			err = console.Render(&out, p, session)
+		}
+	case "snapshot.json":
+		out.Write(raw)
+	default:
+		err = p.Write(&out, file[len("assessment."):])
+	}
+	if err != nil || out.Len() > 32<<20 {
+		http.Error(w, "Report exceeds evaluation limits", 422)
+		return
+	}
+	w.Header().Set("Content-Type", types[file])
+	if file != "view" {
+		w.Header().Set("Content-Disposition", `attachment; filename="local-`+id+"-"+file+`"`)
+	}
+	if _, err = w.Write(out.Bytes()); err != nil {
+		return
+	}
+}

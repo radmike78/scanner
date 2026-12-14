@@ -933,3 +933,6 @@ details > .link {
 .glyph.tools { background: #e9edf3; color: #394d69; }
 .glyph.inventory { background: #e9eaff; color: #5043b1; }
 .sample-source { white-space: pre-wrap; font-size: 14px; }
+.sample-bar { flex-wrap: wrap; }
+.sample-bar .row { flex-wrap: wrap; gap: 18px; }
+.sample-bar a.link { text-decoration: underline; text-underline-offset: 3px; }

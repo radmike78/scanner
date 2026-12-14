@@ -1,0 +1,130 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/radmike78/scanner/internal/platform"
+	"github.com/radmike78/scanner/pkg/report"
+)
+
+type submission struct {
+	Format      string    `json:"format"`
+	Application string    `json:"application"`
+	Asset       string    `json:"asset"`
+	Source      string    `json:"source"`
+	Captured    time.Time `json:"captured,omitzero"`
+	Data        []byte    `json:"data"`
+}
+
+var invalid = errors.New("invalid assessment")
+
+const maxFile = 4 << 20
+
+func prepare(input []byte, now time.Time) (platform.Request, error) {
+	var s submission
+	var req platform.Request
+	if json.Unmarshal(input, &s, json.RejectUnknownMembers(true)) != nil || len(s.Data) == 0 || len(s.Data) > maxFile {
+		return req, invalid
+	}
+	body := s.Data
+	format := "snapshot"
+	var err error
+	switch s.Format {
+	case "snapshot":
+	case "results":
+		format = "results"
+	case "bundle":
+		body, err = report.BundleSnapshot(bytes.NewReader(body))
+	default:
+		body, err = s.project(now)
+	}
+	if err != nil || len(body) > maxFile {
+		return req, invalid
+	}
+	// Validate before retaining anything, including unknown fields. The worker
+	// independently verifies the stored bytes. Uploaded revisions are untrusted
+	// and never used for reuse across jobs.
+	normalized := body
+	if format == "results" {
+		var out bytes.Buffer
+		if _, err = report.ImportResults(bytes.NewReader(body), &out); err != nil {
+			return req, invalid
+		}
+		normalized = out.Bytes()
+	}
+	p, err := report.ReadPortfolio(bytes.NewReader(normalized), false, "")
+	if err != nil || p.Captured.After(now) || len(p.Coverage) > 2000 || len(p.Findings) > 2000 || len(p.Checks) > 4000 {
+		return req, invalid
+	}
+	return platform.Request{Source: body, Format: format, Feed: fmt.Sprintf("%x", sha256.Sum256(body)), Need: platform.Budget{CPU: 500, Memory: 256}, Timeout: 180, Attempts: 3}, nil
+}
+
+// For individual exports, construct an explicitly incomplete inventory and
+// reuse the platform's strict projection and control parsers. Never persist
+// an entire pod object, guest package file or inference service document.
+func (s submission) project(now time.Time) ([]byte, error) {
+	if s.Asset == "" || s.Application == "" || s.Captured.IsZero() || s.Captured.After(now) {
+		return nil, invalid
+	}
+	type obj = map[string]any
+	item := obj{"asset": s.Asset}
+	kind := "host"
+	var packages *bytes.Reader
+	control := false
+	switch s.Format {
+	case "dpkg-status", "dpkg-query", "rpm-query", "windows-dism":
+		osName := "linux"
+		if s.Format == "windows-dism" {
+			osName = "windows"
+		}
+		packages = bytes.NewReader(s.Data)
+		item["guest"] = obj{"id": s.Asset, "source": "local-file", "platform": "physical", "os": osName, "release": s.Source,
+			"package_export": obj{"format": s.Format, "sha256": fmt.Sprintf("%x", sha256.Sum256(s.Data))}}
+	case "pod", "openshift", "guest", "inference":
+		value := jsontext.Value(s.Data)
+		if !value.IsValid() {
+			return nil, invalid
+		}
+		switch s.Format {
+		case "pod", "openshift":
+			kind = "kubernetes"
+			if s.Format == "openshift" {
+				kind = "openshift"
+			}
+			item["pod"] = obj{"cluster": s.Source, "object": value}
+		case "guest":
+			kind = "vm"
+			item["guest"] = value
+		case "inference":
+			kind = "ai_workload"
+			item["inference"] = value
+		}
+	case "xccdf", "oval", "ckl", "oscal", "poam":
+		control = true
+		kind = "control_subject"
+	default:
+		return nil, invalid
+	}
+	asset := obj{"id": s.Asset, "application": s.Application, "kind": kind, "expected": []string{"krino", "trivy", "grype", "clair"}, "runs": []obj{}}
+	base, err := json.Marshal(obj{"schema": "krino.snapshot/v1", "captured_at": s.Captured, "assets": []obj{asset}}, json.Deterministic(true))
+	if err != nil {
+		return nil, err
+	}
+	if control {
+		return report.AttachControls(bytes.NewReader(base), bytes.NewReader(s.Data), s.Format, s.Asset)
+	}
+	collection, err := json.Marshal(obj{"schema": "krino.collection/v1", "snapshot_sha256": fmt.Sprintf("%x", sha256.Sum256(base)), "items": []obj{item}}, json.Deterministic(true))
+	if err != nil {
+		return nil, err
+	}
+	if packages != nil {
+		return report.CollectWithPackages(bytes.NewReader(base), bytes.NewReader(collection), packages)
+	}
+	return report.CollectEvidence(bytes.NewReader(base), bytes.NewReader(collection))
+}
