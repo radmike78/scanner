@@ -18,7 +18,7 @@ import (
 	"github.com/radmike78/scanner/pkg/report"
 )
 
-const tokenFile = "/run/evaluation/key"
+const tokenFile = "/run/evaluation/session/key"
 const login = `<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1">
 <title>Krino · Local evaluation</title>
 <body><main><h1>Krino · Local evaluation</h1>
@@ -54,6 +54,15 @@ func dashboard(raw []byte, port, key string) (http.Handler, error) {
 		}
 		pages["/assessment."+ext] = page{kind, b.Bytes()}
 	}
+	// Keep the draft tied to the synthetic snapshot, including its capture time.
+	plan := fmt.Sprintf(`{"schema":"krino.poam/v1","system_id":"synthetic-billing","asset":"5079bded-78d7-42bc-ae47-b4aa4fd04137","snapshot_sha256":"%s","actions":[
+ {"framework":"CIS","control":"DEMO-CIS-1","uuid":"bb9deea0-9ed6-4413-a9b7-07c4a18f3574","owner":"platform","action":"Restrict network access.","due":"2027-01-15T00:00:00Z"},
+ {"framework":"NIST SP 800-53","control":"DEMO-AC","uuid":"b95c001c-236a-4598-8851-04cbc1cb34ce","owner":"assurance","action":"Review permissions.","due":"2027-02-01T00:00:00Z"}]}`, p.Digest)
+	draft, err := report.ExportPOAM(bytes.NewReader(raw), bytes.NewBufferString(plan), time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		return nil, err
+	}
+	pages["/poam.json"] = page{"application/json", draft}
 	session := rand.Text()
 	cookie := "krino_eval_" + port
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -130,6 +139,9 @@ func run() error {
 	key := fmt.Sprintf("%x", secret)
 	handler, err := dashboard(raw, os.Getenv("LOCAL_PORT"), key)
 	if err != nil {
+		return err
+	}
+	if err = os.Mkdir("/run/evaluation/session", 0700); err != nil {
 		return err
 	}
 	if err = os.WriteFile(tokenFile, []byte(key), 0600); err != nil {

@@ -200,6 +200,7 @@ def main():
             return
     if port != actual or not (containers.get(WEB) or {}).get("State",{}).get("Running"):
         with socket.socket() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 sock.bind(("127.0.0.1", port))
             except OSError as exc:
@@ -212,7 +213,7 @@ def main():
     launch(DB, "512m", "--network=none", "-v", DATA+":/var/lib/postgresql/data:U",
            "-v", EXCHANGE+":/exchange:z,U")
     wait(DB, db_ready)
-    launch(WEB, "128m", "--tmpfs", "/run/evaluation:rw,nosuid,nodev,noexec,size=1m,mode=0700,uid=70,gid=70", "-v", EXCHANGE+":/exchange:ro,z", "-e", f"LOCAL_PORT={port}",
+    launch(WEB, "128m", "--tmpfs", "/run/evaluation:rw,nosuid,nodev,noexec,size=1m,mode=1777", "-v", EXCHANGE+":/exchange:ro,z", "-e", f"LOCAL_PORT={port}",
            "-p", f"127.0.0.1:{port}:8080")
     wait(WEB, lambda: ready(port))
     access(port)

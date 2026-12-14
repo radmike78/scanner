@@ -79,7 +79,7 @@
       ]
     },
     {
-      "id": "east/billing/api",
+      "id": "5079bded-78d7-42bc-ae47-b4aa4fd04137",
       "application": "Billing",
       "kind": "openshift",
       "posture": {
