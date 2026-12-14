@@ -220,7 +220,11 @@ func regularInput(path string) (*os.File, error) {
 func attachCmd(args []string) error {
 	fs := flag.NewFlagSet("attach-evidence", flag.ContinueOnError)
 	format := fs.String("format", "collection", "collection, xccdf, oval, ckl, oscal or poam")
-	files := fs.String("packages", "", "local dpkg-query or Windows DISM export for a single guest collection")
+	files := fs.String("packages", "", "local dpkg-query, dpkg-status, rpm-query or DISM inventory")
+	approval := fs.String("approval", "", "reviewed XCCDF scope")
+	sig := fs.String("approval-signature", "", "detached Ed25519 approval signature")
+	key := fs.String("approval-key", "", "trusted review public key")
+	content := fs.String("benchmark", "", "approved inert benchmark file")
 	asset := fs.String("asset", "", "exact target asset ID required for controls")
 	base := fs.String("snapshot", "", "unsigned inventory snapshot")
 	input := fs.String("input", "", "local collection or saved control evidence")
@@ -242,7 +246,24 @@ func attachCmd(args []string) error {
 	}
 	defer f.Close()
 	var data []byte
-	if *format == "collection" {
+	if *approval != "" || *sig != "" || *key != "" || *content != "" {
+		if *format != "xccdf" || *asset == "" || *files != "" {
+			return errors.New("benchmark approval requires XCCDF and an asset")
+		}
+		var inputs []*os.File
+		for _, path := range []string{*content, *approval, *sig, *key} {
+			if path == "" {
+				return errors.New("benchmark, approval, signature and key are required together")
+			}
+			file, e := regularInput(path)
+			if e != nil {
+				return e
+			}
+			defer file.Close()
+			inputs = append(inputs, file)
+		}
+		data, err = report.AttachApprovedXCCDF(s, f, inputs[0], inputs[1], inputs[2], inputs[3], *asset, time.Now())
+	} else if *format == "collection" {
 		if *asset != "" {
 			return errors.New("collection includes asset identities")
 		}

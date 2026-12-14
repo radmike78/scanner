@@ -172,6 +172,44 @@ These data projections use the existing Go standard library. No Falco agent,
 vendor SDK, scanner, model runtime, benchmark content or database is shipped.
 Vendor integrations and distribution still require lab and license review.
 
+### Extracted disks and RPM inventory
+
+The same pinned package file interface accepts two more Linux formats.
+For `dpkg-status` supply the original regular status file extracted by
+an administrator from a quiesced read-only image. Preserve the trailing
+blank line. This bounded subset accepts installed or held packages and
+counts residual config entries separately. Ambiguous fields and pending
+states fail the import. Keep the parent disk digest, acquisition time,
+partition and export digest together in the evidence archive. Krino does
+not open, mount or execute the guest disk.
+
+For `rpm-query` use a previously exported installed package list with
+the RPM query format `%{NAME}:%{ARCH}\\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\\n`.
+Include explicit zero epochs. Multiple kernel versions are distinct.
+No vendor comparison or scriptlet execution occurs. The 4 MiB and
+10,000-row limits apply to both formats.
+
+### Inventory pages
+
+Instead of `guest.object`, provide `guest.management_page` as one vCenter
+REST array, Prism v3 response with entities, or kubevirt.io/v1
+VirtualMachineList with typed items. Require exactly one matching machine
+and at most 1,000 entries. Preserve the original page and acquisition
+context privately. This check establishes membership on a supplied page.
+Live access, pagination, completeness, the association to guest evidence
+and freshness require independent confirmation.
+
+### GPU exports
+
+Instead of `accelerators`, supply `inference.gpu_export.nvidia_smi_csv`
+as a JSON string containing newline-terminated UUID, name and driver_version
+rows from the no-header, no-units CSV export. Use full GPU UUIDs. The
+projection discards device identifiers after checking uniqueness. Optionally
+include the parsed toolkit version.json object as `cuda_version_json`
+inside `gpu_export`. Its cuda.version is reported separately. Runtime
+evidence remains missing until independently measured. No GPU tool, CUDA
+library or model code is loaded or distributed.
+
 ## Control evidence
 
 To attach saved assessment records, run the following producer step once per
@@ -207,6 +245,35 @@ schema or signature verification, prove that an approved scanner produced
 the document, or establish regulatory compliance. Full exchanges, larger
 baselines, independent reviews, full POA&M interchange and authorized content execution
 remain outstanding. No third-party tool or control library is redistributed.
+
+### Reviewer-bound XCCDF
+
+Use a standalone XCCDF 1.2 TestResult with a single profile idref.
+To enforce review of a particular CIS or DISA STIG assessment, add
+`--benchmark CONTENT --approval SCOPE --approval-key TRUSTED.pem
+--approval-signature SCOPE.sig` together to the xccdf command. Provision
+the Ed25519 public key independently of the evidence. Use only content
+licensed for the environment. The command streams up to 128 MiB of inert
+benchmark bytes for digest verification. It never executes a benchmark.
+
+A reviewer must check the content, report, target, selected rules,
+profile and provenance before signing the exact UTF-8 JSON scope with
+Ed25519. Supply a detached 64-byte signature. Required scope fields follow.
+
+| Field | Requirement |
+|---|---|
+| schema | krino.benchmark-approval/v1 |
+| framework | CIS or DISA STIG |
+| asset, profile | Exact target and XCCDF profile idref |
+| rules | 1 to 256 distinct approved rule IDs |
+| snapshot_sha256, benchmark_sha256, results_sha256 | Lowercase SHA-256 of exact input files |
+| valid_from, expires_at | UTC RFC 3339 approval window |
+
+The importer rejects undeclared rules and emits missing evidence for
+omitted ones. It retains a digest reference to the approval. Store the
+signature and originals separately. Reverify on renewal. An unsigned
+snapshot can assert a reference, so check the original approval before
+relying on it. Existing generic XCCDF imports confer no content approval.
 
 ## Draft an OSCAL 1.1.3 plan of action and milestones
 

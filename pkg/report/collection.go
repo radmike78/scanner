@@ -254,6 +254,7 @@ func (a *assessment) podInventory(c *ClusterEvidence) bool {
 // Vendor inventory identifies the VM. Guest inventory identifies installed
 // software. Neither a power state nor a running guest implies patch currency.
 type guestExport struct {
+	Page     jsontext.Value `json:"management_page,omitempty"`
 	Export   *PackageExport `json:"package_export,omitempty"`
 	omitted  int
 	Platform string         `json:"platform"`
@@ -311,7 +312,7 @@ func (e *guestExport) matches() bool {
 }
 func (e *guestExport) project(seen map[[3]string]bool) (*HostEvidence, bool) {
 	k := [3]string{e.Platform, e.Source, e.ID}
-	if !label(e.Source) || !label(e.ID) || !label(e.Release) || !e.matches() || seen[k] || len(e.Packages) == 0 || len(e.Packages) > 10000 || len(e.Required) > 512 || (len(e.Required) > 0) != (e.Advisory != "") {
+	if !label(e.Source) || !label(e.ID) || !label(e.Release) || !e.selectMachine() || seen[k] || len(e.Packages) == 0 || len(e.Packages) > 10000 || len(e.Required) > 512 || (len(e.Required) > 0) != (e.Advisory != "") {
 		return nil, false
 	}
 	seen[k] = true
