@@ -65,6 +65,8 @@ func run(args []string) error {
 		return serveConsole(args[1:])
 	case "engine-check":
 		return engineCheck(os.Stdout, os.Stderr, args[1:])
+	case "poam":
+		return poamCmd(args[1:])
 	case "attach-evidence":
 		return attachCmd(args[1:])
 	case "import-results":
@@ -139,6 +141,7 @@ func writeUsage(w io.Writer) {
   krino console-state --config PATH --tenant ID --key PATH --archive PATH [--expect-sha256 HASH] backup|check|restore
   krino console   --config ABSOLUTE_PATH    (Linux loopback, mutual TLS)
   krino engine-check [--tools-dir ABSOLUTE_PATH] [--parallel N] [--progress]  (local version diagnostics only)
+  krino poam --snapshot FILE --plan FILE --output NEW_FILE
   krino attach-evidence --snapshot FILE --input FILE --output NEW_FILE [--format xccdf|oval|ckl|oscal|poam --asset ID]
   krino import-results --input FILE [--output NEW_FILE] [--require-complete]
   krino report    (--snapshot FILE | --bundle FILE) [--previous FILE] [--application NAME] [--format json|html|csv|xlsx|dashboard] [--require-complete]
