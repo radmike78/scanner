@@ -172,13 +172,21 @@ func TestConsoleTLS(t *testing.T) {
 		defer res.Body.Close()
 		b, err := io.ReadAll(res.Body)
 		must(t, err)
-		if res.StatusCode != status || res.Header.Get("Cache-Control") != "no-store" || !strings.Contains(res.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		if res.StatusCode != status || res.Header.Get("Cache-Control") != "no-store" ||
+			res.Header.Get("X-Content-Type-Options") != "nosniff" || res.Header.Get("Referrer-Policy") != "no-referrer" ||
+			res.Header.Get("Cross-Origin-Resource-Policy") != "same-origin" || res.Header.Get("Cross-Origin-Opener-Policy") != "same-origin" ||
+			res.Header.Get("Access-Control-Allow-Origin") != "" || !strings.Contains(res.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
 			t.Fatalf("%s %s got %d expected %d", who, path, res.StatusCode, status)
 		}
 		return string(b)
 	}
 	get := func(user, path string, status int) string { return request(user, path, "", "", status) }
 	get("unassigned", "/ready", 403)
+	get("viewer", "/metrics", 403)
+	if !strings.Contains(get("monitor", "/metrics", 200), "krino_console_access_denials_total 1\n") ||
+		!strings.Contains(get("second-monitor", "/metrics", 200), "krino_console_access_denials_total 0\n") {
+		t.Fatal("authentication failure or another tenant contaminated access counters")
+	}
 	for _, path := range []string{"/", "/history.json", "/assessment.json", "/assessment.xlsx", "/assessment.csv", "/source/test", "/decision", "/metrics?tenant=beta"} {
 		get("monitor", path, 403)
 	}
@@ -250,6 +258,11 @@ func TestConsoleTLS(t *testing.T) {
 	second := get("second-monitor", "/metrics", 200)
 	if !strings.Contains(stats, "krino_console_review_events 4\n") || !strings.Contains(stats, "krino_console_committed_transitions_total 4\n") || !strings.Contains(second, "krino_console_review_events 0\n") || !strings.Contains(second, "krino_console_committed_transitions_total 0\n") {
 		t.Fatal("unscoped metrics")
+	}
+	for _, event := range []string{"client_rejected", "client_authenticated", "access_denied"} {
+		if !strings.Contains(logBuffer.String(), event) {
+			t.Fatal("missing event", event)
+		}
 	}
 	if strings.Count(logBuffer.String(), "review_committed") != 4 {
 		t.Fatal("missing event logs")

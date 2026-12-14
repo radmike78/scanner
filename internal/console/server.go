@@ -354,7 +354,23 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
-	deny := func(code int) { http.Error(w, http.StatusText(code), code) }
+	// Never attribute failed authentication to a claimed tenant. After
+	// successful authentication count denials only in the bound workspace.
+	var authenticated *workspace
+	deny := func(code int) {
+		switch {
+		case authenticated == nil:
+			s.event("client_rejected")
+		case code == 403 || code == 404 || code == 405:
+			authenticated.counts.denied.Add(1)
+			s.event("access_denied")
+		case code == 400 || code == 413:
+			s.event("input_rejected")
+		case code == 503:
+			s.event("service_unavailable")
+		}
+		http.Error(w, http.StatusText(code), code)
+	}
 	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 || r.Host != s.host || r.URL.ForceQuery || r.URL.RawQuery != "" || r.URL.RawPath != "" || r.URL.IsAbs() {
 		deny(403)
 		return
@@ -372,6 +388,8 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		deny(403)
 		return
 	}
+	authenticated = user.ws
+	s.event("client_authenticated")
 	sites, origins := r.Header.Values("Sec-Fetch-Site"), r.Header.Values("Origin")
 	if len(sites) > 1 || len(sites) == 1 && sites[0] != "none" && sites[0] != "same-origin" ||
 		len(origins) > 1 || len(origins) == 1 && origins[0] != "https://"+s.host ||

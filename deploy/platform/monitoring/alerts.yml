@@ -37,3 +37,8 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: Check worker capacity and client retry rates.
+      - alert: KrinoAccessDenials
+        expr: increase(krino_console_access_denials_total{job="krino-console"}[5m]) >= 10
+        labels: {severity: warning}
+        annotations:
+          summary: Investigate repeated authenticated route or role denials in the affected tenant.

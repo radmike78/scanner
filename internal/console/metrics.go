@@ -13,6 +13,7 @@ import (
 // Counters are local to one tenant and one process lifetime. No request data,
 // user-supplied labels or tenant names are accepted by the exporter.
 type counters struct {
+	denied          atomic.Uint64
 	busy            atomic.Uint64
 	conflicts       atomic.Uint64
 	committed       atomic.Uint64
@@ -43,6 +44,7 @@ func (ws *workspace) metrics(w io.Writer, view *report.Portfolio, events int, ex
 		{"review_events", "gauge", events},
 		{"review_capacity", "gauge", maxEvents},
 		{"client_expiry_timestamp_seconds", "gauge", expiry.Unix()},
+		{"access_denials_total", "counter", ws.counts.denied.Load()},
 		{"busy_responses_total", "counter", ws.counts.busy.Load()},
 		{"rejected_transitions_total", "counter", ws.counts.conflicts.Load()},
 		{"committed_transitions_total", "counter", ws.counts.committed.Load()},
