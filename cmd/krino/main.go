@@ -561,19 +561,8 @@ func autofixCmd(args []string) error {
 		fmt.Printf("%s\n\n%s\n", proposal.Title, proposal.Body)
 		return nil
 	}
-	if err := os.MkdirAll(*writeDir, 0o755); err != nil {
+	if err := writeProposal(*writeDir, proposal); err != nil {
 		return err
-	}
-	files := map[string]string{
-		"Containerfile":   proposal.Contents,
-		"COMMIT_MSG.txt":  proposal.CommitMessage,
-		"PULL_REQUEST.md": proposal.Body,
-		"BRANCH.txt":      proposal.Branch + "\n",
-	}
-	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(*writeDir, name), []byte(body), 0o644); err != nil {
-			return err
-		}
 	}
 	fmt.Printf("proposal written to %s\n", *writeDir)
 	fmt.Printf("  branch:        %s\n", proposal.Branch)

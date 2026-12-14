@@ -3,6 +3,7 @@ package reeval
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radmike78/scanner/internal/privatefile"
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
@@ -50,12 +52,28 @@ type Store interface {
 // often.
 type FileStore struct{ Dir string }
 
+const maxRecordSize = 64 << 20
+
+func checkStore(dir string) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode().Perm()&0022 != 0 {
+		return errors.New("inventory directory must be a real directory without shared writers")
+	}
+	return nil
+}
+
 // NewFileStore creates the directory if it is missing.
 func NewFileStore(dir string) (*FileStore, error) {
 	if dir == "" {
 		return nil, fmt.Errorf("a store directory is required")
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	if err := checkStore(dir); err != nil {
 		return nil, err
 	}
 	return &FileStore{Dir: dir}, nil
@@ -68,6 +86,9 @@ func (s *FileStore) Put(r *Record) error {
 	}
 	if r.StoredAt.IsZero() {
 		r.StoredAt = r.Asset.CollectedAt
+	}
+	if err := checkStore(s.Dir); err != nil {
+		return err
 	}
 	path := filepath.Join(s.Dir, filename(r.Asset.ID))
 
@@ -82,10 +103,13 @@ func (s *FileStore) Put(r *Record) error {
 	enc := json.NewEncoder(tmp)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(r); err != nil {
-		tmp.Close()
-		return err
+		return errors.Join(err, tmp.Close())
 	}
-	if err := tmp.Close(); err != nil {
+	info, err := tmp.Stat()
+	if err != nil || info.Size() > maxRecordSize {
+		return errors.Join(errors.New("invalid or oversized inventory"), err, tmp.Close())
+	}
+	if err := errors.Join(tmp.Sync(), tmp.Close()); err != nil {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
@@ -98,6 +122,12 @@ func (s *FileStore) Put(r *Record) error {
 // asset that has quietly stopped being evaluated is the worst failure this
 // package can have.
 func (s *FileStore) List() ([]*Record, error) {
+	if err := checkStore(s.Dir); err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
 	entries, err := os.ReadDir(s.Dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -107,13 +137,16 @@ func (s *FileStore) List() ([]*Record, error) {
 	}
 	var out []*Record
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+		if !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
-		path := filepath.Join(s.Dir, e.Name())
-		raw, err := os.ReadFile(path)
+		path, err := filepath.Abs(filepath.Join(s.Dir, e.Name()))
 		if err != nil {
 			return nil, err
+		}
+		raw, err := privatefile.Read(path, maxRecordSize)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w — an unreadable record means an asset silently stops being evaluated", path, err)
 		}
 		var r Record
 		if err := json.Unmarshal(raw, &r); err != nil {
@@ -121,6 +154,9 @@ func (s *FileStore) List() ([]*Record, error) {
 		}
 		if r.Asset.ID == "" {
 			return nil, fmt.Errorf("%s: record has no asset ID", path)
+		}
+		if e.Name() != filename(r.Asset.ID) {
+			return nil, errors.New("record filename does not match asset ID")
 		}
 		out = append(out, &r)
 	}

@@ -3,6 +3,7 @@ package match
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -200,12 +201,17 @@ func cpeQualifier(cpe string) string {
 // directory. Missing is not an error: scoping falls back, and Coverage
 // says so.
 func (db *DB) loadRepoCPE(dir string) error {
-	raw, err := os.ReadFile(filepath.Join(dir, redHatRepoCPEFile))
+	f, err := openFeed(filepath.Join(dir, redHatRepoCPEFile))
 	if os.IsNotExist(err) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, 64<<20+1))
+	if err != nil || len(raw) > 64<<20 {
+		return fmt.Errorf("invalid or oversized repository map")
 	}
 	var doc struct {
 		Data map[string]struct {
