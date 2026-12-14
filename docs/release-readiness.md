@@ -45,6 +45,13 @@ layout overflow and retained the previous workbook rows alongside new
 practice records. See the linked PR runs for fresh-clone Podman lifecycle
 and full automated gate evidence.
 
+The first PR #66 platform build rejected five extra linked modules
+introduced by the Kubernetes quantity parser. The declaration check now
+uses a bounded standard-library predicate. Zero, missing, malformed and
+unrecognized quantities have regression coverage. The image license gate
+is unchanged. CLI checks with a disposable Ed25519 key verified the rule and
+exception in six formats and rejected a modified document before output.
+
 ## Evaluation phase 2
 
 **Implemented and tested locally** at `bb29445069d7d618c1f5c89821c5d31c5e64f418`

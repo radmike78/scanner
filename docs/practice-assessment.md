@@ -77,8 +77,10 @@ Vulnerabilities filter for that category alone.
 | service | monitoring in production, capacity_review for pod workloads and independent control review |
 
 A pod export checks application-container request declarations and probe
-handlers, and includes init and ephemeral containers in image and privilege
-checks. Probe presence cannot prove live readiness. GPU checks compare
+handlers. Common decimal and binary quantities must be positive. Other
+forms, including scientific notation, yield insufficient evidence. The
+check does not predict schedulability. The image and privilege review
+includes init and ephemeral containers. Probe presence cannot prove live readiness. GPU checks compare
 CUDA 12 and 13 against minimum driver **branches**, with mixed accelerator
 inventories requiring review. Full driver, hardware, entitlement, minor patch
 and interoperability validation remains external.

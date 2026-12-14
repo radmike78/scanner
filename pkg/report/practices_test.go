@@ -297,3 +297,28 @@ func TestPracticePresentationBoundaries(t *testing.T) {
 		t.Fatal("unsafe rendering")
 	}
 }
+
+func TestPodRequestDeclarations(t *testing.T) {
+	for _, tc := range []struct {
+		raw             string
+		positive, known bool
+	}{
+		{"128Mi", true, true}, {"0.5", true, true}, {"500m", true, true}, {".1", true, true},
+		{"", false, true}, {"0", false, true}, {"0.0Gi", false, true}, {"-1", false, false},
+		{"1e3", false, false}, {"500mb", false, false}, {"1;false", false, false}, {strings.Repeat("9", 65), false, false},
+	} {
+		if p, k := positiveRequest(tc.raw); p != tc.positive || k != tc.known {
+			t.Fatal(tc, p, k)
+		}
+	}
+	for quantity, state := range map[string]string{"500m": "pass", "0": "warning", "1e3": "insufficient_evidence"} {
+		input := strings.ReplaceAll(collectionInput(), `"image":"local:v1"`, `"image":"local:v1","resources":{"requests":{"cpu":"`+quantity+`","memory":"64Mi"}}`)
+		raw, err := collectTest(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := practiceByID(t, readSample(t, raw, ""), "KR-K8S-3", "a"); got.Status != state {
+			t.Fatal(quantity, got.Status)
+		}
+	}
+}

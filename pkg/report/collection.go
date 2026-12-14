@@ -8,11 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
-
-	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 // Collection imports are an unsigned producer step. Bind the entire source
@@ -118,6 +117,26 @@ type podExport struct {
 	Object  jsontext.Value   `json:"object"`
 	Alerts  []jsontext.Value `json:"falco,omitempty"`
 }
+
+// A declaration check only. Accept common exported decimal and binary
+// quantities. Do not infer scheduling fitness, convert units or round them.
+// Unsupported forms (including exponents) are insufficient evidence.
+var declaredQuantity = regexp.MustCompile(`^([0-9]+([.][0-9]+)?|[.][0-9]+)([numkMGTPE]|[KMGTPE]i)?$`)
+
+func positiveRequest(raw string) (positive, known bool) {
+	if raw == "" {
+		return false, true
+	}
+	if len(raw) > 64 {
+		return false, false
+	}
+	m := declaredQuantity.FindStringSubmatch(raw)
+	if m == nil {
+		return false, false
+	}
+	return strings.ContainsAny(m[1], "123456789"), true
+}
+
 type podContainer struct {
 	Probe     map[string]jsontext.Value `json:"readinessProbe"`
 	Resources struct {
@@ -192,15 +211,13 @@ func (e *podExport) project(at time.Time, seen map[[3]string]bool) (*ClusterEvid
 	seen[key] = true
 	inv := &PodInventory{UID: p.Meta.UID}
 	spec := p.Spec
+	requestsKnown := true
 	pinned, requests, ready, escalation, allDeclared := true, true, true, false, true
 	for _, ctr := range spec.Containers {
 		for _, k := range []string{"cpu", "memory"} {
-			raw := ctr.Resources.Requests[k]
-			if len(raw) > 64 {
-				return nil, false
-			}
-			q, err := resource.ParseQuantity(raw)
-			requests = requests && err == nil && q.Sign() > 0
+			positive, known := positiveRequest(ctr.Resources.Requests[k])
+			requestsKnown = requestsKnown && known
+			requests = requests && positive
 		}
 		handlers := 0
 		for _, k := range []string{"httpGet", "exec", "grpc", "tcpSocket"} {
@@ -232,7 +249,9 @@ func (e *podExport) project(at time.Time, seen map[[3]string]bool) (*ClusterEvid
 		}
 	}
 	inv.Pinned = &pinned
-	inv.Requests = &requests
+	if requestsKnown {
+		inv.Requests = &requests
+	}
 	inv.Ready = &ready
 	if allDeclared || escalation {
 		inv.Escalation = &escalation
