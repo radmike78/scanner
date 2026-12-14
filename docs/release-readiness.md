@@ -39,8 +39,8 @@ under pkg unless specified. A reference to tests covers only what they exercise.
 | DEPLOY | P0 | Merged 626d869 via PR #27. Hosted Helm parity checks passed. Tested f5dfa50 [platform worker and console](../deploy/platform/README.md) Kustomize output and worker on Docker. Tested 3ccce22 chart parity for offline result import only. Tested 0d282ab [offline import overlays](../deploy/results/README.md) by rendering only. Merged 537ccb5 (PR #9). Validated offline worker on hosted Docker at 84844f9. Tested 8bef56f offline integrity reader and [worker overlays](../deploy/integrity/README.md). Implemented Containerfile and Kustomize. Merged 40aece9, tested df800da deploy/limits_test.go, deploy/privileges_test.go and both Kustomize renders. T6 | Helm, render/install/upgrade/rollback tests on rootless Podman, restricted Kubernetes and OpenShift restricted-v2 with arbitrary non-root UIDs, seccomp, dropped capabilities, read-only root, resource limits, network policy, RBAC, credential mounts and isolated optional agents. |
 | OPS | P0 | Tested 29545f2 database readiness and offline recovery. Tested f1d94c9 tenant-only metrics, dedicated monitor role and fixed event logs. Tested 76f618f offline preflight and tenant review recovery. Tested 17c080a bounded local request handlers and review history recovery. Not started for platform-wide service guarantees | Health/readiness probes, structured redacted logging, metrics, graceful shutdown, bounded recovery, secure defaults, safe upgrades and minimal dependencies. |
 | VERIFY | P1 | Merged 17f7467 via be61e3a and 194673a via 74f61728314313e758fbb9a6325b4cb3a0b84327 (PR #3). Exact manager output, runner limits, scoped summaries, interruption handling and CLI exit gates. T6 | Real manager and Podman validation, signed evidence, rootless candidate isolation, regression tests, authenticated human approvals, authorized rollback, fleet grouping and worker cleanup. |
-| KUBE | P1 | Merged ac4c83b via PR #31. Tested 393bce4 [signed operator handoff](operator.md#signed-namespace-inventory) to PostgreSQL. Merged b278ca61ad3ca28d6c3a5f70b6600cb4a523f991 via PR #20 (Validation 49155961297 and Worker isolation 49155961250 passed, manual Podman skipped). Tested 0a23699 saved multi-cluster Pod inventory. Tested 3fc60d7 namespace inventory reconciliation, expiry and group-authorized admission. Merged 86f5c3e via PR #17. Tested ddb349f offline NetworkPolicy coverage and cluster evidence projection. Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Live controller acceptance, ScanSchedule, transport and cluster worker acceptance, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
-| RUNTIME | P1 | Merged ae15e071a1bc2de7bf28c883cb6faa55d566a7a4 via PR #21 (Validation 49156663166 and Worker isolation 49156663159 passed, Podman skipped). Tested 0a23699 scoped Falco JSON records. Implemented runtimeevent and correlate. T6 | Isolated optional Falco integration, independent sensor permissions, runtime evidence validation, coverage and loss. |
+| KUBE | P1 | Tested b5ad11d [UTC inventory scheduling](operator.md#scheduled-inventory). Merged ac4c83b via PR #31. Tested 393bce4 [signed operator handoff](operator.md#signed-namespace-inventory) to PostgreSQL. Merged b278ca61ad3ca28d6c3a5f70b6600cb4a523f991 via PR #20 (Validation 49155961297 and Worker isolation 49155961250 passed, manual Podman skipped). Tested 0a23699 saved multi-cluster Pod inventory. Tested 3fc60d7 namespace inventory reconciliation, expiry and group-authorized admission. Merged 86f5c3e via PR #17. Tested ddb349f offline NetworkPolicy coverage and cluster evidence projection. Implemented operator planning and admission components. Tested admission/TestWebhook. T6 | Live controller acceptance, scheduled workload execution, transport and cluster worker acceptance, RBAC and network exposure assessment, continuous compliance, multicluster and admission lifecycle tests. |
+| RUNTIME | P1 | Tested e5f70e9 [independently signed Falco handoff](collection.md#independent-falco-handoff). Merged ae15e071a1bc2de7bf28c883cb6faa55d566a7a4 via PR #21 (Validation 49156663166 and Worker isolation 49156663159 passed, Podman skipped). Tested 0a23699 scoped Falco JSON records. Implemented runtimeevent and correlate. T6 | Live Falco delivery, independent sensor permissions, runtime evidence validation, coverage and loss. |
 | INFRA | P1 | Merged 8d15359 via PR #35. Tested 792bb0c dpkg-query and saved DISM ingestion. Tested 0a23699 physical and guest package baselines with vCenter, Prism v3 and KubeVirt identifiers. Tested ddb349f guest and host release, patch and inventory evidence. Existing asset model and synthetic Windows bundle | Linux/Windows host and VM support, supported offline disks, SSH/WinRM and vendor data. Validate modular VMware, Nutanix and OpenShift Virtualization integrations on disposable labs. |
 | AI | P2 | Merged bd112b3 via PR #34. Tested de30e76 DSSE and inert artifact measurement. Tested 0a23699 multi-device, inference TLS, CycloneDX and in-toto subject checks. Tested ddb349f inert manifests, accelerator inventory and inference posture. Not started for complete AI assurance. T2 | AI discovery, GPU/CUDA, model artifacts and provenance, inference security and optional authorized testing. Require GPU lab and inert model fixtures. |
 | POLICY | P2 | Merged 6e9da7f via PR #32. Tested ac28e41 single-subject OSCAL 1.1.3 draft generation and re-import. Merged 19c1ffa5ab12df567b393add9c01c762350067c1 via PR #22 (Validation 49157352116 and Worker isolation 49157351931 passed, Podman skipped). Tested 2edd1ef scoped control file ingestion. Tested ddb349f normalized manual and automated control claims, exceptions, expiry and missing evidence. Tested 76f618f per-kind gap and fingerprint counts. No control verdicts. Tested assessment readiness indicators at 17c080a. Blocked on approved content and baselines | OpenSCAP, DISA STIG, CIS, NIST SP 800-53 and 800-171, CMMC, POA&M, OSCAL, XCCDF, OVAL and checklists. Independent authorization for regulated use. |
@@ -700,6 +700,19 @@ No performance or safety inference is drawn. Authorized builder governance,
 revocation, full predicate validation, independent verification, real GPU
 and inference testing remain open.
 
+### Isolated runtime evidence · December 14
+
+Implementation 57da23b14e839cfa01739e69c6cdfe0026d9e6de integrated with
+scheduled inventory at e5f70e9671b7585beb2e244bbd39d0d8250f7b65.
+`make lint`, `go test -race -count=1 ./pkg/operator ./pkg/report ./cmd/krino`
+and `scripts/test_platform.sh docker` passed. TestOperatorDatabaseHandoff
+took 0.10 s on the disposable PostgreSQL instance and retained all four
+scanner gaps. TestIndependentFalcoEvidence rejected re-signed count edits
+and use beyond the oldest alert deadline. This tested JSONL, separate
+signers and tenant intake. Runtime administrators must test live sensor
+isolation, source integrity, event loss, delivery latency and key custody.
+No live runtime coverage or scanner performance measurement.
+
 ## Workload and control evidence increment · 2026-12-13
 
 - PR #16 merged as `7fc13a0ee587ae0452490a7c4950466e3507eb0b`.
@@ -1056,6 +1069,18 @@ performance inference is intended. All 13 tests in
 signatures, changed data, interrupted transfer, links and rollback.
 Production signing, key rotation, independent offline site recovery,
 legal clearance and live scanner integration remain open.
+
+### Operator scheduling · December 14
+
+Implementation b5ad11db13c274c37804fa5244a85c158d6835c6 passed
+`make lint` and `go test -count=1 -race ./pkg/operator ./pkg/kubeclient ./pkg/report ./deploy`.
+The loopback TLS API exercised a lost status patch, reuse of the signed
+slot, suspension, expiry and generation changes. No performance or
+live cluster claim. Cluster administrators still need to verify the
+optional role, timer, transfer, renewal and failure alarms on both
+supported distributions. Full engine execution remains open.
+`python3 -B scripts/feed_lock.py stage /tmp/krino11/archives --check-parent`
+verified the pinned local archives at 03:35 UTC.
 
 ### Operator inventory and tenant intake · December 14
 

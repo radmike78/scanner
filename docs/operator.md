@@ -177,3 +177,29 @@ promptly when authorization changes. A reader racing publication must retry
 the complete pair on the next pass. Never treat failed verification as an
 empty inventory. Live cluster transport, storage permissions and key rotation
 require administrator acceptance.
+
+### Scheduled inventory
+
+For a single approved ScanSchedule replace `scan_uid` with `schedule_uid`
+and pin that object's generation in the policy. Install the optional
+[namespace role and binding](../deploy/operator/schedule-rbac.yaml) alongside
+the usual operator role in the selected namespace. Use one replica, a
+dedicated stream and a single writer per output directory. Set
+`--interval 15s`. Use `spec.schedule: "*/5 * * * *"` for five-minute
+inventory and put the local workload selectors in `spec.scanTemplate.targets`.
+An empty list selects the whole namespace. Review that scope explicitly.
+
+The five numeric UTC fields support lists, inclusive ranges and positive
+steps on stars or ranges. Sunday is 0. Use day of month or weekday when
+both are restricted. Names, aliases, seconds, gates, policy overrides,
+fix tests and TTLs are unsupported. Suspend stops new exports. Re-pin
+the generation after resuming or editing the template.
+
+Only a poll in the matching minute can fire. No backfill occurs after an
+outage. An authenticated current-slot output can recover a failed status
+patch. Monitor lastScheduleTime, InventoryExported, platform renewal and
+actual evidence expiry separately. Keep the renewal interval below the
+inventory period and allow for transfer delay in max_age_seconds.
+The controller directly publishes inventory without creating Jobs or child
+Scans. History lives at intake, so historyLimit does not prune it. A local
+export never satisfies scanner acceptance.
