@@ -84,7 +84,42 @@ type, nonempty predicate, and exactly one matching subject name and SHA-256.
 The digest recorded for provenance is of the embedded JSON value. This is
 a subject consistency check. Signature verification, predicate validation,
 artifact measurement and driver or model safety require separate evidence.
-No model contents are accepted or deserialized.
+The collection file accepts no model contents. Use the separate offline
+verification step below to measure an inert local artifact.
+
+### Offline model measurement
+
+Start with one AI model entry in an inventory snapshot. Its name, format
+and SHA-256 must already be present. Obtain the approved Ed25519 public
+key and builder identifier independently of the evidence. Stage an
+immutable regular file under a trusted parent. Keep the original evidence.
+
+```sh
+krino verify-model --snapshot inventory.json --asset gpu --model fixture \
+  --artifact /private/model.bin --envelope /private/model.dsse.json \
+  --key /trusted/builder.pem --builder https://builder.invalid/offline \
+  --output measured.json
+```
+
+The narrow profile accepts a DSSE envelope up to 1 MiB, one signature,
+canonical padded base64, application/vnd.in-toto+json and a canonical
+Ed25519 public key in PEM SubjectPublicKeyInfo format. If supplied, keyid
+must be lowercase hex SHA-256 of that public DER. The verifier authenticates
+the exact DSSE pre-authentication encoding. It requires an in-toto v1
+Statement, a SLSA v1 provenance predicate, buildDefinition with HTTPS
+buildType and an externalParameters object, runDetails with the approved
+HTTPS builder ID and one matching subject with only a SHA-256 digest.
+These identifiers are compared locally. No URL is fetched. A previous
+statement digest must match the signed payload exactly.
+
+Only after those checks does the verifier stream up to 64 GiB from the
+specified file. It never loads or deserializes models. It refuses conflicting
+signature evidence, a second receipt or a changed measurement. The output
+is a new unsigned snapshot reporting the producer's measurement, key,
+envelope and builder identifier hashes. Its provenance digest binds the
+payload. Reverify originals independently before trusting a receipt.
+The command cannot establish builder integrity, artifact safety, SLSA
+level, key revocation, GPU compatibility or vulnerability coverage.
 
 These data projections use the existing Go standard library. No Falco agent,
 vendor SDK, scanner, model runtime, benchmark content or database is shipped.
