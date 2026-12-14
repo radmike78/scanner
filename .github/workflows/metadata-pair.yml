@@ -6,6 +6,7 @@ on:
       - internal/advisoryfixture/**
       - internal/evidencebatch/**
       - pkg/ingest/**
+      - pkg/match/**
       - scripts/metadata_pair.sh
       - scripts/testdata/inert_images.py
       - pkg/collect/offline.go
@@ -19,6 +20,7 @@ on:
       - internal/advisoryfixture/**
       - internal/evidencebatch/**
       - pkg/ingest/**
+      - pkg/match/**
       - scripts/metadata_pair.sh
       - scripts/testdata/inert_images.py
       - pkg/collect/offline.go

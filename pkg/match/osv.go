@@ -2,15 +2,17 @@ package match
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -98,7 +100,7 @@ func EcosystemsFor(a *asset.Asset) []Ecosystem {
 // that, every poll looks like a change and re-evaluation degenerates into the
 // rescan it was meant to replace. Pass nil on a first run.
 func Fetch(ctx context.Context, cacheDir string, ecos []Ecosystem, maxAge time.Duration, prior []feed.State) ([]feed.State, error) {
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
 		return nil, err
 	}
 	was := map[string]feed.State{}
@@ -110,6 +112,9 @@ func Fetch(ctx context.Context, cacheDir string, ecos []Ecosystem, maxAge time.D
 
 	var states []feed.State
 	for _, eco := range ecos {
+		if !ecosystemName.MatchString(string(eco)) {
+			return nil, errors.New("invalid feed ecosystem")
+		}
 		if fromRepos(eco) {
 			var before feed.State
 			for _, s := range prior {
@@ -124,7 +129,7 @@ func Fetch(ctx context.Context, cacheDir string, ecos []Ecosystem, maxAge time.D
 		before := was[string(eco)]
 		state := feed.State{SourceID: "osv", Scope: string(eco)}
 
-		if fi, err := os.Stat(path); err == nil && time.Since(fi.ModTime()) < maxAge {
+		if fi, ok := cachedArchive(path, maxAge); ok {
 			// Still within the re-download window. The copy on disk is the copy
 			// we used, so it counts as a successful check of that content.
 			state.LastSuccess = fi.ModTime().UTC()
@@ -194,7 +199,7 @@ func fetchAux(ctx context.Context, dir, file, url, source, scope string, maxAge 
 	}
 	path := filepath.Join(dir, file)
 	st := feed.State{SourceID: source, Scope: scope}
-	if fi, err := os.Stat(path); err == nil && time.Since(fi.ModTime()) < maxAge {
+	if fi, ok := cachedArchive(path, maxAge); ok {
 		st.LastSuccess, st.LastAttempt = fi.ModTime().UTC(), fi.ModTime().UTC()
 	} else {
 		st.LastAttempt = time.Now().UTC()
@@ -209,6 +214,8 @@ func fetchAux(ctx context.Context, dir, file, url, source, scope string, maxAge 
 	digest, err := digestOf(path)
 	if err != nil {
 		st.LastError = err.Error()
+		st.ConsecutiveFailures = before.ConsecutiveFailures + 1
+		st.LastSuccess, st.Snapshot, st.LastChange = before.LastSuccess, before.Snapshot, before.LastChange
 		return st
 	}
 	st.Snapshot = digest
@@ -217,39 +224,6 @@ func fetchAux(ctx context.Context, dir, file, url, source, scope string, maxAge 
 		st.LastChange = before.LastChange
 	}
 	return st
-}
-
-// digestOf is the content identity of an archive. The result is cached in a
-// sidecar keyed to the file's size and modification time, because hashing a
-// few hundred megabytes on every scan to learn that nothing changed is its own
-// kind of waste.
-func digestOf(path string) (string, error) {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return "", err
-	}
-	stamp := fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
-	sidecar := path + ".digest"
-
-	if raw, err := os.ReadFile(sidecar); err == nil {
-		if cached, ok := strings.CutPrefix(strings.TrimSpace(string(raw)), stamp+" "); ok {
-			return cached, nil
-		}
-	}
-
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	digest := fmt.Sprintf("sha256:%x", h.Sum(nil))
-	// A failed sidecar write costs a rehash next time and nothing else.
-	_ = os.WriteFile(sidecar, []byte(stamp+" "+digest+"\n"), 0o644)
-	return digest, nil
 }
 
 // baseURL is a variable so tests can point the fetcher at a local server. The
@@ -270,7 +244,13 @@ func download(ctx context.Context, url, dest string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	client := http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(next *http.Request, via []*http.Request) error {
+		if len(via) >= 5 || next.URL.Scheme != via[0].URL.Scheme || next.URL.Host != via[0].URL.Host || next.URL.User != nil {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -285,9 +265,8 @@ func download(ctx context.Context, url, dest string) error {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := io.Copy(tmp, resp.Body); err != nil {
-		tmp.Close()
-		return err
+	if err := copyBounded(tmp, resp.Body, maxArchiveBytes); err != nil {
+		return errors.Join(err, tmp.Close())
 	}
 	if err := tmp.Close(); err != nil {
 		return err
@@ -363,8 +342,11 @@ type Entry struct {
 func Load(cacheDir string, ecos []Ecosystem) (*DB, error) {
 	db := &DB{byPackage: map[string][]Entry{}, Content: map[Ecosystem]string{}}
 	for _, eco := range ecos {
+		if !ecosystemName.MatchString(string(eco)) {
+			return nil, errors.New("invalid feed ecosystem")
+		}
 		if fromRepos(eco) {
-			entries, err := readEntries(repoDataPath(cacheDir, eco))
+			entries, digest, err := readEntries(repoDataPath(cacheDir, eco))
 			if os.IsNotExist(err) {
 				continue // Fetch already reported this as a gap.
 			}
@@ -378,43 +360,52 @@ func Load(cacheDir string, ecos []Ecosystem) (*DB, error) {
 				}
 			}
 			db.Count += len(entries)
-			db.Content[eco], _ = digestOf(repoDataPath(cacheDir, eco))
+			db.Content[eco] = digest
 			db.Loaded = append(db.Loaded, eco)
 			continue
 		}
-		zr, err := zip.OpenReader(archivePath(cacheDir, eco))
+		file, err := openFeed(archivePath(cacheDir, eco))
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue // Fetch already reported this as a gap.
 			}
 			return nil, err
 		}
-		var stamps []string
+		var stamps [][32]byte
 		err = func() error {
-			defer zr.Close()
+			defer file.Close()
+			st, err := file.Stat()
+			if err != nil {
+				return err
+			}
+			zr, err := zip.NewReader(file, st.Size())
+			if err != nil {
+				return err
+			}
+			if len(zr.File) > maxRecords {
+				return errors.New("too many feed entries")
+			}
+			remaining := uint64(maxExpandedBytes)
+			ids := map[string]bool{}
 			for _, f := range zr.File {
 				if !strings.HasSuffix(f.Name, ".json") {
 					continue
 				}
-				rc, err := f.Open()
+				e, digest, err := readAdvisory(f, remaining)
 				if err != nil {
 					return err
 				}
-				var e Entry
-				err = json.NewDecoder(rc).Decode(&e)
-				rc.Close()
-				if err != nil {
-					continue // one malformed record is not a failed database
+				if ids[e.ID] {
+					return errors.New("duplicate advisory ID")
 				}
+				ids[e.ID] = true
+				remaining -= f.UncompressedSize64
+				stamps = append(stamps, digest)
 				for _, aff := range e.Affected {
 					key := indexKey(aff.Package.Ecosystem, aff.Package.Name)
 					db.byPackage[key] = append(db.byPackage[key], e)
 				}
 				db.noteBundle(e)
-				// The record's own modified timestamp is what OSV moves when an
-				// advisory is edited, so identity plus modified is the whole
-				// content signal without re-hashing every advisory body.
-				stamps = append(stamps, e.ID+"@"+e.Modified)
 				db.Count++
 			}
 			return nil
@@ -423,10 +414,13 @@ func Load(cacheDir string, ecos []Ecosystem) (*DB, error) {
 			return nil, err
 		}
 		// Sorted, because zip iteration order is not a property of the data.
-		sort.Strings(stamps)
+		if len(stamps) == 0 {
+			return nil, errors.New("archive contains no advisories")
+		}
+		slices.SortFunc(stamps, func(a, b [32]byte) int { return bytes.Compare(a[:], b[:]) })
 		h := sha256.New()
 		for _, st := range stamps {
-			fmt.Fprintln(h, st)
+			h.Write(st[:])
 		}
 		db.Content[eco] = fmt.Sprintf("sha256:%x", h.Sum(nil))
 		db.Loaded = append(db.Loaded, eco)

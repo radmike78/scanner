@@ -156,3 +156,30 @@ func TestMemStoreBehavesLikeTheFileStore(t *testing.T) {
 		t.Fatalf("want an error for a record with no asset ID")
 	}
 }
+
+func TestRejectMisboundInventory(t *testing.T) {
+	dir := t.TempDir()
+	s, err := NewFileStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(&Record{Asset: debianAsset("one")}); err != nil {
+		t.Fatal(err)
+	}
+	one, two := filepath.Join(dir, filename("one")), filepath.Join(dir, filename("two"))
+	if err := os.Rename(one, two); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.List(); err == nil {
+		t.Fatal("renamed inventory accepted")
+	}
+	if err := os.Rename(two, one); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(one, two); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.List(); err == nil {
+		t.Fatal("indirect inventory accepted")
+	}
+}

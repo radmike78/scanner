@@ -144,7 +144,7 @@ func TestACachedArchiveStillReportsItsDigest(t *testing.T) {
 	}
 }
 
-func TestDigestSidecarIsRewrittenWhenTheFileChanges(t *testing.T) {
+func TestDigestChangesAfterManualReplacement(t *testing.T) {
 	dir := t.TempDir()
 	body, status := "advisories-v1", http.StatusOK
 	serve(t, &body, &status)
@@ -296,5 +296,133 @@ func TestReconcileIgnoresSourcesItDoesNotSpeakFor(t *testing.T) {
 	got := Reconcile([]feed.State{kev}, db, nil, time.Now().UTC())
 	if got[0].Snapshot != "sha256:kev" {
 		t.Fatalf("snapshot = %q, want the KEV state untouched", got[0].Snapshot)
+	}
+}
+
+func TestDigestIgnoresForgedSidecarAndPreservedTimestamp(t *testing.T) {
+	dir := t.TempDir()
+	p := archivePath(dir, EcoDebian)
+	if err := os.WriteFile(p, []byte("aaaa"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := digestOf(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := fmt.Sprintf("%d:%d %s\n", info.Size(), info.ModTime().UnixNano(), before)
+	if err := os.WriteFile(p+".digest", []byte(stale), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("bbbb"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(p, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := digestOf(p)
+	if err != nil || after == before {
+		t.Fatal("digest sidecar trusted")
+	}
+	future := time.Now().Add(48 * time.Hour)
+	if err := os.Chtimes(p, future, future); err != nil {
+		t.Fatal(err)
+	}
+	if _, valid := cachedArchive(p, time.Hour); valid {
+		t.Fatal("future cache hit")
+	}
+	if _, err := digestOf(p); err == nil {
+		t.Fatal("future feed accepted")
+	}
+}
+
+func TestArchiveContentBindingAndFailures(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rows map[string]string) (*DB, error) {
+		if err := os.WriteFile(archivePath(dir, EcoDebian), []byte(zipOf(t, rows, "")), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(dir, []Ecosystem{EcoDebian})
+	}
+	valid := advisory("entry", "2026-12-11T01:00:00Z")
+	a, err := write(map[string]string{"a.json": valid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := write(map[string]string{"a.json": strings.Replace(valid, "openssl", "example", 1)})
+	if err != nil || a.Content[EcoDebian] == b.Content[EcoDebian] {
+		t.Fatal("body edit ignored")
+	}
+	for _, rows := range []map[string]string{{}, {"x.json": "null"}, {"a.json": valid, "b.json": "{"}, {"a.json": valid + " {}"}, {"a.json": valid, "b.json": valid}} {
+		if db, err := write(rows); err == nil || db != nil {
+			t.Fatal("invalid feed reported loaded")
+		}
+	}
+	if _, err := Load(dir, []Ecosystem{"Oracle Linux:../outside"}); err == nil {
+		t.Fatal("unsafe release")
+	}
+	if _, err := Fetch(t.Context(), dir, []Ecosystem{"../outside"}, time.Hour, nil); err == nil {
+		t.Fatal("unsafe fetch")
+	}
+	var buf bytes.Buffer
+	if err := copyBounded(&buf, strings.NewReader("12345"), 4); err == nil {
+		t.Fatal("oversized fetch")
+	}
+	f := &zip.File{FileHeader: zip.FileHeader{UncompressedSize64: maxAdvisoryBytes + 1}}
+	if _, _, err := readAdvisory(f, uint64(maxExpandedBytes)); err == nil {
+		t.Fatal("oversized record")
+	}
+	f.UncompressedSize64 = 5
+	if _, _, err := readAdvisory(f, 4); err == nil {
+		t.Fatal("aggregate expansion limit ignored")
+	}
+}
+
+func TestRepositorySnapshotAndIntegrity(t *testing.T) {
+	dir := t.TempDir()
+	eco := repoEcosystem("ol", "9")
+	path := repoDataPath(dir, eco)
+	if err := writeEntries(path, []repoRecord{{ID: "first"}}); err != nil {
+		t.Fatal(err)
+	}
+	before := fetchRepoAdvisories(t.Context(), dir, eco, time.Hour, feed.State{})
+	if err := writeEntries(path, []repoRecord{{ID: "second"}}); err != nil {
+		t.Fatal(err)
+	}
+	after := fetchRepoAdvisories(t.Context(), dir, eco, time.Hour, before)
+	if after.Snapshot == "" || after.Snapshot == before.Snapshot {
+		t.Fatal("stale snapshot")
+	}
+	if got, digest, err := readEntries(path); err != nil || digest != after.Snapshot || len(got) != 1 || got[0].ID != "second" {
+		t.Fatal("valid records unavailable")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[len(data)-8] ^= 1
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := readEntries(path); err == nil {
+		t.Fatal("corrupt gzip checksum")
+	}
+}
+
+func BenchmarkDigestRecheck(b *testing.B) {
+	data := bytes.Repeat([]byte("12345678"), 1<<20)
+	path := archivePath(b.TempDir(), EcoDebian)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		b.Fatal(err)
+	}
+	b.SetBytes(int64(len(data)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := digestOf(path); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

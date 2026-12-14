@@ -1544,6 +1544,40 @@ c2ffb570bd2c925c28e26017dc0fcdb04ba698fd to
 verified on all three selections. This covers installed files only.
 Database downgrade, site recovery and live service failover remain open.
 
+### Native feed and local evidence integrity · 2026-12-14
+
+At c52984ca95dd76bb4b0b81dd327b6a539b2cac8a native OSV content identity
+covers the advisory bytes, ordered independently of ZIP metadata. Existing
+ID-plus-date snapshots will change once. The cache recomputes hashes even
+when size and mtime are unchanged. Future timestamps are ineligible for
+reuse. Edited records require reassessment. Empty, invalid, duplicate-ID
+or oversized advisory archives stop loading. Repository gzip input is
+consumed to EOF with checksum verification and an identity derived from
+the same stream. Local inventory reads require matching asset names and
+private files. Remediation proposals no longer overwrite existing files.
+
+* `go test -race -count=1 ./pkg/match ./pkg/reeval ./cmd/krino` and
+  `make lint` passed. Fixtures cover changed timestamps and content,
+  inconsistent archive metadata, corrupt gzip, private files and rollback
+  after a proposal write collision. Added the matcher to private advisory
+  regression triggers.
+* `go test -run '^$' -bench '^BenchmarkDigestRecheck$' -benchtime=1s -count=3 ./pkg/match`
+  passed with 14.132, 7.247 and 6.441 ms per 8 MiB local file on Linux
+  amd64, concurrent CPU load varied. No end-to-end scan inference.
+* The combined rehearsal of this change with ff1c32fbf46909a3e5135d4382675c3a0728ed1f
+  (code tree before this note and workflow trigger, 6b48187833cc6c31c19ddd62b65edb6f31146223)
+  still failed the extra Gosec v2.30.0 review. **87 open alerts** across
+  176 files, no parser errors. G101 6, G104 29, G115 16, G204 3, G301 1,
+  G304 29, G402 1 and G407 2. This supersedes the individual branch
+  counts. File-access review includes the consolidated openFeed helper.
+  No alert suppression added. Require independent security review.
+* The limits are 1 GiB stored, 2 GiB expanded, 500,000 records and
+  16 MiB per OSV advisory. Inventory files are limited to 64 MiB each.
+  Use private storage with no shared writers. Verify current signed
+  distributions separately. Digest identity alone cannot establish
+  publisher authority or freshness. Validate production archive sizes,
+  memory and full feed update recovery before release.
+
 PR #53 merged c241caca52218696ee309b761aa58e99576c3d17 after workflows
 49217760308, 49217759320 and 49217759337. Merge tree
 79f68522ebb7662241dbf97156681af3b5ff0201 matched the combined rehearsal.

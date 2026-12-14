@@ -3,8 +3,11 @@ package match
 import (
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -83,20 +86,23 @@ func fetchRepoAdvisories(ctx context.Context, dir string, eco Ecosystem, maxAge 
 		source = "fedora-bodhi"
 	}
 	st := feed.State{SourceID: source, Scope: string(eco)}
-	if fi, err := os.Stat(path); err == nil && time.Since(fi.ModTime()) < maxAge {
-		st.LastSuccess, st.LastAttempt = fi.ModTime().UTC(), fi.ModTime().UTC()
-		st.Snapshot, st.LastChange = before.Snapshot, before.LastChange
-		if st.Snapshot == "" {
-			st.Snapshot, _ = digestOf(path)
-			st.LastChange = st.LastSuccess
-		}
-		return st
-	}
 	st.LastAttempt = time.Now().UTC()
 	fail := func(err error) feed.State {
 		st.ConsecutiveFailures = before.ConsecutiveFailures + 1
 		st.LastError = err.Error()
 		st.LastSuccess, st.Snapshot, st.LastChange = before.LastSuccess, before.Snapshot, before.LastChange
+		return st
+	}
+	if fi, ok := cachedArchive(path, maxAge); ok {
+		digest, err := digestOf(path)
+		if err != nil {
+			return fail(err)
+		}
+		st.LastSuccess, st.LastAttempt = fi.ModTime().UTC(), fi.ModTime().UTC()
+		st.Snapshot, st.LastChange = digest, before.LastChange
+		if digest != before.Snapshot {
+			st.LastChange = st.LastSuccess
+		}
 		return st
 	}
 	distro, version := repoSource(eco)
@@ -134,7 +140,11 @@ func fetchRepoAdvisories(ctx context.Context, dir string, eco Ecosystem, maxAge 
 		return fail(err)
 	}
 	st.LastSuccess = st.LastAttempt
-	st.Snapshot, _ = digestOf(path)
+	digest, err := digestOf(path)
+	if err != nil {
+		return fail(err)
+	}
+	st.Snapshot = digest
 	st.LastChange = before.LastChange
 	if st.Snapshot != before.Snapshot {
 		st.LastChange = st.LastSuccess
@@ -217,6 +227,9 @@ func entriesFrom(advs []updateinfo.Advisory, eco string) []repoRecord {
 }
 
 func writeEntries(path string, entries []repoRecord) error {
+	if len(entries) == 0 || len(entries) > maxRecords {
+		return errors.New("empty or oversized repository update")
+	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".updateinfo-*")
 	if err != nil {
 		return err
@@ -224,12 +237,10 @@ func writeEntries(path string, entries []repoRecord) error {
 	defer os.Remove(tmp.Name())
 	zw := gzip.NewWriter(tmp)
 	if err := json.NewEncoder(zw).Encode(entries); err != nil {
-		tmp.Close()
-		return err
+		return errors.Join(err, tmp.Close())
 	}
 	if err := zw.Close(); err != nil {
-		tmp.Close()
-		return err
+		return errors.Join(err, tmp.Close())
 	}
 	if err := tmp.Close(); err != nil {
 		return err
@@ -237,16 +248,34 @@ func writeEntries(path string, entries []repoRecord) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-func readEntries(path string) ([]Entry, error) {
-	f, err := os.Open(path)
+func readEntries(path string) ([]Entry, string, error) {
+	f, err := openFeed(path)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer f.Close()
-	zr, err := gzip.NewReader(f)
+	digest := sha256.New()
+	compressed := &io.LimitedReader{R: f, N: maxArchiveBytes + 1}
+	zr, err := gzip.NewReader(io.TeeReader(compressed, digest))
 	if err != nil {
-		return nil, err
+		return nil, "", err
+	}
+	defer zr.Close()
+	limited := &io.LimitedReader{R: zr, N: maxExpandedBytes + 1}
+	dec := json.NewDecoder(limited)
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('[') {
+		return nil, "", errors.New("invalid repository feed")
 	}
 	var out []Entry
-	return out, json.NewDecoder(zr).Decode(&out)
+	for dec.More() {
+		var entry Entry
+		if len(out) >= maxRecords || dec.Decode(&entry) != nil || entry.ID == "" {
+			return nil, "", errors.New("invalid repository record")
+		}
+		out = append(out, entry)
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim(']') || dec.Decode(new(any)) != io.EOF || limited.N <= 0 || compressed.N <= 0 || len(out) == 0 {
+		return nil, "", errors.New("incomplete or empty repository feed")
+	}
+	return out, fmt.Sprintf("sha256:%x", digest.Sum(nil)), nil
 }
