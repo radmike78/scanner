@@ -159,3 +159,32 @@ func TestGuidedProfileBoundaries(t *testing.T) {
 		t.Fatal("rewrote saved coverage")
 	}
 }
+
+func TestLayoutPostureCannotClaimScannerCoverage(t *testing.T) {
+	id := "sha256:" + strings.Repeat("1", 64)
+	cfg := "sha256:" + strings.Repeat("2", 64)
+	now := time.Now().UTC()
+	body := `{"manifest":"` + id + `","config":"` + cfg + `","architecture":"arm64","variant":"v8","os":"linux","identity":"root"}`
+	for _, doc := range []string{body, strings.Replace(body, id, cfg, 1), strings.Replace(body, "root", "pass", 1), strings.Replace(body, "arm64", "../", 1), strings.Replace(body, "}", `,"extra":"private"}`, 1)} {
+		raw, _ := json.Marshal(submission{Format: "oci-layout", Asset: id, Application: "demo", Captured: now, Data: []byte(doc)})
+		req, err := prepare(raw, now)
+		if doc != body {
+			if err == nil {
+				t.Fatal("malformed layout")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := report.ReadPortfolio(bytes.NewReader(req.Source), false, "")
+		if err != nil || p.Totals.Gaps != 4 || len(p.Coverage) != 4 || len(p.Findings) != 0 || !bytes.Contains(req.Source, []byte("linux/arm64/v8")) || !bytes.Contains(req.Source, []byte(`"default_root":"true"`)) {
+			t.Fatal("unexpected projection", err, string(req.Source))
+		}
+		for _, r := range p.Coverage {
+			if r.Status != "unavailable" {
+				t.Fatal(r)
+			}
+		}
+	}
+}

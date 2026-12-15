@@ -63,3 +63,16 @@ func TestRejectUnrelatedEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalOverlapDoesNotProveFourWayOverlap(t *testing.T) {
+	base := time.Unix(10, 0)
+	span := func(a, b time.Duration) interval { return interval{base.Add(a), base.Add(b)} }
+	windows := []interval{span(1, 9), span(2, 8), span(3, 7), span(0, 1)}
+	if overlap(windows[:3]) != 4 || overlap(windows) != 0 {
+		t.Fatal("overlap conflated")
+	}
+	windows[3] = span(5, 10)
+	if overlap(windows) != 2 {
+		t.Fatal("incorrect four-way overlap")
+	}
+}

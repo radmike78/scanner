@@ -182,6 +182,16 @@ func ImageTasks(subject, platform string, producers []Task) ([]Task, error) {
 		if i < 0 || tasks[i].Produce != nil || t.Produce == nil || k.Subject != subject || k.Platform != platform || strings.TrimSpace(k.Version) == "" || strings.TrimSpace(k.Config) == "" || strings.TrimPrefix(k.Feed, prefix) == strings.Repeat("0", 64) {
 			return nil, errors.New("invalid or duplicate image producer")
 		}
+		// Bind the approved reference inventory separately from scanner
+		// output. Engines must still establish their own package observations.
+		for _, value := range []string{k.Inventory, k.Config} {
+			if len(value) != 64 || strings.ToLower(value) != value || value == strings.Repeat("0", 64) {
+				return nil, errors.New("missing image input digest")
+			}
+			if _, err := hex.DecodeString(value); err != nil {
+				return nil, errors.New("bad image input digest")
+			}
+		}
 		if _, err := cacheID(k); err != nil {
 			return nil, err
 		}

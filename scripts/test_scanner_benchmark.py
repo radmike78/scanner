@@ -1,0 +1,95 @@
+"""Inert scorer contract tests. No scanner execution or accuracy claims."""
+import hashlib
+from pathlib import Path
+import tempfile
+import unittest
+
+import scanner_benchmark as b
+
+
+def fixture():
+    ids = [b.digest(i) for i in range(3)]
+    engines = {name:dict(version="example", issued=1, expires=100, feed=b.digest(name),
+                         configuration=b.digest(["settings",name])) for name in b.ENGINES}
+    truth = dict(schema="krino.benchmark-truth/v1", adjudicator="reviewer", repeats=2, engines=engines, cases=[])
+    runs = dict(schema="krino.benchmark-runs/v1", operator="operator", trials=[], interruptions={})
+    for i, state in enumerate(("affected","backport")):
+        image = ids[i]
+        case = dict(image=image, pair="p1", platform="linux/amd64", distribution="fixture",
+                    ecosystem="test", packages=["lib","base"],
+                    labels={"case-1":dict(package="lib", state=state, decision=b.digest(state))})
+        truth["cases"].append(case)
+        for cell in b.CELLS:
+            for repeat in range(2):
+                t = dict(image=image, platform=case["platform"], cell=cell, repeat=repeat, finished=50,
+                         telemetry=b.digest([image,cell,repeat]), engines={}, **dict.fromkeys(b.METRICS,100))
+                for j,(name,identity) in enumerate(engines.items()):
+                    start = 10*j if cell.startswith("serial") else j
+                    packages = ["base"] if name=="clair" else case["packages"]
+                    inv = b.digest(sorted(packages))
+                    t["engines"][name] = dict(identity=identity, status="complete", image=image,
+                        platform=t["platform"], start_ns=start, stop_ns=start+10, cached=cell.endswith("warm"),
+                        packages=packages, inventory=inv, report=b.digest([name,image]),
+                        hits=["case-1"] if name=="grype" or (i==0 and name=="krino") else [],
+                        binding=b.digest([image,t["platform"],name,identity,inv]))
+                runs["trials"].append(t)
+    runs["truth"]=b.digest(truth)
+    for kind in ("failed","cancelled"):
+        runs["interruptions"][kind]=dict(status=kind, engine="trivy", image=ids[0], cache_written=False,
+            published_complete=False, recovery_ns=10, evidence=b.digest(kind))
+    return truth,runs
+
+
+class Benchmark(unittest.TestCase):
+    def test_metrics(self):
+        ref, data = fixture()
+        r = b.score(ref,data,51)
+        cell = r["cells"]["parallel-cold"]
+        self.assertEqual(cell["measurements"][0]["overlap_ns"],7)
+        self.assertEqual(r["cells"]["serial-warm"]["measurements"][0]["cache_hits"],4)
+        scores = cell["scores"]
+        self.assertEqual(scores["union"]["precision"],.5)
+        self.assertEqual(scores["grype"]["fp"],1)
+        self.assertEqual(scores["trivy"]["fn"],1)
+        self.assertIsNone(scores["trivy"]["precision"])
+        self.assertEqual(scores["clair"]["inventory_completeness"],.5)
+        self.assertEqual(scores["clair"]["unknown"],1)
+        self.assertEqual(scores["clair"]["backport_recognition"],0)
+        self.assertEqual(scores["krino"]["recall"],1)
+        self.assertEqual(scores["krino"]["backport_recognition"],1)
+
+    def test_reject_inconsistent_evidence(self):
+        for mutate in (
+            lambda d,t,e:e.update(status="cancelled"), lambda d,t,e:e.update(image=b.digest("other")),
+            lambda d,t,e:e.update(platform="linux/arm64"),lambda d,t,e:e.update(packages=["other"]),
+            lambda d,t,e:e.update(binding=b.digest("replay")), lambda d,t,e:e.update(hits=["unknown"]),
+            lambda d,t,e:t.update(finished=100), lambda d,t,e:t.update(cpu_ns=True),
+            lambda d,t,e:d["trials"].pop(), lambda d,t,e:d["trials"].append(t),
+            lambda d,t,e:d.update(operator="reviewer"),lambda d,t,e:d.update(truth=b.digest("wrong")),
+            lambda d,t,e:d["interruptions"]["cancelled"].update(cache_written=True),
+            lambda d,t,e:e.update(start_ns=0,stop_ns=20),
+            lambda d,t,e:d["trials"][2]["engines"]["clair"].update(start_ns=50,stop_ns=60),
+            lambda d,t,e:d["trials"][1].update(telemetry=t["telemetry"]),
+            lambda d,t,e:e.update(cached=True),lambda d,t,e:e.update(hits=[])):
+            ref, data = fixture()
+            trial = data["trials"][0]
+            mutate(data,trial,trial["engines"]["krino"])
+            with self.assertRaises(ValueError):
+                b.score(ref,data,110)
+
+    def test_pins_privacy_and_duplicates(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/"input"
+            path.write_bytes(b'{"a":1}')
+            path.chmod(0o600)
+            pin=hashlib.sha256(path.read_bytes()).hexdigest()
+            self.assertEqual(b.read(path,pin),{"a":1})
+            with self.assertRaises(ValueError):
+                b.read(path,b.digest("bad"))
+            path.chmod(0o644)
+            with self.assertRaises(ValueError):
+                b.read(path,pin)
+            path.chmod(0o600)
+            path.write_bytes(b'{"a":1,"a":2}')
+            with self.assertRaises(ValueError):
+                b.read(path,hashlib.sha256(path.read_bytes()).hexdigest())

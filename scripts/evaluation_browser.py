@@ -412,9 +412,59 @@ def workspace(browser, port, key, reviewer, capture=False):
     analyst.locator(".practice-detail summary").first.click()
     analyst.get_by_text("Imported control",exact=False).first.wait_for()
     assert "fail" in analyst.locator(".practice-detail").first.inner_text()
+    local_image(analyst,port)
     assert not errors, errors
     analyst.close()
     approval.close()
+
+
+
+def local_image(analyst, port):
+    import hashlib
+    import json
+    from pathlib import Path
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        blobs = root / "blobs" / "sha256"
+        blobs.mkdir(parents=True)
+        def add(data, kind):
+            sha = hashlib.sha256(data).hexdigest()
+            (blobs / sha).write_bytes(data)
+            return {"digest":"sha256:"+sha,"size":len(data),"mediaType":"application/vnd.oci.image."+kind}
+
+        layer = add(bytes(1024), "layer.v1.tar")
+        config = add(json.dumps({"os":"linux","architecture":"amd64","config":{"User":"0","Labels":{"ignore":"not-forwarded"}},
+                      "rootfs":{"type":"layers","diff_ids":[layer["digest"]]}}).encode(), "config.v1+json")
+        desc = add(json.dumps({"schemaVersion":2,"config":config,"layers":[layer]}).encode(), "manifest.v1+json")
+        (root / "index.json").write_text(json.dumps({"schemaVersion":2,"manifests":[desc]}))
+        (root / "oci-layout").write_text('{"imageLayoutVersion":"1.0.0"}')
+        analyst.goto(f"http://localhost:{port}/local/#assess/all/containers")
+        analyst.click("#next")
+        analyst.click("#next")
+        analyst.select_option("#method","oci-layout")
+        analyst.fill("#application","Local image")
+        analyst.fill("#asset","sha256:"+"a"*64)
+        analyst.fill("#captured","2026-12-10T13:00")
+        analyst.set_input_files("#layout",root)
+        analyst.check("#confirm")
+        analyst.click("#next")
+        analyst.click("#next")
+        analyst.locator("#notice").filter(has_text="pinned manifest").wait_for()
+        analyst.fill("#asset",desc["digest"])
+        analyst.click("#next")
+        assert "unavailable" in analyst.locator("#review").inner_text()
+        with analyst.expect_request("**/local/submit") as request:
+            analyst.click("#next")
+        import base64
+        payload = json.loads(base64.b64decode(request.value.post_data_json["data"]))
+        assert set(payload)=={"os","architecture","identity","config","manifest"}
+        assert payload["identity"]=="root" and payload["manifest"]==desc["digest"]
+        analyst.locator("#tracking").filter(has_text="4 incomplete runs").wait_for()
+        analyst.locator(".open-result").click()
+        analyst.get_by_role("button",name="Review best practices",exact=True).click()
+        analyst.locator(".practice-detail").first.wait_for()
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ import (
 
 // Key separates immutable subject, engine, configuration and advisory revisions.
 // A caller must establish authenticity and freshness before admitting a task.
-type Key struct{ Subject, Platform, Engine, Version, Config, Feed string }
+type Key struct{ Subject, Platform, Engine, Version, Config, Feed, Inventory string }
 
 // Budget uses millicores and MiB. Reservations control admission. The host
 // must separately enforce hard resource ceilings on the whole operation.
@@ -37,15 +37,34 @@ type Task struct {
 	// Produce must respect cancellation and return only validated complete
 	// evidence on success. An empty successful report must still have a body.
 	Produce func(context.Context) ([]byte, error)
+	// Validate rechecks a fresh or cached body against independently pinned
+	// expectations. Partial, stale and invalid bodies never populate the cache.
+	Validate func(Key, []byte) error
 }
 type Result struct {
-	Status   string
-	Cached   bool
-	Evidence []byte
-	Elapsed  time.Duration
+	Started, Finished time.Time
+	Status            string
+	Cached            bool
+	Evidence          []byte
+	Elapsed           time.Duration
 }
 
-var ErrIncomplete = errors.New("incomplete evidence batch")
+var (
+	ErrIncomplete  = errors.New("incomplete evidence batch")
+	ErrPartial     = errors.New("partial evidence")
+	ErrUnsupported = errors.New("unsupported scope")
+	ErrStale       = errors.New("stale evidence")
+)
+
+func (t Task) check(data []byte) error {
+	if len(data) == 0 || len(data) > maxBody {
+		return errors.New("invalid evidence size")
+	}
+	if t.Validate != nil {
+		return t.Validate(t.Key, bytes.Clone(data))
+	}
+	return nil
+}
 
 const maxBody = 1 << 20
 
@@ -99,6 +118,15 @@ func (b *Batch) Run(ctx context.Context, capacity Budget, slots int, tasks []Tas
 				continue
 			}
 			if data, ok := b.cache[t.Key]; ok {
+				if err := t.check(data); err != nil {
+					delete(b.cache, t.Key)
+					results[i].Status = status(err)
+					continue
+				}
+				if ctx.Err() != nil {
+					results[i].Status = status(ctx.Err())
+					continue
+				}
 				results[i] = Result{Status: "complete", Cached: true, Evidence: bytes.Clone(data)}
 				continue
 			}
@@ -117,18 +145,17 @@ func (b *Batch) Run(ctx context.Context, capacity Budget, slots int, tasks []Tas
 				if err == nil {
 					data, err = t.Produce(child)
 				}
+				if err == nil {
+					err = t.check(data)
+				}
 				if child.Err() != nil {
 					err = child.Err()
-				}
-				if len(data) == 0 || len(data) > maxBody {
-					if err == nil {
-						err = errors.New("invalid evidence size")
-					}
 				}
 				if err != nil {
 					data = nil
 				}
-				done <- finished{i, Result{Status: status(err), Elapsed: time.Since(start), Evidence: bytes.Clone(data)}}
+				end := time.Now()
+				done <- finished{i, Result{Started: start, Finished: end, Status: status(err), Elapsed: end.Sub(start), Evidence: bytes.Clone(data)}}
 			}()
 		}
 		if active == 0 {
@@ -157,6 +184,12 @@ func status(err error) string {
 	switch {
 	case err == nil:
 		return "complete"
+	case errors.Is(err, ErrPartial):
+		return "partial"
+	case errors.Is(err, ErrUnsupported):
+		return "unsupported"
+	case errors.Is(err, ErrStale):
+		return "stale"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timed_out"
 	case errors.Is(err, context.Canceled):

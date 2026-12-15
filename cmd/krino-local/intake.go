@@ -119,7 +119,7 @@ func (s submission) project(now time.Time) ([]byte, error) {
 	var packages *bytes.Reader
 	control := false
 	switch s.Format {
-	case "vsphere", "oci-config":
+	case "vsphere", "oci-config", "oci-layout":
 		return report.InfrastructureSnapshot(s.Data, s.Format, s.Asset, s.Application, s.Source, s.Captured)
 	case "dpkg-status", "dpkg-query", "rpm-query", "windows-dism":
 		osName := "linux"

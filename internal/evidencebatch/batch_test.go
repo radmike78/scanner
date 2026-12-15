@@ -9,7 +9,7 @@ import (
 )
 
 func task(name string) Task {
-	return Task{Key: Key{"subject", "platform", name, "version", "config", "feed"}, Need: Budget{500, 10, 1}, Timeout: time.Second, Produce: func(context.Context) ([]byte, error) { return []byte("evidence"), nil }}
+	return Task{Key: Key{"subject", "platform", name, "version", "config", "feed", ""}, Need: Budget{500, 10, 1}, Timeout: time.Second, Produce: func(context.Context) ([]byte, error) { return []byte("evidence"), nil }}
 }
 func TestBudgetAndPartial(t *testing.T) {
 	var b Batch
@@ -101,5 +101,20 @@ func TestAdmissionLimits(t *testing.T) {
 	job.Key.Feed = ""
 	if _, err := b.Run(t.Context(), job.Need, 1, []Task{job}); err == nil {
 		t.Fatal("missing feed accepted")
+	}
+}
+
+func TestInvalidBodiesNeverLookComplete(t *testing.T) {
+	var b Batch
+	for _, tc := range []struct {
+		err   error
+		state string
+	}{{ErrPartial, "partial"}, {ErrStale, "stale"}, {ErrUnsupported, "unsupported"}} {
+		job := task("engine")
+		job.Validate = func(Key, []byte) error { return tc.err }
+		results, err := b.Run(t.Context(), job.Need, 1, []Task{job})
+		if !errors.Is(err, ErrIncomplete) || results[0].Status != tc.state || results[0].Cached || results[0].Evidence != nil || results[0].Started.IsZero() || results[0].Finished.Before(results[0].Started) {
+			t.Fatal(results, err)
+		}
 	}
 }

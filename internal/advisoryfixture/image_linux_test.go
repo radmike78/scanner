@@ -107,7 +107,10 @@ func imagePair(t *testing.T, pins feedLock, db *match.DB, until time.Time) {
 				return b, e
 			}
 			tasks[j].Key.Platform = "linux/amd64"
-			tasks[j].Key.Config = "inert-oci-v1"
+			tasks[j].Key.Config = digest([]byte("inert-oci-v1"))
+			inventoryJSON, e := json.Marshal(a.Packages)
+			must(t, e)
+			tasks[j].Key.Inventory = digest(inventoryJSON)
 		}
 		tasks, err = evidencebatch.ImageTasks(a.ID, "linux/amd64", tasks)
 		must(t, err)

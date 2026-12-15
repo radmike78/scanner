@@ -50,6 +50,45 @@ func InfrastructureSnapshot(data []byte, format, asset, app, version string, at 
 		default:
 			values["tools_managed"] = "manual"
 		}
+	case "oci-layout":
+		// A browser projection is imported evidence. The worker never receives
+		// the directory or attests that it performed a vulnerability scan.
+		var layout struct {
+			OS       string `json:"os"`
+			Arch     string `json:"architecture"`
+			Variant  string `json:"variant,omitempty"`
+			Manifest string `json:"manifest"`
+			Config   string `json:"config"`
+			Identity string `json:"identity"`
+		}
+		valid := func(d string) bool {
+			hash, ok := strings.CutPrefix(d, "sha256:")
+			return ok && sourceHash.MatchString(hash) && hash != strings.Repeat("0", 64)
+		}
+		if json.Unmarshal(data, &layout, json.RejectUnknownMembers(true)) != nil || layout.Manifest != asset || !valid(asset) || !valid(layout.Config) || layout.Config == asset || layout.OS != "linux" || !engineName.MatchString(layout.Arch) || (layout.Variant != "" && !engineName.MatchString(layout.Variant)) {
+			return nil, invalidPractice
+		}
+		c.Architecture = layout.Arch
+		values["linux_image"] = "true"
+		switch layout.Identity {
+		case "unknown":
+		case "root", "nonroot":
+			values["default_root"] = strconv.FormatBool(layout.Identity == "root")
+		case "manual":
+			values["default_root"] = "manual"
+		default:
+			return nil, invalidPractice
+		}
+		asset += " linux/" + layout.Arch
+		if layout.Variant != "" {
+			asset += "/" + layout.Variant
+		}
+		names := []string{"krino", "trivy", "grype", "clair"}
+		w := workload{ID: asset, App: app, Kind: "oci_image", Configuration: c, Expected: names}
+		for _, name := range names {
+			w.Runs = append(w.Runs, run{Engine: name, Status: "unavailable"})
+		}
+		return encodeEnriched(&snapshot{Schema: "krino.snapshot/v1", Captured: at, Assets: []workload{w}})
 	case "oci-config":
 		kind = "oci_image"
 		var image struct {
