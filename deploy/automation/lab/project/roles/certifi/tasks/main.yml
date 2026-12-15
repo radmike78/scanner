@@ -1,0 +1,28 @@
+---
+- name: Check the disposable interpreter
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname == 'rehearsal'
+      - ansible_connection == 'local'
+      - target is match('^/tmp/krino-[a-zA-Z0-9_]+/subject/bin/python$')
+      - release in ['2024.6.2', '2026.11.20']
+- name: Install only the pinned local wheel
+  ansible.builtin.command:
+    argv:
+      - '{{ ansible_python_interpreter }}'
+      - -IB
+      - -m
+      - pip
+      - --isolated
+      - --disable-pip-version-check
+      - --no-cache-dir
+      - --python
+      - '{{ target }}'
+      - install
+      - --no-index
+      - --no-deps
+      - '--only-binary=:all:'
+      - --no-compile
+      - '{{ artifacts }}/certifi-{{ release }}-py3-none-any.whl'
+  register: transaction
+  changed_when: "'Successfully installed' in transaction.stdout"
