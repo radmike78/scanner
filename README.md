@@ -54,7 +54,11 @@ and the observations supporting the assessment. **Remediation** groups
 proposals into campaigns by dependency wave. Open a campaign for owners,
 deadlines, security priority, operational risk and missing evidence.
 **Automation** lists availability. The [optional lab preflight](deploy/automation/README.md)
-runs separately and can only simulate a package transaction.
+runs separately and can only simulate a Debian package transaction.
+The [disposable certifi lab](deploy/automation/lab/README.md) performs a
+real package upgrade, checks two specific trust-root withdrawals, exercises
+a controlled failure and restores its own temporary copy. It requires
+explicit lab authorization and never targets a customer host.
 
 ![Executive summary with incomplete coverage and priority actions](docs/images/evaluation-summary.png)
 
