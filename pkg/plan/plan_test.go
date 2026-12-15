@@ -2,6 +2,7 @@ package plan
 
 import (
 	"bytes"
+	"github.com/radmike78/scanner/pkg/urgent"
 	"strings"
 	"testing"
 	"time"
@@ -245,5 +246,69 @@ func TestVerificationScopeAndPartialResults(t *testing.T) {
 		if got == "pass" || got == "" {
 			t.Fatal("partial evidence hidden", v)
 		}
+	}
+}
+
+func TestUnfixedUrgencySurvivesWatchGrouping(t *testing.T) {
+	for _, source := range []string{"score", "fast lane"} {
+		t.Run(source, func(t *testing.T) {
+			g := estate()
+			g.Assets[0].Labels["krino.dev/mission"] = "low"
+			a := f("CVE-2099-0101", "deb:zlib1g", "zlib1g", "deb", "", "CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N")
+			b := a
+			b.RuleID = "CVE-2099-0102"
+			b.Score = &finding.Score{Action: finding.ActionAct}
+			if source == "fast lane" {
+				b.Score = nil
+				b.Threat.EPSS = 0.8
+			}
+			p := Build(Input{Findings: []finding.Finding{a, b}, Graph: g, Now: now, Policy: DefaultPolicy()})
+			if len(p.Actions) != 1 || p.Actions[0].Kind != remediate.KindMitigate || p.Actions[0].Decision != ssvc.Track || len(p.Actions[0].Findings) != 2 {
+				t.Fatal("urgent group must remain a mitigation without rewriting SSVC")
+			}
+			if p.Actions[0].DueAt.After(now.Add(24 * time.Hour)) {
+				t.Fatalf("urgent deadline lost: %v", p.Actions[0].DueAt)
+			}
+		})
+	}
+}
+
+func TestLanePolicyAndMemberDeadlines(t *testing.T) {
+	g := estate()
+	g.Assets[0].Labels["krino.dev/mission"] = "low"
+	g.Assets[1].CollectedAt = now.Add(-2 * time.Hour)
+	a := f("CVE-2099-0101", "deb:zlib1g", "zlib1g", "deb", "", "CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N")
+	a.Threat.EPSS = .3
+	b := a
+	b.RuleID = "CVE-2099-0102"
+	lane := urgent.DefaultPolicy()
+	lane.EPSSThreshold = .3
+	lane.InternetWindow = time.Hour
+	in := Input{Graph: g, Policy: Policy{FastLane: &lane}, Now: now, Findings: []finding.Finding{a, b}, Ledger: urgent.Ledger{}}
+	ack := urgent.Acknowledgement{Key: a.Key(), State: urgent.StateMitigated, By: "analyst"}
+	in.Ledger[a.Key()] = ack
+	for _, state := range []urgent.State{urgent.StateOpen, urgent.StateAcknowledged, urgent.StateAccepted, urgent.StateMitigated} {
+		ack.Key = b.Key()
+		ack.State = state
+		ack.Until = now
+		in.Ledger[b.Key()] = ack
+		p := Build(in)
+		if len(p.Actions) != 1 || !p.Actions[0].Urgent || p.Actions[0].Overdue != (state != urgent.StateMitigated) || p.Actions[0].Kind != remediate.KindMitigate {
+			t.Fatalf("%s: %+v", state, p.Actions)
+		}
+	}
+	lane.EPSSThreshold = 0
+	if p := Build(in); p.Actions[0].Urgent || p.Actions[0].Kind != remediate.KindAccept {
+		t.Fatal("disabled EPSS ignored")
+	}
+}
+
+func TestGroupingTreatsAssetIDAsOpaque(t *testing.T) {
+	a := findings()[5]
+	a.Asset = "test|os|abc"
+	a.Package = nil
+	p := Build(Input{Findings: []finding.Finding{a}, Now: now})
+	if len(p.Actions) != 1 || p.Actions[0].Kind != remediate.KindRemovePackage {
+		t.Fatal(p.Actions)
 	}
 }

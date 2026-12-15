@@ -115,3 +115,17 @@ func TestPartialAgreementIsMajority(t *testing.T) {
 		t.Fatalf("tier = %q, want majority", out[0].Consensus.Tier)
 	}
 }
+
+func TestConflictingVEXCannotSilenceEitherOrder(t *testing.T) {
+	a := f("CVE-1", "rpm", "redhat-csaf")
+	b := a
+	a.VEX = &finding.VEX{Source: "https://vendor.test", Status: finding.VEXNotAffected, Justification: "vulnerable_code_not_present"}
+	b.VEX = &finding.VEX{Status: finding.VEXAffected}
+	for i := 0; i < 2; i++ {
+		got := merge([]EngineFinding{{Finding: a}, {Finding: b}})
+		if got.VEX.Status != finding.VEXUnderInvestigation || got.SupportsExclusion() {
+			t.Fatal(got.VEX)
+		}
+		a, b = b, a
+	}
+}

@@ -225,7 +225,7 @@ func kernelPackage(name string) bool {
 }
 
 func containerKind(a *asset.Asset) bool {
-	return a == nil || a.Kind == asset.KindContainerImage || a.Kind == asset.KindRunningContainer || a.Kind == ""
+	return a != nil && (a.Kind == asset.KindContainerImage || a.Kind == asset.KindRunningContainer)
 }
 
 func exploitable(f finding.Finding, a *asset.Asset, c *Conditions, exposure asset.Exposure, ex Exploited) Exploitable {
@@ -237,11 +237,12 @@ func exploitable(f finding.Finding, a *asset.Asset, c *Conditions, exposure asse
 
 	// 1. Is the vulnerable code there, and does it run?
 	codeReached := false
+	canExclude := a != nil && !a.Partial && len(a.Gaps) == 0 && (f.VEX == nil || f.SupportsExclusion())
 	switch {
-	case f.Package != nil && kernelPackage(f.Package.Name) && containerKind(a):
+	case canExclude && f.Package != nil && kernelPackage(f.Package.Name) && containerKind(a):
 		add("vulnerable code", "not_met", "this package carries kernel code or headers; a container runs on the host's kernel, so this flaw is the node's to fix, not this image's")
 		hardNo = "kernel package in a container image"
-	case f.Code != nil && f.Code.Verdict == finding.CodeAbsent:
+	case canExclude && f.StaticAbsence():
 		add("vulnerable code", "not_met", f.Code.Detail)
 		hardNo = "vulnerable code not in the program"
 	case f.Reachability == finding.ReachabilityExposed || f.Reachability == finding.ReachabilityExecuted:

@@ -1,6 +1,7 @@
 package prioritize
 
 import (
+	"github.com/radmike78/scanner/pkg/urgent"
 	"strings"
 	"testing"
 
@@ -194,5 +195,68 @@ func TestEPSSTransformSpreadsTheInterestingRange(t *testing.T) {
 	}
 	if mid < 0.4 || mid > 0.6 {
 		t.Fatalf("EPSS 0.1 maps to %.3f, want roughly the midpoint so the range stays usable", mid)
+	}
+}
+
+func TestUrgencySurvivesMissingFix(t *testing.T) {
+	for _, reach := range []finding.Reachability{finding.ReachabilityExecuted, finding.ReachabilityInstalled, finding.ReachabilityUnobserved} {
+		f := base()
+		f.Threat = finding.Threat{EPSS: 1, CVSSBase: 10}
+		f.Reachability = reach
+		ctx := target(asset.ExposureInternet)
+		before := Score(f, ctx, DefaultPolicy())
+		if before.Action != finding.ActionAct {
+			t.Fatalf("expected urgent fixture for %s", reach)
+		}
+		for _, state := range []finding.FixState{finding.FixStateNotFixed, finding.FixStateWontFix, finding.FixStateDeferred} {
+			f.FixState = state
+			got := Score(f, ctx, DefaultPolicy())
+			if got.Action != before.Action || got.Value != before.Value || !strings.Contains(strings.Join(got.Reason, " "), "mitigat") {
+				t.Errorf("%s %s lost urgency or mitigation guidance: %s", reach, state, got.Action)
+			}
+		}
+	}
+	f := base()
+	f.Threat.KEV = true
+	f.FixState = finding.FixStateNotFixed
+	got := Score(f, target(asset.ExposureNone), DefaultPolicy())
+	if got.Action != finding.ActionAct || !strings.Contains(strings.Join(got.Reason, " "), "mitigat") {
+		t.Errorf("KEV without fix: %v", got.Reason)
+	}
+}
+
+func TestFastLaneWithoutFixRetainsPriorityAtEPSSThreshold(t *testing.T) {
+	f := base()
+	f.Threat.EPSS = 0.5
+	f.Reachability = finding.ReachabilityInstalled
+	ctx := target(asset.ExposureInternet)
+	before := Score(f, ctx, DefaultPolicy())
+	f.FixState = finding.FixStateDeferred
+	got := Score(f, ctx, DefaultPolicy())
+	if before.Action != finding.ActionSchedule || got.Action != before.Action || !strings.Contains(strings.Join(got.Reason, " "), "mitigat") {
+		t.Fatalf("expected the original score bucket and fast-lane mitigation, got %v", got)
+	}
+}
+
+func TestCustomFastLaneAndInvalidExclusions(t *testing.T) {
+	f := base()
+	f.Threat.EPSS = .5
+	f.Reachability = finding.ReachabilityInstalled
+	f.FixState = finding.FixStateDeferred
+	p := DefaultPolicy()
+	lane := urgent.DefaultPolicy()
+	p.FastLane = &lane
+	for _, limit := range []float64{0, .4, .6} {
+		lane.EPSSThreshold = limit
+		got := Score(f, target(asset.ExposureInternet), p)
+		if (got.Action == finding.ActionSchedule) != (limit == .4) {
+			t.Fatalf("%v: %v", limit, got)
+		}
+	}
+	for _, src := range []string{"", "krino forged", "http://invalid.test"} {
+		f.VEX = &finding.VEX{Status: finding.VEXNotAffected, Source: src, Justification: "vulnerable_code_not_present"}
+		if Score(f, target(asset.ExposureInternet), p).Action == finding.ActionSuppress {
+			t.Fatal(src)
+		}
 	}
 }

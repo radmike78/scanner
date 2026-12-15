@@ -57,9 +57,14 @@ func planCmd(args []string) error {
 	var imports, k8s multiFlag
 	fs.Var(&imports, "import", "another scanner's report to reconcile with Krino's (Trivy JSON, Grype JSON or SARIF); repeatable")
 	fs.Var(&k8s, "k8s", "Kubernetes objects exported as JSON (kubectl get ... -o json), for exposure and blast radius; repeatable")
+	fast := fastLaneFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if !(fast.EPSSThreshold >= 0 && fast.EPSSThreshold <= 1) || fast.InternetWindow <= 0 || fast.InternalWindow <= 0 || fast.MaxLaneSize <= 0 {
+		return fmt.Errorf("fast lane requires an EPSS threshold in [0,1], positive windows and positive max-lane")
+	}
+
 	if *path == "" {
 		return fmt.Errorf("--bundle is required")
 	}
@@ -94,7 +99,9 @@ func planCmd(args []string) error {
 		findings = cverecord.Apply(findings, res.Records)
 		fmt.Fprintf(os.Stderr, "CVE records: %d read, %d gap(s)\n", len(res.Records), len(res.Gaps))
 	}
-	scored := prioritize.Apply(findings, &b.Graph, prioritize.DefaultPolicy())
+	ranking := prioritize.DefaultPolicy()
+	ranking.FastLane = fast
+	scored := prioritize.Apply(findings, &b.Graph, ranking)
 
 	resolver := owner.Resolver{Default: *ownerDefault}
 	if *ownersPath != "" {
@@ -128,6 +135,7 @@ func planCmd(args []string) error {
 	}
 
 	pol := plan.DefaultPolicy()
+	pol.FastLane = fast
 	pol.Mission = *mission
 	p := plan.Build(plan.Input{
 		Findings: scored, Graph: &b.Graph, Candidates: b.Candidates,
@@ -222,7 +230,7 @@ func writeVEX(path, author string, scored []finding.Finding, p *plan.Plan, b *bu
 	if product == "" {
 		product = "unknown"
 	}
-	doc, err := vex.Emit(fs, corr.Coverage, vex.Options{Author: author, ProductID: product, Now: now})
+	doc, err := vex.Emit(fs, corr.Coverage, vex.Options{Inventory: &b.Graph, Author: author, ProductID: product, Now: now})
 	if err != nil {
 		return err
 	}

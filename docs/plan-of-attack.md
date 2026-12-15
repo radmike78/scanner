@@ -7,7 +7,7 @@ each one answers the questions a person deciding what to do actually has.
 
 | Question | Where the answer comes from |
 |---|---|
-| What do we fix first? | CISA's SSVC decision, then exploitability here, then the deadline |
+| What do we fix first? | Urgent actions first, then CISA's SSVC decision, exploitability here, then the deadline |
 | Is anyone exploiting it? | CISA KEV, CISA's own SSVC assessment in the CVE record, CVSS v4 exploit maturity, exploit-tagged references |
 | Can it be exploited *here*? | Whether the vulnerable code is in the program, and the attack's conditions checked against this deployment |
 | What happens if it is? | The weakness type (CWE), the CVSS impact, and what this image and its workloads hand an attacker next |
@@ -16,6 +16,8 @@ each one answers the questions a person deciding what to do actually has.
 
 Every answer says what it rests on. Where Krino had no evidence it says so, and
 takes the cautious value rather than the reassuring one.
+
+Both `krino plan` and `krino urgent` use the same `--epss-threshold` (zero disables the EPSS trigger), `--internet-window`, `--internal-window` and `--max-lane` settings. The shorter applicable deadline wins. An acknowledgement does not stop the clock. A mitigation or unexpired acceptance applies only to its own finding. VEX eligibility checks are structural. Authenticate vendor material separately before trusting it.
 
 ## Why this is needed
 
@@ -67,10 +69,11 @@ krino plan --bundle scan.json
 5. **Group into actions.** Findings closed by the same change become one action:
    one rebuild on a patched base image takes every distro fix at once; one Go
    module upgrade closes all its CVEs; an unfixed package is one action that
-   says "remove it if you can, contain it if you cannot". Unfixed findings that
-   SSVC rates Track become a single watch item, because nothing can be done
-   about them today and they must stay visible for the day that changes.
-6. **Order and date them.** By SSVC decision, then overdue, then exploitability
+   says "remove it if you can, contain it if you cannot". An unfixed group can join the watchlist only if all members are
+   SSVC Track and none has an urgent score or a fast-lane entry. Keep the
+   original SSVC result visible. An urgent mitigation uses the earlier of
+   the applicable SSVC, Act and fast-lane deadlines.
+6. **Order and date them.** By urgency, then SSVC decision, then overdue, then exploitability
    here, then deadline, findings closed, and change risk.
 7. **Set aside what does not apply,** with the reason, ready to publish as VEX.
 
