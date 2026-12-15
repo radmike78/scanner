@@ -160,6 +160,16 @@ private digest-addressed artifacts. Neither verifier adjudicates content.
   The ARM64 fixture rejected an AMD64 selection, returned two package
   coordinates with four gaps and passed persistence readback. Hosted
   rootless and security checks are recorded on the exact PR revision.
+- [Hosted inert comparison at 85df0cd](https://github.com/radmike78/scanner/actions/runs/49454727486/job/152236746977)
+  recorded one observation per engine then zero, with common intervals of
+  52,077 and 12,773 ns. Runner and child CPU deltas were 1.245441 and
+  1.227937 seconds excluding Clair and PostgreSQL. These timings establish
+  fixture overlap only. No accuracy or throughput extrapolation.
+- Follow-up `bfa614f8f708bfd6eb1b5cb9a25bee72a2f6999c` evicts stale
+  evidence on replay and at batch completion even if a faster engine had
+  already finished. `go test -race ./internal/evidencebatch -count=3`
+  passed, including expiry of a cache hit during another producer's work.
+  Check the final hosted runs on PR #73 before merging.
 - **Earlier branch evidence** follows for traceability.
 
 2026-12-15 · Implementation `0cc252a5230b2a89cfa7343bbacc08110f05b8ff` on
