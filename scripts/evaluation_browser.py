@@ -168,6 +168,8 @@ def exercise(browser, width, port, key, capture):
     assert "DEMO-003" in page.locator("pre.sample-source:visible").first.inner_text()
     home()
     navigate(page,"Integrations")
+    page.locator("#compareCard summary").click()
+    assert "./quickstart.sh compare" in page.locator("#compareCard").inner_text()
     page.locator("#serviceCard summary").click()
     page.locator("#readServices").click()
     page.locator("#serviceState").get_by_text("Stopped",exact=True).or_(page.locator("#serviceState").get_by_text("No checks in this session", exact=False)).first.wait_for()
@@ -388,6 +390,10 @@ def workspace(browser, port, key, reviewer, capture=False):
     analyst.locator("#connections summary").filter(has_text="Databases").click()
     analyst.locator("#connections details[open]").get_by_text("Last matching capture",exact=False).wait_for()
     assert "Imported evidence" in analyst.locator("#connections details[open]").inner_text()
+    analyst.locator("#compareCard summary").click()
+    analyst.click("#compareImport")
+    analyst.wait_for_selector("#format")
+    assert analyst.input_value("#format")=="snapshot"
     analyst.goto(f"http://localhost:{port}/local/#assess/compliance")
     analyst.click("#next")
     assert analyst.input_value("#focus")=="compliance"

@@ -378,6 +378,7 @@
   $('readServices').onclick=services;
   function catalog(jobs,analyst){
     services();
+    $('compareImport').hidden=!analyst;
     $('connections').replaceChildren();
     for(const [id,name,keys,kinds,help] of technologies){
       const card=el('details');
@@ -434,6 +435,10 @@
       technologyChoices(initial,technology);
       showStep(1);
     }else if(tab==='integrations')catalog(jobs,analyst);
+    else if(tab==='import'&&scope==='comparison'){
+      input.value='snapshot';
+      pick();
+    }
   }
   function progress(sample, analyst) {
     $('sampling').hidden = !sample.id;

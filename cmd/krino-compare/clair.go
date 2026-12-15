@@ -36,7 +36,17 @@ func request(req *http.Request, token string, status int) ([]byte, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != status {
-		return nil, fmt.Errorf("Clair %s returned %d", req.Method, res.StatusCode)
+		// Never echo service text, URLs, credentials or arbitrary headers.
+		raw, readErr := io.ReadAll(io.LimitReader(res.Body, 4096))
+		var reasons []string
+		if readErr == nil {
+			for _, marker := range []string{"fetch layers", "request failed", "validation failed", "refused", "status code", "failed to scan", "coalesce", "index manifest", "failed to persist", "permission denied", "unsupported", "compression", "failed to insert", "no such file", "read-only", "no space", "tarfs", "sqlstate", "timeout", "error connecting", "temp", "decompress", "failed to get", "context", "too many", "index report", "postgres", "pgx", "scanner", "disallowed", "invalid", "layer contents", "nil", "package", "duplicate", "manifest", "layer", "no scanner", "decode", "not found"} {
+				if strings.Contains(strings.ToLower(string(raw)), marker) {
+					reasons = append(reasons, marker)
+				}
+			}
+		}
+		return nil, fmt.Errorf("Clair %s returned %d (%s)", req.Method, res.StatusCode, strings.Join(reasons, ", "))
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20+1))
 	if err != nil || len(b) > 1<<20 {

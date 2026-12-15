@@ -60,6 +60,14 @@
 <section id="catalog" hidden>
 <h2>Integrations</h2>
 <p>Local assessments use authorized files or settings. Last capture comes from your assessment history.</p>
+<details id="compareCard">
+<summary>Compare Trivy, Grype and Clair</summary>
+<p>Run the three engines together alongside Krino on two fixed images. This Linux lab uses one synthetic advisory. It cannot assess your own images.</p>
+<p>From the checkout, use a new filename for each run.</p>
+<code>./quickstart.sh compare --output "$HOME/krino-lab.json"</code>
+<p>Check the overlap and engine statuses in your terminal. Import the snapshot to review each engine’s observations.</p>
+<a id="compareImport" href="#import/comparison" hidden>Import comparison snapshot →</a>
+</details>
 <details id="serviceCard">
 <summary>Clair and Red Hat Quay</summary>
 <p>Service checks only. A ready service does not establish feed freshness or image coverage.</p>
