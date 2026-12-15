@@ -1,0 +1,22 @@
+---
+- name: Restrict package trial to local scratch
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname == 'lab'
+      - ansible_connection == 'local'
+      - scratch is match('^/tmp/krino-pkg-[a-z0-9_]+$')
+      - phase in ['baseline', 'candidate', 'recovery']
+- name: Install the approved data package into scratch
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/dpkg
+      - '--root={{ scratch }}/root'
+      - '--log={{ scratch }}/dpkg.log'
+      - --force-not-root
+      - --no-triggers
+      - --install
+      - '{{ catalog_dir }}/{{ "candidate" if phase == "candidate" else "baseline" }}.deb'
+    expand_argument_vars: false
+  environment:
+    PATH: /usr/sbin:/usr/bin:/sbin:/bin
+  changed_when: true

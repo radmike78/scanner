@@ -74,7 +74,7 @@ func lab(t *testing.T, change string) string {
 	snap := put("snapshot.json", []byte(fmt.Sprintf(`{"schema":"krino.snapshot/v1","captured_at":%q,"assets":[{"id":"lab","kind":"host","application":"test","maintenance":{"owner":"ops","window_start":%q,"window_end":%q,"restart":"none","rollback_ref":"discard","redundant":true},"expected":["inventory"],"runs":[{"engine":"inventory","version":"1","feed":"local","status":%q,"observations":[{"advisory":"demo","disposition":"affected","component":"base-files","package_scope":{"ecosystem":"deb","distribution":"debian-13","platform":"linux/amd64","stream":"trixie"},"installed":"1","proposal":"base-files=2"}]}]}]}`, at(-time.Minute), at(10*time.Minute), at(time.Hour), status)))
 	put("snapshot.sig", ed25519.Sign(priv, snap))
 	coverage := put("coverage.json", []byte(fmt.Sprintf(`{"schema":"krino.coverage/v1","producer_key_sha256":%q,"valid_from":%q,"expires_at":%q,"max_age_seconds":3600,"assets":[{"id":"lab","kind":"host","application":"test","engines":[{"engine":"inventory","version":"1","feed":"local"}]}]}`, digest(der), at(-time.Hour), at(time.Hour))))
-	a := permit{"krino.lab-preflight/v1", digest(cfg), digest(snap), digest(coverage), strings.Repeat("b", 64), now, now.Add(5 * time.Minute), "base-files", "1", "2"}
+	a := permit{nil, "krino.lab-preflight/v1", digest(cfg), digest(snap), digest(coverage), strings.Repeat("b", 64), now, now.Add(5 * time.Minute), "base-files", "1", "2"}
 	switch change {
 	case "boundary":
 		a.Expires = now.Add(10 * time.Minute).Truncate(time.Second)

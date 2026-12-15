@@ -26,7 +26,28 @@ var errProducer = errors.New("unapproved, inconsistent or incomplete image evide
 // ProduceImageCoverage derives observations from the original engine documents.
 // It cannot attest execution, the honesty of a producer or vendor authenticity.
 func ProduceImageCoverage(in ProducerInput) ([]byte, []byte, error) {
-	if in.Originals == nil || in.Signer == nil {
+	if in.Signer == nil {
+		return nil, nil, errProducer
+	}
+	var until time.Time
+	snapshot, policy, err := deriveImageCoverage(in, nil, &until)
+	if err != nil {
+		return nil, nil, err
+	}
+	sig, err := SignImageCoverage(bytes.NewReader(snapshot), bytes.NewReader(policy), in.Signer, in.Originals, time.Now())
+	if err != nil {
+		return nil, nil, errProducer
+	}
+	if !time.Now().Before(until) {
+		return nil, nil, errProducer
+	}
+	return snapshot, sig, nil
+}
+
+// The independent assessor repeats normalization without a producer secret.
+// Expose only inventories checked against the exact approved evidence.
+func deriveImageCoverage(in ProducerInput, inventory func(string, []component) error, deadline *time.Time) ([]byte, []byte, error) {
+	if in.Originals == nil {
 		return nil, nil, errProducer
 	}
 	key, err := boundedRead(in.Reviewer, 4096)
@@ -139,7 +160,7 @@ func ProduceImageCoverage(in ProducerInput) ([]byte, []byte, error) {
 			// A result matched in the union inventory must also resolve to the
 			// same installed identity in this engine's private inventory.
 			local, err := idx.normalize(a.ID, src, maxObservations)
-			if err != nil || !idx.corresponds(src, items) {
+			if err != nil || !idx.corresponds(src, items) || inventory != nil && inventory(r.Engine, items) != nil {
 				return nil, nil, errProducer
 			}
 			original, err := json.Marshal(r.Observations)
@@ -153,11 +174,11 @@ func ProduceImageCoverage(in ProducerInput) ([]byte, []byte, error) {
 	if err != nil {
 		return nil, nil, errProducer
 	}
-	sig, err := SignImageCoverage(bytes.NewReader(snapshot), bytes.NewReader(policy), in.Signer, in.Originals, time.Now())
-	if err != nil || !time.Now().Before(until) {
+	if !time.Now().Before(until) {
 		return nil, nil, errProducer
 	}
-	return snapshot, sig, nil
+	*deadline = until
+	return snapshot, policy, nil
 }
 
 func (idx componentIndex) corresponds(r resultRun, items []component) bool {

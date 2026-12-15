@@ -341,3 +341,23 @@ func TestSignImageCoverage(t *testing.T) {
 		t.Fatal("signed expired policy")
 	}
 }
+
+func TestImageEvidenceInstants(t *testing.T) {
+	at := time.Date(2026, 11, 9, 11, 30, 0, 1, time.UTC)
+	x := ImageEvidence{Issued: at, Expires: at.Add(time.Hour), Database: "original"}
+	y := x
+	y.Issued = at.In(time.FixedZone("east", 19800))
+	y.Expires = x.Expires.In(time.FixedZone("west", -18000))
+	if !x.matches(y) {
+		t.Fatal("equal instants rejected")
+	}
+	y.Expires = y.Expires.Add(time.Nanosecond)
+	if x.matches(y) {
+		t.Fatal("different expiry accepted")
+	}
+	y.Expires = x.Expires
+	y.Database = "substitute"
+	if x.matches(y) {
+		t.Fatal("different database accepted")
+	}
+}
