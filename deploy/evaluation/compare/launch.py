@@ -97,20 +97,19 @@ def main(args, prerequisites, owned, run, pod, stop, wait, resource):
         if update.returncode:
             raise RuntimeError("Synthetic Clair advisory import failed")
         print("Running Trivy, Grype, Clair and Krino. No production feeds or target workloads.",flush=True)
-        result=subprocess.run(["podman","run","--rm","-i","--name",prefix,"--pull=never",
+        result=subprocess.run(["podman","run","--rm","-i","--name",prefix,"--pull=never","--http-proxy=false",
                                "--label",resource,"--network=container:"+server+"-db","--user=65532:65532",
                                "--cap-drop=all","--security-opt=no-new-privileges","--read-only",
                                "--pids-limit=128","--memory=2560m","--cpus=2","--tmpfs",
                                "/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777",image],
                               input=clair_service.ticket(run,server+"-db"), stdout=subprocess.PIPE,timeout=110)
-        if result.stdout:
-            if len(result.stdout)>65536 or json.loads(result.stdout).get("schema")!="krino.snapshot/v1":
-                raise RuntimeError("Unexpected comparison output")
-            if opts.output:
-                with os.fdopen(os.open(opts.output,os.O_EXCL|os.O_CREAT|os.O_WRONLY,0o600),"wb") as out:
-                    out.write(result.stdout)
         if result.returncode or not result.stdout:
             raise RuntimeError("Comparison incomplete. Do not interpret missing observations as a pass.")
+        if len(result.stdout)>65536 or json.loads(result.stdout).get("schema")!="krino.snapshot/v1":
+            raise RuntimeError("Unexpected comparison output")
+        if opts.output:
+            with os.fdopen(os.open(opts.output,os.O_EXCL|os.O_CREAT|os.O_WRONLY,0o600),"wb") as out:
+                out.write(result.stdout)
         print("Comparison passed for the synthetic advisory only.")
     finally:
         if owned("container",prefix):

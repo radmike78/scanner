@@ -322,7 +322,7 @@ func run(ctx context.Context) error {
 	if _, err = os.Stdout.Write(snapshot); err != nil {
 		return err
 	}
-	if !passed || portfolio.Totals.Gaps != 0 || portfolio.Totals.Instances != 1 || portfolio.Overlap.AllReported != 1 {
+	if !passed || portfolio.Totals.Gaps != 0 || portfolio.Totals.Conflicts != 0 || portfolio.Totals.Instances != 1 || portfolio.Overlap.AllReported != 1 {
 		return errors.New("incomplete comparison or unexpected results")
 	}
 	return nil

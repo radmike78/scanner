@@ -145,7 +145,14 @@ func (t target) clair(ctx context.Context, token string, w *interval) (data []by
 func (t target) observations(engine string, b []byte) ([]report.Observation, error) {
 	out := []report.Observation{}
 	add := func(id, severity, proposal string) {
-		out = append(out, report.Observation{Advisory: id, Component: t.inventory.Packages[0].PURL, Installed: t.version, Severity: strings.ToLower(severity), Proposal: proposal, Impact: "Inert fixture only"})
+		// Only this synthetic advisory has a known, single fixed boundary.
+		// Preserve the scanner wording and leave other proposals distinct.
+		impact := "Inert fixture only"
+		if engine == "trivy" && proposal == ">= "+cases[1].version || engine == "clair" && proposal == "fixed="+cases[1].version {
+			impact += " · Reported fix " + proposal
+			proposal = cases[1].version
+		}
+		out = append(out, report.Observation{Advisory: id, Component: t.inventory.Packages[0].PURL, Installed: t.version, Severity: strings.ToLower(severity), Proposal: proposal, Impact: impact})
 	}
 	var findings []finding.Finding
 	switch engine {
@@ -155,7 +162,7 @@ func (t target) observations(engine string, b []byte) ([]report.Observation, err
 			return nil, err
 		}
 		for _, v := range d.Vulnerabilities {
-			add(v.Name, v.Severity, strings.TrimPrefix(v.Fix, "fixed="))
+			add(v.Name, v.Severity, v.Fix)
 		}
 	case "krino":
 		if json.Unmarshal(b, &findings) != nil {

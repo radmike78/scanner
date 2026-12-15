@@ -52,5 +52,6 @@ jobs:
               for r in asset["runs"]:
                   assert r["status"]=="complete" and len(r["source_sha256"])==64
                   assert len(r["observations"])==count
-                  assert all(o["advisory"]=="KRINO-LAB-0001" for o in r["observations"])
+                  assert all(o["advisory"]=="KRINO-LAB-0001" and o["proposal"]=="1.0.1" for o in r["observations"])
+          assert ">= 1.0.1" in assets[0]["runs"][0]["observations"][0]["impact"]
           PY

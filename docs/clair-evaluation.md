@@ -31,8 +31,9 @@ service can be stopped during this test.
   positive three-way overlap on both. Overlap measures the common interval
   of the two scanner process lifetimes and Clair's index-to-match request
   sequence. It does not measure CPU parallelism. Missing coverage, a result
-  mismatch or no overlap fails the command. Treat any file from a failed
-  run as diagnostic only. A nonzero exit during setup may leave no file.
+  mismatch or no overlap fails the command before snapshot export. The
+  comparison groups equivalent 1.0.1 fix boundaries for this single test
+  rule and retains the scanner wording on normalized proposals.
 - After a successful run, sign in as the evaluation analyst. Under
   **Integrations → Compare Trivy, Grype and Clair**, select **Import comparison
   snapshot**, choose the file, confirm authorization and start the import.

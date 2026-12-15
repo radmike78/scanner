@@ -16,7 +16,7 @@ import clair_remote
 SERVER = "krino-eval-clair"
 IMAGE = "quay.io/projectquay/clair:4.9.0@sha256:23329c3368e4425514af425c98e61dcc2492e0578f100655b83f0ddb3a8f2f93"
 POSTGRES = "docker.io/library/postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67"
-COMMON = ("--pull=never", "--user=70:70", "--read-only", "--cap-drop=all",
+COMMON = ("--pull=never", "--http-proxy=false", "--user=70:70", "--read-only", "--cap-drop=all",
           "--security-opt=no-new-privileges", "--pids-limit=128", "--cpus=1",
           "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777")
 
