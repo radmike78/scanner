@@ -54,7 +54,17 @@ def install(directory, target, release):
     if result.rc != 0 or result.status != "successful" or events != [
             ("runner_on_ok", "rehearsal", "Check the disposable interpreter", False),
             ("runner_on_ok", "rehearsal", "Install only the pinned local wheel", True)]:
-        print("Local role error", result.rc, len(events), diagnostics, file=sys.stderr)
+        # The worker has no remote inventory or secrets. Only emit allowlisted
+        # error categories, never event data, paths or raw stderr.
+        log = result.stdout.read(16384).lower()
+        hints = [k for k in ("permission denied", "traceback", "error", "read-only", "not found",
+                 "unable to", "unhandled", "ansibleerror", "rpc server", "failed", "no such file",
+                 "ansible_local_temp", "not permitted", "invalid", "fork", "multiprocessing",
+                 "semlock", "shared memory", "/dev/shm", "unreachable", "attributeerror",
+                 "callback", "temporary", "remote_tmp", "locale", "directory", "config file",
+                 "inventory", "no module", "importerror", "role", "not accessible", "not executable",
+                 "playbook", "unable to create", "not writable", "socket", "world writable") if k in log]
+        print("Local role error", result.rc, len(events), diagnostics, hints, file=sys.stderr)
         raise RuntimeError("package transaction failed")
 
 
