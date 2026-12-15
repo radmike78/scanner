@@ -46,6 +46,10 @@ func TestLifecycle(t *testing.T) {
 			t.Fatal("invalid decision committed")
 		}
 	}
+	ws.portfolio.Findings[i].Intelligence.Incident = true
+	send(analyst, "request", fields{}, false)
+	send(analyst, "assign", assignment, false)
+	ws.portfolio.Findings[i].Intelligence.Incident = false
 	send(analyst, "assign", fields{Owner: "other", Due: tomorrow}, false)
 	send(analyst, "assign", fields{Owner: "viewer", Due: tomorrow}, false)
 	send(analyst, "assign", fields{Owner: analyst.ID, Due: "2000-01-01"}, false)

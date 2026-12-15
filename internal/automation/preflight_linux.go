@@ -1,0 +1,234 @@
+// Package automation authorizes read-only checks of a disposable local lab
+// image. There is deliberately no apply method or remote inventory.
+package automation
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/radmike78/scanner/internal/fileguard"
+	"github.com/radmike78/scanner/pkg/report"
+)
+
+type inventory struct {
+	Tenant    string `json:"tenant"`
+	Target    string `json:"target"`
+	Image     string `json:"image_id"`
+	Provider  string `json:"provider"`
+	Authority string `json:"approver_hex"`
+}
+
+type permit struct {
+	Schema    string    `json:"schema"`
+	Inventory string    `json:"inventory_sha256"`
+	Snapshot  string    `json:"snapshot_sha256"`
+	Coverage  string    `json:"coverage_sha256"`
+	Nonce     string    `json:"nonce"`
+	Issued    time.Time `json:"issued_at"`
+	Expires   time.Time `json:"expires_at"`
+	Package   string    `json:"package_name"`
+	Installed string    `json:"installed_version"`
+	Candidate string    `json:"candidate_version"`
+}
+
+// Only these fields cross the provider boundary. No credential, host or
+// customer advisory text is available to a role.
+type request struct {
+	Package   string `json:"package_name"`
+	Installed string `json:"installed_version"`
+	Candidate string `json:"candidate_version"`
+	Request   string `json:"request"`
+}
+type observation struct {
+	Request   string   `json:"request"`
+	Completed []string `json:"completed"`
+	State     string   `json:"state"`
+}
+type provider interface {
+	preflight(context.Context, string, request) (observation, error)
+}
+type Receipt struct {
+	Permit   string    `json:"permit_sha256"`
+	Started  time.Time `json:"started_at"`
+	Finished time.Time `json:"finished_at"`
+	State    string    `json:"state"`
+	Checks   []string  `json:"checks"`
+}
+
+var (
+	denied  = errors.New("lab preflight denied: check inventory, signatures, coverage, campaign and authorization window")
+	failed  = errors.New("lab preflight incomplete: inspect the private reservation and result before requesting another permit")
+	ident   = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}$`)
+	hash    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	pkg     = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{1,79}$`)
+	version = regexp.MustCompile(`^[0-9][A-Za-z0-9.+:~-]{0,95}$`)
+	stages  = []string{"scope", "installed", "version", "simulation", "package_health"}
+)
+
+// Encode keeps CLI and durable records consistent, including empty check lists.
+func (r Receipt) Encode() ([]byte, error) { return json.Marshal(r) }
+
+func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
+
+func read(root *os.Root, name string, limit int64) ([]byte, error) {
+	f, n, err := fileguard.LocalFile(root, name, limit, true)
+	if err != nil {
+		return nil, denied
+	}
+	b, err := io.ReadAll(io.LimitReader(f, n+1))
+	if errors.Join(err, f.Close()) != nil || int64(len(b)) != n {
+		return nil, denied
+	}
+	return b, nil
+}
+
+func reserve(root *os.Root, name string, b []byte) error {
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return errors.New("cannot reserve private record: check replay or storage failure")
+	}
+	_, err = f.Write(b)
+	if errors.Join(err, f.Sync(), f.Close()) != nil {
+		return failed
+	}
+	dir, err := root.Open(".")
+	if err != nil {
+		return failed
+	}
+	return errors.Join(dir.Sync(), dir.Close())
+}
+
+func eligible(p *report.Portfolio, i inventory, a permit) bool {
+	if p.Authentication == nil || p.Authentication.Gaps != 0 || a.Coverage != p.Authentication.PolicyDigest || a.Snapshot != p.Digest || a.Issued.Before(p.Captured) || a.Expires.After(p.Authentication.ValidUntil) {
+		return false
+	}
+	for _, c := range p.Campaigns {
+		if c.Wave != 1 || len(c.Blocks) != 0 || c.Component != a.Package || c.Installed != a.Installed || c.Action != a.Package+"="+a.Candidate || !slices.Equal(c.Assets, []string{i.Target}) || c.Start == nil || !a.Expires.Before(*c.Start) || !a.Expires.Before(p.Authentication.ValidUntil) {
+			continue
+		}
+		want := report.PackageScope{Ecosystem: "deb", Distribution: "debian-13", Platform: "linux/amd64", Stream: "trixie"}
+		if c.Package == nil || *c.Package != want {
+			continue
+		}
+		for _, idx := range c.Findings {
+			f := p.Findings[idx]
+			if f.Kind != "host" || len(f.Evidence) == 0 || f.Intelligence.Incident || f.Decision != nil || f.Conflict {
+				return false
+			}
+			for _, e := range f.Evidence {
+				if e.Status != "complete" || e.Disposition != "affected" || e.Proposal != c.Action {
+					return false
+				}
+			}
+			if f.Intelligence.Confidence != "reported" {
+				return false
+			}
+		}
+		return len(c.Findings) > 0
+	}
+	return false
+}
+
+func authorize(root *os.Root, now time.Time) (inventory, permit, []byte, error) {
+	var i inventory
+	var a permit
+	invalid := func() (inventory, permit, []byte, error) { return inventory{}, permit{}, nil, denied }
+	cfg, err := read(root, "inventory.json", 4096)
+	if err != nil || json.Unmarshal(cfg, &i, json.RejectUnknownMembers(true)) != nil || !ident.MatchString(i.Tenant) || !ident.MatchString(i.Target) || !hash.MatchString(i.Image) || i.Provider != "ansible-runner" || !hash.MatchString(i.Authority) {
+		return invalid()
+	}
+	pub, err := hex.DecodeString(i.Authority)
+	if err != nil {
+		return invalid()
+	}
+	der, err := x509.MarshalPKIXPublicKey(ed25519.PublicKey(pub))
+	if err != nil {
+		return invalid()
+	}
+	raw, err := read(root, "permit.json", 4096)
+	if err != nil {
+		return invalid()
+	}
+	sig, err := read(root, "permit.sig", 64)
+	if err != nil || !ed25519.Verify(pub, raw, sig) || json.Unmarshal(raw, &a, json.RejectUnknownMembers(true)) != nil ||
+		a.Schema != "krino.lab-preflight/v1" || a.Inventory != digest(cfg) || !hash.MatchString(a.Nonce) || a.Issued.After(now) || a.Expires.Sub(a.Issued) > time.Hour || !now.Add(time.Minute).Before(a.Expires) ||
+		!pkg.MatchString(a.Package) || !version.MatchString(a.Installed) || !version.MatchString(a.Candidate) {
+		return invalid()
+	}
+	var docs []io.Reader
+	for _, name := range []string{"snapshot.json", "snapshot.sig", "producer.pem", "coverage.json"} {
+		data, err := read(root, name, 4<<20)
+		if err != nil {
+			return invalid()
+		}
+		docs = append(docs, bytes.NewReader(data))
+	}
+	p, err := report.ReadVerifiedPortfolio(docs[0], docs[1], docs[2], docs[3], "", now)
+	if err != nil || !eligible(p, i, a) || digest(der) == p.Authentication.KeyDigest {
+		return invalid()
+	}
+	return i, a, raw, nil
+}
+
+// Check uses a persistent private directory for one tenant. Never reset its
+// nonce ledger when replacing inputs. The receipt cannot authorize a change.
+func Check(ctx context.Context, path string) (Receipt, error) {
+	return run(ctx, path, runner{})
+}
+
+func run(ctx context.Context, path string, worker provider) (receipt Receipt, err error) {
+	root, err := fileguard.LocalRoot(path, true)
+	if err != nil {
+		return receipt, denied
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	i, a, raw, err := authorize(root, time.Now())
+	if err != nil {
+		return receipt, err
+	}
+	if ctx.Err() != nil {
+		return receipt, ctx.Err()
+	}
+	if err = reserve(root, a.Nonce+".reserved", raw); err != nil {
+		return receipt, err
+	}
+	id := digest(raw)
+	receipt = Receipt{Permit: id, Started: time.Now().UTC(), State: "failed"}
+	checkCtx, cancel := context.WithTimeout(ctx, 50*time.Second)
+	defer cancel()
+	if !receipt.Started.Before(a.Issued) && receipt.Started.Add(55*time.Second).Before(a.Expires) {
+		result, runErr := worker.preflight(checkCtx, i.Image, request{a.Package, a.Installed, a.Candidate, id})
+		if checkCtx.Err() != nil {
+			receipt.State = "cancelled"
+			if errors.Is(checkCtx.Err(), context.DeadlineExceeded) {
+				receipt.State = "timeout"
+			}
+		} else if runErr == nil && result.Request == id && len(result.Completed) <= len(stages) && slices.Equal(result.Completed, stages[:len(result.Completed)]) {
+			receipt.Checks = result.Completed
+			if result.State == "preflight_passed" && len(receipt.Checks) == len(stages) && time.Now().Before(a.Expires) {
+				receipt.State = "preflight_passed"
+			}
+		}
+	}
+	receipt.Finished = time.Now().UTC()
+	b, err := receipt.Encode()
+	if err != nil || reserve(root, a.Nonce+".result", b) != nil {
+		return Receipt{}, failed
+	}
+	if receipt.State != "preflight_passed" {
+		return receipt, errors.Join(failed, checkCtx.Err())
+	}
+	return receipt, nil
+}

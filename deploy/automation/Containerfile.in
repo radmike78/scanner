@@ -1,0 +1,7 @@
+FROM @BASE@
+COPY --chown=65534:65534 krino /opt/krino
+ENV HOME=/tmp PATH=/usr/bin:/bin
+WORKDIR /tmp
+USER 65534:65534
+RUN ["/usr/bin/python3", "-IB", "-c", "import os,sys,shutil,ansible_runner,importlib.metadata as m; sys.exit(0 if os.geteuid()==65534 and m.version('ansible-core')=='2.21.7' and m.version('ansible-runner')=='2.4.3' and all(shutil.which(p) for p in ('ansible-playbook','dpkg-query','dpkg','apt-get')) else 1)"]
+ENTRYPOINT ["/usr/bin/python3", "-IB", "/opt/krino/runner.py"]

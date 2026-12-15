@@ -215,12 +215,8 @@
   function menu(active) {
     const tabs=el('nav');
     tabs.setAttribute('aria-label','Main navigation');
-    if(local) {
-      const assessments=el('a','','My assessments');
-      assessments.href='/local/#history';
-      tabs.append(assessments);
-    }
-    for(const [id,label] of [['verify','Remediation'],['reports','Reports'],...(local?[['integrations','Integrations']]:[]),['tools','All tools']]){
+    for(const [id,label] of [['results','Overview'],['inventory','Assets'],['risks','Vulnerabilities'],
+      ['verify','Remediation'],['automation','Automation'],['reports','Reports'],['settings','Settings']]){
       const action=btn('',()=>go(id),label);
       if(id===active) action.setAttribute('aria-current','page');
       tabs.append(action);
@@ -304,7 +300,7 @@
             ' incomplete runs across the full policy, including outside this view.',
         ),
       );
-    ({ home, results:executive, practices:practiceReview, risks: findings, verify: remediation, inventory: coverage, scan, tools, compliance })[
+    ({ home, settings, automation, results:executive, practices:practiceReview, risks: findings, verify: remediation, inventory: coverage, scan, tools, compliance })[
       id
     ](option);
     window.scrollTo(0, 0);
@@ -801,18 +797,60 @@
     ])
       if (v) d.append(kv(k, v));
     imageEvidence(d, r);
-    for (const [name, value] of Object.entries(e.context || {}))
-      d.append(kv(name.replaceAll('_', ' '), String(value).replaceAll('_', ' ')));
+    for (const [name, value] of Object.entries(e.context || {})) {
+      if(name==='advisory_evidence'){
+        for(const [field,v] of Object.entries(value))d.append(kv(field.replaceAll('_',' '),v));
+      }else d.append(kv(name.replaceAll('_', ' '), String(value).replaceAll('_', ' ')));
+    }
     if (s.Role === 'custodian' && s.Originals && r.source_sha256)
       d.append(download('/source/' + r.source_sha256, 'Download original JSON'));
     return d;
+  }
+  function intelligence(f) {
+    const q=f.intelligence;
+    const body=el('div','stack');
+    const choices=row();
+    const answer=el('div','stack');
+    const roles=['Executive','Administrator','Security engineer'];
+    const show=(role)=>{
+      [...choices.children].forEach(b=>b.setAttribute('aria-pressed', String(b.textContent===role)));
+      answer.replaceChildren();
+      if(q.incident_review)answer.append(note('Incident response required',q.next_step));
+      if(role==='Executive'){
+        answer.append(kv('Applicability',q.applicability),kv('Possible impact',q.consequence),
+          kv('If deferred',q.incident_review?'The incident may continue. Escalate now.':f.signed_decision?'Review the disposition again at expiry.':'Exposure remains unresolved until the evidence or affected build changes.'),
+          kv('Next step',q.next_step));
+      } else if(role==='Administrator'){
+        const m=p.maintenance?.[f.asset];
+        answer.append(kv('Candidate',f.proposal||'No agreed change'),kv('Reported options',q.reported_options?.join(', ').replaceAll('_',' ')||'Check vendor patch, supported backport and upgrade options.'),
+          kv('Planning',m?m.owner+' · '+m.window_start+' to '+m.window_end+' · '+m.restart:'Assign an owner, reserve a window and confirm restart requirements.'),
+          kv('Recovery',m?.rollback_ref||'Preserve the baseline and test restoration before a change.'),
+          kv('Verification',q.verification));
+      } else {
+        const c=q.conditions;
+        answer.append(kv('Mechanism',q.mechanism),kv('Evidence',q.confidence),
+          kv('Function use',q.function_use_reported?'Reported':'Unconfirmed'),
+          kv('Reachability',q.reachability_reported?'Reported reachable':'Check source evidence'),
+          kv('In the wild',q.exploitation_reported?'Reported':'Unknown'),
+          kv('Local compromise',q.incident_review?'Investigate the incident evidence':'Unconfirmed'),
+          kv('Prerequisites',c?c.attack_vector+' access · '+c.privileges_required+' privileges · interaction '+c.user_interaction:'No single supported CVSS vector'),
+          kv('Potential effects',c?'Confidentiality '+c.confidentiality+' · integrity '+c.integrity+' · availability '+c.availability:'Unknown'),
+          text('Package presence and process activity cannot establish function use or compromise.'));
+      }
+    };
+    for(const role of roles)choices.append(btn('perspective',()=>show(role),role));
+    choices.classList.add('perspectives');
+    body.append(choices,answer);
+    show('Executive');
+    return body;
   }
   function detail(f) {
     const body = el(
       'div',
       'stack',
       row(badge(f.Level, f.Level), el('strong', '', f.application)),
-      text(f.Reasons.join(' ')),
+      f.intelligence ? intelligence(f) : null,
+      h2('Why this priority'),text(f.Reasons.join(' ')),
       kv('Workload', f.asset),
       kv('Component', f.component + ' ' + f.installed),
       kv('Severity', f.Severity),
@@ -893,6 +931,10 @@
         log.append(entry);
       }
       box.append(log);
+    }
+    if(f.intelligence?.incident_review){
+      box.append(note('Incident response required','Remediation review is on hold for this observation.'));
+      return box;
     }
     if (!s.Role) return box;
     const analyst = s.Role === 'analyst',
@@ -1024,6 +1066,14 @@
     update();
     return box;
   }
+  function scopeKey(f) {
+    const x=f.package_scope;
+    return JSON.stringify(x?[x.ecosystem,x.distribution,x.platform,x.stream]:[f.asset]);
+  }
+  function scopeLabel(f) {
+    const x=f.package_scope;
+    return x?[x.ecosystem,x.distribution,x.platform,x.stream].join(' · '):'Package scope unconfirmed';
+  }
   function changePlan(target, print) {
     if (p.shared_changes?.length) {
       const box = el('section', 'box stack', h2('Shared changes'),
@@ -1034,11 +1084,11 @@
             ' · ' + a.urgent + ' urgent'),
           text(a.component + ' ' + a.installed + ' · ' + quantity(a.assets, 'workload') +
             ' · ' + (a.advisories.length === 1 ? '1 distinct advisory' : a.advisories.length + ' distinct advisories')),
-          text(a.applications.join(' · ')));
+          text(scopeLabel(a)),text(a.applications.join(' · ')));
         if (!print) body.addEventListener('toggle', () => {
           if (!body.open || body.querySelector('button')) return;
           for (const f of list)
-            if (f.proposal === a.change && f.component === a.component && f.installed === a.installed &&
+            if (scopeKey(f)===scopeKey(a) && !f.intelligence?.incident_review && f.intelligence?.confidence!=='conflicting' && f.proposal === a.change && f.component === a.component && f.installed === a.installed &&
                 !f.overlap.disagreements?.length && f.overlap.complete_engines === f.overlap.expected_engines)
               body.append(link(f.application + ' · ' + f.asset + ' · ' + f.advisory, () => detail(f)));
         });
@@ -1068,9 +1118,9 @@
       if(order.indexOf(priority)<order.indexOf(g.priority)) g.priority=priority;
     }
     for(const f of list) {
-      if(!f.proposal||f.signed_decision||f.conflicting_proposals||f.overlap.disagreements?.length||
+      if(f.intelligence?.incident_review||f.intelligence?.confidence==='conflicting'||!f.proposal||f.signed_decision||f.conflicting_proposals||f.overlap.disagreements?.length||
         f.overlap.complete_engines!==f.overlap.expected_engines) continue;
-      add(JSON.stringify(['fix',f.proposal,f.component,f.installed]),f.proposal,f.Level,f);
+      add(JSON.stringify(['fix',scopeKey(f),f.proposal,f.component,f.installed]),f.proposal,f.Level,f);
     }
     for(const r of results) {
       if(r.conflict||!['fail','warning'].includes(r.status)) continue;
@@ -1120,10 +1170,60 @@
     draw();
     main.append(box);
   }
+  function settings(){
+    page('Settings','Review access and configure available integrations.');
+    const options=el('section','box stack',kv('Access',s.Role||'Read-only export'),
+      kv('Evidence',p.snapshot_authentication?'Signed at export':'Unsigned'),
+      link('All tools',()=>go('tools')));
+    if(local)options.append(localLink('My assessments','#history'),link('Integrations',integrations));
+    main.append(options);
+  }
+  function automation(){
+    page('Automation','No execution credentials are available to this dashboard.');
+    main.append(el('section','box stack',h2('Infrastructure providers'),
+      kv('Ansible Runner','Separate lab preflight only. No connected worker.'),
+      kv('AWX and Red Hat AAP','Unavailable. Requires a reviewed controller integration and scoped template credentials.'),
+      kv('GitOps and cloud','Unavailable. Requires approved provider adapters.'),
+      link('Review campaigns',()=>go('verify'))));
+  }
+  function campaigns(){
+    if(!p.campaigns?.length)return;
+    const box=el('section','box stack',h2('Campaigns'),text('Review in dependency order. Security urgency stays separate from operational risk. These plans never authorize changes.'));
+    const indexed=new Map(list.map(f=>[f.id,f]));
+    const rows=el('div','stack');
+    function draw(limit){
+      rows.replaceChildren();
+      for(const c of p.campaigns.slice(0,limit)){
+        const d=el('details','campaign',el('summary','',badge(c.security_priority,c.security_priority),' Wave '+c.wave+' · '+c.action));
+        d.ontoggle=()=>{
+          if(!d.open||d.childElementCount>1)return;
+          d.append(kv('Software',scopeLabel(c)),kv('Change risk',c.change_risk+' · '+c.change_reasons.join(' ')),
+            kv('Scope',quantity(c.workloads.length,'workload')+' · '+c.advisories.length+' distinct advisories · '+quantity(c.finding_indices.length,'instance')));
+          if(c.window_start){
+            d.append(kv('Window',c.window_start+' to '+c.window_end));
+            if(Date.parse(c.window_end)<=Date.now())d.append(note('Hold','This window has expired. Confirm a new schedule.'));
+          }
+          for(const hold of c.holds||[])d.append(note('Hold',hold));
+          for(const id of c.finding_indices){
+            const f=indexed.get(id),info=caseInfo(f);
+            d.append(kv(f.application+' · '+f.asset,(info.assigned?.owner||p.maintenance?.[f.asset]?.owner||'Unassigned')+
+              (info.assigned?' · due '+info.assigned.due:'')+' · '+(labels[info.status]||'Needs review')+
+              (info.last?.until?' through '+info.last.until:'')),findingRow(f));
+          }
+        };
+        rows.append(d);
+      }
+      if(limit<p.campaigns.length)rows.append(link('Show more campaigns',()=>draw(limit+20)));
+    }
+    draw(20);
+    box.append(rows);
+    main.append(box);
+  }
   function remediation() {
     page('Remediation','Review and test proposed changes. No changes are executed here.');
     if (s.Local) main.append(note('Local review only', 'Separate analyst and reviewer keys record decisions. Closure is a human attestation.'));
     else if (!s.Evaluation && !s.Role) main.append(note('Read-only export','A certificate-authenticated session is required to request or approve testing.'));
+    campaigns();
     coordinated();
     if(s.Evaluation) main.append(rehearsal());
     const plans=el('details','box',el('summary','','Shared changes and dependencies'));

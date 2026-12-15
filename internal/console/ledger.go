@@ -80,7 +80,7 @@ func (ws *workspace) allowed(e Event, role string) bool {
 		return false
 	}
 	f := ws.portfolio.Findings[e.Index]
-	if e.Subject != subject(f) || !keyPattern.MatchString(e.Key) || f.Proposal == "" || f.Conflict || f.Decision != nil {
+	if f.Intelligence.Incident || e.Subject != subject(f) || !keyPattern.MatchString(e.Key) || f.Proposal == "" || f.Conflict || f.Decision != nil {
 		return false
 	}
 	return ws.transition(e, role)

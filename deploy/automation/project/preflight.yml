@@ -1,0 +1,8 @@
+---
+- name: Inspect the disposable execution environment
+  hosts: lab
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  roles:
+    - preflight

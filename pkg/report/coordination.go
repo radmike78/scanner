@@ -69,30 +69,34 @@ func (s *snapshot) reviewOrder() ([]ReviewStep, error) {
 }
 
 type SharedChange struct {
-	Change       string   `json:"change"`
-	Component    string   `json:"component"`
-	Installed    string   `json:"installed"`
-	Applications []string `json:"applications"`
-	Advisories   []string `json:"advisories"`
-	Assets       int      `json:"assets"`
-	Instances    int      `json:"instances"`
-	Urgent       int      `json:"urgent"`
+	Package      PackageScope `json:"package_scope"`
+	Change       string       `json:"change"`
+	Component    string       `json:"component"`
+	Installed    string       `json:"installed"`
+	Applications []string     `json:"applications"`
+	Advisories   []string     `json:"advisories"`
+	Assets       int          `json:"assets"`
+	Instances    int          `json:"instances"`
+	Urgent       int          `json:"urgent"`
 }
 
 // Match exact component identity, installed version and proposed change. Partial
 // runs may support triage but cannot be the basis for a coordinated change.
 func sharedChanges(findings []Instance) []SharedChange {
-	type key struct{ change, component, installed string }
+	type key struct {
+		scope                        PackageScope
+		change, component, installed string
+	}
 	type group struct {
 		apps, advisories, assets map[string]bool
 		count, urgent            int
 	}
 	groups := map[key]*group{}
 	for _, f := range findings {
-		if f.Proposal == "" || f.Decision != nil || len(f.Overlap.Disagreements) > 0 || f.Overlap.Complete != f.Overlap.Expected {
+		if f.Package == nil || f.Intelligence.Incident || f.Intelligence.Confidence == "conflicting" || f.Proposal == "" || f.Decision != nil || len(f.Overlap.Disagreements) > 0 || f.Overlap.Complete != f.Overlap.Expected {
 			continue
 		}
-		k := key{f.Proposal, f.Component, f.Installed}
+		k := key{*f.Package, f.Proposal, f.Component, f.Installed}
 		g := groups[k]
 		if g == nil {
 			g = &group{apps: map[string]bool{}, assets: map[string]bool{}, advisories: map[string]bool{}}
@@ -109,10 +113,10 @@ func sharedChanges(findings []Instance) []SharedChange {
 		if len(g.apps) < 2 {
 			continue
 		}
-		out = append(out, SharedChange{k.change, k.component, k.installed, slices.Sorted(maps.Keys(g.apps)), slices.Sorted(maps.Keys(g.advisories)), len(g.assets), g.count, g.urgent})
+		out = append(out, SharedChange{k.scope, k.change, k.component, k.installed, slices.Sorted(maps.Keys(g.apps)), slices.Sorted(maps.Keys(g.advisories)), len(g.assets), g.count, g.urgent})
 	}
 	slices.SortFunc(out, func(a, b SharedChange) int {
-		return cmp.Or(cmp.Compare(b.Urgent, a.Urgent), cmp.Compare(b.Instances, a.Instances), cmp.Compare(len(b.Advisories), len(a.Advisories)), cmp.Compare(a.Change, b.Change), cmp.Compare(a.Component, b.Component), cmp.Compare(a.Installed, b.Installed))
+		return cmp.Or(cmp.Compare(b.Urgent, a.Urgent), cmp.Compare(b.Instances, a.Instances), cmp.Compare(len(b.Advisories), len(a.Advisories)), cmp.Compare(a.Change, b.Change), cmp.Compare(a.Component, b.Component), cmp.Compare(a.Installed, b.Installed), cmp.Compare(a.Package.Ecosystem, b.Package.Ecosystem), cmp.Compare(a.Package.Distribution, b.Package.Distribution), cmp.Compare(a.Package.Platform, b.Package.Platform), cmp.Compare(a.Package.Stream, b.Package.Stream))
 	})
 	return out
 }
