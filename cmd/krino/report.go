@@ -15,6 +15,11 @@ import (
 	"github.com/radmike78/scanner/pkg/report"
 )
 
+type imageArchive struct {
+	path, key, tenant, source, restore string
+	create, enabled, extract           bool
+}
+
 func reportCmd(w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("report", flag.ContinueOnError)
 	snapshot := fs.String("snapshot", "", "local krino.snapshot/v1 JSON")
@@ -22,6 +27,12 @@ func reportCmd(w io.Writer, args []string) error {
 	previous := fs.String("previous", "", "earlier input of the same type")
 	app := fs.String("application", "", "exact application label")
 	format := fs.String("format", "json", "json, html, csv, xlsx, sarif, dashboard or catalog")
+	var originals imageArchive
+	fs.StringVar(&originals.path, "evidence-archive", "", "Linux private encrypted v2 originals archive, replay by default")
+	fs.StringVar(&originals.key, "evidence-key", "", "private file containing a dedicated 32-byte archive key")
+	fs.StringVar(&originals.tenant, "evidence-tenant", "", "trusted tenant binding for the archive")
+	fs.StringVar(&originals.source, "retain-from", "", "create a new archive from this private directory of SHA-256 objects")
+	fs.StringVar(&originals.restore, "restore-original", "", "restore one private object to a new file named by its SHA-256")
 	policy := fs.String("coverage-policy", "", "trusted local krino.coverage/v1 or four-engine v2 inventory, enforces full coverage")
 	producer := fs.String("snapshot-key", "", "trusted snapshot producer Ed25519 public key in PEM format")
 	sig := fs.String("snapshot-signature", "", "binary detached Ed25519 signature for --snapshot")
@@ -60,6 +71,15 @@ func reportCmd(w io.Writer, args []string) error {
 	verified, reviewed := false, false
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
+		case "evidence-archive", "evidence-key", "evidence-tenant", "retain-from", "restore-original":
+			originals.enabled = true
+			verified = true
+			if f.Name == "restore-original" {
+				originals.extract = true
+			}
+			if f.Name == "retain-from" {
+				originals.create = true
+			}
 		case "coverage-policy", "snapshot-key", "snapshot-signature", "previous-signature":
 			verified = true
 		case "review", "review-key", "review-signature":
@@ -68,6 +88,12 @@ func reportCmd(w io.Writer, args []string) error {
 	})
 	if verified && (native || *policy == "" || *producer == "" || *sig == "" || (*previous == "") != (*priorSig == "")) {
 		return errors.New("verified reporting requires --snapshot, --coverage-policy, --snapshot-key, --snapshot-signature and a --previous-signature for any comparison")
+	}
+	if originals.enabled && (originals.path == "" || originals.key == "" || originals.tenant == "" || originals.create && originals.source == "" || *previous != "") {
+		return errors.New("original evidence requires a single verified image snapshot, --evidence-archive, --evidence-key and --evidence-tenant")
+	}
+	if originals.extract && (originals.restore == "" || originals.create || *app != "" || reviewed || *version != "" || *pack != "" || *packKey != "" || *packSig != "" || *priorVersion != "" || *oldPack != "" || *oldPackSig != "" || *format != "json") {
+		return errors.New("restore requires a new digest-named file and unfiltered JSON replay without additional policies")
 	}
 	now := time.Now()
 	open := regularInput
@@ -95,6 +121,9 @@ func reportCmd(w io.Writer, args []string) error {
 			return nil, err
 		}
 		defer inventory.Close()
+		if originals.enabled {
+			return originals.read(f, signature, pub, inventory, *app, now)
+		}
 		return report.ReadVerifiedPortfolio(f, signature, pub, inventory, *app, now)
 	}
 	path := *snapshot

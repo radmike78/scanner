@@ -81,7 +81,7 @@ func SignImageCoverage(input, policy io.Reader, signer crypto.Signer, originals 
 	if err != nil {
 		return nil, err
 	}
-	if _, err = checkedPortfolio(raw, fmt.Sprintf("%x", sha256.Sum256(der)), policy, "", now, originals); err != nil {
+	if _, err = checkedPortfolio(raw, fmt.Sprintf("%x", sha256.Sum256(der)), policy, "", now, func(string, string) (ImageOriginals, error) { return originals, nil }); err != nil {
 		return nil, err
 	}
 	sig, err := signer.Sign(rand.Reader, bytes.Clone(raw), crypto.Hash(0))

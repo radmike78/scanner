@@ -19,7 +19,7 @@ import (
 	"github.com/radmike78/scanner/pkg/asset"
 )
 
-var errLayout = errors.New("invalid or unsupported offline OCI archive")
+var errLayout = errors.New("invalid or unsupported offline OCI image")
 
 type blobRef struct {
 	Digest string `json:"digest"`
@@ -44,12 +44,18 @@ func OfflineImage(r io.Reader, expected string) (*asset.Asset, string, error) {
 func OfflineInventory(r io.Reader, expected, platform string, budget int64) (*asset.Asset, string, error) {
 	return offlineImage(r, expected, platform, budget, false)
 }
+
+const maxLayers = 16
+const metadataLimit = 256 << 10
+
+func offlineScope(platform string, limit int64) bool {
+	return limit >= 1 && limit <= 64<<20 && (platform == "linux/amd64" || platform == "linux/arm64" || platform == "linux/arm64/v8")
+}
+
 func offlineImage(r io.Reader, expected, platform string, limit int64, comparison bool) (*asset.Asset, string, error) {
-	if limit < 1 || limit > 64<<20 || (platform != "linux/amd64" && platform != "linux/arm64" && platform != "linux/arm64/v8") {
+	if !offlineScope(platform, limit) {
 		return nil, "", errLayout
 	}
-
-	const maxLayers = 16
 	limited := &io.LimitedReader{R: r, N: limit + 1}
 	tr := tar.NewReader(limited)
 	files := map[string][]byte{}
@@ -71,14 +77,22 @@ func offlineImage(r io.Reader, expected, platform string, limit int64, compariso
 	if err != nil || limited.N <= 0 || len(bytes.Trim(tail, "\x00")) != 0 || len(files) < 5 {
 		return nil, "", errLayout
 	}
+	return verifyLayout(files, expected, platform, limit, comparison, nil)
+}
+
+// An archive must account for every byte and member. A local layout can
+// contain other platforms. Only open the pinned manifest and its descendants.
+func verifyLayout(files map[string][]byte, expected, platform string, limit int64, comparison bool, load func(blobRef) []byte) (*asset.Asset, string, error) {
 	const oci = "application/vnd.oci.image."
 	var layout struct {
 		Version string `json:"imageLayoutVersion"`
 	}
 	var index struct {
-		Version   int    `json:"schemaVersion"`
-		Media     string `json:"mediaType"`
-		Manifests []struct {
+		Version     int               `json:"schemaVersion"`
+		Media       string            `json:"mediaType"`
+		Annotations map[string]string `json:"annotations,omitempty"`
+		Manifests   []struct {
+			Annotations map[string]string `json:"annotations,omitempty"`
 			blobRef
 			Platform *struct {
 				OS           string `json:"os"`
@@ -97,7 +111,6 @@ func offlineImage(r io.Reader, expected, platform string, limit int64, compariso
 		Config           string
 		Layers, RepoTags []string
 	}
-	const metadataLimit = 256 << 10
 	for _, name := range []string{"oci-layout", "index.json", "manifest.json"} {
 		if len(files[name]) > metadataLimit {
 			return nil, "", errLayout
@@ -106,15 +119,37 @@ func offlineImage(r io.Reader, expected, platform string, limit int64, compariso
 	strict := json.RejectUnknownMembers(true)
 	name := func(b blobRef) string { return "blobs/" + strings.Replace(b.Digest, ":", "/", 1) }
 	blob := func(b blobRef, kind string) []byte {
+		if b.Media != oci+kind || b.Size <= 0 || (kind == "manifest.v1+json" || kind == "config.v1+json") && b.Size > metadataLimit {
+			return nil
+		}
 		data := files[name(b)]
-		if (kind == "manifest.v1+json" || kind == "config.v1+json") && len(data) > metadataLimit || b.Media != oci+kind || len(data) != b.Size || len(data) == 0 || sha(data) != b.Digest {
+		if load != nil {
+			data = load(b)
+		}
+		if len(data) != b.Size || sha(data) != b.Digest {
 			return nil
 		}
 		return data
 	}
 	if json.Unmarshal(files["oci-layout"], &layout, strict) != nil || layout.Version != "1.0.0" ||
-		json.Unmarshal(files["index.json"], &index, strict) != nil || index.Version != 2 || index.Media != oci+"index.v1+json" || len(index.Manifests) != 1 || index.Manifests[0].Digest != expected ||
-		json.Unmarshal(blob(index.Manifests[0].blobRef, "manifest.v1+json"), &image, strict) != nil || image.Version != 2 || image.Media != oci+"manifest.v1+json" || len(image.Layers) == 0 || len(image.Layers) > maxLayers {
+		json.Unmarshal(files["index.json"], &index, strict) != nil || index.Version != 2 || len(index.Manifests) == 0 || len(index.Manifests) > 256 ||
+		(index.Media != oci+"index.v1+json" && (load == nil || index.Media != "")) {
+		return nil, "", errLayout
+	}
+	if load == nil && (len(index.Manifests) != 1 || index.Annotations != nil || index.Manifests[0].Annotations != nil) {
+		return nil, "", errLayout
+	}
+	selected := -1
+	for i, descriptor := range index.Manifests {
+		if descriptor.Digest != expected {
+			continue
+		}
+		if selected != -1 {
+			return nil, "", errLayout
+		}
+		selected = i
+	}
+	if selected < 0 || json.Unmarshal(blob(index.Manifests[selected].blobRef, "manifest.v1+json"), &image, strict) != nil || image.Version != 2 || image.Media != oci+"manifest.v1+json" || len(image.Layers) == 0 || len(image.Layers) > maxLayers {
 		return nil, "", errLayout
 	}
 	legacyPresent := len(files["manifest.json"]) > 0
@@ -122,7 +157,7 @@ func offlineImage(r io.Reader, expected, platform string, limit int64, compariso
 	if legacyPresent {
 		wantFiles++
 	}
-	if len(files) != wantFiles || comparison && !legacyPresent {
+	if load == nil && len(files) != wantFiles || comparison && !legacyPresent {
 		return nil, "", errLayout
 	}
 	if legacyPresent && (json.Unmarshal(files["manifest.json"], &legacy, strict) != nil || len(legacy) != 1 || legacy[0].Config != name(image.Config) || len(legacy[0].RepoTags) != 0 || len(legacy[0].Layers) != len(image.Layers)) {
@@ -142,7 +177,7 @@ func offlineImage(r io.Reader, expected, platform string, limit int64, compariso
 	if actual != platform {
 		return nil, "", errLayout
 	}
-	if p := index.Manifests[0].Platform; p != nil && (p.OS != cfg.OS || p.Architecture != cfg.Architecture || p.Variant != cfg.Variant) {
+	if p := index.Manifests[selected].Platform; p != nil && (p.OS != cfg.OS || p.Architecture != cfg.Architecture || p.Variant != cfg.Variant) {
 		return nil, "", errLayout
 	}
 	remaining := limit

@@ -151,7 +151,7 @@ func writeUsage(w io.Writer) {
   krino console-state --config PATH --tenant ID checkpoint
   krino console-state --config PATH --tenant ID --key PATH --archive PATH [--expect-sha256 HASH] backup|check|restore
   krino capture-dpkg --root ABSOLUTE_GUEST_ROOT --output NEW_FILE (Linux)
-  krino inventory-oci --platform linux/amd64 --input ARCHIVE --manifest sha256:HEX --output NEW_FILE
+  krino inventory-oci --platform linux/amd64 (--input ARCHIVE | --layout DIR) --manifest sha256:HEX --output NEW_FILE
   krino device-report --config ABSOLUTE_PATH --output NEW_FILE
   krino console   --config ABSOLUTE_PATH    (Linux loopback, mutual TLS)
   krino engine-check [--tools-dir ABSOLUTE_PATH] [--parallel N] [--progress]  (local version diagnostics only)

@@ -14,6 +14,7 @@ import (
 // Authentication describes the verified input, never the correctness of
 // individual claims. Gaps are counted before any application filtering.
 type Authentication struct {
+	Originals    bool      `json:"originals_verified,omitempty"`
 	KeyDigest    string    `json:"producer_key_sha256"`
 	PolicyDigest string    `json:"policy_sha256"`
 	Checked      time.Time `json:"checked_at"`
@@ -110,7 +111,21 @@ func ReadVerifiedPortfolio(input, signature, key, policy io.Reader, app string, 
 	return checkedPortfolio(raw, fingerprint, policy, app, now, nil)
 }
 
-func checkedPortfolio(raw []byte, fingerprint string, policy io.Reader, app string, now time.Time, originals ImageOriginals) (*Portfolio, error) {
+// ReadVerifiedImagePortfolio requires original report and inventory bytes
+// across the entire signed policy, even for a filtered application report.
+// The callback receives the authenticated snapshot and policy SHA-256 values.
+func ReadVerifiedImagePortfolio(input, signature, key, policy io.Reader, app string, now time.Time, open func(snapshot, policy string) (ImageOriginals, error)) (*Portfolio, error) {
+	if open == nil {
+		return nil, invalidOriginal
+	}
+	raw, fingerprint, err := authenticate(input, signature, key, maxSnapshotBytes)
+	if err != nil {
+		return nil, err
+	}
+	return checkedPortfolio(raw, fingerprint, policy, app, now, open)
+}
+
+func checkedPortfolio(raw []byte, fingerprint string, policy io.Reader, app string, now time.Time, open func(string, string) (ImageOriginals, error)) (*Portfolio, error) {
 	data, err := boundedRead(policy, maxSnapshotBytes)
 	if err != nil {
 		return nil, err
@@ -144,15 +159,20 @@ func checkedPortfolio(raw []byte, fingerprint string, policy io.Reader, app stri
 	if err != nil {
 		return nil, err
 	}
-	if originals != nil {
+	policyHash := fmt.Sprintf("%x", sha256.Sum256(data))
+	if open != nil {
 		if !s.imagePolicy {
 			return nil, errors.New("image evidence requires coverage v2")
+		}
+		originals, err := open(digest, policyHash)
+		if err != nil || originals == nil {
+			return nil, invalidOriginal
 		}
 		if err := originals.check(s); err != nil {
 			return nil, err
 		}
 	}
-	p.Authentication = &Authentication{KeyDigest: fingerprint, PolicyDigest: fmt.Sprintf("%x", sha256.Sum256(data)), Checked: now.UTC(), ValidUntil: until.UTC(), Gaps: gaps}
+	p.Authentication = &Authentication{KeyDigest: fingerprint, PolicyDigest: policyHash, Originals: open != nil, Checked: now.UTC(), ValidUntil: until.UTC(), Gaps: gaps}
 	return p, nil
 }
 
