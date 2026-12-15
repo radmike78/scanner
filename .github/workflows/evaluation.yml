@@ -77,7 +77,7 @@ jobs:
           # No customer scope, approval data or environment is forwarded.
           printf '{"request":"%064d","fault":false}' 1 | podman --remote=false run --pull=never --rm -i \
             --network=none --http-proxy=false --image-volume=ignore --read-only --read-only-tmpfs=false \
-            --security-opt=no-new-privileges --cap-drop=all --user=65534:65534 --pids-limit=64 \
+            --ipc=private --tmpfs=/dev/shm:rw,nosuid,nodev,noexec,size=8m,mode=1777 --security-opt=no-new-privileges --cap-drop=all --user=65534:65534 --pids-limit=64 \
             --memory=512m --cpus=1 --timeout=48 --tmpfs=/tmp:rw,nosuid,nodev,noexec,size=128m \
             --env=HOME=/tmp --workdir=/tmp "$image" >/dev/null
           KRINO_DISPOSABLE_CERTIFI_IMAGE="$image" go test -v -count=1 -run '^TestRootlessCertifiRehearsal$' ./internal/automation
