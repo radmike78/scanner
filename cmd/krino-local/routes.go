@@ -39,6 +39,7 @@ func routes(manager, reviews *platform.Store) http.Handler {
 		w.WriteHeader(204)
 	})
 	mux.HandleFunc("GET /local/jobs", s.jobs)
+	mux.HandleFunc("GET /local/campaigns", s.campaigns)
 	mux.HandleFunc("POST /local/submit", s.enqueue)
 	mux.HandleFunc("POST /local/native", s.enqueue)
 	mux.HandleFunc("GET /local/system", s.system)

@@ -53,6 +53,20 @@ Choose **Vulnerabilities** and open a finding. Switch between **Executive**,
 and the observations supporting the assessment. **Remediation** groups
 proposals into campaigns by dependency wave. Open a campaign for owners,
 deadlines, security priority, operational risk and missing evidence.
+
+For saved assessments, open **My assessments → Remediation**. Search by
+owner, application or advisory. Choose **Review task** to assign a deadline,
+request an exception or inspect the decision history. Sign in with the
+separate reviewer key to review a request. Use **Refresh tasks** after
+another reviewer makes a decision.
+
+Each assessment keeps its own decisions. **Reported after closure** links
+a new explicit affected observation to the earlier human closure when
+the workload, package and stream, versions, action, origin and engine set
+match and the new coverage is complete and undisputed. Confirm the evidence
+before acting. Missing observations never close a task. The view is limited
+to 4,096 tasks. For larger histories open the individual assessments.
+
 **Automation** lists availability. The [optional lab preflight](deploy/automation/README.md)
 runs separately and can only simulate a Debian package transaction.
 The [disposable certifi lab](deploy/automation/lab/README.md) performs a

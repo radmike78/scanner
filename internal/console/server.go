@@ -113,6 +113,10 @@ func privateFile(path string, limit int64) ([]byte, error) {
 func hashHex(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 
 func loadWorkspace(t tenant, state string) (*workspace, error) {
+	return loadWorkspaceContext(context.Background(), t, state)
+}
+
+func loadWorkspaceContext(ctx context.Context, t tenant, state string) (*workspace, error) {
 	if !idPattern.MatchString(t.ID) || t.current == nil && t.backend == nil && (t.Results == "") == (t.Snapshot == "") || len(t.Members) == 0 {
 		return nil, errConfig
 	}
@@ -183,7 +187,7 @@ func loadWorkspace(t tenant, state string) (*workspace, error) {
 			return nil, errConfig
 		}
 		ws.initProjection()
-		if err := ws.sync(context.Background()); err != nil {
+		if err := ws.sync(ctx); err != nil {
 			return nil, err
 		}
 		return ws, nil

@@ -14,7 +14,7 @@
 <h1>My assessments</h1>
 <p id="intro">Assess the local worker or use an authorized export.</p>
 <div class="switch" aria-label="Assessment views" role="navigation">
-<a href="#assess/all" id="guidedLink">New assessment</a><a href="#history" id="historyLink">History</a><a href="#health" id="healthLink">System health</a>
+<a href="#assess/all" id="guidedLink">New assessment</a><a href="#history" id="historyLink">History</a><a href="#campaigns">Remediation</a><a href="#health" id="healthLink">System health</a>
 <a href="#integrations">Integrations</a>
 </div>
 <p id="notice" role="alert"></p>
@@ -24,6 +24,23 @@
 <progress id="progress"></progress>
 <button type="button" class="quiet" id="cancel">Cancel sampling</button>
 </div>
+<section id="desk" hidden>
+<div class="row"><h2>Remediation campaigns</h2><button class="quiet" id="reloadDesk">Refresh tasks</button></div>
+<p>Each task belongs to one assessment. Review it to assign an owner, set a deadline or inspect decisions. Approvals apply only to that assessment.</p>
+<div class="bar" id="deskSummary" role="status"></div>
+<div id="taskSearch" hidden>
+<label>Find a task<input id="taskQuery" type="search" placeholder="Application, owner, advisory or action"></label>
+<label>Show<select id="taskFilter">
+<option value="active">All open tasks</option><option value="waiting">Awaiting review</option>
+<option value="overdue">Overdue</option><option value="exceptions">Exceptions</option>
+<option value="recurrence">Reported after closure</option><option value="closed">Closed by review</option>
+<option value="all">All tasks</option>
+</select></label>
+</div>
+<p role="status" id="taskCount"></p>
+<div id="taskList"></div>
+<button id="moreTasks" class="quiet" hidden>Show more tasks</button>
+</section>
 <div class="grid">
 <section id="wizard" hidden aria-label="Guided assessment">
 <ol id="steps">

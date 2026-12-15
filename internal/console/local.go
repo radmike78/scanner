@@ -9,11 +9,11 @@ import (
 // Its credential fingerprints are local session identifiers, never certificate
 // identities. Nothing here registers routes on the enterprise console.
 func LocalReview(ctx context.Context, backend ReviewBackend, role, fingerprint string, change []byte) (Session, *Event, error) {
-	if backend == nil || !keyPattern.MatchString(fingerprint) || role != "analyst" && role != "approver" {
+	if backend == nil || !LocalReviewer(role, fingerprint) {
 		return Session{}, nil, errAuthorization
 	}
 	actor := member{ID: "local-" + role, Role: role, Key: fingerprint}
-	ws, err := loadWorkspace(tenant{ID: "local", backend: backend, Members: []member{{ID: "local-analyst", Role: "analyst"}}}, "")
+	ws, err := localWorkspace(ctx, backend)
 	if err != nil {
 		return Session{}, nil, err
 	}
@@ -33,4 +33,12 @@ func LocalReview(ctx context.Context, backend ReviewBackend, role, fingerprint s
 		return Session{}, nil, errStore
 	}
 	return Session{Local: true, Tenant: "local", Actor: actor.ID, Role: role, History: history, Analysts: ws.analysts}, nil, nil
+}
+
+func LocalReviewer(role, fingerprint string) bool {
+	return keyPattern.MatchString(fingerprint) && (role == "analyst" || role == "approver")
+}
+
+func localWorkspace(ctx context.Context, backend ReviewBackend) (*workspace, error) {
+	return loadWorkspaceContext(ctx, tenant{ID: "local", backend: backend, Members: []member{{ID: "local-analyst", Role: "analyst"}}}, "")
 }

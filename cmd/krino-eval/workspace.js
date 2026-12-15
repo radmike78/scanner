@@ -420,9 +420,91 @@
     }
     $('connections').append(engines);
   }
+  const taskStates = {
+    open:'Open', request:'Review requested', approve:'Testing approved', reject:'Request rejected',
+    exception:'Exception requested', grant:'Exception granted', decline:'Exception declined',
+    expired:'Exception expired', evidence:'Closure under review', return:'Evidence returned',
+    close:'Closed by human review', reopen:'Reopened'
+  };
+  function taskLink(task,label) {
+    const a=el('a',label);
+    a.href='/local/report/'+task.job+'/view#task-'+task.index;
+    return a;
+  }
+  function taskCard(t) {
+    const card=el('article');
+    const title=el('div','','row');
+    title.append(el('h3',t.action),el('span',t.priority+' priority',t.priority==='Urgent'?'badge warn':'badge'));
+    const identity=[t.application,t.asset,t.advisory,t.component+' '+t.installed];
+    const scope=t.package_scope;
+    const context=scope?[scope.ecosystem,scope.distribution,scope.platform,scope.stream].join(' · '):'Software scope unknown';
+    const status=[taskStates[t.state],t.owner||'Unassigned'];
+    if(t.due)status.push((t.overdue?'Overdue since ':'Due ')+t.due);
+    if(t.until)status.push('Exception end '+t.until);
+    card.append(title,el('p',identity.join(' · ')),el('strong',status.join(' · ')),
+      el('p','Wave '+t.wave+' · '+t.change+' change risk'+(t.held?' · Planning hold':'')+' · '+context));
+    const links=el('div','','actions');
+    links.append(taskLink(t,'Review task →'));
+    if(t.recurrence){
+      card.append(el('p','Reported affected after human closure. Confirm recurrence against the original evidence.'));
+      links.append(taskLink(t.prior_closure,'Earlier closure'));
+    }
+    links.append(el('time',t.origin+' · '+new Date(t.captured).toLocaleString()));
+    card.append(links);
+    return card;
+  }
+  function campaignTable({rows,saved,other,as_of}) {
+    rows=rows||[];
+    $('deskSummary').textContent=saved+' saved assessments · '+other+' jobs without results · '+rows.length+
+      ' tasks · '+rows.filter(t=>t.overdue).length+' overdue · '+rows.filter(t=>t.recurrence).length+
+      ' reported after closure · Updated '+new Date(as_of).toLocaleTimeString();
+    function draw(limit=20) {
+      const filter=$('taskFilter').value;
+      const search=$('taskQuery').value.trim().toLowerCase();
+      const matches=rows.filter(t=>{
+        if(search&&![t.owner,t.action,t.application,t.asset,t.advisory,t.component].some(v=>v?.toLowerCase().includes(search)))return false;
+        switch(filter){
+          case 'active':return t.state!=='close';
+          case 'waiting':return ['request','exception','evidence'].includes(t.state);
+          case 'exceptions':return ['exception','grant','expired'].includes(t.state);
+          case 'overdue':return t.overdue;
+          case 'recurrence':return t.recurrence;
+          case 'closed':return t.state==='close';
+          default:return true;
+        }
+      });
+      $('taskCount').textContent=matches.length?matches.length+(matches.length===1?' matching task':' matching tasks'):'No matching tasks. Check History for assessment coverage.';
+      $('taskList').replaceChildren(...matches.slice(0,limit).map(taskCard));
+      $('moreTasks').hidden=matches.length<=limit;
+      $('moreTasks').onclick=()=>draw(limit+20);
+    }
+    $('taskQuery').oninput=$('taskFilter').onchange=()=>draw();
+    draw();
+  }
+  let deskRequest=0;
+  async function loadCampaigns(){
+    const request=++deskRequest;
+    $('deskSummary').textContent='Checking saved evidence and review history…';
+    $('taskCount').textContent='';
+    $('taskList').replaceChildren();
+    $('moreTasks').hidden=$('taskSearch').hidden=true;
+    $('reloadDesk').disabled=true;
+    $('taskQuery').oninput=$('taskFilter').onchange=$('moreTasks').onclick=null;
+    try {
+      const result=await api('campaigns');
+      if(request!==deskRequest)return;
+      campaignTable(result);
+      $('taskSearch').hidden=false;
+    } catch(e) {
+      if(request===deskRequest)$('deskSummary').textContent='Campaigns unavailable. '+e.message;
+    } finally {
+      if(request===deskRequest)$('reloadDesk').disabled=false;
+    }
+  }
+  $('reloadDesk').onclick=loadCampaigns;
   function view(analyst,jobs) {
     const [dest,scope,technology]=location.hash.slice(1).split('/');
-    const common=['health','history','integrations'];
+    const common=['health','history','integrations','campaigns'];
     const tab=common.includes(dest)?dest:!analyst?'history':['native','import'].includes(dest)?dest:'assess';
     for(const item of document.querySelectorAll('.switch a')){
       item.hidden=!analyst&&!common.includes(item.hash.slice(1));
@@ -441,7 +523,14 @@
     $('intake').hidden=!['import','native'].includes(tab);
     $('nativeForm').hidden=tab!=='native';
     $('submit').hidden=tab!=='import';
-    $('jobs').hidden=guided||tab==='integrations';
+    $('jobs').hidden=guided||tab==='integrations'||tab==='campaigns';
+    $('desk').hidden=tab!=='campaigns';
+    if(tab==='campaigns')loadCampaigns();
+    else {
+      deskRequest++;
+      $('taskList').replaceChildren();
+      $('taskQuery').oninput=$('taskFilter').onchange=$('moreTasks').onclick=null;
+    }
     $('shortcuts').hidden=!analyst;
     $('system').hidden=tab!=='health';
     $('catalog').hidden=tab!=='integrations';

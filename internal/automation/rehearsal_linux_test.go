@@ -175,3 +175,49 @@ func TestLabPortfolio(t *testing.T) {
 		t.Fatal("verdict injection")
 	}
 }
+
+func TestLabReplayProvenance(t *testing.T) {
+	raw, err := json.Marshal(proof(strings.Repeat("c", 64)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Inspect(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewed := time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC)
+	for phase := range 3 {
+		p, err := r.Portfolio(phase)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again, err := r.Portfolio(phase)
+		if err != nil || p.Digest != again.Digest || !p.Captured.Equal(reviewed) {
+			t.Fatal("undated replay gained a new timestamp")
+		}
+		found := false
+		for _, run := range p.Coverage {
+			if run.Engine == "root-policy" {
+				found = run.SourceHash == digest(raw) && strings.Contains(run.Feed, "execution time unknown")
+			}
+		}
+		if !found {
+			t.Fatal("missing replay provenance")
+		}
+		changed := r
+		changed.Run.Request = strings.Repeat("b", 64)
+		other, err := changed.Portfolio(phase)
+		if err != nil || other.Digest == p.Digest {
+			t.Fatal("substituted observations have the same identity")
+		}
+	}
+	r.Finished = reviewed.Add(48 * time.Hour)
+	p, err := r.Portfolio(0)
+	if err != nil || !p.Captured.Equal(r.Finished) || !p.Findings[0].Evidence[0].Context.Advisory.Observed.Equal(reviewed) {
+		t.Fatal("worker execution refreshed a pinned source")
+	}
+	r.Finished = reviewed.Add(-time.Second)
+	if _, err = r.Portfolio(0); err == nil {
+		t.Fatal("an earlier run used later guidance")
+	}
+}
