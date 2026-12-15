@@ -32,3 +32,25 @@ jobs:
           persist-credentials: false
       - name: Verify isolated offline Clair and PostgreSQL on rootless Podman
         run: bash scripts/test_clair_service.sh
+  parallel-evaluation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compare fixed synthetic images with real isolated engines
+        run: |
+          ./quickstart.sh compare --output "$RUNNER_TEMP/synthetic.json"
+          python3 -IB - "$RUNNER_TEMP/synthetic.json" <<'PY'
+          import json,os,sys
+          assert os.stat(sys.argv[1]).st_mode & 0o777 == 0o600
+          assets=json.load(open(sys.argv[1]))["assets"]
+          assert len(assets)==2 and assets[0]["id"]!=assets[1]["id"]
+          for asset,count in zip(assets,[1,0]):
+              assert [r["engine"] for r in asset["runs"]]==["trivy","grype","krino","clair"]
+              for r in asset["runs"]:
+                  assert r["status"]=="complete" and len(r["source_sha256"])==64
+                  assert len(r["observations"])==count
+                  assert all(o["advisory"]=="KRINO-LAB-0001" for o in r["observations"])
+          PY

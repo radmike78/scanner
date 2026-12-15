@@ -1,0 +1,23 @@
+FROM docker.io/library/golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
+ENV GOTOOLCHAIN=local CGO_ENABLED=0 GOMAXPROCS=2
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download && go mod verify
+COPY deploy/evaluation/compare/seed /seed
+RUN cd /seed && go mod download && go mod verify && go run -mod=readonly .
+COPY cmd/krino-compare cmd/krino-compare
+COPY internal internal
+COPY pkg pkg
+RUN go build -mod=readonly -trimpath -ldflags="-s -w" -o /compare ./cmd/krino-compare
+
+FROM scratch
+COPY --from=build /compare /
+COPY --from=build /seed/db/trivy.db /test-trivy/db/
+COPY metadata.json /test-trivy/db/
+COPY npm.zip /test-native/
+COPY trivy grype lab.tar.gz /
+COPY 1.0.0.tar /affected/image.tar
+COPY 1.0.1.tar /patched/image.tar
+USER 65532:65532
+ENTRYPOINT ["/compare"]
+COPY trivy.LICENSE grype.LICENSE /licenses/

@@ -154,6 +154,10 @@ def access(port):
 
 
 def main():
+    if sys.argv[1:2] == ["compare"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from compare import launch as lab
+        return lab.main(sys.argv[2:], prerequisites, owned, run, pod, stop, wait, RESOURCE)
     if sys.argv[1:2] == ["clair"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import clair_service
