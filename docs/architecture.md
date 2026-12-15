@@ -1,5 +1,7 @@
 # Architecture
 
+See the [proposed assessment and governed remediation architecture](governed-remediation.md), [package audit](assessment-gap-analysis.md) and [integration roadmap](release-readiness.md#integration-roadmap). The release matrix distinguishes available behavior from design targets.
+
 Three engines share one shell. They have genuinely different shapes, and
 pretending otherwise is how tools in this space end up with a container-shaped
 schema that VMs never fit into.
