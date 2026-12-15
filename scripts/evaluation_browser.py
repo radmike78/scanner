@@ -447,12 +447,22 @@ def local_image(analyst, port):
         analyst.fill("#application","Local image")
         analyst.fill("#asset","sha256:"+"a"*64)
         analyst.fill("#captured","2026-12-10T13:00")
-        analyst.set_input_files("#layout",root,timeout=30000)
+        analyst.set_input_files("#layout",[root/"oci-layout",root/"index.json"])
+        analyst.set_input_files("#blobs",list(blobs.iterdir()))
         analyst.check("#confirm")
         analyst.click("#next")
         analyst.click("#next")
         analyst.locator("#notice").filter(has_text="pinned manifest").wait_for()
         analyst.fill("#asset",desc["digest"])
+        # Same name and size, different content must fail before upload.
+        layer_path = blobs / layer["digest"][7:]
+        layer_path.write_bytes(b"x"*1024)
+        analyst.set_input_files("#blobs",list(blobs.iterdir()))
+        analyst.click("#next")
+        analyst.click("#next")
+        analyst.locator("#notice").filter(has_text="pinned manifest").wait_for()
+        layer_path.write_bytes(bytes(1024))
+        analyst.set_input_files("#blobs",list(blobs.iterdir()))
         analyst.click("#next")
         assert "unavailable" in analyst.locator("#review").inner_text()
         with analyst.expect_request("**/local/submit") as request:

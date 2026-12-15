@@ -11,13 +11,12 @@ analyst at [localhost](http://localhost:8080). Choose **Start assessment →
 Containers and registries → Comprehensive → Check a local OCI image**.
 Use a sanitized, authorized OCI image layout directory. Obtain the trusted
 platform **manifest** digest separately from the image publisher. Supply
-the application, digest including `sha256:` and capture time. Select the
-directory containing `oci-layout`, `index.json` and `blobs/sha256`. Review
+the application, digest including `sha256:` and capture time. In the first selector choose both `oci-layout` and `index.json`. In the second, select the manifest, config and all referenced layer files from `blobs/sha256`. You can select all files inside that folder. Review
 the coverage and start. Cancel during blob verification or cancel a queued
 or running job in Progress. Open **Review results → Review best practices**
 to inspect the default-user decision and corrective guidance.
 
-- This path needs a browser with directory selection and Web Crypto on localhost.
+- This path needs a browser with multi-file selection and Web Crypto on localhost.
   The browser selects exactly one pinned descriptor in the top-level OCI
   1.0 index, checks its SHA-256, reads Linux OS, architecture and optional
   variant, checks any descriptor platform and checks config and layer sizes
@@ -70,7 +69,7 @@ bytes, completeness, scanner execution and feed authenticity.
 An empty observation list without the required identity evidence cannot
 pass v2 verification. A missing run is a gap. Legacy v1 policies remain
 available for existing workflows and cannot authenticate these image
-extensions. The local directory workflow produces no signed v2 claim.
+extensions. The local layout workflow produces no signed v2 claim.
 
 ```sh
 krino report --snapshot snapshot.json --snapshot-signature snapshot.sig \

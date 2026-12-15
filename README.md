@@ -92,7 +92,7 @@ Trivy, Clair, Grype and Krino CVE assessment remains an external acceptance item
 ### Check a local OCI image
 
 Choose **Start assessment → Containers and registries → Comprehensive →
-Check a local OCI image**. Select an authorized Linux OCI layout directory
+Check a local OCI image**. Select the metadata and blobs of an authorized Linux OCI layout
 and supply its trusted platform manifest digest. The browser checks the
 image blobs locally. The worker assesses the default user. All four CVE
 engines remain unavailable on this path. See [input limits and the private

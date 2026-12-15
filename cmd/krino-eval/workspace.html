@@ -126,7 +126,7 @@
 <option value="guest">VM management and guest record</option>
 </optgroup>
 <optgroup label="Workloads">
-<option value="oci-layout">Local OCI image directory</option>
+<option value="oci-layout">Local OCI image layout</option>
 <option value="oci-config">OCI image configuration</option>
 <option value="vsphere">vSphere HA and VMware Tools</option>
 <option value="pod">Kubernetes pod</option>
@@ -151,7 +151,11 @@
 <label id="extra"><span id="prompt"></span><input id="source" required maxlength="100"></label>
 <label>Captured at (local time)<input id="captured" type="datetime-local" required step="1"></label>
 </fieldset>
-<label id="layoutLabel" hidden>OCI layout directory<input id="layout" type="file" webkitdirectory required disabled></label>
+<fieldset id="layoutLabel" hidden disabled>
+<legend>Local OCI image</legend>
+<label>1. Select both index.json and oci-layout<input id="layout" type="file" multiple required></label>
+<label>2. Select the image files in blobs/sha256<input id="blobs" type="file" multiple required></label>
+</fieldset>
 <label id="fileLabel">Local file · up to 4 MiB<input id="file" type="file" required></label>
 <p>Use sanitized test data only. Reports and review history persist in local PostgreSQL until reset. Do not submit credentials, secrets or customer records.</p>
 <label class="agree"><input type="checkbox" id="confirm" required> I am authorized to process this selection locally.</label>

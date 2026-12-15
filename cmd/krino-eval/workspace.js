@@ -11,7 +11,7 @@
     $('technology').add(new Option(kind.replaceAll('_',' '),kind));
   const notes = {
     vsphere:'Choose a sanitized dasConfig or toolsVersionStatus2 JSON export and enter the vSphere release. No live connection is made.',
-    'oci-layout':'Choose an authorized Linux OCI layout directory and enter its trusted platform manifest digest. Your browser checks the blobs. Only image identifiers, platform and a user classification go to the local worker. No vulnerability feeds or CVE engines run.',
+    'oci-layout':'Use a Linux OCI layout and its trusted platform manifest digest. Select the two metadata files, then the manifest, config and layers in blobs/sha256. You can select all files in that folder. Your browser checks the blobs. Only image identifiers, platform and a user classification go to the local worker. No vulnerability feeds or CVE engines run.',
     'oci-config':'Choose a sanitized OCI image configuration JSON, including os, architecture and config.User. Remove environment variables and credentials.',
     configuration: 'Choose a sanitized krino.configuration/v1 JSON export. Try testdata/practices.json for synthetic data. No credentials or scanner reports.',
     results: 'Choose a krino.results/v1 JSON document with a digest, package inventory and embedded scanner reports. Try testdata/results.json for a synthetic example.',
@@ -44,8 +44,8 @@
       new Option('Restricted Linux · Kubernetes 1.22 or later','restricted-linux-1.22+') :
       new Option('Restricted-v2 · OpenShift 4.18','restricted-v2-4.18'));
     const layout=type==='oci-layout';
-    $('layoutLabel').hidden=$('layout').disabled=!layout;
-    $('layout').value='';
+    $('layoutLabel').hidden=$('layoutLabel').disabled=!layout;
+    $('layout').value=$('blobs').value='';
     $('fileLabel').hidden=$('file').disabled=layout;
     $('assetPrompt').textContent=layout?'Trusted platform manifest digest (sha256:…)':'Asset or control target ID';
     if(layout)$('asset').pattern='sha256:[0-9a-f]{64}';
@@ -177,7 +177,7 @@
   };
   const technologies=[
     ['worker','Krino evaluation worker','worker','evaluation_worker','Local process only. No host permissions required.'],
-    ['containers','Containers and registries','oci-layout oci-config results configuration','container container_image oci_image running_container','Check a local OCI directory, sanitized config or exported results. Live registry access requires an isolated worker and read-only pull rights.'],
+    ['containers','Containers and registries','oci-layout oci-config results configuration','container container_image oci_image running_container','Check a local OCI layout, sanitized config or exported results. Live registry access requires an isolated worker and read-only pull rights.'],
     ['kubernetes','Kubernetes','kubernetes pod configuration','kubernetes k8s','Enter settings or use Pod JSON from an authorized namespace reader.'],
     ['openshift','Red Hat OpenShift','ocp openshift configuration','openshift','Use entered settings or an admitted Pod export. Confirm SCC and release with the cluster owner.'],
     ['vmware','VMware vSphere','vsphere guest configuration','vsphere vmware esxi vcenter','Read-only vCenter property exports or authorized guest inventory.'],
@@ -262,7 +262,7 @@
   }
   function review(){
     const file=$('file').files[0];
-    const subject=method()==='oci-layout'?[$('application').value,$('asset').value,'Local OCI directory'].join(' · '):native()?method()==='worker'?'This evaluation worker':[$('appName').value,$('workloadID').value,$('cluster').value,$('namespace').value].join(' / '):
+    const subject=method()==='oci-layout'?[$('application').value,$('asset').value,'Local OCI layout'].join(' · '):native()?method()==='worker'?'This evaluation worker':[$('appName').value,$('workloadID').value,$('cluster').value,$('namespace').value].join(' / '):
       [file.name,...($('context').disabled?[]:[$('application').value,$('asset').value,$('captured').value])].join(' · ');
     const pairs=[['Technology',type()[1]],['Scope',scopes[$('focus').value]],['Method',methods[method()][0]],['Target',subject]];
     if(native()&&method()!=='worker'){
@@ -540,15 +540,18 @@
   $('refresh').onclick = () => { notice(''); refresh(); };
   // Read an authorized OCI directory in the browser. Never upload archives,
   // raw configs, layer data, paths, annotations, usernames or environment.
-  async function inspectLayout(selection, pin, signal) {
+  async function inspectLayout(metadata, blobs, pin, signal) {
     const invalid=()=>{throw Error('Check the pinned manifest, platform and SHA-256 blobs. Use an OCI 1.0 layout with local layers up to 128 MiB each.');};
-    if(!crypto.subtle || !selection.length || selection.length>2048) invalid();
+    if(!crypto.subtle || metadata.length!==2 || !blobs.length || blobs.length>2046) invalid();
     const files=new Map();
-    for(const f of selection){
-      const [, ...parts]=f.webkitRelativePath.split('/');
-      const path=parts.join('/');
-      if(files.has(path)||parts.some(p=>!p||p==='.'||p==='..')) invalid();
-      files.set(path,f);
+    for(const file of metadata) {
+      if(!['oci-layout','index.json'].includes(file.name)||files.has(file.name))invalid();
+      files.set(file.name,file);
+    }
+    for(const file of blobs){
+      const path='blobs/sha256/'+file.name;
+      if(!/^[a-f0-9]{64}$/.test(file.name)||files.has(path))invalid();
+      files.set(path,file);
     }
     const read=async(path,limit)=>{
       signal.throwIfAborted();
@@ -625,7 +628,7 @@
         cancel.onclick=()=>controller.abort();
         $('tracking').replaceChildren(el('p','Checking local image identity…'),cancel);
       }
-      const data = layout ? await inspectLayout(Array.from($('layout').files),values.asset,controller.signal) : await new Promise((resolve, reject) => {
+      const data = layout ? await inspectLayout(Array.from($('layout').files),Array.from($('blobs').files),values.asset,controller.signal) : await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onerror = () => reject(Error('Cannot read file.'));
         reader.onload = () => resolve(reader.result.split(',').pop());
@@ -634,7 +637,7 @@
       if(layout){
         if(route!==ownerRoute||controller.signal.aborted)throw Error('Image check cancelled.');
         if(guided)$('tracking').replaceChildren(el('p','Submitting posture evidence…'));
-        $('layout').value='';
+        $('layout').value=$('blobs').value='';
       }
       const receipt = await api('submit', {...values, data});
       $('file').value = '';

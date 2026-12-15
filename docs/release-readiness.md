@@ -110,9 +110,13 @@ does not establish independent engine inventories.
   [fixture check](https://github.com/radmike78/scanner/actions/runs/49449006596/job/152217473404)
   found **zero** four-way overlap despite 129,674 and 87,502 µs external
   overlap. Native matching now starts on actual Clair request dispatch.
-  Require a positive common interval on both images. The separate Chromium
-  directory-selection test timed out on the hosted runner. Use the final
-  review SHA checks for the retest. No waiver.
+  The [retest at da0132f](https://github.com/radmike78/scanner/actions/runs/49449521021/job/152219200815)
+  measured 63,418 and 11,201 ns four-way overlap on the inert pair, with
+  runner and child CPU deltas 1.157771 and 1.129975 s excluding services. The separate Chromium
+  directory-selection test timed out twice on the hosted runner. Replaced
+  the browser-specific directory picker with standard file selectors.
+  Retest with a wrong pin, a same-size substituted layer and an intact image.
+  See the final review SHA checks. No waiver.
 - **Open implementation** · Authorized workload orchestration, independent
   inventories including empty-result validation, actual database identity,
   production of signed workload evidence, enforced live freshness, full-service telemetry,
