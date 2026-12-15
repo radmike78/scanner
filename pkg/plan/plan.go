@@ -43,6 +43,8 @@ import (
 
 // Policy is the plan's tunable half.
 type Policy struct {
+	// FastLane overrides the shared urgency policy. Nil selects the defaults.
+	FastLane *urgent.Policy `json:"fast_lane,omitempty"`
 	// Windows is how long each SSVC outcome has before its deadline.
 	Windows map[ssvc.Outcome]time.Duration `json:"windows"`
 	// InternetAct is the Act window for internet-facing assets, which is the
@@ -169,6 +171,7 @@ type Action struct {
 	OpenedAt  time.Time        `json:"opened_at"`
 	DueAt     time.Time        `json:"due_at"`
 	DueReason string           `json:"due_reason"`
+	Urgent    bool             `json:"urgent,omitempty"`
 	Overdue   bool             `json:"overdue"`
 	// Acknowledged is the fast-lane ledger state for the lead finding, if any.
 	Acknowledged string `json:"acknowledged,omitempty"`
@@ -187,7 +190,9 @@ func Build(in Input) *Plan {
 		in.Now = time.Now().UTC()
 	}
 	if in.Policy.Windows == nil {
+		lane := in.Policy.FastLane
 		in.Policy = DefaultPolicy()
+		in.Policy.FastLane = lane
 	}
 	p := &Plan{GeneratedAt: in.Now, Briefs: map[string]brief.Brief{}, Policy: in.Policy}
 	idx := map[string]*asset.Asset{}
@@ -201,7 +206,7 @@ func Build(in Input) *Plan {
 		}
 	}
 
-	lane := urgent.Select(in.Findings, in.Graph, in.Ledger, urgent.DefaultPolicy(), in.Now)
+	lane := urgent.Select(in.Findings, in.Graph, in.Ledger, in.Policy.FastLane.Effective(), in.Now)
 	inLane := map[string]urgent.Entry{}
 	for _, e := range lane.Entries {
 		inLane[e.Key] = e
@@ -211,13 +216,13 @@ func Build(in Input) *Plan {
 	var order []string
 	for _, f := range in.Findings {
 		p.Totals.Findings++
-		if f.Score != nil && f.Score.Action == finding.ActionSuppress && f.VEX != nil && f.VEX.Status == finding.VEXNotAffected {
+		if f.Suppressed() && f.VEX != nil && f.VEX.Status == finding.VEXNotAffected {
 			p.NotAffected = append(p.NotAffected, Excluded{Key: f.Key(), RuleID: f.RuleID, Package: pkgName(f),
 				Justification: f.VEX.Justification, Reason: orText(f.VEX.Statement, "the vendor states this build is not affected"),
 				Source: orText(f.VEX.Source, "vendor VEX")})
 			continue
 		}
-		if f.Score != nil && f.Score.Action == finding.ActionSuppress {
+		if f.Suppressed() {
 			p.Suppressed = append(p.Suppressed, Excluded{Key: f.Key(), RuleID: f.RuleID, Package: pkgName(f),
 				Reason: strings.Join(f.Score.Reason, "; "), Source: f.Score.SuppressedBy})
 			continue
@@ -377,28 +382,36 @@ func (g *group) action(in Input, idx map[string]*asset.Asset, lane map[string]ur
 		}
 		// A score can demand immediate containment even when SSVC says
 		// Track. Use the existing Act window without changing the decision.
-		if g.kind == remediate.KindMitigate && f.Score != nil && f.Score.Action == finding.ActionAct {
+		scoredUrgent := f.Score != nil && f.Score.Action == finding.ActionAct
+		if scoredUrgent {
 			limit := in.Policy.Windows[ssvc.Act]
 			if internet && in.Policy.InternetAct > 0 && in.Policy.InternetAct < limit {
 				limit = in.Policy.InternetAct
 			}
 			if limit > 0 && limit < window {
-				window, reason = limit, "urgent score requires mitigation while a fix is unavailable"
+				window, reason = limit, "urgent score requires immediate action"
 			}
 		}
 		due := opened.Add(window)
-		if e, ok := lane[f.Key()]; ok && e.DueAt.Before(due) {
+		e, expedited := lane[f.Key()]
+		act.Urgent = act.Urgent || expedited || scoredUrgent || b.Decision.Outcome == ssvc.Act
+		if expedited && e.DueAt.Before(due) {
 			due, reason = e.DueAt, "fast lane: "+e.DueReason
-			if e.Ack != nil {
-				act.Acknowledged = string(e.State)
-			}
+		}
+		if i == li && e.Ack != nil {
+			act.Acknowledged = string(e.State)
+		}
+		// Acknowledgement alone never stops the clock. A resolution applies
+		// only to this member, even when several findings share one action.
+		if in.Now.After(due) && e.State != urgent.StateMitigated && e.State != urgent.StateAccepted {
+			act.Overdue = true
 		}
 		if act.DueAt.IsZero() || due.Before(act.DueAt) {
 			act.DueAt, act.DueReason, act.OpenedAt = due, reason, opened
 		}
 	}
 	sort.Strings(act.CVEs)
-	act.Overdue = in.Now.After(act.DueAt) && act.Acknowledged == ""
+
 	act.Why = why(act, lb, lf, internet)
 
 	if c, ok := in.Candidates[lf.Key()]; ok {
@@ -583,6 +596,9 @@ func sortActions(as []Action, now time.Time) {
 	riskRank := map[remediate.Risk]int{remediate.RiskMechanical: 0, remediate.RiskLow: 1, remediate.RiskReview: 2, remediate.RiskUnknown: 3, remediate.RiskBreaking: 4}
 	sort.SliceStable(as, func(i, j int) bool {
 		a, b := as[i], as[j]
+		if a.Urgent != b.Urgent {
+			return a.Urgent
+		}
 		if a.Decision.Rank() != b.Decision.Rank() {
 			return a.Decision.Rank() > b.Decision.Rank()
 		}
@@ -687,7 +703,7 @@ func sourceName(f finding.Finding, a *asset.Asset) string {
 func consolidate(groups map[string]*group, order []string, idx map[string]*asset.Asset, cands map[string]remediate.Candidate) []string {
 	byAsset := map[string][]string{}
 	for _, k := range order {
-		if strings.Contains(k, "|os|") {
+		if strings.HasPrefix(k, groups[k].asset+"|os|") {
 			byAsset[groups[k].asset] = append(byAsset[groups[k].asset], k)
 		}
 	}
@@ -695,7 +711,10 @@ func consolidate(groups map[string]*group, order []string, idx map[string]*asset
 	merged := map[string]bool{}
 	for _, k := range order {
 		gr := groups[k]
-		if !strings.Contains(k, "|os|") || merged[k] {
+		if merged[k] {
+			continue
+		}
+		if !strings.HasPrefix(k, gr.asset+"|os|") {
 			out = append(out, k)
 			continue
 		}

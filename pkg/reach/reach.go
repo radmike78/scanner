@@ -24,7 +24,7 @@ import (
 )
 
 // Source names this analysis in VEX statements and reports.
-const Source = "krino static analysis: the program's function-name table, including inlined functions"
+const Source = finding.StaticSource
 
 // Check sets Code on every Go finding for the asset and returns the findings.
 // When every program carrying the module lacks every vulnerable function, the
@@ -32,15 +32,23 @@ const Source = "krino static analysis: the program's function-name table, includ
 // vulnerable_code_not_present — unless it already carries a VEX statement,
 // which is never overwritten.
 func Check(a *asset.Asset, findings []finding.Finding) []finding.Finding {
-	if a == nil || len(a.Binaries) == 0 {
+	if a == nil {
 		return findings
 	}
 	bins := map[string]asset.Binary{}
 	for _, b := range a.Binaries {
+		if _, duplicate := bins[b.Path]; duplicate || strings.TrimSpace(b.Path) == "" || b.Language != "go" || b.FunctionCount != len(b.Functions) {
+			bins[b.Path] = asset.Binary{}
+			continue
+		}
 		bins[b.Path] = b
 	}
 	pkgs := map[string]asset.Package{}
 	for _, p := range a.Packages {
+		if _, duplicate := pkgs[p.ID]; duplicate || p.ID == "" {
+			pkgs[p.ID] = asset.Package{}
+			continue
+		}
 		pkgs[p.ID] = p
 	}
 
@@ -50,11 +58,21 @@ func Check(a *asset.Asset, findings []finding.Finding) []finding.Finding {
 		if f.Asset != a.ID || f.Package == nil || f.Package.Type != "golang" {
 			continue
 		}
-		p, ok := pkgs[f.Package.PackageID]
-		if !ok {
-			continue
+		if v := f.VEX; v != nil && v.Status == finding.VEXNotAffected && (v.Source == Source || v.Source == "krino static analysis") {
+			out[i].VEX = nil
+			if f.Score != nil && f.Score.Action == finding.ActionSuppress {
+				out[i].Score = nil
+			}
 		}
-		cp := presence(f, p, bins)
+		p := pkgs[f.Package.PackageID]
+		cp := &finding.CodePresence{Verdict: finding.CodeUnknown, Detail: "missing or ambiguous Go package evidence"}
+		if p.Type == "golang" && p.Name == f.Package.Name && (f.Package.Version == "" || f.Package.Version == p.Version) {
+			cp = presence(f, p, bins)
+			if cp.Verdict == finding.CodeAbsent && (a.Partial || len(a.Gaps) > 0) {
+				cp.Verdict = finding.CodeUnknown
+				cp.Detail = "incomplete asset inventory cannot establish absence"
+			}
+		}
 		out[i].Code = cp
 		if cp.Verdict == finding.CodeAbsent && out[i].VEX == nil {
 			out[i].VEX = &finding.VEX{
@@ -76,6 +94,13 @@ func presence(f finding.Finding, p asset.Package, bins map[string]asset.Binary) 
 		cp.Detail = "the advisory does not name the vulnerable functions, so only the module version can be judged"
 		return cp
 	}
+	for _, s := range f.Symbols {
+		if strings.TrimSpace(s) != s || s == "" {
+			cp.Verdict = finding.CodeUnknown
+			cp.Detail = "invalid advisory function name"
+			return cp
+		}
+	}
 	if len(p.Locations) == 0 {
 		cp.Verdict = finding.CodeUnknown
 		cp.Detail = "the package has no linked binary locations, so the vulnerable functions cannot be ruled out"
@@ -89,6 +114,10 @@ func presence(f finding.Finding, p asset.Package, bins map[string]asset.Binary) 
 			continue
 		}
 		names := normalized(b.Functions)
+		if names == nil {
+			unreadable = append(unreadable, loc)
+			continue
+		}
 		for _, sym := range f.Symbols {
 			for _, form := range forms(sym) {
 				if names[form] {
@@ -143,7 +172,10 @@ func forms(sym string) []string {
 // "pkg.F[...]" or method "pkg.(*T[...]).M" matches the advisory's "pkg.F".
 func normalized(fns map[string]bool) map[string]bool {
 	out := make(map[string]bool, len(fns))
-	for n := range fns {
+	for n, present := range fns {
+		if !present || strings.TrimSpace(n) == "" {
+			return nil
+		}
 		out[strings.ReplaceAll(n, "[...]", "")] = true
 	}
 	return out

@@ -35,7 +35,9 @@ type Weights struct {
 // team can version it, review it, and diff it — the same argument as policy as
 // code for configuration rules.
 type Policy struct {
-	Weights Weights `json:"weights"`
+	// FastLane overrides the shared urgency policy. Nil selects the defaults.
+	FastLane *urgent.Policy `json:"fast_lane,omitempty"`
+	Weights  Weights        `json:"weights"`
 
 	// ActThreshold and ScheduleThreshold bucket the 0..100 score.
 	ActThreshold      float64 `json:"act_threshold"`
@@ -65,7 +67,7 @@ type Policy struct {
 }
 
 // DefaultPolicy is the shipped default. It is deliberately conservative about
-// silencing: only vendor-signed VEX statements suppress outright, everything
+// silencing: only consistent VEX statements can suppress outright, everything
 // else is demoted to a visible-but-unranked bucket.
 func DefaultPolicy() Policy {
 	return Policy{
@@ -174,7 +176,7 @@ func Score(f finding.Finding, t Target, p Policy) finding.Score {
 
 	// Overrides. These are policy statements, not arithmetic, so they are
 	// applied after the score and always explain themselves.
-	expedited := urgent.DefaultPolicy().HighEPSSExposed(f, t.Exposure)
+	expedited := p.FastLane.Effective().HighEPSSExposed(f, t.Exposure)
 	switch {
 	case f.Threat.KEV && f.Reachability != finding.ReachabilityInstalled:
 		action = finding.ActionAct
@@ -207,10 +209,10 @@ func Score(f finding.Finding, t Target, p Policy) finding.Score {
 	}
 }
 
-// suppress applies the rules that remove a finding from the working set. Only
-// vendor statements qualify: a suppression must always point at a document.
+// suppress applies the rules that remove a finding from the working set. The caller
+// must authenticate imported statements before enabling TrustVEX.
 func suppress(f finding.Finding, p Policy) (finding.Score, bool) {
-	if !p.TrustVEX || f.VEX == nil {
+	if !p.TrustVEX || !f.SupportsExclusion() {
 		return finding.Score{}, false
 	}
 	switch f.VEX.Status {

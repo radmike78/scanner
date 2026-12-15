@@ -752,6 +752,15 @@ func absorbCmd(args []string) error {
 	return nil
 }
 
+func fastLaneFlags(fs *flag.FlagSet) *urgent.Policy {
+	p := urgent.DefaultPolicy()
+	fs.DurationVar(&p.InternetWindow, "internet-window", p.InternetWindow, "fast-lane deadline for internet exposure")
+	fs.DurationVar(&p.InternalWindow, "internal-window", p.InternalWindow, "fast-lane deadline for internal exposure")
+	fs.Float64Var(&p.EPSSThreshold, "epss-threshold", p.EPSSThreshold, "EPSS threshold for internet exposure (0 disables this trigger)")
+	fs.IntVar(&p.MaxLaneSize, "max-lane", p.MaxLaneSize, "flag an oversubscribed fast lane")
+	return &p
+}
+
 // urgentCmd is the fast lane. It is a separate command from triage on purpose:
 // the ordinary queue answers "what should we work on", and this answers "what
 // is already being exploited on something we run", which is a different
@@ -763,12 +772,12 @@ func urgentCmd(args []string) error {
 	nowStr := fs.String("now", "", "evaluate the clocks at this RFC3339 time instead of now")
 	format := fs.String("format", "text", "text or json")
 	failOnBreach := fs.Bool("fail-on-breach", false, "exit non-zero when any entry passed its window unanswered")
-	internet := fs.Duration("internet-window", urgent.DefaultPolicy().InternetWindow, "how long an internet-facing entry has")
-	internal := fs.Duration("internal-window", urgent.DefaultPolicy().InternalWindow, "how long everything else has")
-	epss := fs.Float64("epss-threshold", urgent.DefaultPolicy().EPSSThreshold, "EPSS at which an internet-facing finding joins the lane without being in KEV")
-	maxLane := fs.Int("max-lane", urgent.DefaultPolicy().MaxLaneSize, "the size beyond which the lane stops being a fast lane and is reported as oversubscribed")
+	fast := fastLaneFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if !(fast.EPSSThreshold >= 0 && fast.EPSSThreshold <= 1) || fast.InternetWindow <= 0 || fast.InternalWindow <= 0 || fast.MaxLaneSize <= 0 {
+		return fmt.Errorf("fast lane requires an EPSS threshold in [0,1], positive windows and positive max-lane")
 	}
 	if *path == "" {
 		return fmt.Errorf("--bundle is required")
@@ -801,16 +810,10 @@ func urgentCmd(args []string) error {
 	}
 
 	corr := correlate.Correlate(&b.Graph, b.Batches)
-	scored := prioritize.Apply(corr.Apply(b.Findings), &b.Graph, prioritize.DefaultPolicy())
-
-	policy := urgent.Policy{
-		InternetWindow:  *internet,
-		InternalWindow:  *internal,
-		EPSSThreshold:   *epss,
-		HonorKEVDueDate: true,
-		MaxLaneSize:     *maxLane,
-	}
-	lane := urgent.Select(scored, &b.Graph, ledger, policy, at)
+	ranking := prioritize.DefaultPolicy()
+	ranking.FastLane = fast
+	scored := prioritize.Apply(corr.Apply(b.Findings), &b.Graph, ranking)
+	lane := urgent.Select(scored, &b.Graph, ledger, *fast, at)
 
 	switch *format {
 	case "json":

@@ -146,3 +146,20 @@ func TestConditionsReadV4(t *testing.T) {
 		t.Errorf("conditions = %+v", c)
 	}
 }
+
+func TestIncompleteOrContestedKernelContext(t *testing.T) {
+	f := vuln("linux-libc-dev", nil, netRCE)
+	a := img("")
+	a.Kind = ""
+	for _, g := range []*asset.Graph{nil, graph(a), graph(asset.Asset{ID: "img", Kind: asset.KindContainerImage, Partial: true})} {
+		if Build(f, g, Options{}).NotAffected != nil {
+			t.Error("unproven image exclusion")
+		}
+	}
+	for _, status := range []finding.VEXStatus{finding.VEXAffected, finding.VEXUnderInvestigation} {
+		f.VEX = &finding.VEX{Status: status}
+		if Build(f, graph(img("")), Options{}).NotAffected != nil {
+			t.Error(status)
+		}
+	}
+}

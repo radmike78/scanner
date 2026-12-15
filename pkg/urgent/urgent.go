@@ -95,6 +95,14 @@ func DefaultPolicy() Policy {
 	}
 }
 
+// Effective preserves an explicitly disabled EPSS trigger.
+func (p *Policy) Effective() Policy {
+	if p == nil {
+		return DefaultPolicy()
+	}
+	return *p
+}
+
 // Acknowledgement is a human's answer, recorded so the lane can tell the
 // difference between handled and ignored.
 type Acknowledgement struct {
@@ -223,7 +231,7 @@ func Select(findings []finding.Finding, g *asset.Graph, ledger Ledger, p Policy,
 	lane := Lane{At: now, Policy: p}
 
 	for _, f := range findings {
-		if f.Score != nil && f.Score.Action == finding.ActionSuppress {
+		if f.Suppressed() {
 			continue // a vendor said it does not apply; the lane is not the place to relitigate that
 		}
 		a := placement(g, f.Asset)
@@ -327,7 +335,7 @@ func state(f finding.Finding, ledger Ledger, now, due time.Time) (State, *Acknow
 		switch ack.State {
 		case StateAccepted:
 			// An acceptance that has run out stops protecting anything.
-			if !ack.Until.IsZero() && now.After(ack.Until) {
+			if !now.Before(ack.Until) {
 				a := ack
 				return StateBreached, &a
 			}
