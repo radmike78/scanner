@@ -150,6 +150,9 @@ func (b *Batch) Run(ctx context.Context, capacity Budget, slots int, tasks []Tas
 				continue
 			}
 			if err := t.ready(ctx); err != nil {
+				if errors.Is(err, ErrStale) {
+					delete(b.cache, t.Key)
+				}
 				results[i].Status = status(err)
 				notify(i)
 				continue
@@ -162,6 +165,9 @@ func (b *Batch) Run(ctx context.Context, capacity Budget, slots int, tasks []Tas
 					continue
 				}
 				if err := t.ready(ctx); err != nil {
+					if errors.Is(err, ErrStale) {
+						delete(b.cache, t.Key)
+					}
 					results[i].Status = status(err)
 					notify(i)
 					continue
@@ -230,12 +236,24 @@ func (b *Batch) Run(ctx context.Context, capacity Budget, slots int, tasks []Tas
 			b.cache[t.Key] = bytes.Clone(f.result.Evidence)
 		}
 	}
-	for _, r := range results {
-		if r.Status != "complete" {
-			return results, ErrIncomplete
+	// A fast result (including a cache hit) may expire while a peer is
+	// still running. Recheck the whole set at one common publication time.
+	var batchErr error
+	now := time.Now()
+	for i, r := range results {
+		t := tasks[i]
+		if r.Status == "complete" && !t.Expires.IsZero() && (now.Before(t.Issued) || !now.Before(t.Expires)) {
+			delete(b.cache, t.Key)
+			results[i].Status = "stale"
+			results[i].Cached = false
+			results[i].Evidence = nil
+			notify(i)
+		}
+		if results[i].Status != "complete" {
+			batchErr = ErrIncomplete
 		}
 	}
-	return results, nil
+	return results, batchErr
 }
 func status(err error) string {
 	switch {

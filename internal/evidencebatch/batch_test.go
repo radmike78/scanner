@@ -139,3 +139,26 @@ func TestProducerLifecycle(t *testing.T) {
 		t.Fatal(out, err)
 	}
 }
+
+func TestEarlierCacheHitExpiresBeforeBatchPublication(t *testing.T) {
+	var b Batch
+	first, other := task("cached"), task("slow")
+	if _, err := b.Run(t.Context(), first.Need, 1, []Task{first}); err != nil {
+		t.Fatal(err)
+	}
+	first.Issued = time.Now().Add(-time.Minute)
+	first.Expires = time.Now().Add(100 * time.Millisecond)
+	other.Produce = func(context.Context) ([]byte, error) {
+		time.Sleep(time.Until(first.Expires))
+		return []byte("current"), nil
+	}
+	out, err := b.Run(t.Context(), first.Need, 1, []Task{first, other})
+	if !errors.Is(err, ErrIncomplete) || out[0].Status != "stale" || out[0].Cached || out[0].Evidence != nil || out[1].Status != "complete" {
+		t.Fatal(out, err)
+	}
+	first.Expires = time.Now().Add(time.Minute)
+	out, err = b.Run(t.Context(), first.Need, 1, []Task{first})
+	if err != nil || out[0].Cached {
+		t.Fatal("expired record retained", out, err)
+	}
+}
