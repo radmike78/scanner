@@ -23,7 +23,7 @@ func write() error {
 	}
 	err = db.Update(func(tx *bolt.Tx) error {
 		const id = "KRINO-LAB-0001"
-		const source = "npm::Krino synthetic"
+		const source = "pip::Krino synthetic"
 		for _, entry := range []struct {
 			path       []string
 			key, value string

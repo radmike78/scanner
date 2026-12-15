@@ -12,13 +12,9 @@ VERSIONS = ("1.0.0", "1.0.1")
 
 def images(root, platform_image):
     for version in VERSIONS:
-        package = {"name": NAME, "version": version}
-        key = "node_modules/" + NAME
-        lock = {"lockfileVersion": 3, "packages": {key: package}}
-        data, manifest, config = platform_image.make_image({
-            "app/package-lock.json": platform_image.encode(lock),
-            "app/" + key + "/package.json": platform_image.encode(package),
-        }, "0" * 40)
+        path = f"usr/lib/python3.12/site-packages/krino_inert_marker-{version}.dist-info/METADATA"
+        metadata = f"Metadata-Version: 2.1\nName: {NAME}\nVersion: {version}\n\n"
+        data, _, _ = platform_image.make_image({path: metadata.encode()}, "0" * 40)
         (root/(version+".tar")).write_bytes(data)
 
 
@@ -62,10 +58,10 @@ def databases(root):
     """)
     db.execute("INSERT INTO db_metadata VALUES (?,6,1,10)", (built,))
     db.execute("INSERT INTO providers VALUES ('krino-lab','1','lab',?,'lab')", (built,))
-    db.execute("INSERT INTO packages VALUES (1,'npm',?)",(NAME,))
+    db.execute("INSERT INTO packages VALUES (1,'python',?)",(NAME,))
     db.execute("INSERT INTO vulnerability_handles VALUES(1,?,'active','krino-lab',1,NULL,NULL,NULL)", (RULE,))
     db.execute("INSERT INTO blobs VALUES(1,?)", (json.dumps(dict(id=RULE.lower(), description="Synthetic evaluation only")),))
-    match = dict(version=dict(type="semver",constraint="< 1.0.1"),fix=dict(version="1.0.1",state="fixed"))
+    match = dict(version=dict(type="python",constraint="< 1.0.1"),fix=dict(version="1.0.1",state="fixed"))
     db.execute("INSERT INTO blobs VALUES(2,?)", (json.dumps(dict(ranges=[match])),))
     db.execute("INSERT INTO affected_package_handles VALUES(1,1,NULL,1,2)")
     db.commit()
@@ -78,42 +74,19 @@ def databases(root):
     (root/"vulnerability.db").unlink()
 
 
-# The pinned clairctl 4.9 offline importer cannot encode the PostgreSQL
-# VersionRange type. Seed only the new, empty test matcher. No scan results,
-# package inventory or customer data are written by this fixture.
-CLAIR_RULE = b"""
-BEGIN;
-DO $$ BEGIN
-    IF EXISTS (SELECT FROM vuln) OR EXISTS (SELECT FROM update_operation) THEN
-        RAISE EXCEPTION 'expected an empty test matcher';
-    END IF;
-END $$;
-WITH op AS (
-    INSERT INTO update_operation (updater, fingerprint, kind)
-    VALUES ('krino-lab', 'krino-lab-v1', 'vulnerability') RETURNING id
-), advisory AS (
-    INSERT INTO vuln (
-        hash_kind, hash, updater, name, description, issued, links, severity, normalized_severity,
-        package_name, package_version, package_module, package_arch, package_kind,
-        dist_id, dist_name, dist_version, dist_version_code_name, dist_version_id, dist_arch, dist_cpe, dist_pretty_name,
-        repo_name, repo_key, repo_uri, fixed_in_version, arch_operation, version_kind, vulnerable_range
-    ) VALUES (
-        'sha256', sha256('krino-lab-v1'::bytea), 'krino-lab', 'KRINO-LAB-0001', 'Synthetic evaluation only',
-        now(), '', 'High', 'High', 'krino-inert-marker', '', '', '', 'binary',
-        '', '', '', '', '', '', '', '', 'npm', '', '', '1.0.1', 'equals', 'semver',
-        VersionRange('{0,0,0,0,0,0,0,0,0,0}', '{0,1,0,1,0,0,0,0,0,0}', '[)')
-    ) RETURNING id
-)
-INSERT INTO uo_vuln (uo,vuln) SELECT op.id, advisory.id FROM op, advisory;
-REFRESH MATERIALIZED VIEW latest_update_operations;
-COMMIT;
-"""
+def update():
+    vuln = dict(updater="krino-lab", name=RULE, description="Synthetic evaluation only", severity="High",
+                normalized_severity="High", package=dict(name=NAME,kind="binary"),
+                repository=dict(name="pypi"), fixed_in_version="fixed="+VERSIONS[1])
+    return json.dumps(dict(Updater="krino-lab", Fingerprint="krino-lab-v1",Kind="vulnerability",
+                           Date=stamp(datetime.datetime.now(datetime.timezone.utc)),
+                           Ref="5b657086-eb01-44d9-81b6-bfd5b8cb53b3", Vuln=vuln)).encode()
 
 
 def native(root):
     import zipfile
     record = dict(id=RULE,modified=stamp(datetime.datetime.now(datetime.timezone.utc)),
-                  affected=[dict(package=dict(name=NAME,ecosystem="npm"),
+                  affected=[dict(package=dict(name=NAME,ecosystem="PyPI"),
                                  ranges=[dict(type="SEMVER",events=[{"introduced":"0"},{"fixed":"1.0.1"}])])])
-    with zipfile.ZipFile(root/"npm.zip","x") as archive:
+    with zipfile.ZipFile(root/"PyPI.zip","x") as archive:
         archive.writestr(RULE+".json",json.dumps(record))

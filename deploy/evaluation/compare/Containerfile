@@ -14,7 +14,7 @@ FROM scratch
 COPY --from=build /compare /
 COPY --from=build /seed/db/trivy.db /test-trivy/db/
 COPY metadata.json /test-trivy/db/
-COPY npm.zip /test-native/
+COPY PyPI.zip /test-native/
 COPY trivy grype lab.tar.gz /
 COPY 1.0.0.tar /affected/image.tar
 COPY 1.0.1.tar /patched/image.tar

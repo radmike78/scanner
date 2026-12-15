@@ -221,7 +221,7 @@ For this opt-in test only, the launcher verifies the previously reviewed
 Trivy 0.77.0 and Grype 0.122.1 release and executable SHA-256 pins,
 preserves their LICENSE files and removes its local image after use.
 It uses the same pinned Clair 4.9.0 and PostgreSQL images as the local
-service. Reviewed the ClairCore 1.5.48 JSON update and Node.js matching
+service. Reviewed the ClairCore 1.5.48 JSON update and Python matching
 model, Trivy DB revision 47cac51ea952 and Grype schema 6.1.10
 (Apache-2.0). The build-only Bolt database generator uses bbolt 1.5.0
 (MIT, x/sys 0.45.0 under BSD terms) via a separate checksummed module.

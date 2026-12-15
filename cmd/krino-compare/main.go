@@ -37,8 +37,8 @@ type object = map[string]any
 type sample struct{ version, archive, manifest, layer string }
 
 var cases = []sample{
-	{"1.0.0", "f8276bb1a3929ce6353232845b1fdbb3f93146511276f3956cc20f778485e3a3", "sha256:7336b3dfbf35694b45dff27fdccb4d8bca3080ff4587b8865d695fe5a436b83e", "efbe1ed1eb56735d67ddeccd4de909d18e485f6273e7d18fea7f96b108d55f2a"},
-	{"1.0.1", "d78bbf4ac9923bf3307b4bc5255c3b593700b472990d4e470ea6aecd8beed73d", "sha256:faf1b9ce2e7e6b014ca51a6fdb6c0b05392782d860a8e0b63e91bf1c0452c516", "89824078a2915836ba9d89ceae5b94553ad59628bf14962c90f64795eb82ebca"},
+	{"1.0.0", "702719b838d0eafda2729ac0d30bc2e800097228670e3ac0b193d0c4d2a9b8de", "sha256:53c35ca1e4583167575db1e525d059a45ccab8f590cefae875de0b387a268cc8", "4baa7f2b7e4c40660166f8ef6d071d1ae5a7881be5d7ecfbbc679c6f373eb586"},
+	{"1.0.1", "75099c52f4f61f716d22170f6d18b87111bcd6ab66f759448ba5a08ce062547a", "sha256:61f2994f21fa16dcb30b95584271d31247ab5b99daa900b07f7eacd8fca5081e", "6e044fccdd5b5adcba14c5bd75eefd5bb36a6ae7c2f1ce2351ac09c59a6c4518"},
 }
 
 func digest(raw []byte) string { return fmt.Sprintf("%x", sha256.Sum256(raw)) }
@@ -275,7 +275,7 @@ func run(ctx context.Context) error {
 	if err != nil || json.Unmarshal(meta, &fresh) != nil || time.Now().Before(fresh.UpdatedAt) || !fresh.NextUpdate.Equal(fresh.UpdatedAt.Add(time.Hour)) || !time.Now().Before(fresh.NextUpdate) {
 		return errors.New("expired fixture")
 	}
-	db, err := match.Load("/test-native", []match.Ecosystem{match.EcoNPM})
+	db, err := match.Load("/test-native", []match.Ecosystem{match.EcoPyPI})
 	if err != nil || db.Count != 1 {
 		return errors.New("native fixture unavailable")
 	}

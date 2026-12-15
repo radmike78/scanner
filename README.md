@@ -89,6 +89,21 @@ Trivy, Clair, Grype and Krino CVE assessment remains an external acceptance item
 
 ![Guided worker assessment with partial coverage and a link to review results](docs/images/evaluation-native.png)
 
+### Run Trivy, Grype and Clair together
+
+On Linux amd64 with rootless Podman, run this from your checkout.
+
+```sh
+./quickstart.sh compare --output "$HOME/krino-lab.json"
+```
+
+The three engines run concurrently alongside Krino on **two fixed synthetic
+images**. Review the per-engine status, observation count and measured overlap
+in your terminal. Open **Integrations → Compare Trivy, Grype and Clair →
+Import comparison snapshot** to view the saved report. Choose a fresh filename
+each time. [Requirements and limitations](docs/clair-evaluation.md#parallel-image-comparison)
+include a shared fictional advisory and no user-selected images or live CVE feeds.
+
 ### Run Clair or check an existing service
 
 On Linux, run `./quickstart.sh clair start` after startup to run an isolated

@@ -37,16 +37,7 @@ func request(req *http.Request, token string, status int) ([]byte, error) {
 	defer res.Body.Close()
 	if res.StatusCode != status {
 		// Never echo service text, URLs, credentials or arbitrary headers.
-		raw, readErr := io.ReadAll(io.LimitReader(res.Body, 4096))
-		var reasons []string
-		if readErr == nil {
-			for _, marker := range []string{"fetch layers", "request failed", "validation failed", "refused", "status code", "failed to scan", "coalesce", "index manifest", "failed to persist", "permission denied", "unsupported", "compression", "failed to insert", "no such file", "read-only", "no space", "tarfs", "sqlstate", "timeout", "error connecting", "temp", "decompress", "failed to get", "context", "too many", "index report", "postgres", "pgx", "scanner", "disallowed", "invalid", "layer contents", "nil", "package", "duplicate", "manifest", "layer", "no scanner", "decode", "not found"} {
-				if strings.Contains(strings.ToLower(string(raw)), marker) {
-					reasons = append(reasons, marker)
-				}
-			}
-		}
-		return nil, fmt.Errorf("Clair %s returned %d (%s)", req.Method, res.StatusCode, strings.Join(reasons, ", "))
+		return nil, fmt.Errorf("Clair %s returned %d", req.Method, res.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20+1))
 	if err != nil || len(b) > 1<<20 {
@@ -143,7 +134,7 @@ func (t target) clair(ctx context.Context, token string, w *interval) (data []by
 		}
 		for _, v := range ids {
 			adv := d.Vulnerabilities[v]
-			if v == "" || adv.ID != v || adv.Name != rule {
+			if v == "" || adv.ID != v || adv.Name != rule || adv.Fix != "fixed="+cases[1].version {
 				return nil, errors.New("unmapped Clair advisory")
 			}
 		}
@@ -164,7 +155,7 @@ func (t target) observations(engine string, b []byte) ([]report.Observation, err
 			return nil, err
 		}
 		for _, v := range d.Vulnerabilities {
-			add(v.Name, v.Severity, v.Fix)
+			add(v.Name, v.Severity, strings.TrimPrefix(v.Fix, "fixed="))
 		}
 	case "krino":
 		if json.Unmarshal(b, &findings) != nil {

@@ -104,6 +104,10 @@ def service(action, info, owned, run, pod, stop, wait, resource, server=SERVER):
             print("Pulling pinned", image.split("@")[0], flush=True)
             pod("pull", image, timeout=600)
     script = run("git", "show", "HEAD:deploy/evaluation/clair-db.sh").stdout
+    if server != SERVER:
+        if not server.startswith("krino-lab-"):
+            raise RuntimeError("Unknown Clair service")
+        script = "export KRINO_MARKER_LAB=1\n" + script
     stop(pair)
     for name in (data, socket):
         if not owned("volume", name):
