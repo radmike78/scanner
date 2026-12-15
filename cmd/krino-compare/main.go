@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -215,6 +216,8 @@ func (t target) compare(ctx context.Context, token string, db *match.DB) (object
 		return nil, false, err
 	}
 	started := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+	indexSent := make(chan struct{})
+	release := sync.OnceFunc(func() { close(indexSent) })
 	var tasks []evidencebatch.Task
 	for i, name := range []string{"trivy", "grype", "clair", "krino"} {
 		task := evidencebatch.Task{Key: evidencebatch.Key{Subject: t.manifest, Platform: "linux/amd64", Engine: name, Inventory: digest(inventory), Config: digest([]byte("isolated-lab-v1/" + name)), Feed: digest([]byte(lineage)), Version: versions[name]}, Need: evidencebatch.Budget{CPU: 100, Memory: 64}, Timeout: 30 * time.Second}
@@ -224,11 +227,17 @@ func (t target) compare(ctx context.Context, token string, db *match.DB) (object
 		task.Produce = func(child context.Context) ([]byte, error) {
 			switch name {
 			case "krino":
+				select {
+				case <-indexSent:
+				case <-child.Done():
+					return nil, child.Err()
+				}
 				windows[3].start = time.Now()
 				findings := db.Match(t.inventory)
 				windows[3].end = time.Now()
 				return json.Marshal(findings)
 			case "clair":
+				defer release()
 				// Start indexing once both independent processes have been launched.
 				for _, ch := range started {
 					select {
@@ -237,7 +246,7 @@ func (t target) compare(ctx context.Context, token string, db *match.DB) (object
 						return nil, child.Err()
 					}
 				}
-				return t.clair(child, token, &windows[2])
+				return t.clair(child, token, &windows[2], release)
 			default:
 				return t.binary(child, name, &windows[i], started[i])
 			}
@@ -270,7 +279,8 @@ func (t target) compare(ctx context.Context, token string, db *match.DB) (object
 		fmt.Fprintln(os.Stderr, "Runner resource measurements unavailable")
 	}
 	common := overlap(windows[:3])
-	ok := err == nil && common > 0
+	four := overlap(windows[:])
+	ok := err == nil && common > 0 && four > 0
 	var runs []object
 	for i, result := range results {
 		k := tasks[i].Key
@@ -294,7 +304,7 @@ func (t target) compare(ctx context.Context, token string, db *match.DB) (object
 		run["observations"] = obs
 		runs = append(runs, run)
 	}
-	fmt.Fprintf(os.Stderr, "Synthetic four-engine common interval (ns): %d; reference inventory sha256=%s\n", overlap(windows[:]).Nanoseconds(), digest(inventory))
+	fmt.Fprintf(os.Stderr, "Synthetic four-engine common interval (ns): %d; reference inventory sha256=%s\n", four.Nanoseconds(), digest(inventory))
 	fmt.Fprintf(os.Stderr, "External engine overlap: %d us\n", common.Microseconds())
 	return object{"id": t.manifest, "kind": "container", "application": "Synthetic comparison " + t.version, "expected": []string{"trivy", "grype", "clair", "krino"}, "runs": runs}, ok, nil
 }

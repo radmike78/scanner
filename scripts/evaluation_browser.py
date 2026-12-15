@@ -425,7 +425,7 @@ def local_image(analyst, port):
     from pathlib import Path
     import tempfile
 
-    with tempfile.TemporaryDirectory() as d:
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as d:
         root = Path(d)
         blobs = root / "blobs" / "sha256"
         blobs.mkdir(parents=True)
@@ -447,7 +447,7 @@ def local_image(analyst, port):
         analyst.fill("#application","Local image")
         analyst.fill("#asset","sha256:"+"a"*64)
         analyst.fill("#captured","2026-12-10T13:00")
-        analyst.set_input_files("#layout",root)
+        analyst.set_input_files("#layout",root,timeout=30000)
         analyst.check("#confirm")
         analyst.click("#next")
         analyst.click("#next")

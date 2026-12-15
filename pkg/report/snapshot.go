@@ -20,12 +20,13 @@ import (
 // Snapshot is an offline exchange format. Every scanner claim is scoped to an
 // asset and a declared run. Nothing in the document is executed or fetched.
 type snapshot struct {
-	Technology string      `json:"practice_technology,omitempty"`
-	Profile    []string    `json:"assessment_profile,omitempty"`
-	Falco      *falcoProof `json:"falco_proof,omitempty"`
-	Schema     string      `json:"schema"`
-	Captured   time.Time   `json:"captured_at"`
-	Assets     []workload  `json:"assets"`
+	imagePolicy bool
+	Technology  string      `json:"practice_technology,omitempty"`
+	Profile     []string    `json:"assessment_profile,omitempty"`
+	Falco       *falcoProof `json:"falco_proof,omitempty"`
+	Schema      string      `json:"schema"`
+	Captured    time.Time   `json:"captured_at"`
+	Assets      []workload  `json:"assets"`
 }
 
 type workload struct {
@@ -40,13 +41,14 @@ type workload struct {
 }
 
 type run struct {
-	SourceHash   string        `json:"source_sha256,omitempty"`
-	Engine       string        `json:"engine"`
-	Version      string        `json:"version,omitempty"`
-	Feed         string        `json:"feed,omitempty"`
-	Lineage      string        `json:"lineage,omitempty"`
-	Status       string        `json:"status"`
-	Observations []Observation `json:"observations"`
+	Image        *ImageEvidence `json:"image,omitempty"`
+	SourceHash   string         `json:"source_sha256,omitempty"`
+	Engine       string         `json:"engine"`
+	Version      string         `json:"version,omitempty"`
+	Feed         string         `json:"feed,omitempty"`
+	Lineage      string         `json:"lineage,omitempty"`
+	Status       string         `json:"status"`
+	Observations []Observation  `json:"observations"`
 }
 
 // Observation records one claim. A component ID must distinguish installations

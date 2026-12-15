@@ -104,9 +104,18 @@ does not establish independent engine inventories.
   disposable PostgreSQL 17, loopback and relocated filesystem paths.
   Tested digest rejection, submitted projection, four gaps and review
   persistence. Hosted rootless results belong to the exact PR check runs.
+- Follow-up on the same branch adds opt-in authenticated four-engine
+  coverage with pinned per-engine inventory, package count, settings,
+  platform and database validity. V1 remains readable. The first hosted
+  [fixture check](https://github.com/radmike78/scanner/actions/runs/49449006596/job/152217473404)
+  found **zero** four-way overlap despite 129,674 and 87,502 µs external
+  overlap. Native matching now starts on actual Clair request dispatch.
+  Require a positive common interval on both images. The separate Chromium
+  directory-selection test timed out on the hosted runner. Use the final
+  review SHA checks for the retest. No waiver.
 - **Open implementation** · Authorized workload orchestration, independent
   inventories including empty-result validation, actual database identity,
-  signed result binding, enforced live freshness, full-service telemetry,
+  production of signed workload evidence, enforced live freshness, full-service telemetry,
   raw evidence retention and live scanner progress in the wizard. The
   offline scorer requires external measurements and independently trusted
   pins. No customer workload, production feed, detection or speed claim.

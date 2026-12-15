@@ -42,8 +42,40 @@ to inspect the default-user decision and corrective guidance.
   remains separate. Its external process/request overlap, native match
   interval, CPU delta and lifetime RSS maxima describe this fixture only.
   CPU and memory exclude the separate Clair and PostgreSQL services.
-  A zero four-way interval is possible. Never add process peaks or count
+  A zero four-way interval fails the comparison. Never add process peaks or count
   shared fictional feed results as independent accuracy evidence.
+
+## Authenticated image coverage
+
+The existing verified reporting path accepts an opt-in
+`krino.coverage/v2` policy for image-only portfolios. Protect the policy
+independently and authenticate producer identity before use. Keep the
+usual key fingerprint, validity, capture age and asset fields. Each asset
+ID is its platform manifest digest with `sha256:` prefix. Require exactly
+krino, trivy, grype and clair. Each expected engine includes its version,
+feed, lineage and an `image` object. Supply the same object in the signed
+snapshot run. Use these fields.
+
+| Field | Requirement |
+|---|---|
+| manifest, platform | Same approved asset ID and Linux OS/architecture[/variant] across the four engines |
+| inventory_sha256, package_count | Per-engine independently expected inventory digest and positive package count |
+| configuration_sha256, database_sha256 | Actual settings and advisory snapshot digests, separate from product version |
+| database_issued_at, database_expires_at | RFC 3339 interval covering the entire policy validity |
+
+Provide `source_sha256` for every completed or observation-bearing run.
+Keep the original bytes private. The signed projection and policy bind
+claims to input hashes. Independent review must still check original
+bytes, completeness, scanner execution and feed authenticity.
+An empty observation list without the required identity evidence cannot
+pass v2 verification. A missing run is a gap. Legacy v1 policies remain
+available for existing workflows and cannot authenticate these image
+extensions. The local directory workflow produces no signed v2 claim.
+
+```sh
+krino report --snapshot snapshot.json --snapshot-signature snapshot.sig \
+  --snapshot-key producer.pem --coverage-policy protected.json --format json
+```
 
 ## Private benchmark procedure
 

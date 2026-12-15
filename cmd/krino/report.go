@@ -22,7 +22,7 @@ func reportCmd(w io.Writer, args []string) error {
 	previous := fs.String("previous", "", "earlier input of the same type")
 	app := fs.String("application", "", "exact application label")
 	format := fs.String("format", "json", "json, html, csv, xlsx, sarif, dashboard or catalog")
-	policy := fs.String("coverage-policy", "", "trusted local krino.coverage/v1 inventory, enforces full coverage")
+	policy := fs.String("coverage-policy", "", "trusted local krino.coverage/v1 or four-engine v2 inventory, enforces full coverage")
 	producer := fs.String("snapshot-key", "", "trusted snapshot producer Ed25519 public key in PEM format")
 	sig := fs.String("snapshot-signature", "", "binary detached Ed25519 signature for --snapshot")
 	priorSig := fs.String("previous-signature", "", "binary detached Ed25519 signature for --previous")

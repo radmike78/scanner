@@ -44,16 +44,17 @@ type Counts struct {
 }
 
 type RunCoverage struct {
-	SourceHash   string `json:"source_sha256,omitempty"`
-	Asset        string `json:"asset"`
-	Kind         string `json:"kind"`
-	App          string `json:"application"`
-	Engine       string `json:"engine"`
-	Version      string `json:"version,omitempty"`
-	Feed         string `json:"feed,omitempty"`
-	Lineage      string `json:"lineage,omitempty"`
-	Status       string `json:"status"`
-	Observations int    `json:"observations"`
+	Image        *ImageEvidence `json:"image,omitempty"`
+	SourceHash   string         `json:"source_sha256,omitempty"`
+	Asset        string         `json:"asset"`
+	Kind         string         `json:"kind"`
+	App          string         `json:"application"`
+	Engine       string         `json:"engine"`
+	Version      string         `json:"version,omitempty"`
+	Feed         string         `json:"feed,omitempty"`
+	Lineage      string         `json:"lineage,omitempty"`
+	Status       string         `json:"status"`
+	Observations int            `json:"observations"`
 }
 
 type Evidence struct {
@@ -123,6 +124,15 @@ func ReadPortfolio(input io.Reader, native bool, app string) (*Portfolio, error)
 }
 
 func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
+	if !s.imagePolicy {
+		for _, a := range s.Assets {
+			for _, r := range a.Runs {
+				if r.Image != nil {
+					return nil, errors.New("image evidence requires an authenticated v2 coverage policy")
+				}
+			}
+		}
+	}
 	p := &Portfolio{Schema: "krino.report/v1", Scope: app, Counting: counting, Digest: digest, Captured: s.Captured.UTC()}
 	checks, err := s.assess(app)
 	if err != nil {
@@ -177,7 +187,7 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 			if r.Status != "complete" {
 				p.Totals.Gaps++
 			}
-			p.Coverage = append(p.Coverage, RunCoverage{SourceHash: r.SourceHash, Asset: a.ID, Kind: a.Kind, App: a.App, Engine: engine, Version: r.Version, Feed: r.Feed, Lineage: r.Lineage, Status: r.Status, Observations: len(r.Observations)})
+			p.Coverage = append(p.Coverage, RunCoverage{Image: r.Image, SourceHash: r.SourceHash, Asset: a.ID, Kind: a.Kind, App: a.App, Engine: engine, Version: r.Version, Feed: r.Feed, Lineage: r.Lineage, Status: r.Status, Observations: len(r.Observations)})
 			for i, o := range r.Observations {
 				key := Identity{a.App, a.ID, a.Kind, o.Advisory, o.Component, o.Installed}
 				distinct[o.Advisory] = true

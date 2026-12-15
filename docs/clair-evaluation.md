@@ -28,9 +28,11 @@ service can be stopped during this test.
   corresponding inventory. Each engine uses the same fictional advisory
   KRINO-LAB-0001. They share a source, so agreement cannot measure accuracy.
 - Expect one observation per engine for 1.0.0 and zero for 1.0.1, with
-  positive three-way overlap on both. Overlap measures the common interval
+  positive four-way overlap on both. Native matching starts on dispatch of
+  the Clair index request. The test intersects the native match call with
+  the common interval
   of the two scanner process lifetimes and Clair's index-to-match request
-  sequence. It does not measure CPU parallelism. Missing coverage, a result
+  sequence. This measures elapsed overlap only. Missing coverage, a result
   mismatch or no overlap fails the command before snapshot export. The
   comparison groups equivalent 1.0.1 fix boundaries for this single test
   rule and retains the scanner wording on normalized proposals.

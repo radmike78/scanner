@@ -743,6 +743,17 @@
     );
     draw();
   }
+  function imageEvidence(d, r) {
+    if (!r.image) return;
+    const x = r.image;
+    for (const [key, value] of [
+      ['Manifest', x.manifest], ['Platform', x.platform],
+      ['Inventoried packages', String(x.package_count)], ['Inventory SHA-256', x.inventory_sha256],
+      ['Scanner configuration SHA-256', x.configuration_sha256], ['Advisory database SHA-256', x.database_sha256],
+      ['Advisory issued', x.database_issued_at], ['Advisory expires', x.database_expires_at],
+      ['Coverage checked', p.snapshot_authentication?.checked_at],
+    ]) if (value) d.append(kv(key, value));
+  }
   function evidence(f, e) {
     const r = byEngine.get(JSON.stringify([f.asset, e.engine]));
     const d = el(
@@ -765,6 +776,7 @@
       ['Source SHA-256', r.source_sha256],
     ])
       if (v) d.append(kv(k, v));
+    imageEvidence(d, r);
     for (const [name, value] of Object.entries(e.context || {}))
       d.append(kv(name.replaceAll('_', ' '), String(value).replaceAll('_', ' ')));
     if (s.Role === 'custodian' && s.Originals && r.source_sha256)
@@ -1235,6 +1247,7 @@
           if (original) d.append(el('details', '', el('summary', '', 'Original sample record'),
             el('pre', 'sample-source', JSON.stringify(original, null, 2))));
         }
+        imageEvidence(d, r);
         if (r.source_sha256) d.append(kv('Source SHA-256', r.source_sha256));
         if (s.Role === 'custodian' && s.Originals && r.source_sha256)
           d.append(download('/source/' + r.source_sha256, 'Download original JSON'));
