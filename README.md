@@ -16,7 +16,7 @@ cd scanner
 
 Open **[http://localhost:8080](http://localhost:8080)** and paste the local
 access key printed by the launcher. Choose **Start assessment** for the guided workflow or **View results**
-to explore the synthetic portfolio. **My assessments** opens your local
+to explore the synthetic portfolio. **Settings → My assessments** opens your local
 history. On smaller screens, open **Menu** to find it.
 
 First startup downloads pinned build and PostgreSQL images, builds Krino,
@@ -48,6 +48,14 @@ for affected workloads, consequences and verification steps. Select a finding
 category to inspect the underlying evidence. Use **Remediation** to focus
 on changes shared across applications, and **Reports** to export.
 
+Choose **Vulnerabilities** and open a finding. Switch between **Executive**,
+**Administrator** and **Security engineer** to inspect applicability, recovery
+and the observations supporting the assessment. **Remediation** groups
+proposals into campaigns by dependency wave. Open a campaign for owners,
+deadlines, security priority, operational risk and missing evidence.
+**Automation** lists availability. The [optional lab preflight](deploy/automation/README.md)
+runs separately and can only simulate a package transaction.
+
 ![Executive summary with incomplete coverage and priority actions](docs/images/evaluation-summary.png)
 
 ### Assess configuration and best practices
@@ -60,7 +68,7 @@ Try the vSphere profile to see HA capacity and VMware Tools decisions.
 Use an individual result to draft a rule or request a time-limited exception.
 Approval requires a separately trusted signer outside the browser.
 
-For an assessment with no scanner results, open **My assessments → Import
+For an assessment with no scanner results, open **Settings → My assessments → Import
 evidence → Configuration and best practices**. Select
 [`testdata/practices.json`](testdata/practices.json) and choose all
 applicable practices or **Backup and recovery**. The sample spans four
@@ -125,7 +133,7 @@ On Linux amd64 with rootless Podman, run this from your checkout.
 
 The three engines run concurrently alongside Krino on **two fixed synthetic
 images**. Review the per-engine status, observation count and measured overlap
-in your terminal. Open **Integrations → Compare Trivy, Grype and Clair →
+in your terminal. Open **Settings → Integrations → Compare Trivy, Grype and Clair →
 Import comparison snapshot** to view the saved report. Choose a fresh filename
 each time. [Requirements and limitations](docs/clair-evaluation.md#parallel-image-comparison)
 include a shared fictional advisory and no user-selected images or live CVE feeds.
@@ -133,14 +141,14 @@ include a shared fictional advisory and no user-selected images or live CVE feed
 ### Run Clair or check an existing service
 
 On Linux, run `./quickstart.sh clair start` after startup to run an isolated
-Clair service and dedicated PostgreSQL. Open **Integrations → Clair and
+Clair service and dedicated PostgreSQL. Open **Settings → Integrations → Clair and
 Red Hat Quay** to review service checks. [Connect multiple existing Clair or
 Quay instances](docs/clair-evaluation.md) with an operator-managed file.
 These checks verify services only. Live image scanning remains unavailable.
 
 ### Evaluate your own files
 
-Open **My assessments → Import evidence** and choose the evidence type. Select a sanitized
+Open **Settings → My assessments → Import evidence** and choose the evidence type. Select a sanitized
 test file, confirm authorization and click **Start assessment**. The local
 worker checks the input and prepares a report. Partial coverage stays
 visible. Reopen stored jobs, compare compatible captures and review findings.

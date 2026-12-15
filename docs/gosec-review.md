@@ -161,3 +161,7 @@ use a dedicated service account, protect all parents and never give that
 identity untrusted code execution. Directory checks cannot protect against
 an administrator or the same account replacing a file. Other systems still
 need native permission review. This repeat analysis is internal.
+
+### Lab preflight call site
+
+A direct Podman invocation in the preflight prototype triggered G204. It was removed. The existing child launcher now shares its checked executable resolution, deadline, cancellation and bounded streams between Capture and Exchange. The existing reviewed call moved from line 73 to 87. The reason and number of approved sites are unchanged. Exchange adds up to 1 KiB of private stdin and a 4 KiB limit per stream. The new caller is pinned alongside the launcher. It supplies an absolute Podman path, a minimal environment, a fixed argument list with a validated full local image ID and a typed request through stdin. No shell is involved. The operator must still control the local account, configuration, hooks and image supply chain. Check TestChildBoundary, TestPrivateExchange, TestRejectBeforeDispatch and TestPreflightReceipt. Independent security review remains open.
