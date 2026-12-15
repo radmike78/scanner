@@ -1,0 +1,8 @@
+---
+- name: Rehearse one offline package in a fresh private root
+  hosts: lab
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  roles:
+    - package_trial

@@ -27,6 +27,8 @@ def unique(pairs):
 
 def check(data):
     params = json.loads(data, object_pairs_hook=unique)
+    selected = "selector" in params
+    selector=params.pop("selector",None)
     if set(params) != {"package_name", "installed_version", "candidate_version", "request"}:
         raise ValueError("scope")
     request = params.pop("request")
@@ -37,6 +39,10 @@ def check(data):
     for name in ("installed_version", "candidate_version"):
         if not re.fullmatch("[0-9][A-Za-z0-9.+:~-]{0,95}", params[name]):
             raise ValueError("version")
+    if selected:
+        import runpy
+        trial=runpy.run_path(str(PROJECT.parent/"package_trial.py"))
+        return trial["run"](dict(params,selector=selector,request=request),unique)
     events = []
     failed = False
 

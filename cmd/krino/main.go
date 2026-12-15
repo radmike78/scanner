@@ -64,6 +64,8 @@ func run(args []string) error {
 		return captureDebian(args[1:])
 	case "rehearse":
 		return rehearsal(os.Stdout, args[1:])
+	case "package-lab":
+		return packageLab(args[1:])
 	case "lab-preflight":
 		return labPreflight(args[1:])
 	case "assure-images":
@@ -160,6 +162,7 @@ func writeUsage(w io.Writer) {
   krino console-state --config PATH --tenant ID --key PATH --archive PATH [--expect-sha256 HASH] backup|check|restore
   krino capture-dpkg --root ABSOLUTE_GUEST_ROOT --output NEW_FILE (Linux)
   krino rehearse [--mode assisted --state PRIVATE_DIR | --observations FILE] [--format json|before|after|recovery|dashboard]
+  krino package-lab --state PRIVATE_DIR
   krino lab-preflight --state PRIVATE_DIR
   krino assure-images --before DIR --after DIR --authority DIR --output NEWFILE
   krino attest-images --input DIR --seed FILE --reviewer PEM --output NEWFILE
