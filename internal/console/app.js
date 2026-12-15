@@ -36,6 +36,42 @@
   const runs = p.coverage,
     completed = runs.length - total.incomplete_runs,
     history = s.History || [];
+  // A saved signature records the check at export. Keep the execution
+  // outcome intact when its evidence later becomes historical.
+  const imageRuns = runs.filter(r => r.image);
+  function validity(r, now = Date.now()) {
+    if (!r.image) return '';
+    const issued = Date.parse(r.image.database_issued_at);
+    const expires = Date.parse(r.image.database_expires_at);
+    const until = Date.parse(p.snapshot_authentication?.valid_until);
+    if (!(issued < expires) || !Number.isFinite(until)) return 'Validity unknown';
+    if (now < issued) return 'Database not yet valid';
+    if (now >= expires) return 'Database expired';
+    if (now >= until) return 'Assessment expired';
+    return '';
+  }
+  const needsReview = r => r.status !== 'complete' || Boolean(validity(r));
+  function freshnessNotice() {
+    if (!imageRuns.length) return;
+    const old = main.querySelector('[data-source-alert]');
+    const now = Date.now();
+    const affected = imageRuns.filter(r => validity(r, now));
+    if (!affected.length) { old?.remove(); return; }
+    const message = 'Historical evidence · ' + quantity(affected.length, 'engine run') +
+      ' outside current validity. Refresh the sources and reassess before using these results.';
+    if (old?.dataset.sourceAlert === message) return;
+    const warning = el('div','coverage-alert',icon('risks'),el('span','',message),
+      link('Check validity',()=>go('inventory',{gaps:true})));
+    warning.dataset.sourceAlert = message;
+    warning.setAttribute('role','alert');
+    if (old) old.replaceWith(warning);
+    else main.prepend(warning);
+  }
+  if (imageRuns.length) {
+    window.addEventListener('focus', freshnessNotice);
+    document.addEventListener('visibilitychange', freshnessNotice);
+    window.setInterval(freshnessNotice, 15000);
+  }
   const apps = [...new Set(runs.map((r) => r.application))].sort();
   const stamp =
     new Date(p.captured_at).toLocaleString('en-GB', {
@@ -304,6 +340,7 @@
     ({ home, settings, automation, results:executive, practices:practiceReview, risks: findings, verify: remediation, inventory: coverage, scan, tools, compliance })[
       id
     ](option);
+    freshnessNotice();
     window.scrollTo(0, 0);
     const heading = main.querySelector('h1');
     document.title = heading.textContent + ' · Krino';
@@ -556,11 +593,12 @@
     return btn('stat',action,el('span','',title),el('b',tone,n),el('small','',caption));
   }
   function metrics() {
+    const unknown=!list.length && (total.incomplete_runs||imageRuns.some(r=>validity(r)));
     const critical=list.filter(f=>f.Severity?.toLowerCase()==='critical').length;
     main.append(el('section','stats',
       metric('Workloads',total.assets,quantity(apps.length,'application'),()=>go('inventory')),
-      metric('Critical findings',critical||(!list.length&&total.incomplete_runs?'—':0),!list.length&&total.incomplete_runs?'Incomplete coverage':'Vulnerability severity',()=>go('risks','critical'),critical?'hot':''),
-      metric('High priority',high.length||(!list.length&&total.incomplete_runs?'—':0),'High or urgent findings',()=>go('risks','priority')),
+      metric('Critical findings',critical||(unknown?'—':0),unknown?'Incomplete coverage':'Vulnerability severity',()=>go('risks','critical'),critical?'hot':''),
+      metric('High priority',high.length||(unknown?'—':0),'High or urgent findings',()=>go('risks','priority')),
       metric('Incomplete runs',total.incomplete_runs,completed+' of '+runs.length+' complete',()=>go('inventory'),total.incomplete_runs?'warn':'')));
   }
 
@@ -569,7 +607,7 @@
     const skipped=totals.not_assessed||0;
     const uncovered=practices.uncovered?.length||0;
     const workloadReview=(p.workload_checks||[]).filter(c=>!['reported','automated_pass'].includes(c.status)).length;
-    const incomplete=total.incomplete_runs||missing||uncovered||skipped||p.snapshot_authentication?.policy_incomplete_runs;
+    const incomplete=imageRuns.some(r=>validity(r))||total.incomplete_runs||missing||uncovered||skipped||p.snapshot_authentication?.policy_incomplete_runs;
     main.append(el('div','row wrap',el('h1','','Assessment results'),
       badge(incomplete?'Incomplete coverage':'Processed · supplied scope',incomplete?'gap':'ok')));
     main.append(text(stamp+' · '+(p.scope||'All supplied applications')));
@@ -610,7 +648,7 @@
       const related=results.filter(r=>group(r)===id);
       const decided=related.filter(r=>['fail','warning','pass','approved_exception'].includes(r.status));
       const count=decided.filter(r=>['warning','fail'].includes(r.status)).length;
-      const value=id==='vulnerabilities'?(list.length|| (total.incomplete_runs?'Unknown':0)):decided.length?count:'No decision';
+      const value=id==='vulnerabilities'?(list.length|| (incomplete?'Unknown':0)):decided.length?count:'No decision';
       areas.append(btn('area',()=>id==='vulnerabilities'?go('risks'):go('practices',id),
         el('span','',title),el('strong','',String(value)),icon('chevron')));
     }
@@ -767,6 +805,8 @@
   function imageEvidence(d, r) {
     if (!r.image) return;
     const x = r.image;
+    d.append(kv('Advisory validity', validity(r) || 'Within recorded dates at review'));
+
     for (const [key, value] of [
       ['Manifest', x.manifest], ['Platform', x.platform],
       ['Inventoried packages', String(x.package_count)], ['Inventory SHA-256', x.inventory_sha256],
@@ -1366,7 +1406,7 @@
     if (kind?.app) app.value = kind.app;
     const gap = el('input');
     gap.type = 'checkbox';
-    gap.checked = Boolean(kind?.gaps) && total.incomplete_runs > 0;
+    gap.checked = Boolean(kind?.gaps) && runs.some(needsReview);
     gap.onchange = () => draw();
     const box = el('section', 'box');
     const summary = el('div', 'stack');
@@ -1375,7 +1415,7 @@
         (r) =>
           (!app.value || app.value === r.application) && (!type.value || type.value === r.kind),
       );
-      const visible = selected.filter((r) => !gap.checked || r.status !== 'complete');
+      const visible = selected.filter((r) => !gap.checked || needsReview(r));
       const incomplete = selected.filter((r) => r.status !== 'complete').length;
       const assets = new Set(selected.map((r) => r.asset));
       const affected = list.filter((f) => assets.has(f.asset));
@@ -1411,6 +1451,7 @@
             r.application + ' · ' + r.kind + ' · ' + r.engine,
             ' ',
             state(r.status),
+            validity(r) ? badge(validity(r), 'gap') : null,
           ),
           kv('Workload', r.asset),
           kv('Observations', r.observations),
@@ -1440,7 +1481,7 @@
       if (visible.length > n) box.append(link('Show more', () => draw(n + 50)));
     }
     main.append(
-      el('div', 'filters', app, type, el('label', '', gap, ' Incomplete only')),
+      el('div', 'filters', app, type, el('label', '', gap, imageRuns.length ? ' Incomplete or expired' : ' Incomplete only')),
       summary,
       box,
     );
@@ -1503,7 +1544,7 @@
   function scan() {
     page(
       'Scan a workload',
-      s.Local || s.Evaluation ? 'Start a local assessment or bring your own evidence. Live vulnerability engines remain disconnected.' : 'Review saved evidence or prepare a local import.',
+      s.Local || s.Evaluation ? 'Start a local assessment or bring your own evidence. Live vulnerability engines remain disconnected.' : 'Live scanning is unavailable in an offline report. Review saved evidence or prepare a local import.',
     );
     if (s.Local || s.Evaluation) main.append(el('section', 'box stack',
       h2('Krino native · Available'), text('Measure the running worker or evaluate Kubernetes and OpenShift settings. These checks cover posture only.'),
@@ -1880,6 +1921,8 @@
             r.asset +
             ' · ' +
             (r.feed || 'Feed unknown') +
+            (r.image ? ' · ' + (validity(r) || 'Within recorded dates at print') +
+              ' · Database expires ' + r.image.database_expires_at : '') +
             ' ' +
             (r.source_sha256 || ''),
         ),

@@ -186,6 +186,9 @@ func assess(src Source, st State, now time.Time) Assessment {
 	}
 	a.Age = now.Sub(st.LastSuccess)
 	switch {
+	case a.Age < 0:
+		a.Status = StatusStale
+		a.Message = fmt.Sprintf("%s has a future timestamp, check the source and clock", src.Name)
 	case a.Age > src.MaxStaleness:
 		a.Status = StatusStale
 		a.Message = fmt.Sprintf("%s is %s old, past its %s budget: findings from it may be missing",

@@ -60,3 +60,25 @@ func TestFeedsNeedsABundle(t *testing.T) {
 		t.Fatalf("feeds without a bundle should say what it needs: %v", err)
 	}
 }
+
+func TestCheckRankingFeed(t *testing.T) {
+	quiet(t)
+	at := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
+	body := fmt.Sprintf(`{"dateReleased":%q,"count":1,"vulnerabilities":[{"cveID":"CVE-2020-1000"}]}`, at)
+	path := writeBundle(t, body)
+	if err := run([]string{"feeds", "--kev", path}); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--kev", path, "--kev-sha256", strings.Repeat("0", 64)}, {"--kev", path, "--bundle", path}, {"--epss", "https://example.invalid/"}, {"--epss-sha256", "x"}, {"--kev", path, "--due"}, {"--kev", writeBundle(t, strings.Replace(body, at, "2020-01-01T00:00:00Z", 1))}} {
+		if err := run(append([]string{"feeds"}, args...)); err == nil {
+			t.Fatal("invalid or stale input accepted")
+		}
+	}
+}
+func TestFutureFeedCannotPass(t *testing.T) {
+	b := feedBundle(t, state("epss", "", time.Now().UTC().Add(time.Hour), 0))
+	quiet(t)
+	if err := run([]string{"triage", "--bundle", b, "--format", "json", "--fail-on-stale"}); err == nil {
+		t.Fatal("future sync accepted")
+	}
+}

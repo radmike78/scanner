@@ -27,11 +27,24 @@ def check(browser, width, document, mixed, outputs):
     def button(label):
         return page.get_by_role("button", name=label, exact=True)
 
+    def navigate(label):
+        if not button(label).is_visible() and button("Menu").is_visible():
+            button("Menu").click()
+        page.locator("nav").get_by_role("button", name=label, exact=True).click()
+
+    def breakdown():
+        navigate("Overview")
+        page.get_by_text("Application and engine breakdown", exact=True).click()
+
+    def tools():
+        navigate("Settings")
+        button("All tools").click()
+
     def fits():
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     assert page.locator("h1").inner_text() == "What are you looking to do?"
-    assert page.locator(".stat b").all_inner_texts() == ["2", "3", "2", "1"]
+    assert page.locator(".stat b").all_inner_texts() == ["2", "0", "2", "3"]
     fits()
     if outputs and width in (1280, 390):
         page.screenshot(path=outputs / f"overview-{width}.png", full_page=True)
@@ -40,18 +53,20 @@ def check(browser, width, document, mixed, outputs):
     assert page.get_by_role("dialog", name="Start here").is_visible()
     page.keyboard.press("Escape")
     assert button("Start here").evaluate("b => b === document.activeElement")
+    breakdown()
     button("Review coverage for Demo billing, 3 incomplete runs").click()
     assert page.locator("main details").count() == 3
     assert page.get_by_label("Incomplete only").is_checked()
     assert page.locator("main h1").evaluate("h => h === document.activeElement")
-    page.locator("nav").get_by_text("Overview").click()
+    breakdown()
     button("Review findings for Demo checkout").click()
     assert page.get_by_label("All applications").input_value() == "Demo checkout"
     assert page.locator(".finding").count() == 2
-    page.locator("nav").get_by_text("Overview").click()
+    navigate("Overview")
     page.keyboard.press("/")
     page.keyboard.type("How do I review my risks?")
-    assert page.locator(".task").count() == 1
+    assert page.locator("dialog").get_by_text("Review risks", exact=True).is_visible()
+    assert page.locator("dialog .stack button").count() == 1
     page.keyboard.press("Enter")
     assert page.locator("h1").inner_text() == "Findings"
     page.get_by_label("All applications").select_option("Demo checkout")
@@ -68,11 +83,11 @@ def check(browser, width, document, mixed, outputs):
     if outputs and width == 1280:
         page.screenshot(path=outputs / "evidence.png")
     page.keyboard.press("Escape")
-    button("Remediation").click()
+    navigate("Remediation")
     assert page.get_by_text("Read-only export").is_visible()
     assert page.locator(".finding").count() == 2
     fits()
-    button("All tools").click()
+    tools()
     page.locator(".task", has_text="Check compliance").click()
     assert page.get_by_text("Not assessed").is_visible()
     assert page.get_by_text("Evidence gaps by workload").is_visible()
@@ -80,10 +95,10 @@ def check(browser, width, document, mixed, outputs):
     page.get_by_label("Incomplete only").check()
     assert page.locator("main details").count() == 3
     fits()
-    page.locator("nav").get_by_text("Overview").click()
+    tools()
     page.locator(".task", has_text="Scan a workload").click()
     assert "Live scanning is unavailable" in page.locator("main").inner_text()
-    button("Export").click()
+    navigate("Reports")
     assert page.get_by_text("Print or save as PDF").is_visible()
     page.keyboard.press("Escape")
     if width == 1280:
@@ -96,26 +111,27 @@ def check(browser, width, document, mixed, outputs):
         if outputs:
             (outputs / "assessment.pdf").write_bytes(pdf)
     page.set_content(mixed)
-    button("All tools").click()
+    tools()
     page.get_by_text("Kubernetes · kubernetes").click()
     assert page.get_by_text("Check namespace scope", exact=False).is_visible()
     assert page.locator("main details").count() == 1
     assert page.locator("img").count() == 0
     assert page.locator("main summary", has_text="</template>").is_visible()
-    button("All tools").click()
+    tools()
     page.get_by_text("Virtual machines · running_vm").click()
     assert page.locator("main details").count() == 1
-    button("All tools").click()
+    tools()
     page.get_by_text("AI workloads · ai_workload").click()
     assert page.locator("main details").count() == 2
     assert page.get_by_text("unsupported", exact=True).is_visible()
     assert page.get_by_text("missing", exact=True).is_visible()
     fits()
     page.set_content(export("testdata/coordination.json", "dashboard").decode())
-    button("Remediation").click()
+    navigate("Remediation")
+    page.get_by_text("Shared changes and dependencies", exact=True).click()
     page.locator("summary", has_text="Review prerequisites").click()
     assert page.get_by_text("checkout-api after catalog-api").is_visible()
-    page.locator("summary", has_text="Upgrade catalog to 1.2").click()
+    page.get_by_text("Upgrade catalog to 1.2 · 3 instances · 1 urgent", exact=True).click()
     assert page.get_by_text("2 distinct advisories", exact=False).first.is_visible()
     fits()
     button("Catalog · catalog-api · DEMO-123").click()
@@ -125,7 +141,7 @@ def check(browser, width, document, mixed, outputs):
     if outputs and width == 1280:
         page.screenshot(path=outputs / "coordination.png", full_page=True)
     page.set_content(export("testdata/workloads.json", "dashboard").decode())
-    button("All tools").click()
+    tools()
     button("Workload and control evidence").click()
     assert page.locator("main").get_by_text("26 evidence records", exact=True).is_visible()
     assert page.get_by_role("status").inner_text() == "26 evidence records"
