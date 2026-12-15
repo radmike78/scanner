@@ -21,6 +21,20 @@ pg_ctl -w -m fast stop >/dev/null
 trap - EXIT
 printf 'local indexer,matcher,notifier clair peer map=sidecar\n' > "$PGDATA/pg_hba.conf"
 printf 'sidecar postgres clair\n' > "$PGDATA/pg_ident.conf"
+# Only the disposable, digest-locked Python marker lab has no RHEL data.
+# The normal service never uses test repository mappings.
+lab=""
+if [ "${KRINO_MARKER_LAB:-}" = 1 ]; then
+    printf '%s\n' '{"data":{}}' > "$socket/test-map.json"
+    lab='  airgap: true
+  scanner:
+    repo:
+      rhel-repository-scanner:
+        repo2cpe_mapping_file: /config/test-map.json
+    package:
+      rhel_containerscanner:
+        name2repos_mapping_file: /config/test-map.json'
+fi
 cat > "$socket/config.new" <<CONFIG
 log_level: warn
 http_listen_addr: "127.0.0.1:6060"
@@ -32,6 +46,7 @@ auth:
 indexer:
   connstring: "host=/config user=clair dbname=indexer"
   layer_scan_concurrency: 1
+$lab
   migrations: true
 matcher:
   connstring: "host=/config user=clair dbname=matcher"

@@ -1,6 +1,6 @@
 # Consolidated requirements, traceability and release readiness
 
-2026-12-14 · **Hold for commercial and government use.** This is the sole
+2026-12-15 · **Hold for commercial and government use.** This is the sole
 delivery backlog for both assignments. Design documents provide detail.
 The priority of each parent requirement also applies to its extensions.
 Work on the core product precedes P1 and P2 expansion.
@@ -18,6 +18,44 @@ A merged feature can still have open release work. For the precise merge
 state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
+
+## Concurrent engine evaluation · PR #71
+
+**P0 ENGINE · partial.** [Run the comparison](clair-evaluation.md#parallel-image-comparison).
+The optional Linux amd64 command runs the actual engines against two locked
+OCI archives containing only inert Python package metadata. Trivy 0.77.0,
+Grype 0.122.1, Clair 4.9.0 with PostgreSQL 17 and native Krino share one
+fictional advisory. No production feed or real target was used.
+
+- 2026-12-15 · At `096402990d3a9eb4792c0b0ba28cff1351cfe167`,
+  [rootless Podman](https://github.com/radmike78/scanner/actions/runs/49437899871/job/152179507172)
+  passed `./quickstart.sh compare --output "$RUNNER_TEMP/synthetic.json"`.
+  All four engines reported one observation on 1.0.0 and zero on 1.0.1.
+  Three-way process/request overlap was 100,770 and 61,558 microseconds
+  respectively. The separate rootless browser and Clair service jobs passed.
+  These intervals establish overlap only. Grype's empty report identifies
+  the patched image but does not enumerate nonmatching packages.
+- Earlier attempts exposed an unsupported offline import range, absent
+  RHEL mappings and an empty npm index. The fixture now uses the default
+  Python scanner and supported clairctl import. Only the disposable
+  non-RHEL lab uses empty local RHEL maps. The static gate preloads the
+  separate build module before its offline analysis.
+- At `5928a7ea82cd1706fd37df183638f95f8da95fc7`, a local test with
+  executable and fixture paths relocated through a Go overlay ran all
+  four engines with a fresh matcher and index. Overlap was 115,679 and
+  43,882 microseconds. Authenticated Chromium import returned HTTP 202,
+  then the stored report showed all four engines on KRINO-LAB-0001.
+  A false proposal conflict between 1.0.1 and >= 1.0.1 was corrected
+  for the fixed test advisory. The original fix expressions are retained.
+- Local regression at the corrected revision passed `make lint`,
+  `go test -count=1 ./...` (56 packages with tests), `go test -race -count=1
+  ./cmd/krino-compare ./cmd/krino-eval ./internal/evidencebatch ./pkg/report`,
+  `python3 -B -m unittest discover -s scripts` (26 tests), feed pin validation
+  and Gosec 2.30.0 (197 files, 13 reviewed sites, zero unresolved).
+- **Open** · The dashboard imports the comparison snapshot. Customer
+  workloads, remote Clair or Quay image execution, verified live advisory
+  refresh, independent detection accuracy, performance and resource
+  acceptance and the 17 administrator gates remain separate requirements.
 
 ## Clair and Quay service connections · PR #70
 

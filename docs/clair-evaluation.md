@@ -6,6 +6,45 @@ You can use either mode or both. All checks are read-only. No image is submitted
 to a registry, indexer or matcher. A healthy Quay registry does not establish
 that its security scanner is enabled.
 
+## Parallel image comparison
+
+Run `./quickstart.sh compare` for terminal results or add
+`--output "$HOME/krino-lab.json"` to save a private snapshot in a trusted
+directory. Use a fresh path each time. The dashboard and persistent Clair
+service can be stopped during this test.
+
+- Use a clean Linux amd64 checkout, rootless Podman 4.9+ with delegated cgroup
+  v2 limits, two CPUs, 6 GiB RAM, 5 GiB free Podman storage, temporary storage,
+  Git, tar, curl and Python 3.10+. The build needs HTTPS for pinned images,
+  verified Go modules and SHA-256 checked Trivy and Grype releases.
+- The launcher creates a separate Clair and PostgreSQL pair with no published
+  ports. The test worker has no external network, registry access, database
+  socket or host mounts. The disposable matcher starts empty. The launcher seeds
+  one synthetic Python advisory through clairctl. The Python-only images
+  contain no RHEL content. Only this disposable lab supplies explicitly empty
+  RHEL mappings for offline indexing. No index or match results are seeded.
+- For each immutable OCI archive, Trivy and Grype read the archive, Clair
+  indexes its verified layer over private loopback and Krino matches the
+  corresponding inventory. Each engine uses the same fictional advisory
+  KRINO-LAB-0001. They share a source, so agreement cannot measure accuracy.
+- Expect one observation per engine for 1.0.0 and zero for 1.0.1, with
+  positive three-way overlap on both. Overlap measures the common interval
+  of the two scanner process lifetimes and Clair's index-to-match request
+  sequence. It does not measure CPU parallelism. Missing coverage, a result
+  mismatch or no overlap fails the command before snapshot export. The
+  comparison groups equivalent 1.0.1 fix boundaries for this single test
+  rule and retains the scanner wording on normalized proposals.
+- After a successful run, sign in as the evaluation analyst. Under
+  **Integrations → Compare Trivy, Grype and Clair**, select **Import comparison
+  snapshot**, choose the file, confirm authorization and start the import.
+  The snapshot contains observations and evidence hashes. The temporary
+  services, database and worker are removed on normal exit. Build caches
+  and downloaded base images can remain.
+
+This isolated test accepts no workload arguments. It cannot connect to a
+production matcher, use live feeds or validate registry access. The following
+service commands are separate from the comparison.
+
 ## Local service
 
 Use a current clean checkout with Linux rootless Podman 4.9+, cgroup v2,

@@ -214,3 +214,20 @@ and [health results](https://github.com/quay/quay/blob/29cb58f49adedbd694da63e67
 The implementation uses standard library clients. No Quay client code,
 image, credential or subscription is bundled. Verify per-version support
 on the administrator's authorized Red Hat Quay deployment.
+
+### Concurrent synthetic comparison · 2026-12-15
+
+For this opt-in test only, the launcher verifies the previously reviewed
+Trivy 0.77.0 and Grype 0.122.1 release and executable SHA-256 pins,
+preserves their LICENSE files and removes its local image after use.
+It uses the same pinned Clair 4.9.0 and PostgreSQL images as the local
+service. Reviewed the ClairCore 1.5.48 JSON update and Python matching
+model, Trivy DB revision 47cac51ea952 and Grype schema 6.1.10
+(Apache-2.0). The build-only Bolt database generator uses bbolt 1.5.0
+(MIT, x/sys 0.45.0 under BSD terms) via a separate checksummed module.
+No generator is included in the runtime. No public or customer advisory
+archive, live feed, target image, registry credential or private result
+enters this check. The original private feed regression is unchanged.
+Krino creates its own explicitly synthetic rule and inert marker package
+with no third-party code. No commercial redistribution, production use
+or independent signature review is implied.
