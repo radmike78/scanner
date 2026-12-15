@@ -77,6 +77,9 @@ var (
 	stages  = []string{"scope", "installed", "version", "simulation", "package_health"}
 )
 
+// Encode keeps CLI and durable records consistent, including empty check lists.
+func (r Receipt) Encode() ([]byte, error) { return json.Marshal(r) }
+
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
 
 func read(root *os.Root, name string, limit int64) ([]byte, error) {
@@ -216,7 +219,7 @@ func run(ctx context.Context, path string, worker provider) (receipt Receipt, er
 		}
 	}
 	receipt.Finished = time.Now().UTC()
-	b, err := json.Marshal(receipt)
+	b, err := receipt.Encode()
 	if err != nil || reserve(root, a.Nonce+".result", b) != nil {
 		return Receipt{}, failed
 	}
