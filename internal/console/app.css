@@ -1073,3 +1073,9 @@ main {padding-top:24px}
  .bar .right {margin-left:auto}
  .bar nav {order:3;width:100%;justify-content:space-between}
 }
+.proof-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:14px}
+.proof-phase {background:var(--wash);border:1px solid var(--line);border-radius:12px;padding:16px}
+.proof-phase p {margin:2px 0;font-size:.92rem}
+.proof-value {font-size:2rem;font-weight:750;line-height:1.8;font-variant-numeric:tabular-nums}
+.proof-value span {font-size:.95rem;font-weight:500}
+.proof h2 {margin:0}

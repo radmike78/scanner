@@ -21,6 +21,7 @@ var script string
 var style string
 
 type Session struct {
+	Lab            json.RawMessage `json:",omitempty"`
 	Local          bool            `json:",omitempty"`
 	LocalOrigin    string          `json:",omitempty"`
 	BaselineOrigin string          `json:",omitempty"`

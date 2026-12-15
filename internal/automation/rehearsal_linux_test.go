@@ -138,3 +138,40 @@ func TestRootlessCertifiRehearsal(t *testing.T) {
 		})
 	}
 }
+
+func TestLabPortfolio(t *testing.T) {
+	ref := proof(strings.Repeat("d", 64))
+	data, err := json.Marshal(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := Inspect(data)
+	if err != nil || r.State != "unverified_replay" || r.Production {
+		t.Fatal(err)
+	}
+	for n, count := range []int{2, 0, 2} {
+		p, err := r.Portfolio(n)
+		if err != nil || len(p.Findings) != count || p.Totals.Gaps != 4 {
+			t.Fatal("lost coverage", n, err)
+		}
+		if count != 0 && (len(p.Campaigns) != 1 || p.Campaigns[0].Security != "Urgent" || len(p.Campaigns[0].Blocks) == 0) {
+			t.Fatal("unverified remediation must be held")
+		}
+	}
+	ref.Probes[1].Service = false
+	data, err = json.Marshal(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad, err := Inspect(data)
+	if err != nil || bad.State != "blocked" || !slices.Equal(bad.Failed, []string{"candidate service health"}) {
+		t.Fatal("failed health ignored")
+	}
+	bad.Run.Probes[1].PEM = oldBundle
+	if _, err = bad.Portfolio(1); err == nil {
+		t.Fatal("substituted candidate exported")
+	}
+	if _, err = Inspect([]byte(`{"production_authorized":true}`)); err == nil {
+		t.Fatal("verdict injection")
+	}
+}

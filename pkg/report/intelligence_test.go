@@ -61,3 +61,20 @@ func TestCampaignScopeIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestCampaignCorrelation(t *testing.T) {
+	data := sample(t, "coordination")
+	id := readSample(t, data, "").Campaigns[0].ID
+	if len(id) != 64 {
+		t.Fatal("no ID")
+	}
+	for _, name := range []string{"catalog-1", "debian-13", "linux/amd64", "generic", "catalog-api", "Upgrade catalog to 1.2"} {
+		updated := bytes.ReplaceAll(data, []byte(name), []byte(name+"x"))
+		if readSample(t, updated, "").Campaigns[0].ID == id {
+			t.Fatal("reused key", name)
+		}
+	}
+	if readSample(t, bytes.Replace(data, []byte("6.4"), []byte("6.5"), 1), "").Campaigns[0].ID != id {
+		t.Fatal("lost reference")
+	}
+}

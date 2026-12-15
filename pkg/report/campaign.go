@@ -2,6 +2,9 @@ package report
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"maps"
 	"regexp"
 	"slices"
@@ -48,6 +51,7 @@ func (s *PackageScope) valid() bool {
 }
 
 type Campaign struct {
+	ID         string        `json:"id"`
 	Package    *PackageScope `json:"package_scope,omitempty"`
 	Wave       int           `json:"wave"`
 	Action     string        `json:"action"`
@@ -173,10 +177,36 @@ func (p *Portfolio) buildCampaigns() {
 			reasons["Confirm compatibility and rehearse rollback before approval."] = true
 		}
 		c.Assets, c.Advisories = slices.Sorted(maps.Keys(assets)), slices.Sorted(maps.Keys(advisories))
+		// Correlate the same plan across exports. Ownership, deadline and
+		// evidence changes never act as new execution approval. Ledger decisions
+		// remain scoped to the original assessment.
+		c.ID = campaignID(c, p.Findings)
 		c.Blocks, c.Reasons = slices.Sorted(maps.Keys(blocks)), slices.Sorted(maps.Keys(reasons))
 		p.Campaigns = append(p.Campaigns, c)
 	}
 	slices.SortFunc(p.Campaigns, func(a, b Campaign) int {
 		return cmp.Or(cmp.Compare(a.Wave, b.Wave), cmp.Compare(campaignPriority(a.Security), campaignPriority(b.Security)), cmp.Compare(len(b.Findings), len(a.Findings)), cmp.Compare(a.Findings[0], b.Findings[0]))
 	})
+}
+
+// Campaign IDs are local correlation keys, never credentials. Include
+// applications and workload identities even when the software is identical.
+func campaignID(c Campaign, findings []Instance) string {
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	if err := enc.Encode([]any{"krino.campaign/v1", c.Package, c.Action, c.Component, c.Installed, c.Wave}); err != nil {
+		return ""
+	}
+	var previous [3]string
+	for _, index := range c.Findings {
+		f := findings[index]
+		key := [3]string{f.App, f.Asset, f.Kind}
+		if key != previous {
+			if err := enc.Encode(key); err != nil {
+				return ""
+			}
+			previous = key
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
