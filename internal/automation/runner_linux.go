@@ -23,6 +23,7 @@ func (runner) preflight(ctx context.Context, image string, r request) (observati
 	// proxies and image-declared volumes. Podman also bounds orphan lifetime.
 	args := []string{"--remote=false", "run", "--pull=never", "--rm", "-i",
 		"--network=none", "--http-proxy=false", "--image-volume=ignore", "--read-only", "--read-only-tmpfs=false",
+		"--ipc=private", "--tmpfs=/dev/shm:rw,nosuid,nodev,noexec,size=8m,mode=1777",
 		"--security-opt=no-new-privileges", "--cap-drop=all", "--user=65534:65534", "--pids-limit=64",
 		"--memory=384m", "--cpus=1", "--timeout=45", "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m",
 		"--env=HOME=/tmp", "--workdir=/tmp", "--entrypoint=/usr/bin/python3", image, "-IB", "/opt/krino/runner.py"}

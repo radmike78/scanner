@@ -1,0 +1,8 @@
+---
+- name: Rehearse the reviewed certifi change
+  hosts: rehearsal
+  gather_facts: false
+  become: false
+  any_errors_fatal: true
+  roles:
+    - certifi

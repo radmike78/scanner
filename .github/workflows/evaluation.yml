@@ -55,3 +55,29 @@ jobs:
                   assert all(o["advisory"]=="KRINO-LAB-0001" and o["proposal"]=="1.0.1" for o in r["observations"])
           assert ">= 1.0.1" in assets[0]["runs"][0]["observations"][0]["impact"]
           PY
+  disposable-remediation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify isolated certifi upgrade, failure containment and rollback
+        run: |
+          set -euo pipefail
+          python_bins=("$RUNNER_TOOL_CACHE"/Python/3.12.*/x64/bin)
+          export PATH="${python_bins[0]}:$PATH"
+          image=$(bash deploy/automation/lab/build.sh)
+          [[ "$image" =~ ^[0-9a-f]{64}$ ]]
+          # Run a fixed public-input smoke test before exercising private receipts.
+          # No customer scope, approval data or environment is forwarded.
+          printf '{"request":"%064d","fault":false}' 1 | podman --remote=false run --pull=never --rm -i \
+            --network=none --http-proxy=false --image-volume=ignore --read-only --read-only-tmpfs=false \
+            --ipc=private --tmpfs=/dev/shm:rw,nosuid,nodev,noexec,size=8m,mode=1777 --security-opt=no-new-privileges --cap-drop=all --user=65534:65534 --pids-limit=64 \
+            --memory=512m --cpus=1 --timeout=48 --tmpfs=/tmp:rw,nosuid,nodev,noexec,size=128m \
+            --env=HOME=/tmp --workdir=/tmp "$image" >/dev/null
+          KRINO_DISPOSABLE_CERTIFI_IMAGE="$image" go test -v -count=1 -run '^TestRootlessCertifiRehearsal$' ./internal/automation

@@ -260,6 +260,7 @@
     }
     menu(id);
     main.replaceChildren();
+    if (s.Lab) main.append(el('div','context-strip',el('span','sample-chip',icon('lock'),s.Lab.image_id?'Isolated lab · No production approval':'Local lab replay · Unauthenticated evidence')));
     if (s.Evaluation) main.append(el('div','context-strip',
       el('span','sample-chip',icon('inventory'),'Synthetic sample · No live scans'),link('Guided tour',()=>tour(0))));
     if (s.Local) {
@@ -856,6 +857,7 @@
       kv('Severity', f.Severity),
       kv('Reporting engines', f.engines.length + ' of ' + f.overlap.expected_engines),
     );
+    if(s.Lab)body.append(note('Vendor advisory',f.evidence[0].impact),kv('Scope','Installed trust bundle only. Network reachability and local compromise remain unknown.'));
     if (f.overlap.shared_lineages)
       body.append(kv('Shared intelligence', f.overlap.shared_lineages.join(', ')));
     if (f.signed_decision) body.append(kv('Review reference', f.signed_decision.evidence_ref));
@@ -865,6 +867,18 @@
     if (f.conflicting_proposals)
       body.append(note('Conflicting fixes', 'Resolve the disagreement before proposing a change.'));
     if (f.proposal) body.append(h2('Proposed change'), text(f.proposal), workflow(f));
+    const index=(p.campaigns||[]).findIndex(c=>c.finding_indices.includes(f.id));
+    if(index>=0)body.append(link('Review campaign',()=>go('verify',index)));
+    if(f.proposal){
+      const opts=f.intelligence?.reported_options||[];
+      const compare=el('details','',el('summary','','Compare remediation options'),
+        kv('Reported fix',f.proposal),kv('Evidence',opts.length?opts.join(', ').replaceAll('_',' '):'Confirm vendor support and applicable stream.'),
+        kv('Other options','A supported backport or temporary mitigation needs separate evidence and approval.'),
+        kv('Test remediation',s.Lab?'Inspect the exact candidate and recovery observations in Remediation.':'Use a separate approved lab. No package installation is available in this dashboard.'),
+        kv('Prepare deployment','Unavailable. Requires independent verification and release approval.'));
+      body.append(compare);
+    }
+    if(s.Lab)body.append(link('Review validation results',()=>go('verify')));
     panel(f.advisory, body);
   }
   const caseEvents = new Map();
@@ -966,6 +980,13 @@
       );
     if (!options.length) return box;
     const choice = el('select');
+    if(options.some(([name])=>name==='assign')&&!assigned){
+      box.append(link('Assign campaign task',()=>{
+        choice.value='assign';
+        update();
+        form.querySelector('select')?.focus();
+      }));
+    }
     for (const [value, label] of options) choice.add(new Option(label, value));
     const form = el('div', 'stack');
     const field = (label, control) => {
@@ -1181,12 +1202,38 @@
   function automation(){
     page('Automation','No execution credentials are available to this dashboard.');
     main.append(el('section','box stack',h2('Infrastructure providers'),
-      kv('Ansible Runner','Separate lab preflight only. No connected worker.'),
+      kv('Mode','Advisory by default. Autonomous changes are disabled.'),
+      kv('Ansible Runner','The CLI supports signed preflight and a fixed, assisted certifi lab. No connected dashboard worker.'),
+      kv('Assisted lab','Requires rootless Podman, a reviewed lab image and an independent one-use permit. Run krino rehearse in a private terminal for scope.'),
       kv('AWX and Red Hat AAP','Unavailable. Requires a reviewed controller integration and scoped template credentials.'),
       kv('GitOps and cloud','Unavailable. Requires approved provider adapters.'),
       link('Review campaigns',()=>go('verify'))));
   }
-  function campaigns(){
+  function proofPanel(){
+    const lab=s.Lab, blocked=lab.failed_checks.length>0, run=lab.observations;
+    const grid=el('div','proof-grid');
+    const box=el('section','box stack proof',row(h2('Certifi upgrade'),badge(blocked?'Blocked':'Checks passed',blocked?'gap':'ok')),
+      text('Disposable Python client · Two trust-root withdrawals · Production deployment disabled'),grid);
+    const detail=el('details','',el('summary','','Review validation results'),
+      kv('Verifier SHA-256',run.suite),
+      kv('Authorization',lab.image_id?'One-use lab permit':'Local evidence replay. No authenticated worker receipt.'));
+    if(lab.image_id)detail.append(kv('Worker image',lab.image_id));
+    run.probes.forEach((probe,i)=>{
+      const phase=['Baseline','Candidate','Rollback'][i], event=run.events[i];
+      grid.append(el('div','proof-phase',
+        el('strong','',phase+' · '+probe.version),
+        el('div','proof-value',String(probe.advisories.length),el('span','muted',' / 2 affected roots')),
+        text((probe.service?'Health check passed':'Health check failed')+' · '+(probe.median_ns/1e6).toFixed(2)+' ms median')));
+      detail.append(h2(phase),kv('Installation',(event.duration_ns/1e9).toFixed(2)+' s'),
+        kv('Configuration',probe.configuration===run.probes[0].configuration?'Matches baseline':'Changed'),
+        kv('Bundle API',probe.api?'Passed':'Failed'),kv('Dependencies',probe.dependencies?'Passed':'Failed'),
+        kv('Wheel SHA-256', event.wheel),kv('Bundle SHA-256',probe.pem_sha256));
+    });
+    if(blocked)box.append(note('Review required',lab.failed_checks.join(' · ')));
+    box.append(text('Rollback restored the affected baseline inside the temporary environment. The four vulnerability engines did not run. Other advisories remain unassessed.'),detail);
+    return box;
+  }
+  function campaigns(selected){
     if(!p.campaigns?.length)return;
     const box=el('section','box stack',h2('Campaigns'),text('Review in dependency order. Security urgency stays separate from operational risk. These plans never authorize changes.'));
     const indexed=new Map(list.map(f=>[f.id,f]));
@@ -1197,12 +1244,17 @@
         const d=el('details','campaign',el('summary','',badge(c.security_priority,c.security_priority),' Wave '+c.wave+' · '+c.action));
         d.ontoggle=()=>{
           if(!d.open||d.childElementCount>1)return;
-          d.append(kv('Software',scopeLabel(c)),kv('Change risk',c.change_risk+' · '+c.change_reasons.join(' ')),
+          const states=c.finding_indices.map(id=>caseInfo(indexed.get(id)));
+          const count=status=>states.filter(item=>item.status===status).length;
+          d.append(kv('Campaign ID',c.id),kv('Progress',count('approve')+' approved for testing · '+count('close')+' closed by review · '+states.filter(item=>item.overdue).length+' overdue'),
+            kv('Software',scopeLabel(c)),kv('Change risk',c.change_risk+' · '+c.change_reasons.join(' ')),
             kv('Scope',quantity(c.workloads.length,'workload')+' · '+c.advisories.length+' distinct advisories · '+quantity(c.finding_indices.length,'instance')));
           if(c.window_start){
             d.append(kv('Window',c.window_start+' to '+c.window_end));
             if(Date.parse(c.window_end)<=Date.now())d.append(note('Hold','This window has expired. Confirm a new schedule.'));
           }
+          if(count('grant'))d.append(note('Exception active','Review the affected instances and expiration dates before testing.'));
+          if(count('expired'))d.append(note('Exception expired','Reassess the affected instances.'));
           for(const hold of c.holds||[])d.append(note('Hold',hold));
           for(const id of c.finding_indices){
             const f=indexed.get(id),info=caseInfo(f);
@@ -1215,15 +1267,20 @@
       }
       if(limit<p.campaigns.length)rows.append(link('Show more campaigns',()=>draw(limit+20)));
     }
+    if(Number.isInteger(selected) && p.campaigns[selected]){
+      const campaign=p.campaigns[selected];
+      box.append(text('Selected campaign · '+campaign.action),...campaign.finding_indices.slice(0,20).map(id=>findingRow(indexed.get(id))));
+    }
     draw(20);
     box.append(rows);
     main.append(box);
   }
-  function remediation() {
+  function remediation(selected) {
     page('Remediation','Review and test proposed changes. No changes are executed here.');
     if (s.Local) main.append(note('Local review only', 'Separate analyst and reviewer keys record decisions. Closure is a human attestation.'));
-    else if (!s.Evaluation && !s.Role) main.append(note('Read-only export','A certificate-authenticated session is required to request or approve testing.'));
-    campaigns();
+    else if (!s.Lab && !s.Evaluation && !s.Role) main.append(note('Read-only export','A certificate-authenticated session is required to request or approve testing.'));
+    if(s.Lab)main.append(proofPanel());
+    campaigns(selected);
     coordinated();
     if(s.Evaluation) main.append(rehearsal());
     const plans=el('details','box',el('summary','','Shared changes and dependencies'));
@@ -1865,5 +1922,5 @@
     }
   });
   window.addEventListener('afterprint', () => $('#paper').replaceChildren());
-  go(s.Local?'results':'home');
+  go(s.Lab?'verify':s.Local?'results':'home');
 })();
