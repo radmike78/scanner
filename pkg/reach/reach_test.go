@@ -86,3 +86,12 @@ func TestAVendoredStandardLibraryCopyCountsAsPresent(t *testing.T) {
 		t.Errorf("detail = %q", got.Code.Detail)
 	}
 }
+
+func TestMissingBinaryLocationsCannotProveAbsence(t *testing.T) {
+	a, f := fixture(map[string]bool{"main.main": true})
+	a.Packages[0].Locations = nil
+	got := Check(a, []finding.Finding{f})[0]
+	if got.Code == nil || got.Code.Verdict != finding.CodeUnknown || got.VEX != nil {
+		t.Fatalf("missing binary links produced code=%+v vex=%+v", got.Code, got.VEX)
+	}
+}

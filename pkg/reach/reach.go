@@ -76,6 +76,11 @@ func presence(f finding.Finding, p asset.Package, bins map[string]asset.Binary) 
 		cp.Detail = "the advisory does not name the vulnerable functions, so only the module version can be judged"
 		return cp
 	}
+	if len(p.Locations) == 0 {
+		cp.Verdict = finding.CodeUnknown
+		cp.Detail = "the package has no linked binary locations, so the vulnerable functions cannot be ruled out"
+		return cp
+	}
 	var unreadable, vendored []string
 	for _, loc := range p.Locations {
 		b, ok := bins[loc]

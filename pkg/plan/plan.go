@@ -244,7 +244,7 @@ func Build(in Input) *Plan {
 	if in.Policy.ConsolidateOS {
 		order = consolidate(groups, order, idx, in.Candidates)
 	}
-	order = watchlist(groups, order, idx)
+	order = watchlist(groups, order, idx, inLane)
 
 	for _, k := range order {
 		gr := groups[k]
@@ -374,6 +374,17 @@ func (g *group) action(in Input, idx map[string]*asset.Asset, lane map[string]ur
 		if b.Decision.Outcome == ssvc.Act && internet && in.Policy.InternetAct > 0 && in.Policy.InternetAct < window {
 			window = in.Policy.InternetAct
 			reason = "SSVC Act on an internet-facing asset"
+		}
+		// A score can demand immediate containment even when SSVC says
+		// Track. Use the existing Act window without changing the decision.
+		if g.kind == remediate.KindMitigate && f.Score != nil && f.Score.Action == finding.ActionAct {
+			limit := in.Policy.Windows[ssvc.Act]
+			if internet && in.Policy.InternetAct > 0 && in.Policy.InternetAct < limit {
+				limit = in.Policy.InternetAct
+			}
+			if limit > 0 && limit < window {
+				window, reason = limit, "urgent score requires mitigation while a fix is unavailable"
+			}
 		}
 		due := opened.Add(window)
 		if e, ok := lane[f.Key()]; ok && e.DueAt.Before(due) {
@@ -725,12 +736,9 @@ func consolidate(groups map[string]*group, order []string, idx map[string]*asset
 	return out
 }
 
-// watchlist folds unfixed findings whose every SSVC decision is Track into
-// one watch item per asset. They need no work today — CISA's model says
-// standard timelines, and there is nothing to install — but they must stay
-// visible, because the day a fix ships or an exploit appears they move.
-// Krino's re-evaluation is what moves them.
-func watchlist(groups map[string]*group, order []string, idx map[string]*asset.Asset) []string {
+// Fold only ordinary unfixed Track groups. Either an urgent score or a
+// fast-lane entry keeps the whole shared mitigation visible.
+func watchlist(groups map[string]*group, order []string, idx map[string]*asset.Asset, lane map[string]urgent.Entry) []string {
 	byAsset := map[string]*group{}
 	var out []string
 	for _, k := range order {
@@ -738,10 +746,13 @@ func watchlist(groups map[string]*group, order []string, idx map[string]*asset.A
 		if gr == nil {
 			continue
 		}
-		onlyTrack := strings.Contains(k, "|nofix|")
-		for _, b := range gr.briefs {
-			if b.Decision.Outcome != ssvc.Track {
+		onlyTrack := gr.kind == remediate.KindMitigate
+		for i, b := range gr.briefs {
+			f := gr.findings[i]
+			_, expedited := lane[f.Key()]
+			if b.Decision.Outcome != ssvc.Track || expedited || (f.Score != nil && f.Score.Action == finding.ActionAct) {
 				onlyTrack = false
+				break
 			}
 		}
 		if !onlyTrack {

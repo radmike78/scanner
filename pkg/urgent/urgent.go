@@ -263,6 +263,12 @@ func Select(findings []finding.Finding, g *asset.Graph, ledger Ledger, p Policy,
 	return lane
 }
 
+// HighEPSSExposed reports whether the prediction and exposure meet the
+// fast-lane threshold. KEV entries have their own trigger.
+func (p Policy) HighEPSSExposed(f finding.Finding, e asset.Exposure) bool {
+	return !f.Threat.KEV && e == asset.ExposureInternet && p.EPSSThreshold > 0 && f.Threat.EPSS >= p.EPSSThreshold
+}
+
 // classify decides whether a finding belongs in the lane, and why.
 func classify(f finding.Finding, a *asset.Asset, p Policy) ([]Trigger, []string) {
 	var triggers []Trigger
@@ -288,7 +294,7 @@ func classify(f finding.Finding, a *asset.Asset, p Policy) ([]Trigger, []string)
 		}
 	}
 
-	if !f.Threat.KEV && exposed && f.Threat.EPSS >= p.EPSSThreshold && p.EPSSThreshold > 0 {
+	if p.HighEPSSExposed(f, exposure(a)) {
 		triggers = append(triggers, TriggerHighEPSSExposed)
 		reasons = append(reasons, fmt.Sprintf("EPSS %.2f on a workload reachable from outside the cluster", f.Threat.EPSS))
 	}

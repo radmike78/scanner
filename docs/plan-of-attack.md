@@ -67,9 +67,10 @@ krino plan --bundle scan.json
 5. **Group into actions.** Findings closed by the same change become one action:
    one rebuild on a patched base image takes every distro fix at once; one Go
    module upgrade closes all its CVEs; an unfixed package is one action that
-   says "remove it if you can, contain it if you cannot". Unfixed findings that
-   SSVC rates Track become a single watch item, because nothing can be done
-   about them today and they must stay visible for the day that changes.
+   says "remove it if you can, contain it if you cannot". An unfixed group can join the watchlist only if all members are
+   SSVC Track and none has an urgent score or a fast-lane entry. Keep the
+   original SSVC result visible. An urgent mitigation uses the earlier of
+   the applicable SSVC, Act and fast-lane deadlines.
 6. **Order and date them.** By SSVC decision, then overdue, then exploitability
    here, then deadline, findings closed, and change risk.
 7. **Set aside what does not apply,** with the reason, ready to publish as VEX.

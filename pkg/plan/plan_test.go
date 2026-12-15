@@ -247,3 +247,27 @@ func TestVerificationScopeAndPartialResults(t *testing.T) {
 		}
 	}
 }
+
+func TestUnfixedUrgencySurvivesWatchGrouping(t *testing.T) {
+	for _, source := range []string{"score", "fast lane"} {
+		t.Run(source, func(t *testing.T) {
+			g := estate()
+			g.Assets[0].Labels["krino.dev/mission"] = "low"
+			a := f("CVE-2099-0101", "deb:zlib1g", "zlib1g", "deb", "", "CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N")
+			b := a
+			b.RuleID = "CVE-2099-0102"
+			b.Score = &finding.Score{Action: finding.ActionAct}
+			if source == "fast lane" {
+				b.Score = nil
+				b.Threat.EPSS = 0.8
+			}
+			p := Build(Input{Findings: []finding.Finding{a, b}, Graph: g, Now: now, Policy: DefaultPolicy()})
+			if len(p.Actions) != 1 || p.Actions[0].Kind != remediate.KindMitigate || p.Actions[0].Decision != ssvc.Track || len(p.Actions[0].Findings) != 2 {
+				t.Fatal("urgent group must remain a mitigation without rewriting SSVC")
+			}
+			if p.Actions[0].DueAt.After(now.Add(24 * time.Hour)) {
+				t.Fatalf("urgent deadline lost: %v", p.Actions[0].DueAt)
+			}
+		})
+	}
+}

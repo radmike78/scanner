@@ -20,6 +20,7 @@ import (
 
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/urgent"
 )
 
 // Weights are the relative contributions of each factor. They sum to 1.
@@ -173,6 +174,7 @@ func Score(f finding.Finding, t Target, p Policy) finding.Score {
 
 	// Overrides. These are policy statements, not arithmetic, so they are
 	// applied after the score and always explain themselves.
+	expedited := urgent.DefaultPolicy().HighEPSSExposed(f, t.Exposure)
 	switch {
 	case f.Threat.KEV && f.Reachability != finding.ReachabilityInstalled:
 		action = finding.ActionAct
@@ -187,12 +189,14 @@ func Score(f finding.Finding, t Target, p Policy) finding.Score {
 			action = finding.ActionSchedule
 		}
 		reasons = append(reasons, "matching engines disagree with no known cause ("+strings.Join(f.Consensus.Adjudication, "; ")+"): needs adjudication before it is treated as confirmed")
-	case unfixable(f.FixState) && f.Reachability == finding.ReachabilityInstalled:
+	case unfixable(f.FixState) && action != finding.ActionAct && !expedited &&
+		f.Reachability == finding.ReachabilityInstalled:
 		action = finding.ActionMonitor
-		reasons = append(reasons, fmt.Sprintf("no fix available (%s) and no runtime use observed: nothing to action today", f.FixState))
-	case unfixable(f.FixState) && action == finding.ActionAct:
-		action = finding.ActionSchedule
-		reasons = append(reasons, fmt.Sprintf("no fix available (%s): needs a mitigation decision, not a patch ticket", f.FixState))
+		reasons = append(reasons, fmt.Sprintf("no fix available (%s) and no runtime use observed: continue monitoring and reassess on new evidence", f.FixState))
+	}
+	// Fix availability changes the response, including for a KEV override.
+	if (action == finding.ActionAct || expedited) && unfixable(f.FixState) {
+		reasons = append(reasons, fmt.Sprintf("no fix available (%s), assess mitigation now and retain the urgent deadline", f.FixState))
 	}
 
 	return finding.Score{

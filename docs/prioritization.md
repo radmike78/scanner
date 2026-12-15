@@ -48,11 +48,12 @@ Applied after the arithmetic, each one explaining itself in the finding's
 - **NVD-only match on a vendor-managed package → demoted**, with the backport
   caveat.
 - **Unexplained engine disagreement → demoted**, flagged for adjudication.
-- **No fix available and nothing loaded it → monitor.** There is nothing a
-  developer can do with it today; asking them to "fix" it is what makes people
-  stop reading the report.
-- **No fix available and otherwise urgent → schedule**, described as a
-  mitigation decision rather than a patch ticket.
+- **Urgent with no fix → assess mitigation now.** A vendor deferral,
+  refusal or missing fix cannot reduce an existing `act_now` decision.
+  Internet-exposed findings at the default fast-lane EPSS threshold
+  retain their original bucket and the separate fast-lane clock.
+- **Other unfixed, installed-only findings → monitor** when reached by
+  the existing policy. Reassess on changes in use, feeds or exposure.
 
 ## Showing the work
 
