@@ -78,6 +78,9 @@ func (s sample) verify(data []byte) (target, error) {
 type interval struct{ start, end time.Time }
 
 func overlap(windows []interval) time.Duration {
+	if len(windows) != 3 {
+		return 0
+	}
 	start, end := windows[0].start, windows[0].end
 	for _, w := range windows {
 		if w.start.IsZero() || w.end.IsZero() {
@@ -105,9 +108,8 @@ func (b *limited) Write(p []byte) (int, error) {
 	}
 	return b.buf.Write(p)
 }
-func process(ctx context.Context, cmd *exec.Cmd, w *interval, started chan struct{}) ([]byte, error) {
-	child, cancel := context.WithCancel(ctx)
-	defer cancel()
+
+func process(cmd *exec.Cmd, cancel context.CancelFunc, w *interval, started chan struct{}) ([]byte, error) {
 	cmd.Env = []string{"HOME=/tmp", "GOMAXPROCS=1", "GRYPE_DB_CACHE_DIR=/tmp/grype", "GRYPE_DB_AUTO_UPDATE=false", "GRYPE_CHECK_FOR_APP_UPDATE=false"}
 	out, diag := &limited{stop: cancel}, &limited{stop: cancel}
 	cmd.Stdout, cmd.Stderr = out, diag
@@ -122,19 +124,14 @@ func process(ctx context.Context, cmd *exec.Cmd, w *interval, started chan struc
 	if err != nil {
 		return nil, err
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case err = <-done:
-	case <-child.Done():
-		cancelErr := cmd.Cancel()
-		<-done
-		err = errors.Join(child.Err(), cancelErr)
-	}
+	err = cmd.Wait()
 	w.end = time.Now()
 	return out.buf.Bytes(), err
 }
+
 func (t target) binary(ctx context.Context, engine string, w *interval, started chan struct{}) ([]byte, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	var cmd *exec.Cmd
 	if engine == "trivy" {
 		cmd = exec.CommandContext(ctx, "/trivy", "image", "--input", "image.tar", "--cache-dir", "/test-trivy", "--cache-backend", "memory", "--scanners", "vuln", "--skip-db-update", "--skip-java-db-update", "--offline-scan", "--disable-telemetry", "--skip-version-check", "--list-all-pkgs", "--format", "json")
@@ -145,7 +142,7 @@ func (t target) binary(ctx context.Context, engine string, w *interval, started 
 	if t.version == cases[1].version {
 		cmd.Dir = "/patched"
 	}
-	out, err := process(ctx, cmd, w, started)
+	out, err := process(cmd, cancel, w, started)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +250,11 @@ func (t target) compare(ctx context.Context, token string, db *match.DB) (object
 				ok = false
 			}
 		}
-		fmt.Fprintf(os.Stderr, "Synthetic %s · %s · %s · observations=%d · %d ms\n", t.version, k.Engine, result.Status, len(obs), result.Elapsed.Milliseconds())
+		count := "unknown"
+		if result.Status == "complete" {
+			count = fmt.Sprint(len(obs))
+		}
+		fmt.Fprintf(os.Stderr, "Synthetic %s · %s · %s · observations=%s · %d ms\n", t.version, k.Engine, result.Status, count, result.Elapsed.Milliseconds())
 		run["observations"] = obs
 		runs = append(runs, run)
 	}
@@ -278,7 +279,10 @@ func run(ctx context.Context) error {
 	if err != nil || db.Count != 1 {
 		return errors.New("native fixture unavailable")
 	}
-	if _, err = process(ctx, exec.CommandContext(ctx, "/grype", "db", "import", "/lab.tar.gz"), &interval{}, make(chan struct{})); err != nil {
+	importCtx, stopImport := context.WithTimeout(ctx, 20*time.Second)
+	_, err = process(exec.CommandContext(importCtx, "/grype", "db", "import", "/lab.tar.gz"), stopImport, &interval{}, make(chan struct{}))
+	stopImport()
+	if err != nil {
 		return errors.New("lab Grype import failed")
 	}
 	var assets []object

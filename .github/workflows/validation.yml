@@ -39,8 +39,9 @@ jobs:
           go telemetry off
           go mod download
           go mod verify
+          (cd deploy/evaluation/compare/seed && go mod download && go mod verify)
           scripts/check_gosec.sh
-          git diff --exit-code -- go.mod go.sum
+          git diff --exit-code -- go.mod go.sum deploy/evaluation/compare/seed
   dependencies-and-manifests:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

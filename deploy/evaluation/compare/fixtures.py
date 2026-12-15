@@ -78,14 +78,36 @@ def databases(root):
     (root/"vulnerability.db").unlink()
 
 
-def update():
-    vuln = dict(updater="krino-lab", name=RULE, description="Synthetic evaluation only", severity="High",
-                normalized_severity="High", package=dict(name=NAME,kind="binary"),
-                repository=dict(name="npm"), fixed_in_version=VERSIONS[1],
-                range={"[":"semver:0.0.0.0.0.0.0.0.0.0", ")":"semver:0.1.0.1.0.0.0.0.0.0"})
-    return json.dumps(dict(Updater="krino-lab", Fingerprint="krino-lab-v1",Kind="vulnerability",
-                           Date=stamp(datetime.datetime.now(datetime.timezone.utc)),
-                           Ref="5b657086-eb01-44d9-81b6-bfd5b8cb53b3", Vuln=vuln)).encode()
+# The pinned clairctl 4.9 offline importer cannot encode the PostgreSQL
+# VersionRange type. Seed only the new, empty test matcher. No scan results,
+# package inventory or customer data are written by this fixture.
+CLAIR_RULE = b"""
+BEGIN;
+DO $$ BEGIN
+    IF EXISTS (SELECT FROM vuln) OR EXISTS (SELECT FROM update_operation) THEN
+        RAISE EXCEPTION 'expected an empty test matcher';
+    END IF;
+END $$;
+WITH op AS (
+    INSERT INTO update_operation (updater, fingerprint, kind)
+    VALUES ('krino-lab', 'krino-lab-v1', 'vulnerability') RETURNING id
+), advisory AS (
+    INSERT INTO vuln (
+        hash_kind, hash, updater, name, description, issued, links, severity, normalized_severity,
+        package_name, package_version, package_module, package_arch, package_kind,
+        dist_id, dist_name, dist_version, dist_version_code_name, dist_version_id, dist_arch, dist_cpe, dist_pretty_name,
+        repo_name, repo_key, repo_uri, fixed_in_version, arch_operation, version_kind, vulnerable_range
+    ) VALUES (
+        'sha256', sha256('krino-lab-v1'::bytea), 'krino-lab', 'KRINO-LAB-0001', 'Synthetic evaluation only',
+        now(), '', 'High', 'High', 'krino-inert-marker', '', '', '', 'binary',
+        '', '', '', '', '', '', '', '', 'npm', '', '', '1.0.1', 'equals', 'semver',
+        VersionRange('{0,0,0,0,0,0,0,0,0,0}', '{0,1,0,1,0,0,0,0,0,0}', '[)')
+    ) RETURNING id
+)
+INSERT INTO uo_vuln (uo,vuln) SELECT op.id, advisory.id FROM op, advisory;
+REFRESH MATERIALIZED VIEW latest_update_operations;
+COMMIT;
+"""
 
 
 def native(root):

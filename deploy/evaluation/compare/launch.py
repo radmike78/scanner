@@ -91,8 +91,9 @@ def main(args, prerequisites, owned, run, pod, stop, wait, resource):
         with tempfile.TemporaryDirectory() as tmp:
             build(Path(tmp),image,run,resource)
         service("start")
-        update=subprocess.run(["podman","exec","-i",server,"/usr/bin/clairctl","--config",
-                               "/config/config.yaml","import-updaters","-"],input=fixtures.update(),
+        update=subprocess.run(["podman","exec","-i",server+"-db","psql","-Xq",
+                               "-h","/var/run/postgresql","-U","clair","-d","matcher",
+                               "-v","ON_ERROR_STOP=1"],input=fixtures.CLAIR_RULE,
                               capture_output=True,timeout=40)
         if update.returncode:
             raise RuntimeError("Synthetic Clair advisory import failed")
