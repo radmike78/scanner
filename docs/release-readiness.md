@@ -137,6 +137,15 @@ endpoint, feed refresh, registry access or workload execution was added.
 ## S0 image integrity and private benchmark
 
 **Partial · P0 ENGINE, JOBS, UX, BENCH.** [Evaluation and private lab procedure](s0-acceptance.md).
+**Offline producer · `83e21238f93df2e6ba2e4a4b6712fde394c0ce54`.**
+[Linux attestation](s0-acceptance.md#produce-an-approved-image-snapshot)
+checks independent review, settings and database bytes, policy validity
+and the package mapping from each engine before signing.
+`go test -race ./cmd/krino ./pkg/report -run 'Test(AttestImages|ImageOriginalsCLI|ImagePolicy|SignImageCoverage|FourSourceResults|PinnedImage)'`
+passed, including the inert four-format CLI round trip and rejection of
+self-review, bad counts, inventory substitution, expiry and database changes.
+Approved inputs remain external. This path does not establish live execution.
+
 **Linux offline implementation tested locally · `ae39b10d66925f76790cee6e3eeca2eddf69324a`.**
 PR #73 adds [direct pinned OCI directory inventory](s0-acceptance.md#inventory-a-linux-oci-directory)
 and [encrypted capture, replay and single-object recovery](s0-acceptance.md#retain-and-recheck-original-evidence)

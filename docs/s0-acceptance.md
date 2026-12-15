@@ -323,3 +323,55 @@ the default ASCII escaping. Use integer counters and UTC Unix seconds.
   each positive label once and is a baseline only. Review vendor rationale
   separately before attributing correct backport recognition. Repeats
   measure performance and detect inconsistent inventories or classifications.
+
+## Produce an approved image snapshot
+
+The Linux operator command `krino attest-images` converts an approved
+`krino.results/v1` exchange into a signed snapshot. It runs offline on an
+isolated signing host. It cannot establish whether a scanner executed.
+Never expose it as a service or place producer keys on the dashboard.
+
+1. Independently verify the original reports, per-engine inventories, settings,
+   image platform and feed vendor signatures, permitted use and freshness.
+   Prepare the coverage v2 policy above for that specific acquisition.
+   The reviewer and producer need separate Ed25519 keys.
+2. In a private 0700 directory put `results.json`, `policy.json` and the
+   exact reviewed objects named by lowercase SHA-256. Include the raw JSON
+   bytes of each embedded report, the corresponding inventory (a JSON array
+   using the existing component fields), redacted scanner configuration
+   bytes and the approved database snapshot bytes. Files must be owned by
+   the operator with one link and mode 0400 or 0600. Indexes and settings
+   are limited to 4 MiB each, as are results and policy. Databases may
+   be up to 2 GiB each. The combined settings, database and inventory
+   read budget is 8 GiB. Existing report size limits still apply.
+3. The reviewer signs the exact policy bytes into `policy.sig` and signs
+   the following three UTF-8 lines into `results.sig`, including the final
+   LF. Substitute lowercase SHA-256 hex digests of the exact files. Both
+   signatures are raw 64-byte Ed25519 values.
+
+   ```text
+   krino.image-review/v1
+   <policy.json digest>
+   <results.json digest>
+   ```
+
+4. The producer provisions a trusted reviewer public key in canonical
+   PKIX PEM format and its own separate 32-byte random binary seed under
+   a different private directory. Keep the private seed outside the data
+   exchange. Use fresh output paths.
+
+   ```sh
+   umask 077
+   krino attest-images --input "$APPROVED_DIR" --reviewer "$REVIEWER_PEM" \
+     --seed "$PRODUCER_SEED_FILE" --output snapshot.json
+   krino report --snapshot snapshot.json --snapshot-signature snapshot.json.sig \
+     --coverage-policy "$APPROVED_DIR/policy.json" --snapshot-key "$PRODUCER_PEM"
+   ```
+
+Only accept the pair after both files are successfully produced and verified.
+Trivy must provide its package lists and Clair must identify all mapped
+packages. Grype and native evidence rely on separately approved inventories
+for packages without observations. The producer re-normalizes each report
+against its own inventory and checks the binding against the exchange.
+Gaps survive signing. Preserve the review materials for independent checks.
+No current feed acquisition, live execution or scanner accuracy is implied.
