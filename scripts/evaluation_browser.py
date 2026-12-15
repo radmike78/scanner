@@ -525,9 +525,24 @@ def local_image(analyst, port):
         assert set(payload)=={"os","architecture","identity","config","manifest"}
         assert payload["identity"]=="root" and payload["manifest"]==desc["digest"]
         analyst.locator("#tracking").filter(has_text="4 incomplete runs").wait_for()
+        assert "Vulnerability status unknown" in analyst.locator("#tracking").inner_text()
+        assert "0 vulnerability findings" not in analyst.locator("#list").text_content()
         analyst.locator(".open-result").click()
+        unavailable_image(analyst)
         analyst.get_by_role("button",name="Review best practices",exact=True).click()
         analyst.locator(".practice-detail").first.wait_for()
+
+
+def unavailable_image(page):
+    panel = page.locator(".image-coverage")
+    panel.get_by_text("Image scanner coverage", exact=True).wait_for()
+    rows = panel.locator(".engine-status")
+    assert rows.count() == 4
+    for engine in ("Krino", "Trivy", "Grype", "Clair"):
+        row = rows.filter(has_text=engine)
+        assert row.get_by_text("unavailable", exact=True).is_visible()
+        assert row.locator("button").count() == 0
+    assert "No vulnerability results are available" in panel.inner_text()
 
 
 def archive_inventory(analyst, port):
@@ -577,7 +592,9 @@ def archive_inventory(analyst, port):
     assert "linux/arm64" in analyst.locator("#review").inner_text()
     analyst.click("#next")
     analyst.locator("#tracking").filter(has_text="4 incomplete runs").wait_for()
+    assert "Inventory only · Vulnerabilities not assessed" in analyst.locator("#tracking").inner_text()
     analyst.locator(".open-result").click()
+    unavailable_image(analyst)
     analyst.get_by_text("Native · OCI inventory",exact=False).first.wait_for()
     analyst.locator(".inventory-detail summary").click()
     analyst.get_by_text("deb · krino-example",exact=True).wait_for()

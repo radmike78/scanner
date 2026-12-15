@@ -602,6 +602,41 @@
       metric('Incomplete runs',total.incomplete_runs,completed+' of '+runs.length+' complete',()=>go('inventory'),total.incomplete_runs?'warn':'')));
   }
 
+  function imageCoverage() {
+    const images = runs.filter(r => ['oci_image', 'container', 'container_image'].includes(r.kind));
+    if (!images.length) return;
+    const title = 'Image scanner coverage';
+    const single = images.every(r => r.asset === images[0].asset);
+    const box = single ? el('section', 'box stack', h2(title))
+      : el('details', 'box stack', el('summary', '', title));
+    box.classList.add('image-coverage');
+    if (images.every(r => r.status === 'unavailable' && !r.observations))
+      box.append(text('No vulnerability results are available. Inventory and configuration checks cannot establish whether an image is affected.'));
+    const names = new Map([['krino','Krino'], ['trivy','Trivy'], ['grype','Grype'], ['clair','Clair']]);
+    let current;
+    for (const r of images.slice(0, 32)) {
+      if (current !== r.asset) {
+        box.append(kv(r.application, r.asset));
+        current = r.asset;
+      }
+      const engine = names.get(r.engine) || r.engine;
+      const line = el('div', 'row wrap engine-status', el('strong','',engine), state(r.status));
+      const issue = validity(r);
+      if (issue) line.append(badge(issue, 'gap'));
+      if (r.observations) {
+        const show = link(quantity(r.observations,'observation'), () => go('risks',{asset:r.asset,engine:r.engine}));
+        show.setAttribute('aria-label','Review '+engine+' observations for '+r.application+' · '+r.asset);
+        line.append(show);
+      }
+      if (r.status === 'complete' || r.observations)
+        line.append(el('span','muted',r.feed ? 'Reported feed · '+r.feed : 'Feed identity unavailable'));
+      box.append(line);
+    }
+    if (images.length > 32) box.append(text('Showing 32 of '+images.length+' image runs.'));
+    box.append(link('Inspect engine evidence',()=>go('inventory')));
+    main.append(box);
+  }
+
   function executive() {
     const missing=results.filter(unresolved).length;
     const skipped=totals.not_assessed||0;
@@ -619,6 +654,7 @@
     if(uncovered) warnings.push(quantity(uncovered,'workload')+' without a rule pack');
     if(p.overlap.instances_with_disagreements) warnings.push(quantity(p.overlap.instances_with_disagreements,'scanner disagreement'));
     if(warnings.length) main.append(el('div','coverage-alert',icon('risks'),el('span','',warnings.join(' · ')),link('Check coverage',()=>go('inventory'))));
+    imageCoverage();
     for(const inv of p.package_inventories||[]){
       const items=inv.packages;
       const inventory=el('details','box inventory-detail',
@@ -752,6 +788,7 @@
       ['Critical severity', 'High and urgent', 'Disagreements', 'Single source', ...order],
       draw,
     );
+    if (mode?.engine) main.append(note('Reporting engine · '+mode.engine, 'Open a finding to compare all scanner observations and disagreements.'));
     if (mode?.asset) main.append(note('Workload filter', mode.asset), link('Show all workloads', () => go('risks')));
     if (mode?.app) app.value = mode.app;
     if (mode === 'critical') filter.value='Critical severity';
@@ -764,6 +801,7 @@
       const set = list.filter(
         (f) =>
           (!mode?.asset || f.asset === mode.asset) &&
+          (!mode?.engine || f.evidence.some(e => e.engine === mode.engine)) &&
           (!app.value || app.value === f.application) &&
           [
             f.advisory,
