@@ -66,6 +66,8 @@ func run(args []string) error {
 		return rehearsal(os.Stdout, args[1:])
 	case "lab-preflight":
 		return labPreflight(args[1:])
+	case "assure-images":
+		return assureImages(args[1:])
 	case "attest-images":
 		return attestImages(args[1:])
 	case "inventory-oci":
@@ -159,6 +161,7 @@ func writeUsage(w io.Writer) {
   krino capture-dpkg --root ABSOLUTE_GUEST_ROOT --output NEW_FILE (Linux)
   krino rehearse [--mode assisted --state PRIVATE_DIR | --observations FILE] [--format json|before|after|recovery|dashboard]
   krino lab-preflight --state PRIVATE_DIR
+  krino assure-images --before DIR --after DIR --authority DIR --output NEWFILE
   krino attest-images --input DIR --seed FILE --reviewer PEM --output NEWFILE
   krino inventory-oci --platform linux/amd64 (--input ARCHIVE | --layout DIR) --manifest sha256:HEX --output NEW_FILE
   krino device-report --config ABSOLUTE_PATH --output NEW_FILE
