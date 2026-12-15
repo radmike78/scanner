@@ -161,16 +161,16 @@ def dnf_resolution(folder, package, installed, candidate, stages):
 def run(params, unique):
     require(os.geteuid()!=0 and platform.machine()=='x86_64')
     sel = params['selector']
-    require(set(sel)=={'profile','distribution','repository','catalog'} and
+    require(set(sel)=={'profile','distribution','repository','catalog_sha256'} and
             re.fullmatch('[a-z0-9][a-z0-9.-]{0,62}',sel['repository']))
     system = platform.freedesktop_os_release()
     deb = sel['profile']=='apt-private-root/v1'
     require(deb or sel['profile']=='dnf-resolution/v1')
     release = system['VERSION_ID'] if deb else system['VERSION_ID'].split('.')[0]
     require(sel['distribution']==system['ID']+'-'+release and
-            sel['distribution'] in (('debian-13','ubuntu-24.04') if deb else ('rhel-9','rocky-9','almalinux-9')))
+            sel['distribution'] in (('debian-12','debian-13','ubuntu-24.04') if deb else ('rhel-9','rocky-9','almalinux-9')))
     path = CATALOG/'catalog.json'
-    require(digest(path,4096)==sel['catalog'])
+    require(digest(path,4096)==sel['catalog_sha256'])
     data = json.loads(path.read_bytes(),object_pairs_hook=unique)
     artifacts = ['baseline.deb','candidate.deb'] if deb else ['candidate.rpm']
     require(data=={'repository':sel['repository'],'distribution':sel['distribution'],

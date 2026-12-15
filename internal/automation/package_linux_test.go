@@ -52,6 +52,9 @@ func packageState(t *testing.T, image, catalog, mode string) string {
 	now := time.Now().UTC().Truncate(time.Second)
 	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
 	plan := packagePlan{Scope: report.PackageScope{Ecosystem: "deb", Distribution: "debian-13", Stream: "trixie", Platform: "linux/amd64"}, Restart: "none", Recovery: "restore-original", Advisories: map[string]string{"DEMO-DATA": "LAB-1"}, Repository: "lab-only", Catalog: catalog, Profile: "apt-private-root/v1"}
+	if mode == "bookworm" {
+		plan.Scope.Distribution, plan.Scope.Stream = "debian-12", "bookworm"
+	}
 	if mode == "dnf" {
 		plan.Profile = "dnf-resolution/v1"
 		plan.Scope = report.PackageScope{Ecosystem: "rpm", Distribution: "rhel-9", Stream: "el9-baseos", Platform: "linux/amd64"}
@@ -125,7 +128,7 @@ func TestRootlessPackageLab(t *testing.T) {
 	if image == "" {
 		t.Skip("requires approved rootless package environment")
 	}
-	d := packageState(t, image, os.Getenv("KRINO_DISPOSABLE_PACKAGE_CATALOG"), "apt")
+	d := packageState(t, image, os.Getenv("KRINO_DISPOSABLE_PACKAGE_CATALOG"), "bookworm")
 	receipt, err := PackageLab(t.Context(), d)
 	if err != nil || receipt.State != "package_rehearsed" || len(receipt.Checks) != 5 {
 		t.Fatal("isolated package trial failed", err)

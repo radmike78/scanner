@@ -109,6 +109,8 @@ An explicit affected observation captured after closure reopens review in the ov
 
 Local combined validation on 2026-12-15 passed `make lint`, `go test -count=1 -p 2 ./...`, `go test -race -count=1 -p 2 ./...` (57 tested packages each), 30 Python tests, the advisory fixture freshness check and the two Gosec v2.30.0 passes (221 files, 13 previously reviewed sites, zero unresolved). An initial package run failed with incomplete tool search paths. The reviewed role now supplies the standard system paths. The local worker required IPC for Ansible RPC. No local Podman or KVM acceptance is claimed.
 
+The [first hosted package run](https://github.com/radmike78/scanner/actions/runs/49565047900/job/152614843723) failed before installation. The runner and controller now agree on `catalog_sha256` and the pinned Bookworm test layer uses a separate Debian 12 software stream. An independent CLI replay also exposed a UTC offset comparison defect. Equivalent database instants now compare consistently without modifying signed bytes. The regression tests reject even a one-nanosecond change in validity.
+
 ## Assessment intelligence and lab preflight
 
 **Historical pre-merge record.** Code at `9132164896f97bd3da2b2152d6135e944c8fb5fe` includes #73 at `097af8b62830d3629a1607fd8ab88cb8b0179d22` and #72 at `b86245d5d2bd7b3b31d3ad38aa014798d01009f2`. Preserve ancestry and repeat validation against main after each human merge. No release approval. All [17 administrator gates](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates) stay open.

@@ -11,7 +11,7 @@ import tempfile
 HERE=Path(__file__).resolve().parent
 
 
-def build(folder):
+def build(folder, distribution='debian-13'):
     directory=folder/'packages'
     directory.mkdir()
     pkg=folder/'data'
@@ -27,7 +27,7 @@ def build(folder):
         path=directory/(phase+'.deb')
         subprocess.run(['/usr/bin/dpkg-deb','--build',pkg,path],check=True,capture_output=True)
         pins[path.name]=hashlib.sha256(path.read_bytes()).hexdigest()
-    catalog=json.dumps(dict(repository='lab-only',distribution='debian-13',artifacts=pins)).encode()
+    catalog=json.dumps(dict(repository='lab-only',distribution=distribution,artifacts=pins)).encode()
     (directory/'catalog.json').write_bytes(catalog)
     return hashlib.sha256(catalog).hexdigest()
 
@@ -43,7 +43,7 @@ def smoke():
             shutil.copy(HERE/file,folder/file)
         shutil.copytree(HERE/'project',folder/'project')
         pin=build(folder)
-        selector=dict(profile='apt-private-root/v1',distribution='debian-13',repository='lab-only',catalog=pin)
+        selector=dict(profile='apt-private-root/v1',distribution='debian-13',repository='lab-only',catalog_sha256=pin)
         request=dict(selector=selector,package_name='krino-example',installed_version='1.0',candidate_version='1.1',request='a'*64)
         def check(data,valid=False):
             run=subprocess.run([sys.executable,'-IB',folder/'runner.py'],input=json.dumps(data).encode(),capture_output=True,timeout=42)

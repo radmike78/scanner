@@ -125,7 +125,7 @@ func TestIndependentImageChange(t *testing.T) {
 				inv = bytes.ReplaceAll(inv, []byte("demo-data"), []byte("changed"))
 			}
 			engines = append(engines, obj{"engine": e, "version": r["version"], "feed": r["feed"], "lineage": r["lineage"],
-				"image": obj{"manifest": manifest, "platform": "linux/amd64", "inventory_sha256": pin(inv), "package_count": 2, "database_sha256": pin([]byte(db)), "configuration_sha256": pin([]byte("config " + e)), "database_issued_at": from, "database_expires_at": until}})
+				"image": obj{"manifest": manifest, "platform": "linux/amd64", "inventory_sha256": pin(inv), "package_count": 2, "database_sha256": pin([]byte(db)), "configuration_sha256": pin([]byte("config " + e)), "database_issued_at": from.Format("2006-01-02T15:04:05-07:00"), "database_expires_at": until.Format("2006-01-02T15:04:05-07:00")}})
 		}
 		policy := encode(obj{"schema": "krino.coverage/v2", "producer_key_sha256": producerID, "valid_from": from, "expires_at": until, "max_age_seconds": 3600, "assets": []obj{{"id": manifest, "kind": "container", "application": a["application"], "engines": engines}}})
 		raw := encode(data)

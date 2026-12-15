@@ -17,11 +17,11 @@ cat >"$ctx/Containerfile" <<'BUILD'
 ARG LOCAL_BASE
 FROM ${LOCAL_BASE}
 USER 0
-RUN test ! -e /usr/bin/python3 && ln -s /usr/local/bin/python /usr/bin/python3
+RUN . /etc/os-release && test "$ID-$VERSION_ID" = debian-12 && test ! -e /usr/bin/python3 && ln -s /usr/local/bin/python /usr/bin/python3
 COPY --chown=65534:65534 worker /opt/krino/
 USER 65534:65534
 WORKDIR /opt/krino
-RUN ["/usr/bin/python3","-IB","-c","import os,runpy,pathlib; os.umask(0o077); runpy.run_path('test_package.py')['build'](pathlib.Path.cwd())"]
+RUN ["/usr/bin/python3","-IB","-c","import os,runpy,pathlib; os.umask(0o077); runpy.run_path('test_package.py')['build'](pathlib.Path.cwd(), 'debian-12')"]
 WORKDIR /tmp
 ENTRYPOINT ["/usr/bin/python3","-IB","/opt/krino/runner.py"]
 BUILD

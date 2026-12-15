@@ -45,7 +45,8 @@ func (p *packagePlan) matches(a permit, c report.Campaign, m *report.Maintenance
 	}
 	switch p.Profile {
 	case "apt-private-root/v1":
-		return p.Scope.Ecosystem == "deb" && ((p.Scope.Distribution == "debian-13" && p.Scope.Stream == "trixie") ||
+		return p.Scope.Ecosystem == "deb" && ((p.Scope.Distribution == "debian-12" && p.Scope.Stream == "bookworm") ||
+			(p.Scope.Distribution == "debian-13" && p.Scope.Stream == "trixie") ||
 			(p.Scope.Distribution == "ubuntu-24.04" && p.Scope.Stream == "noble"))
 	case "dnf-resolution/v1":
 		return p.Scope.Ecosystem == "rpm" && p.Scope.Stream == "el9-baseos" && slices.Contains([]string{"rhel-9", "rocky-9", "almalinux-9"}, p.Scope.Distribution)

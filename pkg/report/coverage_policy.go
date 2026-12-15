@@ -36,6 +36,14 @@ type ImageEvidence struct {
 	Expires       time.Time `json:"database_expires_at"`
 }
 
+// Compare database validity by instant. Offset spelling and the verifier's
+// local timezone must not change an otherwise identical signed scope.
+func (x ImageEvidence) matches(y ImageEvidence) bool {
+	x.Issued, x.Expires = x.Issued.UTC(), x.Expires.UTC()
+	y.Issued, y.Expires = y.Issued.UTC(), y.Expires.UTC()
+	return x == y
+}
+
 var imagePlatform = regexp.MustCompile(`^linux/[a-z0-9_]{1,32}(/[a-z0-9_]{1,32})?$`)
 
 func imageHash(hash string) bool {
@@ -220,7 +228,7 @@ func (c *coveragePolicy) reconcile(s *snapshot) (int, error) {
 			if e.Image != nil && (r.Status == "complete" || len(r.Observations) > 0) && (r.Image == nil || !imageHash(r.SourceHash) || r.Version != e.Version || r.Feed != e.Feed || r.Lineage != e.Lineage) {
 				return 0, errors.New("missing image evidence or engine identity")
 			}
-			if r.Image != nil && (e.Image == nil || *r.Image != *e.Image) {
+			if r.Image != nil && (e.Image == nil || !r.Image.matches(*e.Image)) {
 				return 0, errors.New("image evidence outside approved scope")
 			}
 			if r.Status == "complete" {
