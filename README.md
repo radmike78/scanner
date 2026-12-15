@@ -73,6 +73,10 @@ The [disposable certifi lab](deploy/automation/lab/README.md) performs a
 real package upgrade, checks two specific trust-root withdrawals, exercises
 a controlled failure and restores its own temporary copy. It requires
 explicit lab authorization and never targets a customer host.
+The [package and evidence trials](deploy/automation/package-trials.md)
+cover disposable data-package updates and separate checks of signed image
+assessments. Both are operator tools outside the browser. Neither runs a
+live scan or deploys a change to a customer workload.
 
 ![Executive summary with incomplete coverage and priority actions](docs/images/evaluation-summary.png)
 
