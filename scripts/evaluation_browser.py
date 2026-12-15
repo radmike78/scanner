@@ -412,9 +412,127 @@ def workspace(browser, port, key, reviewer, capture=False):
     analyst.locator(".practice-detail summary").first.click()
     analyst.get_by_text("Imported control",exact=False).first.wait_for()
     assert "fail" in analyst.locator(".practice-detail").first.inner_text()
+    local_image(analyst,port)
+    archive_inventory(analyst,port)
     assert not errors, errors
     analyst.close()
     approval.close()
+
+
+
+def local_image(analyst, port):
+    import hashlib
+    import json
+    from pathlib import Path
+    import tempfile
+
+    with tempfile.TemporaryDirectory(dir=Path.cwd()) as d:
+        root = Path(d)
+        blobs = root / "blobs" / "sha256"
+        blobs.mkdir(parents=True)
+        def add(data, kind):
+            sha = hashlib.sha256(data).hexdigest()
+            (blobs / sha).write_bytes(data)
+            return {"digest":"sha256:"+sha,"size":len(data),"mediaType":"application/vnd.oci.image."+kind}
+
+        layer = add(bytes(1024), "layer.v1.tar")
+        config = add(json.dumps({"os":"linux","architecture":"amd64","config":{"User":"0","Labels":{"ignore":"not-forwarded"}},
+                      "rootfs":{"type":"layers","diff_ids":[layer["digest"]]}}).encode(), "config.v1+json")
+        desc = add(json.dumps({"schemaVersion":2,"config":config,"layers":[layer]}).encode(), "manifest.v1+json")
+        (root / "index.json").write_text(json.dumps({"schemaVersion":2,"manifests":[desc]}))
+        (root / "oci-layout").write_text('{"imageLayoutVersion":"1.0.0"}')
+        analyst.goto(f"http://localhost:{port}/local/#assess/all/containers")
+        analyst.click("#next")
+        analyst.click("#next")
+        analyst.select_option("#method","oci-layout")
+        analyst.fill("#application","Local image")
+        analyst.fill("#asset","sha256:"+"a"*64)
+        analyst.fill("#captured","2026-12-10T13:00")
+        analyst.set_input_files("#layout",[root/"oci-layout",root/"index.json"])
+        analyst.set_input_files("#blobs",list(blobs.iterdir()))
+        analyst.check("#confirm")
+        analyst.click("#next")
+        analyst.click("#next")
+        analyst.locator("#notice").filter(has_text="pinned manifest").wait_for()
+        analyst.fill("#asset",desc["digest"])
+        # Same name and size, different content must fail before upload.
+        layer_path = blobs / layer["digest"][7:]
+        layer_path.write_bytes(b"x"*1024)
+        analyst.set_input_files("#blobs",list(blobs.iterdir()))
+        analyst.click("#next")
+        analyst.click("#next")
+        analyst.locator("#notice").filter(has_text="pinned manifest").wait_for()
+        layer_path.write_bytes(bytes(1024))
+        analyst.set_input_files("#blobs",list(blobs.iterdir()))
+        analyst.click("#next")
+        assert "unavailable" in analyst.locator("#review").inner_text()
+        with analyst.expect_request("**/local/submit") as request:
+            analyst.click("#next")
+        import base64
+        payload = json.loads(base64.b64decode(request.value.post_data_json["data"]))
+        assert set(payload)=={"os","architecture","identity","config","manifest"}
+        assert payload["identity"]=="root" and payload["manifest"]==desc["digest"]
+        analyst.locator("#tracking").filter(has_text="4 incomplete runs").wait_for()
+        analyst.locator(".open-result").click()
+        analyst.get_by_role("button",name="Review best practices",exact=True).click()
+        analyst.locator(".practice-detail").first.wait_for()
+
+
+def archive_inventory(analyst, port):
+    """Inventory an inert two-package image through the real local worker."""
+    import hashlib
+    import io
+    import json
+    import tarfile
+
+    def pack(files):
+        out=io.BytesIO()
+        with tarfile.open(fileobj=out,mode="w",format=tarfile.USTAR_FORMAT) as tar:
+            for name, raw in files.items():
+                h=tarfile.TarInfo(name)
+                h.size=len(raw)
+                tar.addfile(h,io.BytesIO(raw))
+        return out.getvalue()
+
+    files={"oci-layout":b'{"imageLayoutVersion":"1.0.0"}'}
+    def blob(raw, media):
+        digest=hashlib.sha256(raw).hexdigest()
+        files["blobs/sha256/"+digest]=raw
+        return {"mediaType":"application/vnd.oci.image."+media,"size":len(raw),"digest":"sha256:"+digest}
+
+    layer=blob(pack({"var/lib/dpkg/status":b"Package: krino-example\nStatus: install ok installed\nVersion: 1.2.3\nArchitecture: arm64\n\n",
+                     "app/tool.dist-info/METADATA":b"Name: lab-tool\nVersion: 3.2.1\n\n"}),"layer.v1.tar")
+    config=blob(json.dumps({"os":"linux","architecture":"arm64","config":{"User":"1000","Env":["not-retained"]},
+                     "rootfs":{"type":"layers","diff_ids":[layer["digest"]]}}).encode(),"config.v1+json")
+    desc=blob(json.dumps({"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json",
+                          "config":config,"layers":[layer]}).encode(),"manifest.v1+json")
+    files["index.json"]=json.dumps({"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[desc]}).encode()
+    analyst.goto(f"http://localhost:{port}/local/#assess/all/containers")
+    analyst.click("#next")
+    analyst.click("#next")
+    analyst.select_option("#method","oci-archive")
+    analyst.fill("#application","Local inventory")
+    analyst.fill("#asset",desc["digest"])
+    analyst.fill("#captured","2026-12-10T13:00")
+    analyst.set_input_files("#file",{"name":"image.tar","mimeType":"application/x-tar","buffer":pack(files)})
+    analyst.check("#confirm")
+    analyst.select_option("#imagePlatform","linux/amd64")
+    analyst.click("#next")
+    analyst.click("#next")
+    analyst.locator("#notice").filter(has_text="Cannot validate").wait_for()
+    analyst.select_option("#imagePlatform","linux/arm64")
+    analyst.click("#next")
+    assert "linux/arm64" in analyst.locator("#review").inner_text()
+    analyst.click("#next")
+    analyst.locator("#tracking").filter(has_text="4 incomplete runs").wait_for()
+    analyst.locator(".open-result").click()
+    analyst.get_by_text("Native · OCI inventory",exact=False).first.wait_for()
+    analyst.locator(".inventory-detail summary").click()
+    analyst.get_by_text("deb · krino-example",exact=True).wait_for()
+    analyst.get_by_label("Filter recorded packages").fill("lab-tool")
+    analyst.get_by_text("python · lab-tool",exact=True).wait_for()
+    assert not analyst.get_by_text("deb · krino-example",exact=True).count()
+    assert "not-retained" not in analyst.content()
 
 
 if __name__ == "__main__":

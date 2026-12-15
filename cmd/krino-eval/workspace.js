@@ -11,6 +11,8 @@
     $('technology').add(new Option(kind.replaceAll('_',' '),kind));
   const notes = {
     vsphere:'Choose a sanitized dasConfig or toolsVersionStatus2 JSON export and enter the vSphere release. No live connection is made.',
+    'oci-archive':'Select a sanitized single-image OCI tar and enter the trusted manifest digest. The local worker reads the archive without starting it. Only package coordinates, image identity and posture persist. Maximum 4 MiB including expanded layers. No CVE matching.',
+    'oci-layout':'Use a Linux OCI layout and its trusted platform manifest digest. Select the two metadata files, then the manifest, config and layers in blobs/sha256. You can select all files in that folder. Your browser checks the blobs. Only image identifiers, platform and a user classification go to the local worker. No vulnerability feeds or CVE engines run.',
     'oci-config':'Choose a sanitized OCI image configuration JSON, including os, architecture and config.User. Remove environment variables and credentials.',
     configuration: 'Choose a sanitized krino.configuration/v1 JSON export. Try testdata/practices.json for synthetic data. No credentials or scanner reports.',
     results: 'Choose a krino.results/v1 JSON document with a digest, package inventory and embedded scanner reports. Try testdata/results.json for a synthetic example.',
@@ -42,6 +44,16 @@
     if (needsCluster) $('admission').add(type==='pod' ?
       new Option('Restricted Linux · Kubernetes 1.22 or later','restricted-linux-1.22+') :
       new Option('Restricted-v2 · OpenShift 4.18','restricted-v2-4.18'));
+    const archive=type==='oci-archive';
+    $('platformLabel').hidden=$('imagePlatform').disabled=!archive;
+    $('imagePlatform').value='';
+    const layout=type==='oci-layout';
+    $('layoutLabel').hidden=$('layoutLabel').disabled=!layout;
+    $('layout').value=$('blobs').value='';
+    $('fileLabel').hidden=$('file').disabled=layout;
+    $('assetPrompt').textContent=(layout||archive)?'Trusted platform manifest digest (sha256:…)':'Asset or control target ID';
+    if(layout||archive)$('asset').pattern='sha256:[0-9a-f]{64}';
+    else $('asset').removeAttribute('pattern');
     $('guide').textContent = notes[type];
     $('context').disabled = $('context').hidden = !contextual;
     $('extra').hidden = $('source').disabled = !(needsCluster || type === 'vsphere' || ['dpkg-status', 'dpkg-query', 'rpm-query', 'windows-dism'].includes(type));
@@ -155,6 +167,8 @@
     configuration:['Assess configuration export','security practices'],
     pod:['Assess an exported pod','security practices'],
     openshift:['Assess an exported OpenShift pod','security practices'],
+    'oci-archive':['Inventory a small OCI archive','security'],
+    'oci-layout':['Check a local OCI image','security'],
     'oci-config':['Assess OCI image defaults','security'],
     guest:['Import guest evidence','practices'],
     vsphere:['Assess vSphere properties','practices'],
@@ -168,7 +182,7 @@
   };
   const technologies=[
     ['worker','Krino evaluation worker','worker','evaluation_worker','Local process only. No host permissions required.'],
-    ['containers','Containers and registries','oci-config results configuration','container container_image oci_image running_container','Use a sanitized image config or exported results. Live registry access requires an isolated worker and read-only pull rights.'],
+    ['containers','Containers and registries','oci-archive oci-layout oci-config results configuration','container container_image oci_image running_container','Inventory a small sanitized OCI archive, check a local layout or review exported results. Live registry access requires an isolated worker and read-only pull rights.'],
     ['kubernetes','Kubernetes','kubernetes pod configuration','kubernetes k8s','Enter settings or use Pod JSON from an authorized namespace reader.'],
     ['openshift','Red Hat OpenShift','ocp openshift configuration','openshift','Use entered settings or an admitted Pod export. Confirm SCC and release with the cluster owner.'],
     ['vmware','VMware vSphere','vsphere guest configuration','vsphere vmware esxi vcenter','Read-only vCenter property exports or authorized guest inventory.'],
@@ -253,7 +267,7 @@
   }
   function review(){
     const file=$('file').files[0];
-    const subject=native()?method()==='worker'?'This evaluation worker':[$('appName').value,$('workloadID').value,$('cluster').value,$('namespace').value].join(' / '):
+    const subject=method()==='oci-layout'?[$('application').value,$('asset').value,'Local OCI layout'].join(' · '):native()?method()==='worker'?'This evaluation worker':[$('appName').value,$('workloadID').value,$('cluster').value,$('namespace').value].join(' / '):
       [file.name,...($('context').disabled?[]:[$('application').value,$('asset').value,$('captured').value])].join(' · ');
     const pairs=[['Technology',type()[1]],['Scope',scopes[$('focus').value]],['Method',methods[method()][0]],['Target',subject]];
     if(native()&&method()!=='worker'){
@@ -266,6 +280,8 @@
     if(method()==='worker') pairs.push(['Observation',$('samples').value+' samples']);
     if(method()==='configuration') pairs.push(['Asset kind',$('technology').value||'All supplied kinds']);
     if(!native()&&$('admission').value) pairs.push(['Policy',$('admission').selectedOptions[0].text]);
+    if(method()==='oci-archive')pairs.push(['Platform',$('imagePlatform').value],['Local processing','Verify image, inventory packages and check the default user'],['Vulnerability coverage','All four CVE engines unavailable · no advisory feeds in this profile']);
+    if(method()==='oci-layout')pairs.push(['Posture','Default user and image identity'],['Vulnerability coverage','Krino, Trivy, Grype and Clair unavailable · no advisory freshness evidence']);
     $('review').replaceChildren(...pairs.flatMap(([k,v])=>[el('dt',k),el('dd',v)]));
     $('limitations').textContent=(native()?'Krino will run local posture checks. ':'Only the supplied evidence will be processed. ')+
       'No live vulnerability scan or infrastructure change. Missing coverage remains visible in results.';
@@ -306,7 +322,7 @@
   function intercept(){
     if(!guided) return false;
     if(step===3) {
-      if(!native()&&(!$('file').files[0]?.size||$('file').files[0].size>4194304)){
+      if(!native()&&method()!=='oci-layout'&&(!$('file').files[0]?.size||$('file').files[0].size>4194304)){
         notice('Choose a non-empty file up to 4 MiB.');return true;
       }
       if(native()&&method()!=='worker'&&!$('access').value&&!$('exposure').value&&
@@ -522,17 +538,82 @@
       else notice('Job ' + receipt.job.slice(0,8) + ' submitted. Open the assessment to inspect checks.');
     } catch (e) {
       if(guided&&route===ownerRoute&&step===5)showStep(3);
-      notice(e.message);
+      notice(e.name==='AbortError'?'Image check cancelled.':e.message);
     }
     submitting = false;
     await refresh();
   };
   $('refresh').onclick = () => { notice(''); refresh(); };
+  // Read an authorized OCI directory in the browser. Never upload archives,
+  // raw configs, layer data, paths, annotations, usernames or environment.
+  async function inspectLayout(metadata, blobs, pin, signal) {
+    const invalid=()=>{throw Error('Check the pinned manifest, platform and SHA-256 blobs. Use an OCI 1.0 layout with local layers up to 128 MiB each.');};
+    if(!crypto.subtle || metadata.length!==2 || !blobs.length || blobs.length>2046) invalid();
+    const files=new Map();
+    for(const file of metadata) {
+      if(!['oci-layout','index.json'].includes(file.name)||files.has(file.name))invalid();
+      files.set(file.name,file);
+    }
+    for(const file of blobs){
+      const path='blobs/sha256/'+file.name;
+      if(!/^[a-f0-9]{64}$/.test(file.name)||files.has(path))invalid();
+      files.set(path,file);
+    }
+    const read=async(path,limit)=>{
+      signal.throwIfAborted();
+      const f=files.get(path);
+      if(!f||!f.size||f.size>limit) invalid();
+      return f.arrayBuffer();
+    };
+    function decode(bytes){
+      try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+      catch{invalid();}
+    }
+    let total=0;
+    async function blob(desc,limit=1048576){
+      if(!desc||!/^sha256:[0-9a-f]{64}$/.test(desc.digest)||!Number.isSafeInteger(desc.size)) invalid();
+      const bytes=await read('blobs/sha256/'+desc.digest.slice(7),limit);
+      if(bytes.byteLength!==desc.size || (total+=bytes.byteLength)>1073741824) invalid();
+      const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+      if('sha256:'+Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('')!==desc.digest) invalid();
+      return bytes;
+    }
+    if(decode(await read('oci-layout',4096))?.imageLayoutVersion!=='1.0.0') invalid();
+    const index=decode(await read('index.json',1048576));
+    if(index?.schemaVersion!==2 || !Array.isArray(index.manifests)) invalid();
+    const selected=index.manifests.filter(m=>m?.digest===pin);
+    if(selected.length!==1 || selected[0].mediaType!=='application/vnd.oci.image.manifest.v1+json') invalid();
+    const image=decode(await blob(selected[0]));
+    if(image?.schemaVersion!==2||image.config?.mediaType!=='application/vnd.oci.image.config.v1+json'||
+       !Array.isArray(image.layers)||!image.layers.length||image.layers.length>128)invalid();
+    const config=decode(await blob(image.config));
+    const {os,architecture,variant}=config||{};
+    const platform=selected[0].platform;
+    if(os!=='linux'||typeof architecture!=='string'||!/^[a-z0-9_-]{1,32}$/.test(architecture)||
+       (variant!==undefined&&(typeof variant!=='string'||!/^[a-z0-9_-]{1,32}$/.test(variant)))||
+       (platform&&(platform.os!==os||platform.architecture!==architecture||platform.variant!==variant))||
+       config.rootfs?.type!=='layers'||!Array.isArray(config.rootfs.diff_ids)||config.rootfs.diff_ids.length!==image.layers.length||
+       !config.rootfs.diff_ids.every(d=>typeof d==='string'&&/^sha256:[a-f0-9]{64}$/.test(d)))invalid();
+    for(const [i,layer] of image.layers.entries()){
+      notice('Checking image layer '+(i+1)+' of '+image.layers.length+'…');
+      if(!/^application\/vnd\.oci\.image\.layer\.v1\.tar(\+gzip|\+zstd)?$/.test(layer?.mediaType)) invalid();
+      await blob(layer,134217728);
+      if(layer.mediaType.endsWith('.tar')&&config.rootfs.diff_ids[i]!==layer.digest) invalid();
+    }
+    signal.throwIfAborted();
+    const user=config.config?.User;
+    if(user!==undefined&&typeof user!=='string') invalid();
+    const id=user?.split(':')[0];
+    const identity=id===undefined?'unknown':id===''||id==='root'||id==='0'?'root':
+      /^[1-9][0-9]{0,9}$/.test(id)&&Number(id)<4294967295?'nonroot':'manual';
+    return btoa(JSON.stringify({os,architecture,variant,identity,manifest:pin,config:image.config.digest}));
+  }
   $('submit').onsubmit = async event => {
     event.preventDefault();
     if (submitting || intercept()) return;
     const file = $('file').files[0];
-    if (!file || file.size < 1 || file.size > 4194304) return notice('Choose a non-empty file up to 4 MiB.');
+    const layout=input.value==='oci-layout';
+    if (!layout&&(!file || file.size < 1 || file.size > 4194304)) return notice('Choose a non-empty file up to 4 MiB.');
     const ownerRoute=route;
     const values = { format: input.value };
     if(guided&&!['all','vulnerabilities'].includes($('focus').value))values.scope=$('focus').value;
@@ -543,16 +624,33 @@
       captured: new Date($('captured').value).toISOString(),
       source: $('source').disabled ? '' : $('source').value,
     });
+    if(values.format==='oci-archive')values.source=$('imagePlatform').value;
     $('enqueue').disabled = true;
     submitting = true;
     notice('Validating file…');
     try {
-      const data = await new Promise((resolve, reject) => {
+      const controller=new AbortController();
+      if(layout&&guided){
+        const cancel=el('button','Cancel image check','quiet');
+        cancel.onclick=()=>controller.abort();
+        $('tracking').replaceChildren(el('p','Checking local image identity…'),cancel);
+      }
+      const data = layout ? await inspectLayout(Array.from($('layout').files),Array.from($('blobs').files),values.asset,controller.signal) : await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onerror = () => reject(Error('Cannot read file.'));
         reader.onload = () => resolve(reader.result.split(',').pop());
         reader.readAsDataURL(file);
       });
+      if(layout){
+        if(route!==ownerRoute||controller.signal.aborted)throw Error('Image check cancelled.');
+        if(guided)$('tracking').replaceChildren(el('p','Submitting posture evidence…'));
+        $('layout').value=$('blobs').value='';
+      }
+      if(values.format==='oci-archive'){
+        if(route!==ownerRoute)throw Error('Archive submission cancelled.');
+        notice('Checking the image and reading installed packages…');
+        if(guided)$('tracking').replaceChildren(el('p','Verifying the selected archive with the local worker…'));
+      }
       const receipt = await api('submit', {...values, data});
       $('file').value = '';
       $('confirm').checked = false;
@@ -560,7 +658,7 @@
       else notice('Submitted job ' + receipt.job.slice(0,8) + '.');
     } catch (e) {
       if(guided&&route===ownerRoute&&step===5)showStep(3);
-      notice(e.message);
+      notice(e.name==='AbortError'?'Image check cancelled.':e.message);
     }
     submitting = false;
     await refresh();

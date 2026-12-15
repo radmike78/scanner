@@ -23,7 +23,7 @@ remediation are authorized.
 
 2026-12-15 · [Package audit and gaps](assessment-gap-analysis.md) · [Architecture and proposed UI](governed-remediation.md) · Proposed decisions on [evidence and AI](adr/001-evidence-decisions.md), [assurance](adr/002-patch-assurance.md) and [lab authority](adr/003-lab-authority.md).
 
-These rows extend the existing matrix IDs. They do not replace earlier requirements or open a release path. **Hold deployment.** Only the bounded corrections below are proposed for implementation now. Complete S0 before broad feature work. Each later phase requires the preceding evidence and an explicit review. A passed test, signature or prior review cannot authorize an automatic merge or production action.
+These rows extend the existing matrix IDs. They do not replace earlier requirements or open a release path. **Hold deployment.** Complete [S0](#s0-image-integrity-and-private-benchmark) before broad feature work.Each later phase requires the preceding evidence and an explicit review. A passed test, signature or prior review cannot authorize an automatic merge or production action.
 
 | Phase and existing IDs | Status and dependency | Testable exit criteria and reviewer |
 |---|---|---|
@@ -48,9 +48,9 @@ All rows below are **proposals, unimplemented as integrated services**. S0 accep
 | S4 · governed approval-based production deployment | Independent change control after assurance | Production owner witnesses scoped authorization, rollback and verification. Deny self-approval and stale artifacts. |
 | Beyond S5 · future policy-driven automatic deployment | **Disabled, no authority or implementation.** Requires new independent authorization and separate release review | Independent security and change authority must verify fail-closed policy, revocation, stop and recovery. No current gate enables it. |
 
-### Proposed first implementation PR
+### Remediation corrections · PR #72
 
-**Implemented and locally tested on the review branch, pending human review.** Baseline `b86c3244ebb4b83e21202c5f981289549ab7393e`. Correction commit `8b8bb7978a4dd82938b0b6f4766cdd9d85c1bf36` preserves urgent decisions and mitigation deadlines without rewriting SSVC, and stops missing binary links from generating new Go absence claims. See the [regressions and rollback implications](assessment-gap-analysis.md#first-implementation-change-for-review). Existing controls and proposal-only boundaries stay in force.
+**Internally tested, awaiting human merge approval.** Baseline `b86c3244ebb4b83e21202c5f981289549ab7393e`. Correction commit `8b8bb7978a4dd82938b0b6f4766cdd9d85c1bf36` preserves urgent decisions and mitigation deadlines without rewriting SSVC, and stops missing binary links from generating new Go absence claims. See the [regressions and rollback implications](assessment-gap-analysis.md#first-implementation-change-for-review). Existing controls and proposal-only boundaries stay in force.
 
 - Review correction `ca5e6c336437f5aa745d8d4aa1b01ffee19f2099` shares fast-lane policy across scoring and planning, evaluates overdue state per member and rejects ambiguous or conflicting exclusion evidence. Local lint and the same full and race suites below passed again. Feed pins passed and both Gosec passes checked 198 files with the existing 13 reviewed sites and zero unresolved findings. Vendor identity authentication remains an upstream trust requirement.
 - Baseline package audit passed 133 top-level tests. At the correction commit, `make lint`, `go test -count=1 ./...` (56 packages with tests) and the Bash command below (16 packages) passed locally. Feed pin validation passed. Local Gosec 2.30.0 normal and forced-annotation passes checked 197 files, 13 exact reviewed sites and zero unresolved findings. Recheck pins, unmodified gates and fresh-clone rootless evaluation in CI before human merge.
@@ -60,7 +60,11 @@ All rows below are **proposals, unimplemented as integrated services**. S0 accep
 go test -race -count=1 ./pkg/{brief,threat,reach,prioritize,ssvc,remediate,verify,autofix,vex,provenance,assistant,plan,urgent,report} ./internal/{console,evidencebatch}
 ```
 
-**Next integration PR after review** · Address S0 evidence completeness first. Extend the existing image task results and coverage verifier to distinguish inventory confirmation from an empty report and bind platform, inventory and configuration digests to engine evidence. Reject substituted inventories, stale cache hits and incomplete runs. Preserve partial results and old snapshot readability. Require private lab evidence before claiming real workload acceptance. Defer broader integrations until S0 is signed.
+PR #72 head `b86245d5d2bd7b3b31d3ad38aa014798d01009f2` passed hosted
+[Validation](https://github.com/radmike78/scanner/actions/runs/49447578228)
+and [Local evaluation](https://github.com/radmike78/scanner/actions/runs/49447578247).
+PR #73 incorporates that head via `19c6808`. Review #72 first and retain
+its ancestry. Recheck #73 against the actual merge base before approval.
 
 All 17 [administrator gates](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates) remain open. They are podman, kubernetes, openshift, runtime, database, scanners, linux, windows, vmware, nutanix, kubevirt, ai, compliance, identity, remediation, disconnected and security. Existing CI, supply-chain, legal, independent penetration review and [deployment gates](deployment-release-gates.md) remain mandatory. Keep protected evidence private.
 
@@ -129,6 +133,115 @@ endpoint, feed refresh, registry access or workload execution was added.
   health. Index state does not prove feed freshness or detection. Live
   findings, image handoff, registry permissions and the four-engine
   benchmark are outstanding under **scanners**. All 17 gates remain open.
+
+## S0 image integrity and private benchmark
+
+**Partial · P0 ENGINE, JOBS, UX, BENCH.** [Evaluation and private lab procedure](s0-acceptance.md).
+**Offline producer · `83e21238f93df2e6ba2e4a4b6712fde394c0ce54`.**
+[Linux attestation](s0-acceptance.md#produce-an-approved-image-snapshot)
+checks independent review, settings and database bytes, policy validity
+and the package mapping from each engine before signing.
+`go test -race ./cmd/krino ./pkg/report -run 'Test(AttestImages|ImageOriginalsCLI|ImagePolicy|SignImageCoverage|FourSourceResults|PinnedImage)'`
+passed, including the inert four-format CLI round trip and rejection of
+self-review, bad counts, inventory substitution, expiry and database changes.
+Approved inputs remain external. This path does not establish live execution.
+
+**Linux offline implementation tested locally · `ae39b10d66925f76790cee6e3eeca2eddf69324a`.**
+PR #73 adds [direct pinned OCI directory inventory](s0-acceptance.md#inventory-a-linux-oci-directory)
+and [encrypted capture, replay and single-object recovery](s0-acceptance.md#retain-and-recheck-original-evidence)
+for independently signed v2 inputs. The local operator supplies the authorized
+tenant, original objects and key. The service does not provision these.
+A verified package inventory cannot establish any engine's CVE coverage.
+
+- The compiled `krino inventory-oci --layout` smoke test on a local inert
+  multi-descriptor index accepted pinned ARM64, rejected AMD64, returned
+  one package, created a 0600 file and refused replacement. Directory tests
+  rejected ambiguous pins, altered bytes and symlinks. `TestImageOriginalsCLI`
+  exercised multi-chunk reports, replay without originals, recovery, wrong
+  scope, changed policy, tampering, truncation, trailing bytes and permissions.
+- `make lint`, `go test -count=1 -p 2 ./...` and `go test -race -count=1 -p 2 ./...`
+  passed with 56 tested packages per suite. `python3 -B -m unittest discover -s scripts`
+  passed 30 tests. Feed lock validation passed. Corrected five unchecked
+  archive cleanup errors. Both Gosec 2.30.0 passes then checked 204 files
+  with 13 existing reviewed sites, zero unresolved findings and no new exclusions.
+- This tests local storage and inventory only. Independent cryptographic
+  review, managed tenant credentials, worker publication, long-term archival
+  recovery beyond the original policy validity and external acceptance remain open.
+
+**Combined review · `80928970d6e895313055739f388a99162a7bd328`.**
+The local service now inventories a selected, pinned single-platform Linux
+OCI archive without executing the image. This is separate from the browser
+posture projection. The guided flow stores reduced package coordinates and
+exposes inventory gaps and all four unavailable CVE checks. Image tasks
+require validation and a feed window on production and replay, and support
+per-producer progress and cancellation. The offline coverage v2 signer checks
+private report and inventory bytes against the declared hashes before
+signing under an independently provisioned policy. The scorer requires
+private digest-addressed artifacts. Neither verifier adjudicates content.
+
+- Combined local `make lint`, `go test -count=1 ./...` and
+  `go test -race -count=1 -p 2 ./...` passed (56 packages with tests each).
+  `python3 -B -m unittest discover -s scripts` passed 30 tests. Feed pins
+  validated. Gosec 2.30.0 rejected a changing checkout (199 versus 200 files).
+  Both passes on the frozen commit covered 200 files with 13 exact reviewed
+  sites and zero unresolved findings. No gate or exclusion changed.
+- Authenticated Chromium
+  on disposable PostgreSQL 17 exercised analyst and reviewer flows at
+  390, 820, 1100 and 1440 pixels using relocated local service paths.
+  The ARM64 fixture rejected an AMD64 selection, returned two package
+  coordinates with four gaps and passed persistence readback. Hosted
+  rootless and security checks are recorded on the exact PR revision.
+- [Hosted inert comparison at 85df0cd](https://github.com/radmike78/scanner/actions/runs/49454727486/job/152236746977)
+  recorded one observation per engine then zero, with common intervals of
+  52,077 and 12,773 ns. Runner and child CPU deltas were 1.245441 and
+  1.227937 seconds excluding Clair and PostgreSQL. These timings establish
+  fixture overlap only. No accuracy or throughput extrapolation.
+- Follow-up `bfa614f8f708bfd6eb1b5cb9a25bee72a2f6999c` evicts stale
+  evidence on replay and at batch completion even if a faster engine had
+  already finished. `go test -race ./internal/evidencebatch -count=3`
+  passed, including expiry of a cache hit during another producer's work.
+  Check the final hosted runs on PR #73 before merging.
+- **Earlier branch evidence** follows for traceability.
+
+2026-12-15 · Implementation `0cc252a5230b2a89cfa7343bbacc08110f05b8ff` on
+`b86c3244ebb4b83e21202c5f981289549ab7393e` adds local OCI browser
+verification and posture assessment, four explicit unavailable CVE engines,
+reference inventory and configuration digest binding, fresh and cached
+body validation hooks, typed gaps, measured fixture timing and process
+usage, and private paired-trial scoring. The reference inventory digest
+does not establish independent engine inventories.
+
+- Local `make lint`, `go test -count=1 ./...` (56 packages with tests),
+  targeted race tests (19 packages), `python3 -B -m unittest discover -s scripts`
+  (29 tests), feed pin validation and both Gosec 2.30.0 passes (197 files,
+  13 reviewed sites, zero unresolved) passed. Authenticated Chromium at
+  390, 820, 1100 and 1440 pixels and analyst/reviewer flows passed with
+  disposable PostgreSQL 17, loopback and relocated filesystem paths.
+  Tested digest rejection, submitted projection, four gaps and review
+  persistence. Hosted rootless results belong to the exact PR check runs.
+- Follow-up on the same branch adds opt-in authenticated four-engine
+  coverage with pinned per-engine inventory, package count, settings,
+  platform and database validity. V1 remains readable. The first hosted
+  [fixture check](https://github.com/radmike78/scanner/actions/runs/49449006596/job/152217473404)
+  found **zero** four-way overlap despite 129,674 and 87,502 µs external
+  overlap. Native matching now starts on actual Clair request dispatch.
+  The [retest at da0132f](https://github.com/radmike78/scanner/actions/runs/49449521021/job/152219200815)
+  measured 63,418 and 11,201 ns four-way overlap on the inert pair, with
+  runner and child CPU deltas 1.157771 and 1.129975 s excluding services. The separate Chromium
+  directory-selection test timed out twice on the hosted runner. Replaced
+  the browser-specific directory picker with standard file selectors.
+  Retest with a wrong pin, a same-size substituted layer and an intact image.
+  See the final review SHA checks. No waiver.
+- **Open implementation** · Authorized workload orchestration, independent
+  inventories including empty-result validation, actual database identity,
+  connecting the signer to authenticated live producers, enforced live freshness,
+  full-service telemetry, managed retention of live reports, registry authorization
+  and live scanner progress in the wizard. The
+  offline scorer requires external measurements and independently trusted
+  pins. No customer workload, production feed, detection or speed claim.
+- **Open acceptance** · Private authorized operator, independently adjudicated
+  corpus, interruption records, full resource traces and signed reviewer
+  decisions required. Preserve all 17 administrator gates and the release hold.
 
 ## Guided evaluation after PR #67
 

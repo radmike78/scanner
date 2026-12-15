@@ -79,7 +79,11 @@ func layered(t *testing.T, mode string) ([]byte, string) {
 	if mode == "unknown" {
 		layers[1].Media = oci + "layer.v1.tar+zstd"
 	}
-	cfg := blob("config.v1+json", encode(map[string]any{"os": "linux", "architecture": "amd64", "rootfs": map[string]any{"type": "layers", "diff_ids": diffs}}))
+	arch := "amd64"
+	if mode == "arm64" {
+		arch = "arm64"
+	}
+	cfg := blob("config.v1+json", encode(map[string]any{"os": "linux", "architecture": arch, "rootfs": map[string]any{"type": "layers", "diff_ids": diffs}}))
 	manifest := blob("manifest.v1+json", encode(map[string]any{"schemaVersion": 2, "mediaType": oci + "manifest.v1+json", "config": cfg, "layers": layers}))
 	refs := []string{file(layers[0]), file(layers[1])}
 	if mode == "reordered" {
@@ -88,6 +92,9 @@ func layered(t *testing.T, mode string) ([]byte, string) {
 	entries = append(entries, entryT{name: "oci-layout", body: []byte(`{"imageLayoutVersion":"1.0.0"}`)},
 		entryT{name: "index.json", body: encode(map[string]any{"schemaVersion": 2, "mediaType": oci + "index.v1+json", "manifests": []blobRef{manifest}})},
 		entryT{name: "manifest.json", body: encode([]map[string]any{{"Config": file(cfg), "Layers": refs, "RepoTags": []string{}}})})
+	if mode == "arm64" {
+		entries = entries[:len(entries)-1]
+	}
 	return packed(t, entries...), manifest.Digest
 }
 
@@ -120,5 +127,27 @@ func TestLayerStructure(t *testing.T) {
 		if validTarLayer(b) {
 			t.Fatal("ambiguous layer accepted")
 		}
+	}
+}
+
+func TestInventoryPlatformBoundary(t *testing.T) {
+	data, id := layered(t, "arm64")
+	n := int64(len(data))
+	a, _, err := OfflineInventory(bytes.NewReader(data), id, "linux/arm64", 64<<20)
+	if err != nil || a.Platform.Architecture != "arm64" || len(a.Packages) != 1 || a.Packages[0].Name != "after" {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		digest, platform string
+		size             int64
+	}{
+		{id, "linux/amd64", n}, {id, "linux/arm64/v8", n}, {id, "windows/arm64", n}, {id, "linux/arm64", n - 1}, {"sha256:" + strings.Repeat("0", 64), "linux/arm64", n},
+	} {
+		if _, _, err := OfflineInventory(bytes.NewReader(data), tc.digest, tc.platform, tc.size); err == nil {
+			t.Fatal(tc)
+		}
+	}
+	if _, _, err := OfflineImage(bytes.NewReader(data), id); err == nil {
+		t.Fatal("accepted inventory as fixed comparison")
 	}
 }

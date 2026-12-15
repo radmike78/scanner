@@ -584,6 +584,30 @@
     if(uncovered) warnings.push(quantity(uncovered,'workload')+' without a rule pack');
     if(p.overlap.instances_with_disagreements) warnings.push(quantity(p.overlap.instances_with_disagreements,'scanner disagreement'));
     if(warnings.length) main.append(el('div','coverage-alert',icon('risks'),el('span','',warnings.join(' · ')),link('Check coverage',()=>go('inventory'))));
+    for(const inv of p.package_inventories||[]){
+      const items=inv.packages;
+      const inventory=el('details','box inventory-detail',
+        el('summary','',quantity(items.length,'package')+' recorded · '+inv.platform),
+        kv('Manifest',inv.manifest),kv('Image configuration',inv.config_digest),
+        kv('Package list SHA-256',inv.packages_sha256),
+        text(inv.gaps?quantity(inv.gaps,'inventory gap')+' · package coverage is incomplete.':'Inventory only. Vulnerability coverage is unavailable.'));
+      const search=el('input','');
+      search.type='search';
+      search.placeholder='Filter by package, ecosystem or version';
+      search.setAttribute('aria-label','Filter recorded packages');
+      const rows=el('div','');
+      const draw=(limit=30)=>{
+        const needle=search.value.trim().toLowerCase();
+        const selected=items.filter(x=>[x.type,x.name,x.version].some(v=>v.toLowerCase().includes(needle)));
+        rows.replaceChildren(text(quantity(selected.length,'matching package')));
+        for(const x of selected.slice(0,limit))rows.append(kv(x.type+' · '+x.name,x.version));
+        if(selected.length>limit)rows.append(link('Show more',()=>draw(limit+30)));
+      };
+      search.oninput=()=>draw();
+      draw();
+      inventory.append(search,rows);
+      main.append(inventory);
+    }
     const areas=el('section','box stack',h2('Findings'));
     for(const [id,,title] of scopes) {
       const related=results.filter(r=>group(r)===id);
@@ -743,6 +767,17 @@
     );
     draw();
   }
+  function imageEvidence(d, r) {
+    if (!r.image) return;
+    const x = r.image;
+    for (const [key, value] of [
+      ['Manifest', x.manifest], ['Platform', x.platform],
+      ['Inventoried packages', String(x.package_count)], ['Inventory SHA-256', x.inventory_sha256],
+      ['Scanner configuration SHA-256', x.configuration_sha256], ['Advisory database SHA-256', x.database_sha256],
+      ['Advisory issued', x.database_issued_at], ['Advisory expires', x.database_expires_at],
+      ['Coverage checked', p.snapshot_authentication?.checked_at],
+    ]) if (value) d.append(kv(key, value));
+  }
   function evidence(f, e) {
     const r = byEngine.get(JSON.stringify([f.asset, e.engine]));
     const d = el(
@@ -765,6 +800,7 @@
       ['Source SHA-256', r.source_sha256],
     ])
       if (v) d.append(kv(k, v));
+    imageEvidence(d, r);
     for (const [name, value] of Object.entries(e.context || {}))
       d.append(kv(name.replaceAll('_', ' '), String(value).replaceAll('_', ' ')));
     if (s.Role === 'custodian' && s.Originals && r.source_sha256)
@@ -1235,6 +1271,7 @@
           if (original) d.append(el('details', '', el('summary', '', 'Original sample record'),
             el('pre', 'sample-source', JSON.stringify(original, null, 2))));
         }
+        imageEvidence(d, r);
         if (r.source_sha256) d.append(kv('Source SHA-256', r.source_sha256));
         if (s.Role === 'custodian' && s.Originals && r.source_sha256)
           d.append(download('/source/' + r.source_sha256, 'Download original JSON'));

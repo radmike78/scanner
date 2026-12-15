@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/radmike78/scanner/internal/platform"
+	"github.com/radmike78/scanner/pkg/collect"
 	"github.com/radmike78/scanner/pkg/report"
 )
 
@@ -103,7 +104,11 @@ func prepare(input []byte, now time.Time) (platform.Request, error) {
 			return req, invalid
 		}
 	}
-	return platform.Request{Source: body, Format: format, Feed: fmt.Sprintf("%x", sha256.Sum256(body)), Need: platform.Budget{CPU: 500, Memory: 256}, Timeout: 180, Attempts: 3}, nil
+	feed := fmt.Sprintf("%x", sha256.Sum256(body))
+	if s.Format == "oci-archive" {
+		feed = policy("oci-archive")
+	}
+	return platform.Request{Source: body, Format: format, Feed: feed, Need: platform.Budget{CPU: 500, Memory: 256}, Timeout: 180, Attempts: 3}, nil
 }
 
 // For individual exports, construct an explicitly incomplete inventory and
@@ -119,7 +124,13 @@ func (s submission) project(now time.Time) ([]byte, error) {
 	var packages *bytes.Reader
 	control := false
 	switch s.Format {
-	case "vsphere", "oci-config":
+	case "oci-archive":
+		a, config, err := collect.OfflineInventory(bytes.NewReader(s.Data), s.Asset, s.Source, maxFile)
+		if err != nil {
+			return nil, invalid
+		}
+		return report.InventorySnapshot(a, config, s.Source, s.Application, s.Captured)
+	case "vsphere", "oci-config", "oci-layout":
 		return report.InfrastructureSnapshot(s.Data, s.Format, s.Asset, s.Application, s.Source, s.Captured)
 	case "dpkg-status", "dpkg-query", "rpm-query", "windows-dism":
 		osName := "linux"

@@ -20,33 +20,36 @@ import (
 // Snapshot is an offline exchange format. Every scanner claim is scoped to an
 // asset and a declared run. Nothing in the document is executed or fetched.
 type snapshot struct {
-	Technology string      `json:"practice_technology,omitempty"`
-	Profile    []string    `json:"assessment_profile,omitempty"`
-	Falco      *falcoProof `json:"falco_proof,omitempty"`
-	Schema     string      `json:"schema"`
-	Captured   time.Time   `json:"captured_at"`
-	Assets     []workload  `json:"assets"`
+	imagePolicy bool
+	Technology  string      `json:"practice_technology,omitempty"`
+	Profile     []string    `json:"assessment_profile,omitempty"`
+	Falco       *falcoProof `json:"falco_proof,omitempty"`
+	Schema      string      `json:"schema"`
+	Captured    time.Time   `json:"captured_at"`
+	Assets      []workload  `json:"assets"`
 }
 
 type workload struct {
-	Configuration *Configuration `json:"configuration,omitempty"`
-	Posture       *Posture       `json:"posture,omitempty"`
-	Requires      []string       `json:"review_after,omitempty"`
-	ID            string         `json:"id"`
-	Kind          string         `json:"kind"`
-	App           string         `json:"application"`
-	Expected      []string       `json:"expected"`
-	Runs          []run          `json:"runs"`
+	Inventory     *PackageInventory `json:"package_inventory,omitempty"`
+	Configuration *Configuration    `json:"configuration,omitempty"`
+	Posture       *Posture          `json:"posture,omitempty"`
+	Requires      []string          `json:"review_after,omitempty"`
+	ID            string            `json:"id"`
+	Kind          string            `json:"kind"`
+	App           string            `json:"application"`
+	Expected      []string          `json:"expected"`
+	Runs          []run             `json:"runs"`
 }
 
 type run struct {
-	SourceHash   string        `json:"source_sha256,omitempty"`
-	Engine       string        `json:"engine"`
-	Version      string        `json:"version,omitempty"`
-	Feed         string        `json:"feed,omitempty"`
-	Lineage      string        `json:"lineage,omitempty"`
-	Status       string        `json:"status"`
-	Observations []Observation `json:"observations"`
+	Image        *ImageEvidence `json:"image,omitempty"`
+	SourceHash   string         `json:"source_sha256,omitempty"`
+	Engine       string         `json:"engine"`
+	Version      string         `json:"version,omitempty"`
+	Feed         string         `json:"feed,omitempty"`
+	Lineage      string         `json:"lineage,omitempty"`
+	Status       string         `json:"status"`
+	Observations []Observation  `json:"observations"`
 }
 
 // Observation records one claim. A component ID must distinguish installations
@@ -135,6 +138,9 @@ func (s *snapshot) validate() error {
 	ids := map[string]bool{}
 	total := 0
 	for i, a := range s.Assets {
+		if a.Inventory != nil && !a.Inventory.valid(a) {
+			return errors.New("invalid inventory projection")
+		}
 		if !label(a.ID) || ids[a.ID] || !label(a.Kind) || !label(a.App) || len(a.Expected) == 0 || len(a.Expected) > 16 {
 			return fmt.Errorf("invalid asset, duplicate ID or missing engine scope at asset %d", i)
 		}

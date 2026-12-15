@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"strings"
 	"time"
@@ -71,7 +72,7 @@ func (t target) packageID(b []byte) (string, clairDoc, error) {
 	}
 	return "", d, errors.New("Clair inventory mismatch")
 }
-func (t target) clair(ctx context.Context, token string, w *interval) (data []byte, err error) {
+func (t target) clair(ctx context.Context, token string, w *interval, dispatched func()) (data []byte, err error) {
 	defer func() {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -106,6 +107,15 @@ func (t target) clair(ctx context.Context, token string, w *interval) (data []by
 	if err != nil {
 		return nil, err
 	}
+	// Release the native task only once the index request has actually
+	// been written. The caller also releases it on every failure path.
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				dispatched()
+			}
+		},
+	}))
 	w.start = time.Now()
 	indexed, err := request(req, token, http.StatusCreated)
 	if err != nil {

@@ -4,27 +4,37 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"flag"
+
+	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/collect"
 )
 
 // Produce an inventory only. Do not emit credentials, labels or commands.
 func inventoryOCI(args []string) error {
 	fs := flag.NewFlagSet("inventory-oci", flag.ContinueOnError)
-	path := fs.String("input", "", "bounded Linux amd64 OCI archive")
+	path := fs.String("input", "", "bounded Linux OCI archive")
+	layout := fs.String("layout", "", "Linux local OCI layout directory (instead of --input)")
+	platform := fs.String("platform", "linux/amd64", "linux/amd64, linux/arm64 or linux/arm64/v8")
 	digest := fs.String("manifest", "", "independently approved sha256 manifest digest")
 	out := fs.String("output", "", "new private inventory file")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *path == "" || *digest == "" || *out == "" || fs.NArg() != 0 {
-		return errors.New("inventory-oci requires input, manifest and output")
+	if (*path == "") == (*layout == "") || *digest == "" || *out == "" || fs.NArg() != 0 {
+		return errors.New("inventory-oci requires exactly one of --input or --layout, plus --manifest and --output")
 	}
-	f, err := regularInput(*path)
-	if err != nil {
-		return err
+	var a *asset.Asset
+	var err error
+	if *layout != "" {
+		a, _, err = collect.OfflineDirectory(*layout, *digest, *platform, 64<<20)
+	} else {
+		f, e := regularInput(*path)
+		if e != nil {
+			return e
+		}
+		defer f.Close()
+		a, _, err = collect.OfflineInventory(f, *digest, *platform, 64<<20)
 	}
-	defer f.Close()
-	a, _, err := collect.OfflineImage(f, *digest)
 	if err != nil {
 		return err
 	}

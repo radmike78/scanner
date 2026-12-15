@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -207,5 +208,136 @@ func TestAuthenticatedComparison(t *testing.T) {
 	different, err := f.verify(t, "")
 	if err != nil || p.Compare(different) == nil {
 		t.Fatal("accepted different policy", err)
+	}
+}
+
+func imageFixture(t *testing.T) signedFixture {
+	f := newSignedFixture(t)
+	id := "sha256:" + strings.Repeat("1", 64)
+	a := workload{ID: id, Kind: "container", App: "Demo"}
+	p := requiredAsset{ID: id, Kind: a.Kind, App: a.App}
+	for i, name := range []string{"trivy", "krino", "grype", "clair"} {
+		x := ImageEvidence{Manifest: id, Platform: "linux/amd64", Inventory: fmt.Sprintf("%064x", i+1), Packages: 42 + i,
+			Configuration: strings.Repeat("2", 64), Database: strings.Repeat("3", 64), Issued: f.policy.From, Expires: f.policy.Expires}
+		actual := x
+		a.Expected = append(a.Expected, name)
+		a.Runs = append(a.Runs, run{Engine: name, Status: "complete", Feed: "approved", Version: "test", Lineage: "vendor", Image: &actual, SourceHash: fmt.Sprintf("%064x", i+10), Observations: []Observation{}})
+		p.Engines = append(p.Engines, requiredEngine{Engine: name, Version: "test", Feed: "approved", Lineage: "vendor", Image: &x})
+	}
+	f.policy.Assets = []requiredAsset{p}
+	f.policy.Schema = "krino.coverage/v2"
+	f.snapshot.Assets = []workload{a}
+	return f
+}
+
+func TestPinnedImagePolicy(t *testing.T) {
+	f := imageFixture(t)
+	if _, _, err := CoverageWindow(fixtureBytes(t, f.policy), f.now); err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.verify(t, "")
+	if err != nil || p.Authentication.Gaps != 0 || len(p.Coverage) != 4 || !strings.Contains(export(t, p, "json"), "inventory_sha256") {
+		t.Fatal("valid empty findings with four nonempty inventories", err)
+	}
+	if _, err := ReadPortfolio(bytes.NewReader(fixtureBytes(t, f.snapshot)), false, ""); err == nil {
+		t.Fatal("unsigned image claim")
+	}
+	f.snapshot.Assets[0].Runs = f.snapshot.Assets[0].Runs[:3]
+	p, err = f.verify(t, "")
+	if err != nil || p.Authentication.Gaps != 1 || p.Totals.Gaps != 1 {
+		t.Fatal("missing engine", err)
+	}
+	f.snapshot.Assets[0].Runs[0] = run{Engine: "trivy", Status: "partial"}
+	p, err = f.verify(t, "")
+	if err != nil || p.Authentication.Gaps != 2 || p.Totals.Gaps != 2 {
+		t.Fatal("partial engine", err)
+	}
+}
+
+func TestImagePolicySubstitutions(t *testing.T) {
+	for name, alter := range map[string]func(*run){
+		"unbound":   func(r *run) { r.Image = nil },
+		"unknown":   func(r *run) { r.Image.Packages = 0 },
+		"source":    func(r *run) { r.SourceHash = "" },
+		"database":  func(r *run) { r.Image.Database = strings.Repeat("f", 64) },
+		"config":    func(r *run) { r.Image.Configuration = strings.Repeat("f", 64) },
+		"platform":  func(r *run) { r.Image.Platform = "linux/arm64" },
+		"manifest":  func(r *run) { r.Image.Manifest = "sha256:" + strings.Repeat("a", 64) },
+		"inventory": func(r *run) { r.Image.Inventory = strings.Repeat("a", 64) },
+		"partial": func(r *run) {
+			r.Status = "partial"
+			r.Image = nil
+			r.Observations = []Observation{{Component: "lib", Advisory: "test", Installed: "1"}}
+		},
+	} {
+		f := imageFixture(t)
+		alter(&f.snapshot.Assets[0].Runs[0])
+		if _, err := f.verify(t, ""); err == nil {
+			t.Error(name)
+		}
+	}
+	for name, alter := range map[string]func(*coveragePolicy){
+		"legacy":    func(c *coveragePolicy) { c.Schema = "krino.coverage/v1" },
+		"absent":    func(c *coveragePolicy) { c.Assets[0].Engines = c.Assets[0].Engines[:3] },
+		"duplicate": func(c *coveragePolicy) { c.Assets[0].Engines[1].Engine = "trivy" },
+		"zero":      func(c *coveragePolicy) { c.Assets[0].Engines[1].Image.Packages = 0 },
+		"platform":  func(c *coveragePolicy) { c.Assets[0].Engines[1].Image.Platform = "linux/arm64" },
+		"stale":     func(c *coveragePolicy) { c.Assets[0].Engines[1].Image.Expires = c.Expires.Add(-time.Second) },
+		"future":    func(c *coveragePolicy) { c.Assets[0].Engines[1].Image.Issued = c.From.Add(time.Second) },
+	} {
+		f := imageFixture(t)
+		alter(&f.policy)
+		if _, _, err := CoverageWindow(fixtureBytes(t, f.policy), f.now); err == nil {
+			t.Error(name)
+		}
+		if _, err := f.verify(t, ""); err == nil {
+			t.Error("signed", name)
+		}
+	}
+}
+
+func TestSignImageCoverage(t *testing.T) {
+	f := imageFixture(t)
+	a := &f.snapshot.Assets[0]
+	for i := range a.Runs {
+		r := &a.Runs[i]
+		r.SourceHash = fmt.Sprintf("%x", sha256.Sum256([]byte(r.Engine+"report")))
+		h := fmt.Sprintf("%x", sha256.Sum256([]byte(r.Engine+"inventory")))
+		r.Image.Inventory = h
+		f.policy.Assets[0].Engines[i].Image.Inventory = h
+	}
+	corrupt := ""
+	open := func(id, name, kind, pin string) (io.ReadCloser, error) {
+		if id != a.ID || pin == "" {
+			t.Fatal("wrong object scope")
+		}
+		if corrupt == kind {
+			name = "other"
+		}
+		return io.NopCloser(strings.NewReader(name + kind)), nil
+	}
+	sign := func() ([]byte, error) {
+		return SignImageCoverage(bytes.NewReader(fixtureBytes(t, f.snapshot)), bytes.NewReader(fixtureBytes(t, f.policy)), f.private, open, f.now)
+	}
+	for _, gap := range []int{0, 1} {
+		a.Runs = a.Runs[:4-gap]
+		sig, err := sign()
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := ReadVerifiedPortfolio(bytes.NewReader(fixtureBytes(t, f.snapshot)), bytes.NewReader(sig), bytes.NewReader(f.public), bytes.NewReader(fixtureBytes(t, f.policy)), "", f.now)
+		if err != nil || p.Authentication.Gaps != gap {
+			t.Fatal(err)
+		}
+	}
+	for _, corrupt = range []string{"report", "inventory"} {
+		if sig, err := sign(); err == nil || sig != nil {
+			t.Fatal("signed substitution", corrupt)
+		}
+	}
+	corrupt = ""
+	f.now = f.policy.Expires
+	if sig, err := sign(); err == nil || sig != nil {
+		t.Fatal("signed expired policy")
 	}
 }

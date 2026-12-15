@@ -153,7 +153,10 @@ func (s *localService) enqueue(w http.ResponseWriter, r *http.Request) {
 	}
 	req, err := prepare(data, time.Now().UTC())
 	if err != nil {
-		http.Error(w, "Cannot validate this export. Check the format, target, capture time and evaluation limits. Nothing was queued.", 422)
+		http.Error(w, "Cannot validate this export. Check the format, target, capture time and evaluation limits. For OCI archives verify the manifest, platform and expanded size. Nothing was queued.", 422)
+		return
+	}
+	if r.Context().Err() != nil {
 		return
 	}
 	receipt, err := s.db.Submit(r.Context(), req)
@@ -268,6 +271,9 @@ func (s *localService) show(w http.ResponseWriter, r *http.Request) {
 						continue
 					}
 					result.EvidenceClass = "Human attestation"
+					if label == "Native · OCI inventory" {
+						result.EvidenceClass = "Automatically observed · verified local archive"
+					}
 					if label == "Native · running worker" {
 						result.EvidenceClass = "Automatically observed · evaluation process"
 					}

@@ -9,7 +9,7 @@ import (
 )
 
 func task(name string) Task {
-	return Task{Key: Key{"subject", "platform", name, "version", "config", "feed"}, Need: Budget{500, 10, 1}, Timeout: time.Second, Produce: func(context.Context) ([]byte, error) { return []byte("evidence"), nil }}
+	return Task{Key: Key{"subject", "platform", name, "version", "config", "feed", ""}, Need: Budget{500, 10, 1}, Timeout: time.Second, Produce: func(context.Context) ([]byte, error) { return []byte("evidence"), nil }}
 }
 func TestBudgetAndPartial(t *testing.T) {
 	var b Batch
@@ -101,5 +101,64 @@ func TestAdmissionLimits(t *testing.T) {
 	job.Key.Feed = ""
 	if _, err := b.Run(t.Context(), job.Need, 1, []Task{job}); err == nil {
 		t.Fatal("missing feed accepted")
+	}
+}
+
+func TestInvalidBodiesNeverLookComplete(t *testing.T) {
+	var b Batch
+	for _, tc := range []struct {
+		err   error
+		state string
+	}{{ErrPartial, "partial"}, {ErrStale, "stale"}, {ErrUnsupported, "unsupported"}} {
+		job := task("engine")
+		job.Validate = func(Key, []byte) error { return tc.err }
+		results, err := b.Run(t.Context(), job.Need, 1, []Task{job})
+		if !errors.Is(err, ErrIncomplete) || results[0].Status != tc.state || results[0].Cached || results[0].Evidence != nil || results[0].Started.IsZero() || results[0].Finished.Before(results[0].Started) {
+			t.Fatal(results, err)
+		}
+	}
+}
+
+func TestProducerLifecycle(t *testing.T) {
+	var b Batch
+	first, other := task("first"), task("other")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first.Stop = ctx
+	states := ""
+	first.Progress = func(state string) { states += "/" + state }
+	first.Produce = func(ctx context.Context) ([]byte, error) { cancel(); <-ctx.Done(); return []byte("late"), nil }
+	out, err := b.Run(t.Context(), first.Need, 1, []Task{first, other})
+	if !errors.Is(err, ErrIncomplete) || states != "/queued/running/cancelled" || out[0].Evidence != nil || out[1].Status != "complete" {
+		t.Fatal(states, out, err)
+	}
+	other.Issued = time.Now().Add(-time.Hour)
+	other.Expires = time.Now().Add(-time.Minute)
+	out, err = b.Run(t.Context(), other.Need, 1, []Task{other})
+	if !errors.Is(err, ErrIncomplete) || out[0].Status != "stale" || out[0].Cached || out[0].Evidence != nil {
+		t.Fatal(out, err)
+	}
+}
+
+func TestEarlierCacheHitExpiresBeforeBatchPublication(t *testing.T) {
+	var b Batch
+	first, other := task("cached"), task("slow")
+	if _, err := b.Run(t.Context(), first.Need, 1, []Task{first}); err != nil {
+		t.Fatal(err)
+	}
+	first.Issued = time.Now().Add(-time.Minute)
+	first.Expires = time.Now().Add(100 * time.Millisecond)
+	other.Produce = func(context.Context) ([]byte, error) {
+		time.Sleep(time.Until(first.Expires))
+		return []byte("current"), nil
+	}
+	out, err := b.Run(t.Context(), first.Need, 1, []Task{first, other})
+	if !errors.Is(err, ErrIncomplete) || out[0].Status != "stale" || out[0].Cached || out[0].Evidence != nil || out[1].Status != "complete" {
+		t.Fatal(out, err)
+	}
+	first.Expires = time.Now().Add(time.Minute)
+	out, err = b.Run(t.Context(), first.Need, 1, []Task{first})
+	if err != nil || out[0].Cached {
+		t.Fatal("expired record retained", out, err)
 	}
 }

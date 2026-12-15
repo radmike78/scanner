@@ -155,8 +155,18 @@ func TestImageCoverageAndReplay(t *testing.T) {
 	id := "sha256:" + strings.Repeat("a", 64)
 	list := []Task{task("clair"), task("trivy"), task("krino"), task("grype")}
 	for i := range list {
+		list[i].Validate = func(_ Key, data []byte) error {
+			if string(data) != "evidence" {
+				return ErrPartial
+			}
+			return nil
+		}
+		list[i].Issued = time.Now().Add(-time.Hour)
+		list[i].Expires = time.Now().Add(time.Hour)
 		list[i].Key.Subject = id
 		list[i].Key.Platform = platform
+		list[i].Key.Config = strings.Repeat("c", 64)
+		list[i].Key.Inventory = strings.Repeat("d", 64)
 		list[i].Key.Feed = strings.Repeat("b", 64)
 	}
 	until := time.Now().Add(time.Hour)
@@ -182,9 +192,29 @@ func TestImageCoverageAndReplay(t *testing.T) {
 	if resumed[0].Cached || !resumed[1].Cached || resumed[3].Cached {
 		t.Fatal("incorrect invalidation")
 	}
-	for _, k := range []string{"subject", "platform", "feed", "unknown", "duplicate"} {
+	list[0].Key.Inventory = strings.Repeat("e", 64)
+	if got := run(list, true); got[3].Cached || !got[0].Cached {
+		t.Fatal("substituted reference inventory")
+	}
+	list[0].Validate = func(Key, []byte) error { return ErrStale }
+	if got := run(list, false); got[3].Status != "stale" || got[3].Cached || got[3].Evidence != nil {
+		t.Fatal("stale replay")
+	}
+	list[0].Validate = nil
+	if _, err := ImageTasks(id, platform, list); err == nil {
+		t.Fatal("missing mandatory image validator")
+	}
+	list[0].Validate = list[1].Validate
+	if got := run(list, true); got[3].Cached {
+		t.Fatal("stale record persisted")
+	}
+	for _, k := range []string{"subject", "platform", "feed", "unknown", "duplicate", "inventory", "configuration"} {
 		bad := list[0]
 		switch k {
+		case "inventory":
+			bad.Key.Inventory = ""
+		case "configuration":
+			bad.Key.Config = "invalid"
 		case "subject":
 			bad.Key.Subject = "sha256:" + strings.Repeat("b", 64)
 		case "platform":

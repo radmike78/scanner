@@ -31,6 +31,12 @@ Keep CLI and disconnected operation. File-backed review uses the same pure Go ch
 
 ### Scanner boundary
 
+These requirements describe the target. See the [single S0 status and evidence record](release-readiness.md#s0-image-integrity-and-private-benchmark)
+and [evaluation limits](s0-acceptance.md). A verified local package inventory
+cannot establish independent engine coverage. The offline signature binds
+reviewable bytes and leaves execution, inventory completeness and advisory
+authenticity with the authorized producer and independent reviewers.
+
 - Reuse asset inventory, [image task scheduling](../internal/evidencebatch/adaptive_linux.go), [ingestion](../pkg/ingest), [consensus](../pkg/consensus/consensus.go), [coverage checks](../pkg/report/coverage_policy.go) and portfolio history. Capture one immutable platform manifest and retain the parent index digest when present. Record the inventory digest and any engine-specific extraction differences.
 - Preserve native Krino, Trivy, Grype and Clair as independent runs. Schedule concurrent work within measured budgets. Show actual overlap, throttling, cancellation, retries and unavailable engines. A sequential fallback cannot satisfy a concurrent trial. Scope reusable results to tenant, artifact, platform, engine build, configuration, inventory and validated feed identities. Recheck freshness and authorization on read.
 - Build expected coverage from independent policy before display filters. Retain observed aliases, source report hashes, versions, rule/feed lineage, failures and unassessed components. One source can be correct. Shared upstream data weakens independence. Neither disagreement nor silence establishes a false positive. Require a separate signed disposition with reason, scope and expiry. A configuration finding needs its rule evidence, independent of CVE votes.
