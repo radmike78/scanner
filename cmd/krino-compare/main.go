@@ -209,7 +209,7 @@ func usage() (cpu time.Duration, selfKiB, maxChildKiB int64, err error) {
 	return time.Duration(self.Utime.Nano() + self.Stime.Nano() + children.Utime.Nano() + children.Stime.Nano()), self.Maxrss, children.Maxrss, nil
 }
 
-func (t target) compare(ctx context.Context, token string, db *match.DB) (object, bool, error) {
+func (t target) compare(ctx context.Context, token string, db *match.DB, issued, expires time.Time) (object, bool, error) {
 	var windows [4]interval
 	inventory, err := json.Marshal(t.inventory.Packages)
 	if err != nil {
@@ -251,6 +251,8 @@ func (t target) compare(ctx context.Context, token string, db *match.DB) (object
 				return t.binary(child, name, &windows[i], started[i])
 			}
 		}
+		task.Issued, task.Expires = issued, expires
+		task.Progress = func(state string) { fmt.Fprintf(os.Stderr, "Synthetic %s %s\n", name, state) }
 		task.Validate = func(k evidencebatch.Key, raw []byte) error {
 			if k.Inventory != digest(inventory) || k.Subject != t.manifest {
 				return evidencebatch.ErrPartial
@@ -348,7 +350,7 @@ func run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		a, ok, err := t.compare(ctx, string(raw), db)
+		a, ok, err := t.compare(ctx, string(raw), db, fresh.UpdatedAt, fresh.NextUpdate)
 		if err != nil {
 			return err
 		}

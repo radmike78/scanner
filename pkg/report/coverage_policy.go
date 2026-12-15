@@ -107,6 +107,10 @@ func ReadVerifiedPortfolio(input, signature, key, policy io.Reader, app string, 
 	if err != nil {
 		return nil, err
 	}
+	return checkedPortfolio(raw, fingerprint, policy, app, now, nil)
+}
+
+func checkedPortfolio(raw []byte, fingerprint string, policy io.Reader, app string, now time.Time, originals ImageOriginals) (*Portfolio, error) {
 	data, err := boundedRead(policy, maxSnapshotBytes)
 	if err != nil {
 		return nil, err
@@ -140,6 +144,14 @@ func ReadVerifiedPortfolio(input, signature, key, policy io.Reader, app string, 
 	if err != nil {
 		return nil, err
 	}
+	if originals != nil {
+		if !s.imagePolicy {
+			return nil, errors.New("image evidence requires coverage v2")
+		}
+		if err := originals.check(s); err != nil {
+			return nil, err
+		}
+	}
 	p.Authentication = &Authentication{KeyDigest: fingerprint, PolicyDigest: fmt.Sprintf("%x", sha256.Sum256(data)), Checked: now.UTC(), ValidUntil: until.UTC(), Gaps: gaps}
 	return p, nil
 }
@@ -160,6 +172,9 @@ func (c *coveragePolicy) reconcile(s *snapshot) (int, error) {
 		}
 		seen[a.ID] = true
 		got, ok := input[a.ID]
+		if got.Inventory != nil {
+			return 0, errors.New("local inventory cannot satisfy scanner policy")
+		}
 		if ok && (got.App != a.App || got.Kind != a.Kind) {
 			return 0, errors.New("asset metadata differs from policy")
 		}

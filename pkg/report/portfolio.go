@@ -12,7 +12,8 @@ import (
 const counting = "Vulnerability observations only. An instance is one reported advisory on one installed component of one asset, including disputed or suppressed claims. Proposals are estimates. Agreement does not establish correctness. Absence does not establish remediation."
 
 type Portfolio struct {
-	Practices      *Practices `json:"practices,omitempty"`
+	Inventories    []PackageInventory `json:"package_inventories,omitempty"`
+	Practices      *Practices         `json:"practices,omitempty"`
 	technology     string
 	targets        map[string]practiceTarget
 	Checks         []Check         `json:"workload_checks,omitempty"`
@@ -173,6 +174,9 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 			continue
 		}
 		p.Totals.Assets++
+		if a.Inventory != nil {
+			p.Inventories = append(p.Inventories, *a.Inventory)
+		}
 		runs := map[string]run{}
 		scopes[a.ID] = runs
 		for _, r := range a.Runs {

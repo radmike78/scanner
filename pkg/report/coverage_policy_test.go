@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -292,5 +293,51 @@ func TestImagePolicySubstitutions(t *testing.T) {
 		if _, err := f.verify(t, ""); err == nil {
 			t.Error("signed", name)
 		}
+	}
+}
+
+func TestSignImageCoverage(t *testing.T) {
+	f := imageFixture(t)
+	a := &f.snapshot.Assets[0]
+	for i := range a.Runs {
+		r := &a.Runs[i]
+		r.SourceHash = fmt.Sprintf("%x", sha256.Sum256([]byte(r.Engine+"report")))
+		h := fmt.Sprintf("%x", sha256.Sum256([]byte(r.Engine+"inventory")))
+		r.Image.Inventory = h
+		f.policy.Assets[0].Engines[i].Image.Inventory = h
+	}
+	corrupt := ""
+	open := func(id, name, kind, pin string) (io.ReadCloser, error) {
+		if id != a.ID || pin == "" {
+			t.Fatal("wrong object scope")
+		}
+		if corrupt == kind {
+			name = "other"
+		}
+		return io.NopCloser(strings.NewReader(name + kind)), nil
+	}
+	sign := func() ([]byte, error) {
+		return SignImageCoverage(bytes.NewReader(fixtureBytes(t, f.snapshot)), bytes.NewReader(fixtureBytes(t, f.policy)), f.private, open, f.now)
+	}
+	for _, gap := range []int{0, 1} {
+		a.Runs = a.Runs[:4-gap]
+		sig, err := sign()
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := ReadVerifiedPortfolio(bytes.NewReader(fixtureBytes(t, f.snapshot)), bytes.NewReader(sig), bytes.NewReader(f.public), bytes.NewReader(fixtureBytes(t, f.policy)), "", f.now)
+		if err != nil || p.Authentication.Gaps != gap {
+			t.Fatal(err)
+		}
+	}
+	for _, corrupt = range []string{"report", "inventory"} {
+		if sig, err := sign(); err == nil || sig != nil {
+			t.Fatal("signed substitution", corrupt)
+		}
+	}
+	corrupt = ""
+	f.now = f.policy.Expires
+	if sig, err := sign(); err == nil || sig != nil {
+		t.Fatal("signed expired policy")
 	}
 }

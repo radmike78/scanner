@@ -11,6 +11,7 @@
     $('technology').add(new Option(kind.replaceAll('_',' '),kind));
   const notes = {
     vsphere:'Choose a sanitized dasConfig or toolsVersionStatus2 JSON export and enter the vSphere release. No live connection is made.',
+    'oci-archive':'Select a sanitized single-image OCI tar and enter the trusted manifest digest. The local worker reads the archive without starting it. Only package coordinates, image identity and posture persist. Maximum 4 MiB including expanded layers. No CVE matching.',
     'oci-layout':'Use a Linux OCI layout and its trusted platform manifest digest. Select the two metadata files, then the manifest, config and layers in blobs/sha256. You can select all files in that folder. Your browser checks the blobs. Only image identifiers, platform and a user classification go to the local worker. No vulnerability feeds or CVE engines run.',
     'oci-config':'Choose a sanitized OCI image configuration JSON, including os, architecture and config.User. Remove environment variables and credentials.',
     configuration: 'Choose a sanitized krino.configuration/v1 JSON export. Try testdata/practices.json for synthetic data. No credentials or scanner reports.',
@@ -43,12 +44,15 @@
     if (needsCluster) $('admission').add(type==='pod' ?
       new Option('Restricted Linux · Kubernetes 1.22 or later','restricted-linux-1.22+') :
       new Option('Restricted-v2 · OpenShift 4.18','restricted-v2-4.18'));
+    const archive=type==='oci-archive';
+    $('platformLabel').hidden=$('imagePlatform').disabled=!archive;
+    $('imagePlatform').value='';
     const layout=type==='oci-layout';
     $('layoutLabel').hidden=$('layoutLabel').disabled=!layout;
     $('layout').value=$('blobs').value='';
     $('fileLabel').hidden=$('file').disabled=layout;
-    $('assetPrompt').textContent=layout?'Trusted platform manifest digest (sha256:…)':'Asset or control target ID';
-    if(layout)$('asset').pattern='sha256:[0-9a-f]{64}';
+    $('assetPrompt').textContent=(layout||archive)?'Trusted platform manifest digest (sha256:…)':'Asset or control target ID';
+    if(layout||archive)$('asset').pattern='sha256:[0-9a-f]{64}';
     else $('asset').removeAttribute('pattern');
     $('guide').textContent = notes[type];
     $('context').disabled = $('context').hidden = !contextual;
@@ -163,6 +167,7 @@
     configuration:['Assess configuration export','security practices'],
     pod:['Assess an exported pod','security practices'],
     openshift:['Assess an exported OpenShift pod','security practices'],
+    'oci-archive':['Inventory a small OCI archive','security'],
     'oci-layout':['Check a local OCI image','security'],
     'oci-config':['Assess OCI image defaults','security'],
     guest:['Import guest evidence','practices'],
@@ -177,7 +182,7 @@
   };
   const technologies=[
     ['worker','Krino evaluation worker','worker','evaluation_worker','Local process only. No host permissions required.'],
-    ['containers','Containers and registries','oci-layout oci-config results configuration','container container_image oci_image running_container','Check a local OCI layout, sanitized config or exported results. Live registry access requires an isolated worker and read-only pull rights.'],
+    ['containers','Containers and registries','oci-archive oci-layout oci-config results configuration','container container_image oci_image running_container','Inventory a small sanitized OCI archive, check a local layout or review exported results. Live registry access requires an isolated worker and read-only pull rights.'],
     ['kubernetes','Kubernetes','kubernetes pod configuration','kubernetes k8s','Enter settings or use Pod JSON from an authorized namespace reader.'],
     ['openshift','Red Hat OpenShift','ocp openshift configuration','openshift','Use entered settings or an admitted Pod export. Confirm SCC and release with the cluster owner.'],
     ['vmware','VMware vSphere','vsphere guest configuration','vsphere vmware esxi vcenter','Read-only vCenter property exports or authorized guest inventory.'],
@@ -275,6 +280,7 @@
     if(method()==='worker') pairs.push(['Observation',$('samples').value+' samples']);
     if(method()==='configuration') pairs.push(['Asset kind',$('technology').value||'All supplied kinds']);
     if(!native()&&$('admission').value) pairs.push(['Policy',$('admission').selectedOptions[0].text]);
+    if(method()==='oci-archive')pairs.push(['Platform',$('imagePlatform').value],['Local processing','Verify image, inventory packages and check the default user'],['Vulnerability coverage','All four CVE engines unavailable · no advisory feeds in this profile']);
     if(method()==='oci-layout')pairs.push(['Posture','Default user and image identity'],['Vulnerability coverage','Krino, Trivy, Grype and Clair unavailable · no advisory freshness evidence']);
     $('review').replaceChildren(...pairs.flatMap(([k,v])=>[el('dt',k),el('dd',v)]));
     $('limitations').textContent=(native()?'Krino will run local posture checks. ':'Only the supplied evidence will be processed. ')+
@@ -618,6 +624,7 @@
       captured: new Date($('captured').value).toISOString(),
       source: $('source').disabled ? '' : $('source').value,
     });
+    if(values.format==='oci-archive')values.source=$('imagePlatform').value;
     $('enqueue').disabled = true;
     submitting = true;
     notice('Validating file…');
@@ -638,6 +645,11 @@
         if(route!==ownerRoute||controller.signal.aborted)throw Error('Image check cancelled.');
         if(guided)$('tracking').replaceChildren(el('p','Submitting posture evidence…'));
         $('layout').value=$('blobs').value='';
+      }
+      if(values.format==='oci-archive'){
+        if(route!==ownerRoute)throw Error('Archive submission cancelled.');
+        notice('Checking the image and reading installed packages…');
+        if(guided)$('tracking').replaceChildren(el('p','Verifying the selected archive with the local worker…'));
       }
       const receipt = await api('submit', {...values, data});
       $('file').value = '';

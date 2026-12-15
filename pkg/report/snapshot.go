@@ -30,14 +30,15 @@ type snapshot struct {
 }
 
 type workload struct {
-	Configuration *Configuration `json:"configuration,omitempty"`
-	Posture       *Posture       `json:"posture,omitempty"`
-	Requires      []string       `json:"review_after,omitempty"`
-	ID            string         `json:"id"`
-	Kind          string         `json:"kind"`
-	App           string         `json:"application"`
-	Expected      []string       `json:"expected"`
-	Runs          []run          `json:"runs"`
+	Inventory     *PackageInventory `json:"package_inventory,omitempty"`
+	Configuration *Configuration    `json:"configuration,omitempty"`
+	Posture       *Posture          `json:"posture,omitempty"`
+	Requires      []string          `json:"review_after,omitempty"`
+	ID            string            `json:"id"`
+	Kind          string            `json:"kind"`
+	App           string            `json:"application"`
+	Expected      []string          `json:"expected"`
+	Runs          []run             `json:"runs"`
 }
 
 type run struct {
@@ -137,6 +138,9 @@ func (s *snapshot) validate() error {
 	ids := map[string]bool{}
 	total := 0
 	for i, a := range s.Assets {
+		if a.Inventory != nil && !a.Inventory.valid(a) {
+			return errors.New("invalid inventory projection")
+		}
 		if !label(a.ID) || ids[a.ID] || !label(a.Kind) || !label(a.App) || len(a.Expected) == 0 || len(a.Expected) > 16 {
 			return fmt.Errorf("invalid asset, duplicate ID or missing engine scope at asset %d", i)
 		}

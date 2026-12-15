@@ -179,7 +179,7 @@ func ImageTasks(subject, platform string, producers []Task) ([]Task, error) {
 	for _, t := range producers {
 		k := t.Key
 		i := slices.Index(engines, k.Engine)
-		if i < 0 || tasks[i].Produce != nil || t.Produce == nil || k.Subject != subject || k.Platform != platform || strings.TrimSpace(k.Version) == "" || strings.TrimSpace(k.Config) == "" || strings.TrimPrefix(k.Feed, prefix) == strings.Repeat("0", 64) {
+		if i < 0 || tasks[i].Produce != nil || t.Produce == nil || t.Validate == nil || t.Issued.IsZero() || !t.Issued.Before(t.Expires) || k.Subject != subject || k.Platform != platform || strings.TrimSpace(k.Version) == "" || strings.TrimSpace(k.Config) == "" || strings.TrimPrefix(k.Feed, prefix) == strings.Repeat("0", 64) {
 			return nil, errors.New("invalid or duplicate image producer")
 		}
 		// Bind the approved reference inventory separately from scanner

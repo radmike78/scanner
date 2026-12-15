@@ -118,3 +118,24 @@ func TestInvalidBodiesNeverLookComplete(t *testing.T) {
 		}
 	}
 }
+
+func TestProducerLifecycle(t *testing.T) {
+	var b Batch
+	first, other := task("first"), task("other")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first.Stop = ctx
+	states := ""
+	first.Progress = func(state string) { states += "/" + state }
+	first.Produce = func(ctx context.Context) ([]byte, error) { cancel(); <-ctx.Done(); return []byte("late"), nil }
+	out, err := b.Run(t.Context(), first.Need, 1, []Task{first, other})
+	if !errors.Is(err, ErrIncomplete) || states != "/queued/running/cancelled" || out[0].Evidence != nil || out[1].Status != "complete" {
+		t.Fatal(states, out, err)
+	}
+	other.Issued = time.Now().Add(-time.Hour)
+	other.Expires = time.Now().Add(-time.Minute)
+	out, err = b.Run(t.Context(), other.Need, 1, []Task{other})
+	if !errors.Is(err, ErrIncomplete) || out[0].Status != "stale" || out[0].Cached || out[0].Evidence != nil {
+		t.Fatal(out, err)
+	}
+}

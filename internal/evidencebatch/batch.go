@@ -40,6 +40,12 @@ type Task struct {
 	// Validate rechecks a fresh or cached body against independently pinned
 	// expectations. Partial, stale and invalid bodies never populate the cache.
 	Validate func(Key, []byte) error
+	// Image producers must declare a verified validity window. Stop is
+	// optional cancellation for just this producer. Progress callbacks are
+	// serialized on the coordinator and must not block.
+	Issued, Expires time.Time
+	Stop            context.Context
+	Progress        func(string)
 }
 type Result struct {
 	Started, Finished time.Time
@@ -55,6 +61,22 @@ var (
 	ErrUnsupported = errors.New("unsupported scope")
 	ErrStale       = errors.New("stale evidence")
 )
+
+func (t Task) ready(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if t.Stop != nil && t.Stop.Err() != nil {
+		return t.Stop.Err()
+	}
+	if !t.Expires.IsZero() || !t.Issued.IsZero() {
+		now := time.Now()
+		if t.Issued.IsZero() || now.Before(t.Issued) || !now.Before(t.Expires) {
+			return ErrStale
+		}
+	}
+	return nil
+}
 
 func (t Task) check(data []byte) error {
 	if len(data) == 0 || len(data) > maxBody {
@@ -93,6 +115,8 @@ func (b *Batch) Run(ctx context.Context, capacity Budget, slots int, tasks []Tas
 		seen[k] = true
 		if t.missing && t.Produce == nil {
 			results[i].Status = "unavailable"
+		} else if k.Inventory != "" && (t.Validate == nil || t.Issued.IsZero() || !t.Issued.Before(t.Expires)) {
+			return nil, errors.New("image validation and feed validity required")
 		} else if k.Version == "" || k.Config == "" || k.Feed == "" || !t.Need.valid() || t.Timeout <= 0 {
 			return nil, errors.New("invalid producer")
 		} else if t.Produce == nil {
@@ -100,6 +124,18 @@ func (b *Batch) Run(ctx context.Context, capacity Budget, slots int, tasks []Tas
 		} else if !t.Need.fits(capacity) {
 			results[i].Status = "insufficient_resources"
 		}
+	}
+	notify := func(i int) {
+		if report := tasks[i].Progress; report != nil {
+			state := results[i].Status
+			if state == "" {
+				state = "queued"
+			}
+			report(state)
+		}
+	}
+	for i := range tasks {
+		notify(i)
 	}
 	type finished struct {
 		i      int
@@ -113,21 +149,25 @@ func (b *Batch) Run(ctx context.Context, capacity Budget, slots int, tasks []Tas
 			if results[i].Status != "" {
 				continue
 			}
-			if ctx.Err() != nil {
-				results[i].Status = status(ctx.Err())
+			if err := t.ready(ctx); err != nil {
+				results[i].Status = status(err)
+				notify(i)
 				continue
 			}
 			if data, ok := b.cache[t.Key]; ok {
 				if err := t.check(data); err != nil {
 					delete(b.cache, t.Key)
 					results[i].Status = status(err)
+					notify(i)
 					continue
 				}
-				if ctx.Err() != nil {
-					results[i].Status = status(ctx.Err())
+				if err := t.ready(ctx); err != nil {
+					results[i].Status = status(err)
+					notify(i)
 					continue
 				}
 				results[i] = Result{Status: "complete", Cached: true, Evidence: bytes.Clone(data)}
+				notify(i)
 				continue
 			}
 			if active == slots || !t.Need.fits(free) {
@@ -136,19 +176,31 @@ func (b *Batch) Run(ctx context.Context, capacity Budget, slots int, tasks []Tas
 			active++
 			free = free.sub(t.Need)
 			results[i].Status = "running"
+			notify(i)
 			go func() {
 				start := time.Now()
 				child, cancel := context.WithTimeout(ctx, t.Timeout)
 				defer cancel()
+				if t.Stop != nil {
+					stop := context.AfterFunc(t.Stop, cancel)
+					defer stop()
+				}
+				if !t.Expires.IsZero() {
+					var expire context.CancelFunc
+					child, expire = context.WithDeadline(child, t.Expires)
+					defer expire()
+				}
 				var data []byte
-				err := child.Err()
+				err := t.ready(child)
 				if err == nil {
 					data, err = t.Produce(child)
 				}
 				if err == nil {
 					err = t.check(data)
 				}
-				if child.Err() != nil {
+				if stopped := t.ready(ctx); stopped != nil {
+					err = stopped
+				} else if child.Err() != nil {
 					err = child.Err()
 				}
 				if err != nil {
@@ -165,7 +217,12 @@ func (b *Batch) Run(ctx context.Context, capacity Budget, slots int, tasks []Tas
 		t := tasks[f.i]
 		active--
 		free = free.add(t.Need)
+		if err := t.ready(ctx); err != nil {
+			f.result.Status = status(err)
+			f.result.Evidence = nil
+		}
 		results[f.i] = f.result
+		notify(f.i)
 		if f.result.Status == "complete" {
 			if len(b.cache) == 16 {
 				clear(b.cache)

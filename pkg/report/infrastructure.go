@@ -104,22 +104,23 @@ func InfrastructureSnapshot(data []byte, format, asset, app, version string, at 
 		c.Architecture = image.Architecture
 		values["linux_image"] = strconv.FormatBool(image.OS == "linux")
 		if image.Config != nil && image.Config.User != nil {
-			user, _, _ := strings.Cut(*image.Config.User, ":")
-			switch user {
-			case "", "root":
-				values["default_root"] = "true"
-			default:
-				id, err := strconv.ParseUint(user, 10, 32)
-				if err != nil || id >= 4294967295 || strconv.FormatUint(id, 10) != user {
-					values["default_root"] = "manual"
-				} else {
-					values["default_root"] = strconv.FormatBool(id == 0)
-				}
-			}
+			values["default_root"] = imageUser(*image.Config.User)
 		}
 	default:
 		return nil, invalidPractice
 	}
 	source := fmt.Sprintf("%x", sha256.Sum256(data))
 	return encodeEnriched(&snapshot{Schema: "krino.snapshot/v1", Captured: at, Assets: []workload{{ID: asset, App: app, Kind: kind, Configuration: c, Expected: []string{"vulnerability-assessment"}, Runs: []run{{Engine: "vulnerability-assessment", Status: "not_selected", SourceHash: source}}}}})
+}
+
+func imageUser(raw string) string {
+	user, _, _ := strings.Cut(raw, ":")
+	if user == "" || user == "root" {
+		return "true"
+	}
+	id, err := strconv.ParseUint(user, 10, 32)
+	if err != nil || id >= 4294967295 || strconv.FormatUint(id, 10) != user {
+		return "manual"
+	}
+	return strconv.FormatBool(id == 0)
 }

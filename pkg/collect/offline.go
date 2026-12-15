@@ -34,7 +34,21 @@ func sha(b []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(b)) }
 // caller must obtain the expected manifest from an authenticated source.
 // Reject alternate Docker loader interpretations of the same archive.
 func OfflineImage(r io.Reader, expected string) (*asset.Asset, string, error) {
-	const limit = 64 << 20
+	return offlineImage(r, expected, "linux/amd64", 64<<20, true)
+}
+
+// OfflineInventory verifies a single platform OCI layout tar. Unlike the
+// fixed comparison profile it permits OCI-only archives. An optional Docker
+// manifest must agree exactly. The same ceiling bounds encoded and expanded
+// bytes independently. No archive member becomes a host path.
+func OfflineInventory(r io.Reader, expected, platform string, budget int64) (*asset.Asset, string, error) {
+	return offlineImage(r, expected, platform, budget, false)
+}
+func offlineImage(r io.Reader, expected, platform string, limit int64, comparison bool) (*asset.Asset, string, error) {
+	if limit < 1 || limit > 64<<20 || (platform != "linux/amd64" && platform != "linux/arm64" && platform != "linux/arm64/v8") {
+		return nil, "", errLayout
+	}
+
 	const maxLayers = 16
 	limited := &io.LimitedReader{R: r, N: limit + 1}
 	tr := tar.NewReader(limited)
@@ -44,7 +58,7 @@ func OfflineImage(r io.Reader, expected string) (*asset.Asset, string, error) {
 		if err == io.EOF {
 			break
 		}
-		if err != nil || h.Format != tar.FormatUSTAR || h.Typeflag != tar.TypeReg || h.Size <= 0 || h.Size > limited.N || len(files) >= 5+maxLayers || files[h.Name] != nil {
+		if err != nil || h.Format != tar.FormatUSTAR || h.Typeflag != tar.TypeReg || h.Linkname != "" || h.Size <= 0 || h.Size > limited.N || len(files) >= 5+maxLayers || files[h.Name] != nil {
 			return nil, "", errLayout
 		}
 		b, err := io.ReadAll(tr)
@@ -54,7 +68,7 @@ func OfflineImage(r io.Reader, expected string) (*asset.Asset, string, error) {
 		files[h.Name] = b
 	}
 	tail, err := io.ReadAll(limited)
-	if err != nil || limited.N <= 0 || len(bytes.Trim(tail, "\x00")) != 0 || len(files) < 6 {
+	if err != nil || limited.N <= 0 || len(bytes.Trim(tail, "\x00")) != 0 || len(files) < 5 {
 		return nil, "", errLayout
 	}
 	const oci = "application/vnd.oci.image."
@@ -62,9 +76,16 @@ func OfflineImage(r io.Reader, expected string) (*asset.Asset, string, error) {
 		Version string `json:"imageLayoutVersion"`
 	}
 	var index struct {
-		Version   int       `json:"schemaVersion"`
-		Media     string    `json:"mediaType"`
-		Manifests []blobRef `json:"manifests"`
+		Version   int    `json:"schemaVersion"`
+		Media     string `json:"mediaType"`
+		Manifests []struct {
+			blobRef
+			Platform *struct {
+				OS           string `json:"os"`
+				Architecture string `json:"architecture"`
+				Variant      string `json:"variant,omitempty"`
+			} `json:"platform,omitempty"`
+		} `json:"manifests"`
 	}
 	var image struct {
 		Version int       `json:"schemaVersion"`
@@ -76,30 +97,59 @@ func OfflineImage(r io.Reader, expected string) (*asset.Asset, string, error) {
 		Config           string
 		Layers, RepoTags []string
 	}
+	const metadataLimit = 256 << 10
+	for _, name := range []string{"oci-layout", "index.json", "manifest.json"} {
+		if len(files[name]) > metadataLimit {
+			return nil, "", errLayout
+		}
+	}
 	strict := json.RejectUnknownMembers(true)
 	name := func(b blobRef) string { return "blobs/" + strings.Replace(b.Digest, ":", "/", 1) }
 	blob := func(b blobRef, kind string) []byte {
 		data := files[name(b)]
-		if b.Media != oci+kind || len(data) != b.Size || len(data) == 0 || sha(data) != b.Digest {
+		if (kind == "manifest.v1+json" || kind == "config.v1+json") && len(data) > metadataLimit || b.Media != oci+kind || len(data) != b.Size || len(data) == 0 || sha(data) != b.Digest {
 			return nil
 		}
 		return data
 	}
 	if json.Unmarshal(files["oci-layout"], &layout, strict) != nil || layout.Version != "1.0.0" ||
 		json.Unmarshal(files["index.json"], &index, strict) != nil || index.Version != 2 || index.Media != oci+"index.v1+json" || len(index.Manifests) != 1 || index.Manifests[0].Digest != expected ||
-		json.Unmarshal(blob(index.Manifests[0], "manifest.v1+json"), &image, strict) != nil || image.Version != 2 || image.Media != oci+"manifest.v1+json" || len(image.Layers) == 0 || len(image.Layers) > maxLayers || len(files) != 5+len(image.Layers) ||
-		json.Unmarshal(files["manifest.json"], &legacy, strict) != nil || len(legacy) != 1 || legacy[0].Config != name(image.Config) || len(legacy[0].RepoTags) != 0 || len(legacy[0].Layers) != len(image.Layers) {
+		json.Unmarshal(blob(index.Manifests[0].blobRef, "manifest.v1+json"), &image, strict) != nil || image.Version != 2 || image.Media != oci+"manifest.v1+json" || len(image.Layers) == 0 || len(image.Layers) > maxLayers {
+		return nil, "", errLayout
+	}
+	legacyPresent := len(files["manifest.json"]) > 0
+	wantFiles := 4 + len(image.Layers)
+	if legacyPresent {
+		wantFiles++
+	}
+	if len(files) != wantFiles || comparison && !legacyPresent {
+		return nil, "", errLayout
+	}
+	if legacyPresent && (json.Unmarshal(files["manifest.json"], &legacy, strict) != nil || len(legacy) != 1 || legacy[0].Config != name(image.Config) || len(legacy[0].RepoTags) != 0 || len(legacy[0].Layers) != len(image.Layers)) {
 		return nil, "", errLayout
 	}
 	var cfg v1.ConfigFile
-	if json.Unmarshal(blob(image.Config, "config.v1+json"), &cfg) != nil || cfg.OS != "linux" || cfg.Architecture != "amd64" || cfg.RootFS.Type != "layers" || len(cfg.RootFS.DiffIDs) != len(image.Layers) {
+	if json.Unmarshal(blob(image.Config, "config.v1+json"), &cfg) != nil || cfg.OS != "linux" || cfg.RootFS.Type != "layers" || len(cfg.RootFS.DiffIDs) != len(image.Layers) {
 		return nil, "", errLayout
 	}
-	remaining := int64(limit)
+	actual := cfg.OS + "/" + cfg.Architecture
+	if strings.Contains(cfg.Architecture, "/") {
+		return nil, "", errLayout
+	}
+	if cfg.Variant != "" {
+		actual += "/" + cfg.Variant
+	}
+	if actual != platform {
+		return nil, "", errLayout
+	}
+	if p := index.Manifests[0].Platform; p != nil && (p.OS != cfg.OS || p.Architecture != cfg.Architecture || p.Variant != cfg.Variant) {
+		return nil, "", errLayout
+	}
+	remaining := limit
 	layers := make([]v1.Layer, 0, len(image.Layers))
 	seen := map[string]bool{}
 	for i, ref := range image.Layers {
-		if seen[ref.Digest] || legacy[0].Layers[i] != name(ref) {
+		if seen[ref.Digest] || legacyPresent && legacy[0].Layers[i] != name(ref) {
 			return nil, "", errLayout
 		}
 		seen[ref.Digest] = true

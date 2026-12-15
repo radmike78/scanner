@@ -29,6 +29,8 @@ func policy(kind string) string {
 
 func origin(revision string) string {
 	switch revision {
+	case platform.SavedRevision(policy("oci-archive")):
+		return "Native · OCI inventory"
 	case platform.SavedRevision(policy("worker")):
 		return "Native · running worker"
 	case platform.SavedRevision(policy("configuration")):

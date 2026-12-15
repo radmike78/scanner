@@ -1,5 +1,6 @@
 """Inert scorer contract tests. No scanner execution or accuracy claims."""
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -41,6 +42,36 @@ def fixture():
 
 
 class Benchmark(unittest.TestCase):
+    def test_private_evidence(self):
+        ref, data = fixture()
+        with tempfile.TemporaryDirectory() as d:
+            def save(value):
+                path = Path(d, b.digest(value))
+                path.write_bytes(json.dumps(value, separators=(",", ":")).encode())
+                path.chmod(0o600)
+                return path
+            for case in ref["cases"]:
+                save(case["labels"]["case-1"]["state"])
+            for kind in data["interruptions"]:
+                save(kind)
+            for trial in data["trials"]:
+                save([trial["image"], trial["cell"], trial["repeat"]])
+                for name, entry in trial["engines"].items():
+                    save(sorted(entry["packages"]))
+                    report = save([name, trial["image"]])
+            b.verify_evidence(ref, data, d)
+            report.chmod(0o644)
+            with self.assertRaises(ValueError):
+                b.verify_evidence(ref, data, d)
+            report.chmod(0o600)
+            report.write_bytes(b"substitution")
+            with self.assertRaises(ValueError):
+                b.verify_evidence(ref, data, d)
+            report.unlink()
+            report.symlink_to(Path(d, b.digest("failed")))
+            with self.assertRaises(OSError):
+                b.verify_evidence(ref, data, d)
+
     def test_metrics(self):
         ref, data = fixture()
         r = b.score(ref,data,51)

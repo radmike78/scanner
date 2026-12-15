@@ -1,4 +1,4 @@
-"""Private S0 scorer. Reads two independently pinned local files, never starts workloads."""
+"""Private S0 scorer. Verifies two independently pinned files and their private evidence, never starts workloads."""
 from collections import Counter, defaultdict
 import hashlib
 import json
@@ -185,10 +185,57 @@ def score(ref, data, now):
             "recovery_ns":{k:v["recovery_ns"] for k,v in data["interruptions"].items()}}
 
 
+def artifacts(ref, data):
+    for case in ref["cases"]:
+        for label in case["labels"].values():
+            yield label["decision"]
+    for trial in data["trials"]:
+        yield trial["telemetry"]
+        for entry in trial["engines"].values():
+            yield entry["report"]
+            yield entry["inventory"]
+    for item in data["interruptions"].values():
+        yield item["evidence"]
+
+
+def verify_evidence(ref, data, root):
+    """Bind every claimed artifact to bytes. Semantic adjudication remains external."""
+    directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(directory)
+        require(info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o700)
+        remaining = 2 << 30
+        seen = set()
+        for pin in artifacts(ref, data):
+            sha(pin)
+            if pin in seen:
+                continue
+            seen.add(pin)
+            fd = os.open(pin, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
+            with os.fdopen(fd, "rb") as f:
+                info = os.fstat(fd)
+                require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                        and info.st_nlink == 1 and stat.S_IMODE(info.st_mode) in (0o400, 0o600)
+                        and 0 < info.st_size <= min(128 << 20, remaining))
+                h = hashlib.sha256()
+                left = info.st_size
+                while left:
+                    chunk = f.read(min(left, 65536))
+                    require(chunk)
+                    h.update(chunk)
+                    left -= len(chunk)
+                require(not f.read(1) and h.hexdigest() == pin, "artifact mismatch")
+                remaining -= info.st_size
+    finally:
+        os.close(directory)
+
+
 def main(argv):
     try:
-        require(len(argv)==4,"expected TRUTH TRUTH_SHA256 RUNS RUNS_SHA256")
-        result = score(read(*argv[:2]), read(*argv[2:]), int(time.time()))
+        require(len(argv)==5,"expected TRUTH TRUTH_SHA256 RUNS RUNS_SHA256 EVIDENCE_DIR")
+        ref, data = read(*argv[:2]), read(*argv[2:4])
+        result = score(ref, data, int(time.time()))
+        verify_evidence(ref, data, argv[4])
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         sys.exit("Rejected benchmark. Check private files, independent pins, pairs, feed times, coverage and trial matrix.")
     print(json.dumps(result, allow_nan=False, sort_keys=True))

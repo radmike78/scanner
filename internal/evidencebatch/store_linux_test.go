@@ -155,6 +155,14 @@ func TestImageCoverageAndReplay(t *testing.T) {
 	id := "sha256:" + strings.Repeat("a", 64)
 	list := []Task{task("clair"), task("trivy"), task("krino"), task("grype")}
 	for i := range list {
+		list[i].Validate = func(_ Key, data []byte) error {
+			if string(data) != "evidence" {
+				return ErrPartial
+			}
+			return nil
+		}
+		list[i].Issued = time.Now().Add(-time.Hour)
+		list[i].Expires = time.Now().Add(time.Hour)
 		list[i].Key.Subject = id
 		list[i].Key.Platform = platform
 		list[i].Key.Config = strings.Repeat("c", 64)
@@ -193,6 +201,10 @@ func TestImageCoverageAndReplay(t *testing.T) {
 		t.Fatal("stale replay")
 	}
 	list[0].Validate = nil
+	if _, err := ImageTasks(id, platform, list); err == nil {
+		t.Fatal("missing mandatory image validator")
+	}
+	list[0].Validate = list[1].Validate
 	if got := run(list, true); got[3].Cached {
 		t.Fatal("stale record persisted")
 	}
