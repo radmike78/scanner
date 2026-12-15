@@ -61,18 +61,19 @@ type RunCoverage struct {
 }
 
 type Evidence struct {
-	Context        *RiskContext `json:"context,omitempty"`
-	SourceAdvisory string       `json:"source_advisory,omitempty"`
-	Status         string       `json:"run_status"`
-	Impact         string       `json:"impact,omitempty"`
-	Priority       string       `json:"priority,omitempty"`
-	Rationale      string       `json:"rationale,omitempty"`
-	Engine         string       `json:"engine"`
-	Ordinal        int          `json:"ordinal"`
-	Proposal       string       `json:"proposal,omitempty"`
-	Severity       string       `json:"severity,omitempty"`
-	Disposition    string       `json:"disposition,omitempty"`
-	EPSS           *float64     `json:"epss,omitempty"`
+	Package        *PackageScope `json:"package_scope,omitempty"`
+	Context        *RiskContext  `json:"context,omitempty"`
+	SourceAdvisory string        `json:"source_advisory,omitempty"`
+	Status         string        `json:"run_status"`
+	Impact         string        `json:"impact,omitempty"`
+	Priority       string        `json:"priority,omitempty"`
+	Rationale      string        `json:"rationale,omitempty"`
+	Engine         string        `json:"engine"`
+	Ordinal        int           `json:"ordinal"`
+	Proposal       string        `json:"proposal,omitempty"`
+	Severity       string        `json:"severity,omitempty"`
+	Disposition    string        `json:"disposition,omitempty"`
+	EPSS           *float64      `json:"epss,omitempty"`
 }
 
 // Identity uses structural equality. Delimiters in package IDs are data.
@@ -86,10 +87,11 @@ type Identity struct {
 }
 
 type Instance struct {
-	Intelligence    Intelligence `json:"intelligence"`
-	WorkloadSignals []string     `json:"workload_signals,omitempty"`
-	Risk            Priority     `json:"review_priority"`
-	Decision        *Decision    `json:"signed_decision,omitempty"`
+	Package         *PackageScope `json:"package_scope,omitempty"`
+	Intelligence    Intelligence  `json:"intelligence"`
+	WorkloadSignals []string      `json:"workload_signals,omitempty"`
+	Risk            Priority      `json:"review_priority"`
+	Decision        *Decision     `json:"signed_decision,omitempty"`
 	Identity
 	Overlap  Overlap    `json:"overlap"`
 	Engines  []string   `json:"reporting_engines"`
@@ -209,7 +211,7 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 				if ordinal == 0 {
 					ordinal = i + 1
 				}
-				groups[key] = append(groups[key], Evidence{Context: o.Context, SourceAdvisory: o.SourceAdvisory, Engine: engine, Status: r.Status, Ordinal: ordinal, Proposal: o.Proposal, Severity: o.Severity, EPSS: o.EPSS, Disposition: o.Disposition, Impact: o.Impact, Priority: o.Priority, Rationale: o.Rationale})
+				groups[key] = append(groups[key], Evidence{Package: o.Package, Context: o.Context, SourceAdvisory: o.SourceAdvisory, Engine: engine, Status: r.Status, Ordinal: ordinal, Proposal: o.Proposal, Severity: o.Severity, EPSS: o.EPSS, Disposition: o.Disposition, Impact: o.Impact, Priority: o.Priority, Rationale: o.Rationale})
 			}
 		}
 	}
@@ -224,11 +226,15 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 	})
 	for _, key := range slices.SortedFunc(maps.Keys(groups), compareIdentity) {
 		f := Instance{WorkloadSignals: signals[key.Asset], Identity: key, Evidence: groups[key]}
+		f.Package = f.Evidence[0].Package
 		engines, proposals := map[string]bool{}, map[string]bool{}
 		review := false
 		for _, e := range f.Evidence {
 			if e.Disposition != "" && e.Disposition != "affected" {
 				review = true
+			}
+			if f.Package != nil && (e.Package == nil || *e.Package != *f.Package) {
+				f.Package = nil
 			}
 			engines[e.Engine] = true
 			if e.Proposal != "" {

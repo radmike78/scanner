@@ -3,6 +3,7 @@ package report
 import (
 	"cmp"
 	"maps"
+	"regexp"
 	"slices"
 	"time"
 )
@@ -22,20 +23,45 @@ func (m *Maintenance) valid() bool {
 	return m == nil || label(m.Owner) && label(m.Recovery) && !m.Start.IsZero() && m.Start.Before(m.End) && slices.Contains([]string{"unknown", "none", "service", "reboot"}, m.Restart)
 }
 
+// PackageScope describes a specific supported software line, not a claim
+// of vendor support. All contributing observations must agree exactly.
+type PackageScope struct {
+	Ecosystem    string `json:"ecosystem"`
+	Distribution string `json:"distribution"`
+	Platform     string `json:"platform"`
+	Stream       string `json:"stream"`
+}
+
+var scopePart = regexp.MustCompile(`^[a-z0-9][a-z0-9._+-]{0,62}$`)
+var scopePlatform = regexp.MustCompile(`^[a-z0-9]{1,20}/[a-z0-9_]{1,20}(/[a-z0-9]{1,16})?$`)
+
+func (s *PackageScope) valid() bool {
+	if s == nil {
+		return true
+	}
+	for _, v := range []string{s.Ecosystem, s.Distribution, s.Stream} {
+		if !scopePart.MatchString(v) || slices.Contains([]string{"any", "all", "unknown", "none", "unspecified", "other", "latest"}, v) {
+			return false
+		}
+	}
+	return scopePlatform.MatchString(s.Platform)
+}
+
 type Campaign struct {
-	Wave       int        `json:"wave"`
-	Action     string     `json:"action"`
-	Component  string     `json:"component"`
-	Installed  string     `json:"installed"`
-	Security   string     `json:"security_priority"`
-	ChangeRisk string     `json:"change_risk"`
-	Reasons    []string   `json:"change_reasons"`
-	Findings   []int      `json:"finding_indices"`
-	Assets     []string   `json:"workloads"`
-	Advisories []string   `json:"advisories"`
-	Blocks     []string   `json:"holds,omitempty"`
-	Start      *time.Time `json:"window_start,omitempty"`
-	End        *time.Time `json:"window_end,omitempty"`
+	Package    *PackageScope `json:"package_scope,omitempty"`
+	Wave       int           `json:"wave"`
+	Action     string        `json:"action"`
+	Component  string        `json:"component"`
+	Installed  string        `json:"installed"`
+	Security   string        `json:"security_priority"`
+	ChangeRisk string        `json:"change_risk"`
+	Reasons    []string      `json:"change_reasons"`
+	Findings   []int         `json:"finding_indices"`
+	Assets     []string      `json:"workloads"`
+	Advisories []string      `json:"advisories"`
+	Blocks     []string      `json:"holds,omitempty"`
+	Start      *time.Time    `json:"window_start,omitempty"`
+	End        *time.Time    `json:"window_end,omitempty"`
 }
 
 func campaignPriority(priority string) int {
@@ -52,6 +78,8 @@ func (p *Portfolio) buildCampaigns() {
 	}
 	type key struct {
 		wave                         int
+		scope                        PackageScope
+		isolated                     string
 		component, installed, action string
 	}
 	type subject struct{ asset, component, installed string }
@@ -67,12 +95,20 @@ func (p *Portfolio) buildCampaigns() {
 			conflicts[id] = true
 		}
 		actions[id] = f.Proposal
-		k := key{max(1, waves[f.Asset]), f.Component, f.Installed, f.Proposal}
+		k := key{wave: max(1, waves[f.Asset]), component: f.Component, installed: f.Installed, action: f.Proposal}
+		if f.Package == nil {
+			k.isolated = f.Asset
+		} else {
+			k.scope = *f.Package
+		}
 		groups[k] = append(groups[k], i)
 	}
 	for k, indices := range groups {
-		c := Campaign{Wave: k.wave, Action: k.action, Component: k.component, Installed: k.installed, Security: "Routine", ChangeRisk: "Standard review", Findings: indices}
+		c := Campaign{Package: p.Findings[indices[0]].Package, Wave: k.wave, Action: k.action, Component: k.component, Installed: k.installed, Security: "Routine", ChangeRisk: "Standard review", Findings: indices}
 		assets, advisories, blocks, reasons := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+		if c.Package == nil {
+			blocks["Confirm package ecosystem, distribution, platform and supported stream."] = true
+		}
 		if p.ScopedOrder {
 			blocks["Review dependencies in the full portfolio."] = true
 		}

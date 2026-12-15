@@ -6,17 +6,17 @@
       "id":"catalog-api","kind":"container","application":"Catalog",
       "expected":["inventory"],
       "runs":[{"engine":"inventory","version":"demo","feed":"synthetic-1","status":"complete","observations":[
-        {"advisory":"DEMO-123","component":"pkg:generic/catalog","installed":"1.0","severity":"medium","epss":0.02,
+        {"advisory":"DEMO-123","component":"pkg:generic/catalog","package_scope":{"ecosystem":"generic","distribution":"debian-13","platform":"linux/amd64","stream":"catalog-1"},"installed":"1.0","severity":"medium","epss":0.02,
          "context":{"cvss":6.4,"kev":"not_listed","exposure":"public","runtime":"executed","reachability":"reachable","privileges":"standard","business_impact":"critical","blast_radius":"service","ssvc":"attend"},
          "proposal":"Upgrade catalog to 1.2"},
-        {"advisory":"DEMO-456","component":"pkg:generic/catalog","installed":"1.0","severity":"medium","proposal":"Upgrade catalog to 1.2"}
+        {"advisory":"DEMO-456","component":"pkg:generic/catalog","package_scope":{"ecosystem":"generic","distribution":"debian-13","platform":"linux/amd64","stream":"catalog-1"},"installed":"1.0","severity":"medium","proposal":"Upgrade catalog to 1.2"}
       ]}]
     },
     {
       "id":"checkout-api","kind":"container","application":"Checkout","review_after":["catalog-api"],
       "expected":["inventory"],
       "runs":[{"engine":"inventory","version":"demo","feed":"synthetic-1","status":"complete","observations":[
-        {"advisory":"DEMO-123","component":"pkg:generic/catalog","installed":"1.0","severity":"medium","context":{"exposure":"internal","business_impact":"high"},"proposal":"Upgrade catalog to 1.2"}
+        {"advisory":"DEMO-123","component":"pkg:generic/catalog","package_scope":{"ecosystem":"generic","distribution":"debian-13","platform":"linux/amd64","stream":"catalog-1"},"installed":"1.0","severity":"medium","context":{"exposure":"internal","business_impact":"high"},"proposal":"Upgrade catalog to 1.2"}
       ]}]
     }
   ]

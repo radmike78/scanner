@@ -115,7 +115,11 @@ func eligible(p *report.Portfolio, i inventory, a permit) bool {
 		return false
 	}
 	for _, c := range p.Campaigns {
-		if c.Wave != 1 || len(c.Blocks) != 0 || c.Component != a.Package || c.Installed != a.Installed || c.Action != a.Package+"="+a.Candidate || !slices.Equal(c.Assets, []string{i.Target}) || c.End == nil || a.Expires.After(*c.End) {
+		if c.Wave != 1 || len(c.Blocks) != 0 || c.Component != a.Package || c.Installed != a.Installed || c.Action != a.Package+"="+a.Candidate || !slices.Equal(c.Assets, []string{i.Target}) || c.Start == nil || !a.Expires.Before(*c.Start) || !a.Expires.Before(p.Authentication.ValidUntil) {
+			continue
+		}
+		want := report.PackageScope{Ecosystem: "deb", Distribution: "debian-13", Platform: "linux/amd64", Stream: "trixie"}
+		if c.Package == nil || *c.Package != want {
 			continue
 		}
 		for _, idx := range c.Findings {

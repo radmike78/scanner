@@ -46,3 +46,18 @@ func TestCampaignPlanning(t *testing.T) {
 		t.Fatal("scope leak")
 	}
 }
+
+func TestCampaignScopeIsolation(t *testing.T) {
+	raw := bytes.Replace(sample(t, "coordination"), []byte(`,"review_after":["catalog-api"]`), nil, 1)
+	for _, pair := range [][2]string{{"generic\",\"distribution", "deb\",\"distribution"}, {"debian-13", "debian-12"}, {"linux/amd64", "linux/arm64"}, {"catalog-1", "catalog-2"}, {`,"package_scope":{"ecosystem":"generic","distribution":"debian-13","platform":"linux/amd64","stream":"catalog-1"}`, ""}} {
+		p := readSample(t, bytes.Replace(raw, []byte(pair[0]), []byte(pair[1]), 2), "")
+		if len(p.Shared) != 0 || len(p.Campaigns) != 2 || len(p.Campaigns[0].Assets) != 1 || len(p.Campaigns[1].Assets) != 1 {
+			t.Fatal(pair, p.Campaigns)
+		}
+	}
+	for _, bad := range []string{"", "unknown", "debian/../../../", "latest"} {
+		if _, err := ReadPortfolio(bytes.NewReader(bytes.Replace(raw, []byte("debian-13"), []byte(bad), 1)), false, ""); err == nil {
+			t.Fatal("accepted", bad)
+		}
+	}
+}

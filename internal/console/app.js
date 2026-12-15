@@ -1066,6 +1066,14 @@
     update();
     return box;
   }
+  function scopeKey(f) {
+    const x=f.package_scope;
+    return JSON.stringify(x?[x.ecosystem,x.distribution,x.platform,x.stream]:[f.asset]);
+  }
+  function scopeLabel(f) {
+    const x=f.package_scope;
+    return x?[x.ecosystem,x.distribution,x.platform,x.stream].join(' · '):'Package scope unconfirmed';
+  }
   function changePlan(target, print) {
     if (p.shared_changes?.length) {
       const box = el('section', 'box stack', h2('Shared changes'),
@@ -1076,11 +1084,11 @@
             ' · ' + a.urgent + ' urgent'),
           text(a.component + ' ' + a.installed + ' · ' + quantity(a.assets, 'workload') +
             ' · ' + (a.advisories.length === 1 ? '1 distinct advisory' : a.advisories.length + ' distinct advisories')),
-          text(a.applications.join(' · ')));
+          text(scopeLabel(a)),text(a.applications.join(' · ')));
         if (!print) body.addEventListener('toggle', () => {
           if (!body.open || body.querySelector('button')) return;
           for (const f of list)
-            if (f.proposal === a.change && f.component === a.component && f.installed === a.installed &&
+            if (scopeKey(f)===scopeKey(a) && !f.intelligence?.incident_review && f.intelligence?.confidence!=='conflicting' && f.proposal === a.change && f.component === a.component && f.installed === a.installed &&
                 !f.overlap.disagreements?.length && f.overlap.complete_engines === f.overlap.expected_engines)
               body.append(link(f.application + ' · ' + f.asset + ' · ' + f.advisory, () => detail(f)));
         });
@@ -1112,7 +1120,7 @@
     for(const f of list) {
       if(f.intelligence?.incident_review||f.intelligence?.confidence==='conflicting'||!f.proposal||f.signed_decision||f.conflicting_proposals||f.overlap.disagreements?.length||
         f.overlap.complete_engines!==f.overlap.expected_engines) continue;
-      add(JSON.stringify(['fix',f.proposal,f.component,f.installed]),f.proposal,f.Level,f);
+      add(JSON.stringify(['fix',scopeKey(f),f.proposal,f.component,f.installed]),f.proposal,f.Level,f);
     }
     for(const r of results) {
       if(r.conflict||!['fail','warning'].includes(r.status)) continue;
@@ -1189,7 +1197,7 @@
         const d=el('details','campaign',el('summary','',badge(c.security_priority,c.security_priority),' Wave '+c.wave+' · '+c.action));
         d.ontoggle=()=>{
           if(!d.open||d.childElementCount>1)return;
-          d.append(kv('Change risk',c.change_risk+' · '+c.change_reasons.join(' ')),
+          d.append(kv('Software',scopeLabel(c)),kv('Change risk',c.change_risk+' · '+c.change_reasons.join(' ')),
             kv('Scope',quantity(c.workloads.length,'workload')+' · '+c.advisories.length+' distinct advisories · '+quantity(c.finding_indices.length,'instance')));
           if(c.window_start){
             d.append(kv('Window',c.window_start+' to '+c.window_end));

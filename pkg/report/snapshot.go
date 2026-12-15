@@ -56,17 +56,18 @@ type run struct {
 // Observation records one claim. A component ID must distinguish installations
 // at different locations. A missing proposal conveys no opinion about a fix.
 type Observation struct {
-	Context        *RiskContext `json:"context,omitempty"`
-	SourceAdvisory string       `json:"source_advisory,omitempty"`
-	Advisory       string       `json:"advisory"`
-	Component      string       `json:"component"`
-	Installed      string       `json:"installed"`
-	Proposal       string       `json:"proposal,omitempty"`
-	Severity       string       `json:"severity,omitempty"`
-	Disposition    string       `json:"disposition,omitempty"`
-	Impact         string       `json:"impact,omitempty"`
-	Priority       string       `json:"priority,omitempty"`
-	Rationale      string       `json:"rationale,omitempty"`
+	Package        *PackageScope `json:"package_scope,omitempty"`
+	Context        *RiskContext  `json:"context,omitempty"`
+	SourceAdvisory string        `json:"source_advisory,omitempty"`
+	Advisory       string        `json:"advisory"`
+	Component      string        `json:"component"`
+	Installed      string        `json:"installed"`
+	Proposal       string        `json:"proposal,omitempty"`
+	Severity       string        `json:"severity,omitempty"`
+	Disposition    string        `json:"disposition,omitempty"`
+	Impact         string        `json:"impact,omitempty"`
+	Priority       string        `json:"priority,omitempty"`
+	Rationale      string        `json:"rationale,omitempty"`
 	ordinal        int
 	EPSS           *float64 `json:"epss,omitempty"`
 }
@@ -176,6 +177,9 @@ func (s *snapshot) validate() error {
 				return errors.New("too many observations")
 			}
 			for k, o := range r.Observations {
+				if !o.Package.valid() {
+					return errors.New("invalid package scope")
+				}
 				if o.Context != nil && (!o.Context.valid() || !o.Context.Advisory.valid(s.Captured)) {
 					return errors.New("invalid observation risk context")
 				}

@@ -90,6 +90,10 @@ All 17 [administrator gates](administrator-acceptance.md#one-administrator-hando
 
 A compiled CLI smoke test using a temporary signed host assessment and separate approver found a discrepancy between the empty checks list on disk and a null list on stdout. Both now use the same encoder. The private rerun verified campaign selection, a bounded assistant export without the private reference, a failed receipt when Podman was absent, identical stored and emitted data, and rejection of the consumed permit. `go test -race ./cmd/krino ./internal/automation -run 'Preflight|TestRejectBeforeDispatch|TestRacingReservations'`, `make lint` and the two-pass Gosec gate passed. This exercised the missing-runtime path only.
 
+### Permit and grouping correction
+
+Merged #72 at `a3b59b77e7b2b161c3e581260a2d995c4148457b` and #73 at `746dfd51869f94f8c8bdb54726c5b0424790f52d`. The #74 correction requires a preflight permit to expire strictly before maintenance starts, including a rejection at equality. Per-observation package_scope binds ecosystem, distribution, platform and software stream. Missing or conflicting scope prevents cross-workload campaign grouping and blocks preflight. Previously stored observations remain readable. The per-application proposal totals are descriptive only. TestCampaignScopeIsolation, TestCoordination, TestCampaignPlanning, TestPreflightReceipt, TestRejectBeforeDispatch, TestRacingReservations and TestAttestImages passed locally. Independent attestation of vendor support is still required.
+
 ## Concurrent engine evaluation · PR #71
 
 **P0 ENGINE · partial.** [Run the comparison](clair-evaluation.md#parallel-image-comparison).

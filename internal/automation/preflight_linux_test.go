@@ -71,11 +71,15 @@ func lab(t *testing.T, change string) string {
 	if change == "gap" {
 		status = "partial"
 	}
-	snap := put("snapshot.json", []byte(fmt.Sprintf(`{"schema":"krino.snapshot/v1","captured_at":%q,"assets":[{"id":"lab","kind":"host","application":"test","maintenance":{"owner":"ops","window_start":%q,"window_end":%q,"restart":"none","rollback_ref":"discard","redundant":true},"expected":["inventory"],"runs":[{"engine":"inventory","version":"1","feed":"local","status":%q,"observations":[{"advisory":"demo","disposition":"affected","component":"base-files","installed":"1","proposal":"base-files=2"}]}]}]}`, at(-time.Minute), at(0), at(time.Hour), status)))
+	snap := put("snapshot.json", []byte(fmt.Sprintf(`{"schema":"krino.snapshot/v1","captured_at":%q,"assets":[{"id":"lab","kind":"host","application":"test","maintenance":{"owner":"ops","window_start":%q,"window_end":%q,"restart":"none","rollback_ref":"discard","redundant":true},"expected":["inventory"],"runs":[{"engine":"inventory","version":"1","feed":"local","status":%q,"observations":[{"advisory":"demo","disposition":"affected","component":"base-files","package_scope":{"ecosystem":"deb","distribution":"debian-13","platform":"linux/amd64","stream":"trixie"},"installed":"1","proposal":"base-files=2"}]}]}]}`, at(-time.Minute), at(10*time.Minute), at(time.Hour), status)))
 	put("snapshot.sig", ed25519.Sign(priv, snap))
 	coverage := put("coverage.json", []byte(fmt.Sprintf(`{"schema":"krino.coverage/v1","producer_key_sha256":%q,"valid_from":%q,"expires_at":%q,"max_age_seconds":3600,"assets":[{"id":"lab","kind":"host","application":"test","engines":[{"engine":"inventory","version":"1","feed":"local"}]}]}`, digest(der), at(-time.Hour), at(time.Hour))))
 	a := permit{"krino.lab-preflight/v1", digest(cfg), digest(snap), digest(coverage), strings.Repeat("b", 64), now, now.Add(5 * time.Minute), "base-files", "1", "2"}
 	switch change {
+	case "boundary":
+		a.Expires = now.Add(10 * time.Minute).Truncate(time.Second)
+	case "during":
+		a.Expires = now.Add(11 * time.Minute)
 	case "expired":
 		a.Expires = now
 	case "candidate":
@@ -96,7 +100,7 @@ func lab(t *testing.T, change string) string {
 }
 
 func TestRejectBeforeDispatch(t *testing.T) {
-	for _, change := range []string{"expired", "same", "candidate", "target", "remote", "scope", "gap", "injection", "tamper", "snapshot"} {
+	for _, change := range []string{"boundary", "during", "expired", "same", "candidate", "target", "remote", "scope", "gap", "injection", "tamper", "snapshot"} {
 		t.Run(change, func(t *testing.T) {
 			if _, err := run(t.Context(), lab(t, change), checkFunc(func(context.Context, string, request) (observation, error) {
 				t.Fatal("dispatched")
