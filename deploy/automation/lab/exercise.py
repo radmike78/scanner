@@ -26,10 +26,19 @@ def install(directory, target, release):
     if hashlib.sha256(wheel.read_bytes()).hexdigest() != PINS[release]:
         raise ValueError("wheel mismatch")
     events = []
+    diagnostics = []
 
     def observe(event):
         if event["event"].startswith("runner_on_") and event["event"] != "runner_on_start":
             data = event["event_data"]
+            if event["event"] == "runner_on_failed":
+                error = str(data.get("res", {})).lower()
+                for label in ("permission denied", "no such file", "no module named", "read-only",
+                              "externally-managed", "no space left", "not permitted", "failed to create",
+                              "invalid requirement", "unsupported", "interpreter", "no matching distribution",
+                              "not a supported wheel", "could not install", "failed to resolve", "venv"):
+                    if label in error:
+                        diagnostics.append(label)
             events.append((event["event"], data.get("host"), data.get("task"),
                            data.get("res", {}).get("changed")))
         return False
@@ -45,6 +54,7 @@ def install(directory, target, release):
     if result.rc != 0 or result.status != "successful" or events != [
             ("runner_on_ok", "rehearsal", "Check the disposable interpreter", False),
             ("runner_on_ok", "rehearsal", "Install only the pinned local wheel", True)]:
+        print("Local role error", result.rc, len(events), diagnostics, file=sys.stderr)
         raise RuntimeError("package transaction failed")
 
 
