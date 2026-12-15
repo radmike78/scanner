@@ -46,6 +46,33 @@ sensitive. Do not submit confidential images to the evaluation instance.
   incomplete inventory is inconclusive. The four CVE engines are unavailable
   for selected images. The fixed comparison below remains separate.
 
+## Inventory a Linux OCI directory
+
+Use the standalone Linux CLI when the image is already in an authorized
+local OCI layout. Select the **platform manifest** digest obtained through a
+trusted channel, including the `sha256:` prefix. A tag, config digest or
+multi-platform index digest cannot select the workload.
+
+```sh
+umask 077
+krino inventory-oci --layout "$OCI_DIRECTORY" --manifest "$TRUSTED_MANIFEST" \
+  --platform linux/arm64 --output inventory.json
+```
+
+The directory must contain `oci-layout`, `index.json` and `blobs/sha256`.
+Choose one direct image descriptor in an OCI 1.0 index of up to 256
+entries. Only that manifest, its config and its layers are read. Its
+config must match the chosen platform and descriptor platform if supplied.
+Ambiguous pins, missing or changed blobs and symbolic links on the selected
+path fail. The existing strict layer, digest and size checks apply. Use
+trusted parent directories. The selected files together and expanded layers
+each have a 64 MiB limit. Use either `--layout` or `--input`.
+
+Review the private JSON for gaps. A partial inventory can leave a file and
+return a nonzero exit. No application process starts and no registry
+or CVE engine is contacted. The browser directory flow below continues to
+keep raw files on the client.
+
 ## Check a local image
 
 Start the existing rootless evaluation with `./quickstart.sh`. Sign in as
@@ -127,6 +154,72 @@ object digests by streaming up to 128 MiB each and 2 GiB total, and signs
 the original snapshot bytes. It refuses empty evidence sets and retains
 coverage gaps. It supplies no key, storage service or public signing route.
 The snapshot consumer still requires its own trusted policy and key.
+
+## Retain and recheck original evidence
+
+The Linux CLI can keep original reports and inventories for **one signed
+coverage v2 snapshot**. This is an offline administrative operation. It
+does not generate a scanner claim. The external operator must validate
+producer identity and independently approve the policy, tenant and data
+collection. Use a different account or isolated volume and key per tenant.
+A tenant label provides cryptographic binding, not access control.
+
+1. Keep the signed snapshot, detached signature, producer public key and
+   exact policy bytes. Obtain the original report and inventory bytes for
+   each represented engine. Put them in a dedicated private directory
+   named by `ORIGINALS`. Name each file by its lowercase SHA-256 without
+   a prefix or extension. Use regular files with a single link owned by
+   the operator, mode 0400 or 0600. No confidential data in public CI.
+2. Provision a separate random 32-byte **binary** AES key from the tenant's
+   secret manager, in a private file named by `ARCHIVE_KEY_FILE`. Use the
+   same file rules and protect the parent path. Keep keys separate from
+   archives, signing identities and cache keys. Set `TENANT_ID` from
+   trusted operator configuration. Use owner-only directories (0700) on
+   encrypted local storage with hard-link support. Ensure sufficient space
+   for the originals and a second encrypted copy.
+3. In Bash, capture to a new name and verify again without the input directory.
+
+   ```bash
+   umask 077
+   mkdir -m 700 retained recovered
+   args=(--snapshot snapshot.json --snapshot-signature snapshot.sig
+         --snapshot-key producer.pem --coverage-policy protected.json
+         --evidence-archive retained/assessment.enc
+         --evidence-key "$ARCHIVE_KEY_FILE" --evidence-tenant "$TENANT_ID")
+   krino report "${args[@]}" --retain-from "$ORIGINALS" > capture.json
+   krino report "${args[@]}" > replay.json
+   ```
+
+   Check exit status for each command. JSON records
+   `snapshot_authentication.originals_verified` only after verification
+   of the referenced bytes. Every expected engine still contributes to the
+   coverage denominator. An authenticated partial run can retain originals
+   and produce a report with a nonzero exit. Missing or altered objects,
+   archive corruption, incorrect bindings and expired policies prevent
+   verified output. An archive cannot prove inventory completeness or
+   the semantic accuracy of an engine's observations.
+4. For authorized inspection, select a single signed `source_sha256` or
+   `inventory_sha256` as `OBJECT_SHA256` and recover a **new** private file.
+   The entire archive is checked before publication. Do not execute or
+   render raw content as trusted markup.
+
+   ```bash
+   krino report "${args[@]}" --restore-original "recovered/$OBJECT_SHA256" > review.json
+   ```
+
+   Recovery requires unfiltered JSON replay under the original valid
+   policy. Never extend validity to recover stale evidence. Keep independent
+   backups of signed inputs and originals for long-term retention. Follow
+   organizational key escrow and deletion procedures. A crash may leave
+   private staging files, including plaintext during explicit recovery.
+   Inspect and remove abandoned staging files under administrator control.
+
+The archive derives a per-capture key with HKDF-SHA256, a random salt,
+tenant, snapshot hash and policy hash. AES-256-GCM authenticates 64 KiB
+chunks with fresh random nonces, object identity, order and length.
+The maximum is 128 MiB per original and 2 GiB total. Capture and replay
+are separate from the short-lived execution cache. Platform-managed
+retention, live worker handoff and independent security review remain open.
 
 ## Private benchmark procedure
 

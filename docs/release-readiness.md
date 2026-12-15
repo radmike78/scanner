@@ -137,6 +137,28 @@ endpoint, feed refresh, registry access or workload execution was added.
 ## S0 image integrity and private benchmark
 
 **Partial · P0 ENGINE, JOBS, UX, BENCH.** [Evaluation and private lab procedure](s0-acceptance.md).
+**Linux offline implementation tested locally · `ae39b10d66925f76790cee6e3eeca2eddf69324a`.**
+PR #73 adds [direct pinned OCI directory inventory](s0-acceptance.md#inventory-a-linux-oci-directory)
+and [encrypted capture, replay and single-object recovery](s0-acceptance.md#retain-and-recheck-original-evidence)
+for independently signed v2 inputs. The local operator supplies the authorized
+tenant, original objects and key. The service does not provision these.
+A verified package inventory cannot establish any engine's CVE coverage.
+
+- The compiled `krino inventory-oci --layout` smoke test on a local inert
+  multi-descriptor index accepted pinned ARM64, rejected AMD64, returned
+  one package, created a 0600 file and refused replacement. Directory tests
+  rejected ambiguous pins, altered bytes and symlinks. `TestImageOriginalsCLI`
+  exercised multi-chunk reports, replay without originals, recovery, wrong
+  scope, changed policy, tampering, truncation, trailing bytes and permissions.
+- `make lint`, `go test -count=1 -p 2 ./...` and `go test -race -count=1 -p 2 ./...`
+  passed with 56 tested packages per suite. `python3 -B -m unittest discover -s scripts`
+  passed 30 tests. Feed lock validation passed. Corrected five unchecked
+  archive cleanup errors. Both Gosec 2.30.0 passes then checked 204 files
+  with 13 existing reviewed sites, zero unresolved findings and no new exclusions.
+- This tests local storage and inventory only. Independent cryptographic
+  review, managed tenant credentials, worker publication, long-term archival
+  recovery beyond the original policy validity and external acceptance remain open.
+
 **Combined review · `80928970d6e895313055739f388a99162a7bd328`.**
 The local service now inventories a selected, pinned single-platform Linux
 OCI archive without executing the image. This is separate from the browser
@@ -204,7 +226,7 @@ does not establish independent engine inventories.
 - **Open implementation** · Authorized workload orchestration, independent
   inventories including empty-result validation, actual database identity,
   connecting the signer to authenticated live producers, enforced live freshness,
-  full-service telemetry, original report storage, registry authorization
+  full-service telemetry, managed retention of live reports, registry authorization
   and live scanner progress in the wizard. The
   offline scorer requires external measurements and independently trusted
   pins. No customer workload, production feed, detection or speed claim.

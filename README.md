@@ -101,6 +101,11 @@ and expanded layers are each limited to 4 MiB in this profile. All four
 vulnerability engines remain unavailable for this selection. See
 [archive requirements and CLI limits](docs/s0-acceptance.md#inventory-a-small-archive).
 
+On Linux, inventory an authorized OCI layout directory directly with the
+[CLI](docs/s0-acceptance.md#inventory-a-linux-oci-directory). Use the
+publisher's platform manifest digest and exact platform. The CLI also
+supports [private retention and recovery of signed image evidence](docs/s0-acceptance.md#retain-and-recheck-original-evidence).
+
 ### Check a local OCI image
 
 Choose **Start assessment → Containers and registries → Comprehensive →
