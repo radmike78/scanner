@@ -86,6 +86,10 @@ All 17 [administrator gates](administrator-acceptance.md#one-administrator-hando
 - The Chromium evaluation script ran against isolated PostgreSQL 17 and loopback services with temporary path and address overrides. Widths 1440, 1100, 820 and 390, perspectives, campaigns, analyst/reviewer operations and persisted review readback passed. This host run used no container runtime.
 - `python3 -IB deploy/automation/test_runner.py` passed with Runner 2.4.3 and Core 2.21.7 as a non-root account on Debian. Five unchanged tasks simulated the installed base-files version. Wrong installed version, downgrade, nonexistent candidate, absent package and malformed input were rejected. `python3 -IB deploy/automation/test_context.py` passed with Builder 3.2.0, including byte-identical staging and invalid reference checks. No approved base or Podman was available locally. The role operated on the disposable local environment. No VM or live change was attempted.
 
+### Receipt regression at 4b18aa22380a3de0c80a2ce49edbbd250564daf0
+
+A compiled CLI smoke test using a temporary signed host assessment and separate approver found a discrepancy between the empty checks list on disk and a null list on stdout. Both now use the same encoder. The private rerun verified campaign selection, a bounded assistant export without the private reference, a failed receipt when Podman was absent, identical stored and emitted data, and rejection of the consumed permit. `go test -race ./cmd/krino ./internal/automation -run 'Preflight|TestRejectBeforeDispatch|TestRacingReservations'`, `make lint` and the two-pass Gosec gate passed. This exercised the missing-runtime path only.
+
 ## Concurrent engine evaluation · PR #71
 
 **P0 ENGINE · partial.** [Run the comparison](clair-evaluation.md#parallel-image-comparison).
