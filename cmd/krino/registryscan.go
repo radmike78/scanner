@@ -122,7 +122,8 @@ func scanRegistry(regName, storeDirV, path, dbDirV string, offlineV, rescanV boo
 	}
 	known := admission.NewIndex(existing)
 
-	intel := threat.Load(ctx, threat.KEVURL, threat.EPSSURL)
+	intel := threat.LoadPinned(ctx, threat.KEVURL, threat.EPSSURL, "", "", *offline)
+	fmt.Fprintln(os.Stderr, intel.Summary())
 	an := &analyser{dbDir: *dbDir, offline: *offline, maxAge: 24 * time.Hour, intel: intel, cveRecords: true,
 		provenance: *checkProvenance, keychain: keychain, log: os.Stderr, redhatVEX: *redhatUnfixed}
 

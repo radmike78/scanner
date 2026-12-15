@@ -1,13 +1,18 @@
 package threat
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
 )
 
@@ -185,5 +190,60 @@ func TestFeedFailureIsAtomicAndRedacted(t *testing.T) {
 		if len(in.EPSS) != 0 || len(in.Missing) != 2 || strings.Contains(strings.Join(in.Missing, " "), "sensitive") || len(in.States(time.Now())) != 2 {
 			t.Fatal("feed failure not isolated")
 		}
+	}
+}
+
+func TestPublisherTimeAndOfflinePins(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	catalog := func(at time.Time) string {
+		return fmt.Sprintf(`{"dateReleased":%q,"count":1,"vulnerabilities":[{"cveID":"CVE-2020-1234"}]}`, at.Format(time.RFC3339))
+	}
+	scores := func(at time.Time) string {
+		return "#model_version:v2025.03.14,score_date:" + at.Format(time.RFC3339) + "\ncve,epss,percentile\nCVE-2020-1234,0.4,0.9\n"
+	}
+	kev := catalog(now.Add(-time.Hour))
+	file := write(t, "private.json", kev)
+	var compressed bytes.Buffer
+	w := gzip.NewWriter(&compressed)
+	if _, err := w.Write([]byte(scores(now))); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	epss := write(t, "compressed", compressed.String())
+	pin := func(body string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(body))) }
+	in := LoadPinned(t.Context(), file, epss, pin(kev), pin(compressed.String()), true)
+	if len(in.Loaded) != 2 || len(in.Missing) != 0 || !strings.Contains(in.SourceSummary("epss"), pin(compressed.String())) || strings.Contains(in.SourceSummary("cisa-kev"), file) {
+		t.Fatal(in.Summary())
+	}
+	at := now.Add(74 * time.Hour)
+	states := in.States(at)
+	if !states[0].LastSuccess.Equal(now.Add(-time.Hour)) || !states[1].LastSuccess.Equal(now) || len(feed.Assess(feed.Recorded(feed.DefaultSources(), states), states, at).Blocking()) != 2 {
+		t.Fatal("historical bytes refreshed when reported")
+	}
+	in = LoadPinned(t.Context(), file, epss, pin("wrong"), pin(compressed.String()), true)
+	if len(in.KEV) != 0 || len(in.EPSS) != 1 || !strings.Contains(in.Summary(), "SHA-256 mismatch") {
+		t.Fatal(in.Summary())
+	}
+	for _, body := range []string{catalog(now.Add(2 * time.Hour)), catalog(now.Add(-49 * time.Hour)), strings.Replace(kev, `"count":1`, `"count":0`, 1), strings.Replace(kev, `"count":1`, `"count":1,"count":1`, 1), kev + "{}"} {
+		failed := Load(t.Context(), write(t, "kev", body), "")
+		if len(failed.KEV) != 0 || len(failed.Missing) != 1 || failed.States(now)[0].Snapshot != "" {
+			t.Fatal("invalid KEV accepted")
+		}
+	}
+	for _, body := range []string{scores(now.Add(time.Hour)), scores(now.Add(-73 * time.Hour)), strings.Replace(scores(now), "0.9", "NaN", 1), strings.Replace(scores(now), "score_date:", "score_date:bad,score_date:", 1), compressed.String()[:compressed.Len()-3]} {
+		failed := Load(t.Context(), "", write(t, "epss", body))
+		if len(failed.EPSS) != 0 || len(failed.Missing) != 1 {
+			t.Fatal("invalid EPSS accepted")
+		}
+	}
+	in = LoadPinned(t.Context(), KEVURL, EPSSURL, "", "", true)
+	if len(in.Missing) != 2 || !strings.Contains(in.Summary(), "offline mode") {
+		t.Fatal("remote sources not disabled")
+	}
+	in = Load(t.Context(), "", write(t, "scores", "CVE-2020-1234,0.1\n"))
+	if !in.States(now)[0].LastSuccess.IsZero() || !strings.Contains(in.Summary(), "unknown") {
+		t.Fatal("undated legacy input was reported fresh")
 	}
 }

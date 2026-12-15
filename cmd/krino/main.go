@@ -197,6 +197,7 @@ func writeUsage(w io.Writer) {
   krino triage    --bundle FILE [--policy FILE] [--format text|sarif|json] [--fail-on act_now|schedule] [--allow-gaps]
   krino verify   --bundle FILE --finding ID [--smoke-test CMD] [--network] [--dry-run] [--allow-rootful-podman]
   krino feeds    --bundle FILE [--due]
+  krino feeds    [--kev official|FILE] [--epss official|FILE] [--kev-sha256 HEX] [--epss-sha256 HEX]
   krino explain  --bundle FILE [--about TEXT] [--question TEXT] [--include-suppressed]
   krino validate --bundle FILE
   krino version
@@ -416,7 +417,8 @@ func autofixCmd(args []string) error {
 		}
 		graph := asset.Graph{Assets: []asset.Asset{*a}}
 		corr := correlate.Correlate(&graph, nil)
-		intel := threat.Load(ctx, *kevSrc, *epssSrc)
+		intel := threat.LoadPinned(ctx, *kevSrc, *epssSrc, "", "", *offline)
+		fmt.Fprintln(os.Stderr, intel.Summary())
 		scored := prioritize.Apply(corr.Apply(intel.Apply(db.Match(a))), &graph, prioritize.DefaultPolicy())
 		fmt.Fprintf(os.Stderr, "scanned %s: %d package(s), %d finding(s)\n", ref, len(a.Packages), len(scored))
 		return a, scored, feeds, nil
@@ -653,7 +655,8 @@ func rebaseCmd(args []string) error {
 		}
 		graph := asset.Graph{Assets: []asset.Asset{*a}}
 		corr := correlate.Correlate(&graph, nil)
-		intel := threat.Load(ctx, *kevSrc, *epssSrc)
+		intel := threat.LoadPinned(ctx, *kevSrc, *epssSrc, "", "", *offline)
+		fmt.Fprintln(os.Stderr, intel.Summary())
 		scored := prioritize.Apply(corr.Apply(intel.Apply(db.Match(a))), &graph, prioritize.DefaultPolicy())
 		fmt.Fprintf(os.Stderr, "scanned %s: %d package(s), %d finding(s)\n", ref, len(a.Packages), len(scored))
 		return a, scored, nil
@@ -955,7 +958,7 @@ func reevalCmd(args []string) error {
 	// whichever archive happened to be downloaded.
 	feeds = match.Reconcile(feeds, db, prior, now)
 
-	intel := threat.Load(ctx, *kevSrc, *epssSrc)
+	intel := threat.LoadPinned(ctx, *kevSrc, *epssSrc, "", "", *offline)
 	fmt.Fprintf(os.Stderr, "%s\n", intel.Summary())
 	feeds = append(feeds, intel.States(now)...)
 
@@ -1146,7 +1149,7 @@ func scan(args []string) error {
 	}
 
 	// Exploitation data ranks what was found; it never finds anything.
-	intel := threat.Load(ctx, *kevSrc, *epssSrc)
+	intel := threat.LoadPinned(ctx, *kevSrc, *epssSrc, "", "", *offline)
 	fmt.Fprintf(os.Stderr, "%s\n\n", intel.Summary())
 
 	an := &analyser{
@@ -1586,16 +1589,46 @@ func buildPlans(b *bundle.Bundle, scored []finding.Finding, corr *correlate.Resu
 	return plans
 }
 
+// feeds checks ranking feeds separately from historical scan coverage.
 func feeds(args []string) error {
 	fs := flag.NewFlagSet("feeds", flag.ContinueOnError)
 	path := fs.String("bundle", "", "scan bundle whose feed state to read")
 	due := fs.Bool("due", false, "list the sources that should be updated now instead")
+	kev := fs.String("kev", "", "check an offline KEV file or official HTTPS feed (official)")
+	epss := fs.String("epss", "", "check an offline EPSS file or official HTTPS feed (official)")
+	kp := fs.String("kev-sha256", "", "trusted lowercase SHA-256 of KEV source bytes")
+	ep := fs.String("epss-sha256", "", "trusted lowercase SHA-256 of EPSS source bytes")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	// Freshness is a property of the data a scan used, so it is read from a
-	// bundle: without one there is nothing to judge, and reporting every
-	// source as never synced would be noise rather than an answer.
+	if fs.NArg() != 0 {
+		return errors.New("unexpected feed arguments")
+	}
+	if *kev != "" || *epss != "" || *kp != "" || *ep != "" {
+		if *path != "" || *due || (*kp != "" && *kev == "") || (*ep != "" && *epss == "") {
+			return errors.New("select ranking feeds separately from --bundle and --due, with a source for each pin")
+		}
+		for src, url := range map[*string]string{kev: threat.KEVURL, epss: threat.EPSSURL} {
+			if *src == "official" {
+				*src = url
+			} else if strings.Contains(*src, "://") {
+				return errors.New("use official or a local file")
+			}
+		}
+		intel := threat.LoadPinned(context.Background(), *kev, *epss, *kp, *ep, false)
+		now := time.Now().UTC()
+		states := intel.States(now)
+		fmt.Println("Ranking inputs only · no vulnerability detection coverage")
+		fmt.Println(intel.Summary())
+		rep := feed.Assess(feed.Recorded(feed.DefaultSources(), states), states, now)
+		for _, a := range rep.Assessments {
+			fmt.Printf("%s · %s · %s · age limit %s\n", a.Source.ID, a.Status, intel.SourceSummary(a.Source.ID), a.Source.MaxStaleness)
+		}
+		if len(rep.Blocking()) != 0 || len(intel.Missing) > 0 {
+			return errors.New("ranking feed check incomplete")
+		}
+		return nil
+	}
 	if *path == "" {
 		return fmt.Errorf("--bundle is required: freshness is read from the data a scan recorded")
 	}

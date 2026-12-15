@@ -14,16 +14,19 @@
 package threat
 
 import (
+	"bufio"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/csv"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,6 +59,7 @@ type Intel struct {
 	Loaded []string
 	// Missing records sources that could not be loaded, with the reason.
 	Missing []string
+	sources map[string]*sourceRead
 }
 
 // KEVEntry is one catalogue record.
@@ -73,43 +77,164 @@ type KEVEntry struct {
 // string means skip that source. Failure to load one is recorded and the other
 // still applies, because ranking with EPSS alone beats ranking with neither.
 func Load(ctx context.Context, kevSrc, epssSrc string) *Intel {
-	in := &Intel{KEV: map[string]KEVEntry{}, EPSS: map[string]float64{}}
+	return LoadPinned(ctx, kevSrc, epssSrc, "", "", false)
+}
 
-	if kevSrc != "" {
-		if err := in.loadKEV(ctx, kevSrc); err != nil {
-			in.Missing = append(in.Missing, "CISA KEV (source unavailable or invalid)")
-		} else {
-			in.Loaded = append(in.Loaded, fmt.Sprintf("CISA KEV (%d entries)", len(in.KEV)))
+// sourceRead tracks the original download separately from the semantic
+// ranking snapshot, which deliberately ignores small score changes.
+type sourceRead struct {
+	expired           bool
+	issued, attempted time.Time
+	digest, method    string
+}
+
+var (
+	cveID    = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,19}$`)
+	rawPin   = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	stale    = errors.New("publisher timestamp stale")
+	undated  = errors.New("publication time unknown")
+	future   = errors.New("publisher timestamp in future")
+	mismatch = errors.New("SHA-256 mismatch")
+)
+
+// LoadPinned checks optional operator-provided SHA-256 pins over source
+// bytes (including gzip framing) before publishing either set of scores.
+func LoadPinned(ctx context.Context, kevSrc, epssSrc, kevPin, epssPin string, offline bool) *Intel {
+	in := &Intel{KEV: map[string]KEVEntry{}, EPSS: map[string]float64{}, sources: map[string]*sourceRead{}}
+	for _, f := range []struct{ id, name, src, pin string }{
+		{"cisa-kev", "CISA KEV", kevSrc, kevPin}, {"epss", "EPSS", epssSrc, epssPin},
+	} {
+		if f.src == "" && f.pin == "" {
+			continue
 		}
-	}
-	if epssSrc != "" {
-		if err := in.loadEPSS(ctx, epssSrc); err != nil {
-			in.Missing = append(in.Missing, "EPSS (source unavailable or invalid)")
-		} else {
-			in.Loaded = append(in.Loaded, fmt.Sprintf("EPSS (%d scores)", len(in.EPSS)))
+		if offline && (strings.HasPrefix(f.src, "https://") || strings.HasPrefix(f.src, "http://")) {
+			in.Missing = append(in.Missing, f.name+" (remote feed disabled in offline mode)")
+			continue
 		}
+		m := &sourceRead{method: "local file"}
+		if strings.HasPrefix(f.src, "https://") {
+			m.method = "HTTPS"
+		}
+		in.sources[f.id] = m
+		err := in.read(ctx, f.id, f.src, f.pin, m)
+		m.attempted = time.Now().UTC()
+		if err != nil {
+			msg := "source unavailable or invalid"
+			switch err {
+			case stale, undated, future, mismatch:
+				msg = err.Error()
+			default:
+				var status httpFailure
+				if errors.As(err, &status) {
+					msg = status.Error()
+				}
+			}
+			if err == stale {
+				m.expired = true
+			}
+			in.Missing = append(in.Missing, f.name+" ("+msg+")")
+			continue
+		}
+		n := len(in.KEV)
+		if f.id == "epss" {
+			n = len(in.EPSS)
+		}
+		line := fmt.Sprintf("%s (%d records)", f.name, n)
+		if m.issued.IsZero() {
+			line += " [undated local input, freshness unknown]"
+		}
+		in.Loaded = append(in.Loaded, line)
 	}
 	return in
 }
 
-func (in *Intel) loadKEV(ctx context.Context, src string) error {
+// SourceSummary never echoes URLs, paths, query parameters or parser errors.
+func (in *Intel) SourceSummary(id string) string {
+	m := in.sources[id]
+	if m == nil {
+		return ""
+	}
+	issued := "unknown"
+	if !m.issued.IsZero() {
+		issued = m.issued.UTC().Format(time.RFC3339Nano)
+	}
+	hash := m.digest
+	if hash == "" {
+		hash = "unavailable"
+	}
+	return fmt.Sprintf("%s · published %s · SHA-256 %s", m.method, issued, hash)
+}
+
+func (in *Intel) read(ctx context.Context, id, src, pin string, m *sourceRead) error {
+	if src == "" || (pin != "" && !rawPin.MatchString(pin)) {
+		return mismatch
+	}
 	rc, err := open(ctx, src)
 	if err != nil {
 		return err
 	}
 	defer rc.Close()
-
-	var doc struct {
-		Count           int        `json:"count"`
-		Vulnerabilities []KEVEntry `json:"vulnerabilities"`
+	raw := &io.LimitedReader{R: rc, N: 128<<20 + 1}
+	h := sha256.New()
+	input := bufio.NewReaderSize(io.TeeReader(raw, h), 4096)
+	var tmp Intel
+	if id == "cisa-kev" {
+		err = tmp.loadKEV(input, m)
+	} else {
+		err = tmp.loadEPSS(input, m)
 	}
-	limited := &io.LimitedReader{R: rc, N: 64<<20 + 1}
-	dec := json.NewDecoder(limited)
-	if err := dec.Decode(&doc); err != nil {
+	if err != nil {
 		return err
 	}
-	if dec.Decode(new(any)) != io.EOF || limited.N <= 0 || doc.Count != 0 && len(doc.Vulnerabilities) != doc.Count {
+	if _, err = input.Peek(1); err != io.EOF || raw.N <= 0 || ctx.Err() != nil {
+		return errors.New("incomplete feed")
+	}
+	m.digest = fmt.Sprintf("%x", h.Sum(nil))
+	if pin != "" {
+		if pin != m.digest {
+			return mismatch
+		}
+		m.method += " + matching pin"
+	}
+	now := time.Now().UTC()
+	budget := feed.SourceByID(feed.DefaultSources())[id].MaxStaleness
+	switch {
+	case m.issued.IsZero():
+		// Retain legacy offline imports for review. They cannot pass
+		// freshness checks. Remote sources must always be dated.
+		if strings.HasPrefix(src, "https://") || pin != "" {
+			return undated
+		}
+	case m.issued.After(now):
+		return future
+	case now.Sub(m.issued) > budget:
+		return stale
+	}
+	if id == "cisa-kev" {
+		in.KEV = tmp.KEV
+	} else {
+		in.EPSS = tmp.EPSS
+	}
+	return nil
+}
+
+func (in *Intel) loadKEV(rc io.Reader, m *sourceRead) error {
+	var doc struct {
+		Count           *int           `json:"count"`
+		Released        jsontext.Value `json:"dateReleased"`
+		Vulnerabilities []KEVEntry     `json:"vulnerabilities"`
+	}
+	limited := &io.LimitedReader{R: rc, N: 64<<20 + 1}
+	if err := json.UnmarshalRead(limited, &doc); err != nil {
+		return err
+	}
+	if limited.N <= 0 || doc.Count != nil && len(doc.Vulnerabilities) != *doc.Count {
 		return errors.New("incomplete or oversized KEV")
+	}
+	if len(doc.Released) > 0 {
+		if doc.Count == nil || json.Unmarshal(doc.Released, &m.issued) != nil || m.issued.IsZero() {
+			return errors.New("invalid KEV metadata")
+		}
 	}
 	if len(doc.Vulnerabilities) == 0 {
 		return fmt.Errorf("catalogue contained no entries")
@@ -117,7 +242,7 @@ func (in *Intel) loadKEV(ctx context.Context, src string) error {
 	entries := map[string]KEVEntry{}
 	for _, v := range doc.Vulnerabilities {
 		id := strings.ToUpper(v.CVE)
-		if _, exists := entries[id]; exists || !strings.HasPrefix(id, "CVE-") {
+		if _, exists := entries[id]; exists || !cveID.MatchString(id) {
 			return errors.New("invalid KEV entry")
 		}
 		entries[id] = v
@@ -126,15 +251,9 @@ func (in *Intel) loadKEV(ctx context.Context, src string) error {
 	return nil
 }
 
-func (in *Intel) loadEPSS(ctx context.Context, src string) error {
-	rc, err := open(ctx, src)
-	if err != nil {
-		return err
-	}
-	defer rc.Close()
-
+func (in *Intel) loadEPSS(rc *bufio.Reader, m *sourceRead) error {
 	var r io.Reader = rc
-	if strings.HasSuffix(src, ".gz") {
+	if magic, _ := rc.Peek(2); string(magic) == "\x1f\x8b" {
 		zr, err := gzip.NewReader(rc)
 		if err != nil {
 			return err
@@ -145,9 +264,30 @@ func (in *Intel) loadEPSS(ctx context.Context, src string) error {
 
 	limited := &io.LimitedReader{R: r, N: 128<<20 + 1}
 	scores := map[string]float64{}
-	cr := csv.NewReader(limited)
-	cr.FieldsPerRecord = -1
-	cr.Comment = '#'
+	reader := bufio.NewReader(limited)
+	// FIRST publishes score_date in the initial comment. Do not let
+	// csv.Comment silently discard a second or malformed declaration.
+	if ch, _ := reader.Peek(1); string(ch) == "#" {
+		line, err := reader.ReadSlice('\n')
+		if err != nil {
+			return err
+		}
+		for _, v := range strings.Split(strings.TrimSpace(string(line[1:])), ",") {
+			k, value, ok := strings.Cut(strings.TrimSpace(v), ":")
+			if k == "model_version" && ok && value != "" && !strings.Contains(value, ":") {
+				continue
+			}
+			if k != "score_date" || !ok || !m.issued.IsZero() {
+				return errors.New("invalid EPSS metadata")
+			}
+			m.issued, err = time.Parse(time.RFC3339, value)
+			if err != nil || m.issued.IsZero() {
+				return errors.New("invalid EPSS timestamp")
+			}
+		}
+	}
+	cr := csv.NewReader(reader)
+	header := false
 	for {
 		rec, err := cr.Read()
 		if err == io.EOF {
@@ -156,16 +296,23 @@ func (in *Intel) loadEPSS(ctx context.Context, src string) error {
 		if err != nil {
 			return err
 		}
-		if len(rec) >= 2 && len(scores) == 0 && strings.EqualFold(rec[0], "cve") && strings.EqualFold(rec[1], "epss") {
+		if !header && (len(rec) == 2 || len(rec) == 3 && strings.EqualFold(rec[2], "percentile")) && len(scores) == 0 && strings.EqualFold(rec[0], "cve") && strings.EqualFold(rec[1], "epss") {
+			header = true
 			continue
 		}
-		if len(rec) < 2 || !strings.HasPrefix(strings.ToUpper(rec[0]), "CVE-") {
+		if len(rec) < 2 || len(rec) > 3 || len(scores) >= 2000000 || !cveID.MatchString(strings.ToUpper(rec[0])) || (!m.issued.IsZero() && !header) {
 			return errors.New("invalid EPSS record")
 		}
 		id := strings.ToUpper(rec[0])
 		score, err := strconv.ParseFloat(rec[1], 64)
 		if _, exists := scores[id]; exists || err != nil || math.IsNaN(score) || score < 0 || score > 1 {
 			return errors.New("invalid EPSS score")
+		}
+		if len(rec) == 3 {
+			percentile, err := strconv.ParseFloat(rec[2], 64)
+			if err != nil || math.IsNaN(percentile) || percentile < 0 || percentile > 1 {
+				return errors.New("invalid EPSS percentile")
+			}
 		}
 		scores[id] = score
 	}
@@ -176,6 +323,11 @@ func (in *Intel) loadEPSS(ctx context.Context, src string) error {
 	return nil
 }
 
+// Never print an untrusted status phrase, private URL or caller path.
+type httpFailure int
+
+func (s httpFailure) Error() string { return fmt.Sprintf("HTTP %d", int(s)) }
+
 // open reads a URL or a file, so the offline path is the same path.
 func open(ctx context.Context, src string) (io.ReadCloser, error) {
 	if !strings.HasPrefix(src, "http://") && !strings.HasPrefix(src, "https://") {
@@ -185,11 +337,12 @@ func open(ctx context.Context, src string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("Accept-Encoding", "identity")
 	if req.URL.Scheme != "https" || req.URL.User != nil {
 		return nil, errors.New("expected HTTPS threat feed")
 	}
 	client := http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(next *http.Request, via []*http.Request) error {
-		if len(via) > 4 || next.URL.Scheme != "https" || next.URL.User != nil {
+		if len(via) > 4 || next.URL.Scheme != "https" || next.URL.User != nil || !strings.EqualFold(next.URL.Host, req.URL.Host) {
 			return http.ErrUseLastResponse
 		}
 		return nil
@@ -199,7 +352,7 @@ func open(ctx context.Context, src string) (io.ReadCloser, error) {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, errors.Join(errors.New(resp.Status), resp.Body.Close())
+		return nil, errors.Join(httpFailure(resp.StatusCode), resp.Body.Close())
 	}
 	return resp.Body, nil
 }
@@ -230,8 +383,10 @@ func (in *Intel) Apply(findings []finding.Finding) []finding.Finding {
 // Summary is a line for the top of a report, including what is missing.
 func (in *Intel) Summary() string {
 	if len(in.Loaded) == 0 {
-		return "no exploitation data loaded: findings are ranked on severity, reachability and exposure alone, " +
-			"which is weaker than this tool is capable of"
+		if len(in.Missing) > 0 {
+			return "no exploitation data loaded · " + strings.Join(in.Missing, ", ")
+		}
+		return "no exploitation data loaded"
 	}
 	line := "exploitation data: " + strings.Join(in.Loaded, ", ")
 	if len(in.Missing) > 0 {
@@ -288,6 +443,21 @@ func (in *Intel) States(now time.Time) []State {
 	} else if in.wanted("EPSS") {
 		out = append(out, State{SourceID: "epss", LastAttempt: now,
 			ConsecutiveFailures: 1, LastError: strings.Join(in.Missing, "; ")})
+	}
+	for i := range out {
+		st := &out[i]
+		if m := in.sources[st.SourceID]; m != nil {
+			st.LastAttempt = m.attempted
+			// A dated source which passed decoding and pin checks but
+			// exceeded its age limit stays stale, with no usable snapshot.
+			if st.Records > 0 || m.expired {
+				st.LastSuccess = m.issued.UTC()
+				st.LastChange = st.LastSuccess
+				if m.issued.IsZero() {
+					st.LastError = undated.Error()
+				}
+			}
+		}
 	}
 	return out
 }
