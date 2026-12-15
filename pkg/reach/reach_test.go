@@ -86,3 +86,39 @@ func TestAVendoredStandardLibraryCopyCountsAsPresent(t *testing.T) {
 		t.Errorf("detail = %q", got.Code.Detail)
 	}
 }
+
+func TestMissingBinaryLocationsCannotProveAbsence(t *testing.T) {
+	a, f := fixture(map[string]bool{"main.main": true})
+	a.Packages[0].Locations = nil
+	got := Check(a, []finding.Finding{f})[0]
+	if got.Code == nil || got.Code.Verdict != finding.CodeUnknown || got.VEX != nil {
+		t.Fatalf("missing binary links produced code=%+v vex=%+v", got.Code, got.VEX)
+	}
+}
+
+func TestRecheckInvalidatesStaleExclusion(t *testing.T) {
+	for name, mutate := range map[string]func(*asset.Asset, *finding.Finding){
+		"blank":     func(_ *asset.Asset, f *finding.Finding) { f.Symbols = []string{" "} },
+		"partial":   func(a *asset.Asset, _ *finding.Finding) { a.Partial = true },
+		"missing":   func(a *asset.Asset, _ *finding.Finding) { a.Binaries = nil },
+		"unlinked":  func(a *asset.Asset, _ *finding.Finding) { a.Packages = nil },
+		"truncated": func(a *asset.Asset, _ *finding.Finding) { a.Binaries[0].FunctionCount++ },
+		"duplicate": func(a *asset.Asset, _ *finding.Finding) { a.Binaries = append(a.Binaries, a.Binaries[0]) },
+		"false":     func(a *asset.Asset, _ *finding.Finding) { a.Binaries[0].Functions["main.main"] = false },
+		"present": func(a *asset.Asset, f *finding.Finding) {
+			a.Binaries[0].Functions = map[string]bool{f.Symbols[0]: true}
+		},
+	} {
+		a, f := fixture(map[string]bool{"main.main": true})
+		f = Check(a, []finding.Finding{f})[0]
+		if !f.SupportsExclusion() {
+			t.Fatal("setup")
+		}
+		f.Score = &finding.Score{Action: finding.ActionSuppress}
+		mutate(a, &f)
+		got := Check(a, []finding.Finding{f})[0]
+		if got.Code.Verdict == finding.CodeAbsent || got.VEX != nil || got.Suppressed() {
+			t.Error(name)
+		}
+	}
+}

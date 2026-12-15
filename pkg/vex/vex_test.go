@@ -1,6 +1,8 @@
 package vex
 
 import (
+	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/brief"
 	"strings"
 	"testing"
 	"time"
@@ -170,6 +172,35 @@ func TestDocumentIsValidOpenVEXShape(t *testing.T) {
 	for _, want := range []string{`"@context"`, `"@id"`, `"statements"`, `"vulnerability"`} {
 		if !strings.Contains(sb.String(), want) {
 			t.Fatalf("output missing %s:\n%s", want, sb.String())
+		}
+	}
+}
+
+func TestPublicationRequiresConsistentEvidence(t *testing.T) {
+	fi := f("CVE-4", finding.ReachabilityInstalled)
+	for _, v := range []*finding.VEX{{Status: finding.VEXAffected}, {Status: finding.VEXUnderInvestigation}, {Status: finding.VEXNotAffected, Source: "https://vendor.test"}, {Status: finding.VEXFixed}} {
+		fi.VEX = v
+		doc, err := Emit([]finding.Finding{fi}, coverage(DefaultMinObservation, nil), opts())
+		if err != nil || doc.Statements[0].Status != StatusAffected {
+			t.Fatal(v, err)
+		}
+	}
+	fi.VEX = nil
+	for _, mutate := range []func(*correlate.Coverage){func(c *correlate.Coverage) { c.AssetID = "other" }, func(c *correlate.Coverage) { c.WindowEnd = now.Add(time.Hour) }, func(c *correlate.Coverage) { c.WindowStart = time.Time{} }} {
+		doc, err := Emit([]finding.Finding{fi}, coverage(DefaultMinObservation, mutate), opts())
+		if err != nil || doc.Statements[0].Status != StatusAffected {
+			t.Fatal("invalid coverage")
+		}
+	}
+	o := opts()
+	o.Inventory = &asset.Graph{Assets: []asset.Asset{{ID: "img", Kind: asset.KindContainerImage}}}
+	fi.Package.Name = "linux-libc-dev"
+	fi.VEX = brief.Build(fi, o.Inventory, brief.Options{}).NotAffected
+	for _, kind := range []asset.Kind{asset.KindContainerImage, ""} {
+		o.Inventory.Assets[0].Kind = kind
+		doc, err := Emit([]finding.Finding{fi}, nil, o)
+		if err != nil || (doc.Statements[0].Status == StatusNotAffected) != (kind != "") {
+			t.Fatal(kind, err)
 		}
 	}
 }

@@ -95,6 +95,14 @@ func DefaultPolicy() Policy {
 	}
 }
 
+// Effective preserves an explicitly disabled EPSS trigger.
+func (p *Policy) Effective() Policy {
+	if p == nil {
+		return DefaultPolicy()
+	}
+	return *p
+}
+
 // Acknowledgement is a human's answer, recorded so the lane can tell the
 // difference between handled and ignored.
 type Acknowledgement struct {
@@ -223,7 +231,7 @@ func Select(findings []finding.Finding, g *asset.Graph, ledger Ledger, p Policy,
 	lane := Lane{At: now, Policy: p}
 
 	for _, f := range findings {
-		if f.Score != nil && f.Score.Action == finding.ActionSuppress {
+		if f.Suppressed() {
 			continue // a vendor said it does not apply; the lane is not the place to relitigate that
 		}
 		a := placement(g, f.Asset)
@@ -263,6 +271,12 @@ func Select(findings []finding.Finding, g *asset.Graph, ledger Ledger, p Policy,
 	return lane
 }
 
+// HighEPSSExposed reports whether the prediction and exposure meet the
+// fast-lane threshold. KEV entries have their own trigger.
+func (p Policy) HighEPSSExposed(f finding.Finding, e asset.Exposure) bool {
+	return !f.Threat.KEV && e == asset.ExposureInternet && p.EPSSThreshold > 0 && f.Threat.EPSS >= p.EPSSThreshold
+}
+
 // classify decides whether a finding belongs in the lane, and why.
 func classify(f finding.Finding, a *asset.Asset, p Policy) ([]Trigger, []string) {
 	var triggers []Trigger
@@ -288,7 +302,7 @@ func classify(f finding.Finding, a *asset.Asset, p Policy) ([]Trigger, []string)
 		}
 	}
 
-	if !f.Threat.KEV && exposed && f.Threat.EPSS >= p.EPSSThreshold && p.EPSSThreshold > 0 {
+	if p.HighEPSSExposed(f, exposure(a)) {
 		triggers = append(triggers, TriggerHighEPSSExposed)
 		reasons = append(reasons, fmt.Sprintf("EPSS %.2f on a workload reachable from outside the cluster", f.Threat.EPSS))
 	}
@@ -321,7 +335,7 @@ func state(f finding.Finding, ledger Ledger, now, due time.Time) (State, *Acknow
 		switch ack.State {
 		case StateAccepted:
 			// An acceptance that has run out stops protecting anything.
-			if !ack.Until.IsZero() && now.After(ack.Until) {
+			if !now.Before(ack.Until) {
 				a := ack
 				return StateBreached, &a
 			}

@@ -182,6 +182,8 @@ func merge(group []EngineFinding) finding.Finding {
 		}
 		if best.VEX == nil && f.VEX != nil {
 			best.VEX = f.VEX
+		} else if f.VEX != nil && (best.VEX.Status != f.VEX.Status || best.VEX.Justification != f.VEX.Justification) {
+			best.VEX = &finding.VEX{Status: finding.VEXUnderInvestigation, Statement: "conflicting scanner VEX statements require review"}
 		}
 		if best.Title == "" {
 			best.Title = f.Title
@@ -209,7 +211,7 @@ func merge(group []EngineFinding) finding.Finding {
 		if len(best.Symbols) == 0 {
 			best.Symbols = f.Symbols
 		}
-		if best.Code == nil {
+		if best.Code == nil || (f.Code != nil && (f.Code.Verdict == finding.CodePresent || best.Code.Verdict == finding.CodeAbsent)) {
 			best.Code = f.Code
 		}
 		if best.Threat.CISA == nil {
@@ -337,7 +339,7 @@ func adjudicate(group []EngineFinding, engines []EngineProfile, merged finding.F
 	}
 
 	// Known cause 3: the vendor already answered it directly.
-	if merged.VEX != nil && merged.VEX.Status == finding.VEXNotAffected {
+	if merged.SupportsExclusion() && merged.VEX.Status == finding.VEXNotAffected && !strings.HasPrefix(merged.VEX.Source, "krino") {
 		rep.Tier = string(TierResolved)
 		rep.Adjudication = append(rep.Adjudication, "vendor VEX states not affected; the reporting engine is over-flagging")
 		return rep

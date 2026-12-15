@@ -33,6 +33,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/brief"
 	"github.com/radmike78/scanner/pkg/correlate"
 	"github.com/radmike78/scanner/pkg/finding"
 )
@@ -101,6 +103,8 @@ type Product struct {
 
 // Options configure emission.
 type Options struct {
+	// Inventory lets the emitter recheck a plan-derived kernel exclusion.
+	Inventory *asset.Graph
 	// Author is the entity making these statements. Under the CRA this is the
 	// manufacturer, and it is required: an unattributed VEX document is not
 	// evidence of anything.
@@ -130,6 +134,9 @@ func Emit(findings []finding.Finding, cov map[string]correlate.Coverage, opt Opt
 	}
 	if opt.ProductID == "" {
 		return nil, fmt.Errorf("product id is required")
+	}
+	if opt.MinObservation < 0 {
+		return nil, fmt.Errorf("negative observation window")
 	}
 	if opt.MinObservation == 0 {
 		opt.MinObservation = DefaultMinObservation
@@ -176,23 +183,30 @@ func statement(f finding.Finding, cov correlate.Coverage, opt Options) (Statemen
 	// function table, or the fact that a container never runs kernel code.
 	// These are claims Krino makes and can defend, so they are stated as
 	// its own, with the evidence quoted.
-	if f.VEX != nil && f.VEX.Status == finding.VEXNotAffected && strings.HasPrefix(f.VEX.Source, "krino") {
+	valid := f.SupportsExclusion()
+	if f.VEX != nil && f.VEX.Source == "krino plan" && opt.Inventory != nil {
+		raw := f
+		raw.VEX = nil
+		v := brief.Build(raw, opt.Inventory, brief.Options{}).NotAffected
+		valid = v != nil && *v == *f.VEX
+	}
+	if valid && f.VEX.Status == finding.VEXNotAffected && strings.HasPrefix(f.VEX.Source, "krino") {
 		st.Status = StatusNotAffected
-		st.Justification = Justification(or(f.VEX.Justification, string(JustVulnerableCodeNotPresent)))
+		st.Justification = Justification(f.VEX.Justification)
 		st.ImpactStatement = strings.TrimSuffix(f.VEX.Statement, ".") + ". Established by " + f.VEX.Source + "."
 		return st, true
 	}
 
 	// 1b. The vendor already answered. Pass it through as a reference; never
 	// relabel someone else's analysis as our own.
-	if f.VEX != nil && f.VEX.Status == finding.VEXNotAffected {
+	if valid && f.VEX.Status == finding.VEXNotAffected {
 		st.Status = StatusNotAffected
-		st.Justification = Justification(or(f.VEX.Justification, string(JustVulnerableCodeNotPresent)))
+		st.Justification = Justification(f.VEX.Justification)
 		st.ImpactStatement = fmt.Sprintf("Upstream vendor states this build is not affected%s. Statement relayed, not independently verified.",
 			suffix(f.VEX.Source, ", per "))
 		return st, true
 	}
-	if f.VEX != nil && f.VEX.Status == finding.VEXFixed {
+	if valid && f.VEX.Status == finding.VEXFixed {
 		st.Status = StatusFixed
 		st.ImpactStatement = fmt.Sprintf("Upstream vendor states the fix is present in this build%s.", suffix(f.VEX.Source, ", per "))
 		return st, true
@@ -200,7 +214,7 @@ func statement(f finding.Finding, cov correlate.Coverage, opt Options) (Statemen
 
 	// 2. Our own defensible claim: the component is present, and an agent
 	// watched it long enough, cleanly enough, to say the code never ran.
-	if f.Reachability == finding.ReachabilityInstalled && publishableCoverage(cov, opt.MinObservation) {
+	if f.VEX == nil && f.Asset != "" && cov.AssetID == f.Asset && !cov.WindowStart.IsZero() && !cov.WindowEnd.After(opt.Now) && f.Reachability == finding.ReachabilityInstalled && publishableCoverage(cov, opt.MinObservation) {
 		st.Status = StatusNotAffected
 		st.Justification = JustNotInExecutePath
 		st.ImpactStatement = fmt.Sprintf(
@@ -259,13 +273,6 @@ func (d *Document) Counts() map[Status]int {
 		out[s.Status]++
 	}
 	return out
-}
-
-func or(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 func suffix(s, prefix string) string {
