@@ -1217,6 +1217,8 @@
     const detail=el('details','',el('summary','','Review validation results'),
       kv('Verifier SHA-256',run.suite),
       kv('Authorization',lab.image_id?'One-use lab permit':'Local evidence replay. No authenticated worker receipt.'));
+    const policy=p.coverage.find(run=>run.engine==='root-policy');
+    if(policy)detail.append(kv('Advisory scope',policy.feed),kv('Observations SHA-256',policy.source_sha256));
     if(lab.image_id)detail.append(kv('Worker image',lab.image_id));
     run.probes.forEach((probe,i)=>{
       const phase=['Baseline','Candidate','Rollback'][i], event=run.events[i];

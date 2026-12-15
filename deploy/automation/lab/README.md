@@ -43,7 +43,7 @@ umask 077
 ./krino rehearse --mode assisted --state "$STATE" >receipt.json
 ```
 
-The unhealthy case deliberately returns nonzero. Preserve any receipt. Never treat a nonzero status as an authorization. To review an existing completed receipt without running again, extract the observations in a private directory. Use a fresh directory for each case. The replay has no signature authority. Blocked replays also return nonzero after producing diagnostic output.
+The unhealthy case deliberately returns nonzero. Preserve any receipt. Never treat a nonzero status as an authorization. To review an existing completed receipt without running again, extract the observations in a private directory. Use a fresh directory for each case. The replay has no signature authority. Its observations do not contain an authenticated execution time. For the historical report, `captured_at` uses the pinned advisory review day at midnight UTC. Treat that date only as a review reference. A newly executed assisted trial retains its actual finish time. Neither path refreshes advisory observations. The root-policy `source_sha256` hashes Krino’s compact, typed JSON encoding of the full observations across all three phases, so a different request or test outcome changes the snapshot digest. Blocked replays also return nonzero after producing diagnostic output.
 
 ```bash
 python3 -c 'import json; print(json.dumps(json.load(open("receipt.json"))["observations"]))' >observations.json
