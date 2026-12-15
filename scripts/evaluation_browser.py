@@ -255,17 +255,27 @@ def workspace(browser, port, key, reviewer, capture=False):
     assert downloaded.value.path().read_bytes() == Path("testdata/results.json").read_bytes()
     analyst.get_by_role("button", name="Close", exact=True).click()
     navigate(analyst,"My assessments")
-    submit("snapshot", "testdata/coordination.json", 202)
+    import json
+    from datetime import datetime, timedelta, timezone
+    initial = json.loads(Path("testdata/coordination.json").read_bytes())
+    initial["captured_at"] = (datetime.now(timezone.utc)-timedelta(days=1)).isoformat()
+    submit("snapshot", {"name":"initial.json", "mimeType":"application/json",
+                        "buffer":json.dumps(initial).encode()}, 202)
     analyst.locator("article").first.get_by_text("Catalog", exact=False).first.wait_for()
     if capture:
         analyst.screenshot(path="docs/images/evaluation-workspace.png")
     analyst.locator("article a").first.click()
     target = analyst.url
 
-    def decide(page, action):
-        page.get_by_role("button",name="Review risks",exact=True).click()
-        page.locator("button.finding").filter(has_text="DEMO-123").first.click()
+    def decide(page, action, *, from_task=False):
+        if not from_task:
+            page.get_by_role("button",name="Review risks",exact=True).click()
+            page.locator("button.finding").filter(has_text="DEMO-123").first.click()
         page.get_by_label("Next step").select_option(action)
+        if action == "assign":
+            page.get_by_label("Due date (UTC)").fill((datetime.now(timezone.utc)+timedelta(days=7)).date().isoformat())
+        if action in ("evidence", "close"):
+            page.get_by_label("Independent evidence SHA-256").fill("a"*64)
         page.get_by_label("Reason").fill("Isolated evaluation test")
         with page.expect_response("**/decision") as response:
             page.get_by_role("button", name="Record decision").click()
@@ -282,20 +292,48 @@ def workspace(browser, port, key, reviewer, capture=False):
     navigate(analyst,"Reports")
     with analyst.expect_download() as downloaded:
         analyst.get_by_text("Local review history").click()
-    import json
     events = json.loads(downloaded.value.path().read_bytes())
     assert [e["action"] for e in events] == ["request", "approve"]
     assert all("key" not in event for event in events)
+    desk = f"http://localhost:{port}/local/#campaigns"
+    analyst.goto(desk)
+    analyst.locator("#taskList article").filter(has_text="Testing approved").first.wait_for()
+    analyst.fill("#taskQuery", "DEMO-123")
+    assert analyst.locator("#taskList article").count()==2
+    analyst.locator("#taskList article").filter(has_text="Testing approved").get_by_role("link").click()
+    assert analyst.url.startswith(target+"#task-")
+    analyst.get_by_label("Next step").wait_for()
+    decide(analyst, "assign", from_task=True)
+    analyst.reload()
+    analyst.get_by_label("Next step").wait_for()
+    decide(analyst, "evidence", from_task=True)
+    approval.goto(desk)
+    approval.select_option("#taskFilter","waiting")
+    approval.locator("#taskList").get_by_text("Closure under review",exact=False).wait_for()
+    approval.goto(target)
+    decide(approval, "close")
     # Compare an earlier assessment against a changed capture of the same scope.
     analyst.goto(f"http://localhost:{port}/local/#import")
     later = json.loads(Path("testdata/coordination.json").read_bytes())
-    later["captured_at"] = "2026-12-13T10:00:00Z"
+    later["captured_at"] = datetime.now(timezone.utc).isoformat()
+    for asset in later["assets"]:
+        asset["runs"][0]["observations"][0]["disposition"]="affected"
     later["assets"][0]["runs"][0]["observations"].pop()
     submit("snapshot", {"name": "later.json", "mimeType": "application/json",
                         "buffer": json.dumps(later).encode()}, 202)
     analyst.locator("article").first.locator("select").select_option(index=1)
     analyst.get_by_text("Changes since", exact=False).first.wait_for()
     assert "1 no longer observed" in analyst.locator("body").inner_text()
+    analyst.goto(desk)
+    analyst.select_option("#taskFilter","recurrence")
+    analyst.locator("#taskList").get_by_text("Reopened · Unassigned",exact=True).wait_for()
+    assert analyst.locator("#taskList article").count()==1
+    assert analyst.get_by_role("link",name="Earlier closure").get_attribute("href").startswith(target.removeprefix(f"http://localhost:{port}")+"#task-")
+    for width in (1440,820,390):
+        analyst.set_viewport_size({"width":width,"height":920})
+        assert analyst.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        if capture:
+            analyst.screenshot(path=f"docs/images/evaluation-tasks-{width}.png")
     # Check an actual offline posture projection and ensure unneeded fields stay out.
     analyst.goto(f"http://localhost:{port}/local/#import")
     analyst.set_viewport_size({"width": 390, "height": 920})

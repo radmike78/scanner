@@ -89,12 +89,19 @@ def get(path):
     return json.loads(resp.read())
 jobs=get("jobs")["jobs"]
 assert len(jobs)==expected
+desk=get("campaigns")
+assert desk["saved"]+desk["other"]==expected
+assert bool(desk["rows"]) == bool(expected)
 if expected:
     assert sorted(j["origin"] for j in jobs)==["Imported evidence"]*7+["Native · OCI inventory","Native · entered settings","Native · running worker"]
     assert all(j["state"]=="partial" and j["gaps"] for j in jobs if j["origin"].startswith("Native"))
-    entry=next(x for x in jobs if x["label"].startswith("Catalog · catalog-api") and x["captured"].startswith("2026-12-13T09:"))
+    assert not any({"key","reason","evidence","subject"} & set(row) for row in desk["rows"])
+    reopened,=[row for row in desk["rows"] if row["recurrence"]]
+    assert reopened["state"]=="reopen" and not reopened.get("owner")
+    entry=next(x for x in jobs if x["id"]==reopened["prior_closure"]["job"])
+    assert entry["label"].startswith("Catalog · catalog-api")
     events=get("report/"+entry["id"]+"/history.json")
-    assert [e['action'] for e in events]==['request','approve']
+    assert [e['action'] for e in events]==['request','approve','assign','evidence','close']
 conn.close()
 PY
 }

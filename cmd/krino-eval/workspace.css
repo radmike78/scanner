@@ -111,3 +111,7 @@ select,input {max-width:100%;min-width:0}
 
 #serviceCard code, #serviceState strong {overflow-wrap:anywhere}
 #serviceState .row {flex-wrap:wrap;gap:.5rem;margin-block:.75rem}
+#taskSearch { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:16px; }
+#taskSearch label { margin:0; min-width:0; }
+#desk .actions { gap:16px; }
+@media (max-width:640px) { #taskSearch { grid-template-columns:1fr; } }

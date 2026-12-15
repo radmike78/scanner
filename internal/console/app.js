@@ -1277,6 +1277,7 @@
   }
   function remediation(selected) {
     page('Remediation','Review and test proposed changes. No changes are executed here.');
+    if(s.Local||s.Evaluation)main.append(localLink('All saved remediation tasks','#campaigns'));
     if (s.Local) main.append(note('Local review only', 'Separate analyst and reviewer keys record decisions. Closure is a human attestation.'));
     else if (!s.Lab && !s.Evaluation && !s.Role) main.append(note('Read-only export','A certificate-authenticated session is required to request or approve testing.'));
     if(s.Lab)main.append(proofPanel());
@@ -1922,5 +1923,8 @@
     }
   });
   window.addEventListener('afterprint', () => $('#paper').replaceChildren());
-  go(s.Lab?'verify':s.Local?'results':'home');
+  const taskRoute = s.Local && /^#task-(0|[1-9][0-9]{0,5})$/.exec(location.hash);
+  const selected = taskRoute && list.find(f=>f.id===Number(taskRoute[1]));
+  go(s.Lab||selected?'verify':s.Local?'results':'home');
+  if(selected)detail(selected);
 })();
