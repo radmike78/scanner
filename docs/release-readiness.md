@@ -23,7 +23,7 @@ remediation are authorized.
 
 2026-12-15 · [Package audit and gaps](assessment-gap-analysis.md) · [Architecture and proposed UI](governed-remediation.md) · Proposed decisions on [evidence and AI](adr/001-evidence-decisions.md), [assurance](adr/002-patch-assurance.md) and [lab authority](adr/003-lab-authority.md).
 
-These rows extend the existing matrix IDs. They do not replace earlier requirements or open a release path. **Hold deployment.** Only the bounded corrections below are proposed for implementation now. Complete S0 before broad feature work. Each later phase requires the preceding evidence and an explicit review. A passed test, signature or prior review cannot authorize an automatic merge or production action.
+These rows extend the existing matrix IDs. They do not replace earlier requirements or open a release path. **Hold deployment.** Complete [S0](#s0-image-integrity-and-private-benchmark) before broad feature work.Each later phase requires the preceding evidence and an explicit review. A passed test, signature or prior review cannot authorize an automatic merge or production action.
 
 | Phase and existing IDs | Status and dependency | Testable exit criteria and reviewer |
 |---|---|---|
@@ -48,9 +48,9 @@ All rows below are **proposals, unimplemented as integrated services**. S0 accep
 | S4 · governed approval-based production deployment | Independent change control after assurance | Production owner witnesses scoped authorization, rollback and verification. Deny self-approval and stale artifacts. |
 | Beyond S5 · future policy-driven automatic deployment | **Disabled, no authority or implementation.** Requires new independent authorization and separate release review | Independent security and change authority must verify fail-closed policy, revocation, stop and recovery. No current gate enables it. |
 
-### Proposed first implementation PR
+### Remediation corrections · PR #72
 
-**Implemented and locally tested on the review branch, pending human review.** Baseline `b86c3244ebb4b83e21202c5f981289549ab7393e`. Correction commit `8b8bb7978a4dd82938b0b6f4766cdd9d85c1bf36` preserves urgent decisions and mitigation deadlines without rewriting SSVC, and stops missing binary links from generating new Go absence claims. See the [regressions and rollback implications](assessment-gap-analysis.md#first-implementation-change-for-review). Existing controls and proposal-only boundaries stay in force.
+**Internally tested, awaiting human merge approval.** Baseline `b86c3244ebb4b83e21202c5f981289549ab7393e`. Correction commit `8b8bb7978a4dd82938b0b6f4766cdd9d85c1bf36` preserves urgent decisions and mitigation deadlines without rewriting SSVC, and stops missing binary links from generating new Go absence claims. See the [regressions and rollback implications](assessment-gap-analysis.md#first-implementation-change-for-review). Existing controls and proposal-only boundaries stay in force.
 
 - Review correction `ca5e6c336437f5aa745d8d4aa1b01ffee19f2099` shares fast-lane policy across scoring and planning, evaluates overdue state per member and rejects ambiguous or conflicting exclusion evidence. Local lint and the same full and race suites below passed again. Feed pins passed and both Gosec passes checked 198 files with the existing 13 reviewed sites and zero unresolved findings. Vendor identity authentication remains an upstream trust requirement.
 - Baseline package audit passed 133 top-level tests. At the correction commit, `make lint`, `go test -count=1 ./...` (56 packages with tests) and the Bash command below (16 packages) passed locally. Feed pin validation passed. Local Gosec 2.30.0 normal and forced-annotation passes checked 197 files, 13 exact reviewed sites and zero unresolved findings. Recheck pins, unmodified gates and fresh-clone rootless evaluation in CI before human merge.
@@ -60,7 +60,11 @@ All rows below are **proposals, unimplemented as integrated services**. S0 accep
 go test -race -count=1 ./pkg/{brief,threat,reach,prioritize,ssvc,remediate,verify,autofix,vex,provenance,assistant,plan,urgent,report} ./internal/{console,evidencebatch}
 ```
 
-**Next integration PR after review** · Address S0 evidence completeness first. Extend the existing image task results and coverage verifier to distinguish inventory confirmation from an empty report and bind platform, inventory and configuration digests to engine evidence. Reject substituted inventories, stale cache hits and incomplete runs. Preserve partial results and old snapshot readability. Require private lab evidence before claiming real workload acceptance. Defer broader integrations until S0 is signed.
+PR #72 head `b86245d5d2bd7b3b31d3ad38aa014798d01009f2` passed hosted
+[Validation](https://github.com/radmike78/scanner/actions/runs/49447578228)
+and [Local evaluation](https://github.com/radmike78/scanner/actions/runs/49447578247).
+PR #73 incorporates that head via `19c6808`. Review #72 first and retain
+its ancestry. Recheck #73 against the actual merge base before approval.
 
 All 17 [administrator gates](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates) remain open. They are podman, kubernetes, openshift, runtime, database, scanners, linux, windows, vmware, nutanix, kubevirt, ai, compliance, identity, remediation, disconnected and security. Existing CI, supply-chain, legal, independent penetration review and [deployment gates](deployment-release-gates.md) remain mandatory. Keep protected evidence private.
 
@@ -133,6 +137,31 @@ endpoint, feed refresh, registry access or workload execution was added.
 ## S0 image integrity and private benchmark
 
 **Partial · P0 ENGINE, JOBS, UX, BENCH.** [Evaluation and private lab procedure](s0-acceptance.md).
+**Combined review · `80928970d6e895313055739f388a99162a7bd328`.**
+The local service now inventories a selected, pinned single-platform Linux
+OCI archive without executing the image. This is separate from the browser
+posture projection. The guided flow stores reduced package coordinates and
+exposes inventory gaps and all four unavailable CVE checks. Image tasks
+require validation and a feed window on production and replay, and support
+per-producer progress and cancellation. The offline coverage v2 signer checks
+private report and inventory bytes against the declared hashes before
+signing under an independently provisioned policy. The scorer requires
+private digest-addressed artifacts. Neither verifier adjudicates content.
+
+- Combined local `make lint`, `go test -count=1 ./...` and
+  `go test -race -count=1 -p 2 ./...` passed (56 packages with tests each).
+  `python3 -B -m unittest discover -s scripts` passed 30 tests. Feed pins
+  validated. Gosec 2.30.0 rejected a changing checkout (199 versus 200 files).
+  Both passes on the frozen commit covered 200 files with 13 exact reviewed
+  sites and zero unresolved findings. No gate or exclusion changed.
+- Authenticated Chromium
+  on disposable PostgreSQL 17 exercised analyst and reviewer flows at
+  390, 820, 1100 and 1440 pixels using relocated local service paths.
+  The ARM64 fixture rejected an AMD64 selection, returned two package
+  coordinates with four gaps and passed persistence readback. Hosted
+  rootless and security checks are recorded on the exact PR revision.
+- **Earlier branch evidence** follows for traceability.
+
 2026-12-15 · Implementation `0cc252a5230b2a89cfa7343bbacc08110f05b8ff` on
 `b86c3244ebb4b83e21202c5f981289549ab7393e` adds local OCI browser
 verification and posture assessment, four explicit unavailable CVE engines,
@@ -164,8 +193,9 @@ does not establish independent engine inventories.
   See the final review SHA checks. No waiver.
 - **Open implementation** · Authorized workload orchestration, independent
   inventories including empty-result validation, actual database identity,
-  production of signed workload evidence, enforced live freshness, full-service telemetry,
-  raw evidence retention and live scanner progress in the wizard. The
+  connecting the signer to authenticated live producers, enforced live freshness,
+  full-service telemetry, original report storage, registry authorization
+  and live scanner progress in the wizard. The
   offline scorer requires external measurements and independently trusted
   pins. No customer workload, production feed, detection or speed claim.
 - **Open acceptance** · Private authorized operator, independently adjudicated

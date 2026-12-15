@@ -4,6 +4,48 @@
 [readiness matrix](release-readiness.md#s0-image-integrity-and-private-benchmark) for status.
 Keep the [17 external gates](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates) open.
 
+## Inventory a small archive
+
+Start `./quickstart.sh`, sign in as analyst at [localhost](http://localhost:8080)
+and choose **Start assessment → Containers and registries → Comprehensive →
+Inventory a small OCI archive**. Choose an authorized, sanitized Linux image,
+supply its application, capture time and separately trusted **platform manifest**
+digest (`sha256:` plus 64 lowercase hex digits). Choose exactly `linux/amd64`,
+`linux/arm64` or `linux/arm64/v8`. Check the scope and identity before submitting.
+
+The local service receives the archive, verifies and inventories it at admission,
+then queues the reduced assessment. A rejected archive creates no job.
+Cancellation applies to queued or running jobs. Open **Review results** to
+filter package coordinates and inspect gaps. Review the default-user check
+and export JSON for the package digest and list. The database retains only
+the reduced snapshot and assessment records. Package names can still be
+sensitive. Do not submit confidential images to the evaluation instance.
+
+- Supply a single-manifest OCI layout in an uncompressed USTAR archive.
+  Use regular files for `oci-layout`, `index.json` and referenced SHA-256 blobs
+  only. An optional untagged Docker manifest must match. Use the strict
+  descriptor subset, at most 256 KiB per JSON metadata object, and 1–16
+  plain or gzip OCI tar layers. The reader checks the manifest, configuration,
+  selected platform, compressed layer digests, expanded diff IDs and overlay
+  removals. No nested indexes, extra blobs, PAX extensions, links, special
+  files, path traversal, registry access, host mounts or workload execution.
+  Many general-purpose image exports fall outside this restricted subset.
+- Evaluation bounds are 4 MiB for the input and 4 MiB for all expanded
+  layers together, with up to 2,000 package coordinates. The standalone
+  inventory path allows 64 MiB each for input and expanded bytes and
+  a 16 MiB private output. Use a new output path.
+
+  ```sh
+  krino inventory-oci --input image.tar --manifest "$TRUSTED_MANIFEST" \
+    --platform linux/amd64 --output inventory.json
+  ```
+
+- Review collector gaps and unsupported ecosystems. Recognized coordinates
+  include deb, rpm, apk, Python, npm and Go when applicable records exist.
+  Inventory and posture are the only observations on this path. Empty or
+  incomplete inventory is inconclusive. The four CVE engines are unavailable
+  for selected images. The fixed comparison below remains separate.
+
 ## Check a local image
 
 Start the existing rootless evaluation with `./quickstart.sh`. Sign in as
@@ -76,6 +118,16 @@ krino report --snapshot snapshot.json --snapshot-signature snapshot.sig \
   --snapshot-key producer.pem --coverage-policy protected.json --format json
 ```
 
+Trusted producers can use [SignImageCoverage](../pkg/report/coverage_sign.go)
+with exact snapshot bytes, independent policy, a dedicated Ed25519 signer
+and a tenant-authorized reader for original reports and inventory objects.
+The producer must validate each normalization against the matching original
+and check feed provenance first. The library validates scope and time, checks
+object digests by streaming up to 128 MiB each and 2 GiB total, and signs
+the original snapshot bytes. It refuses empty evidence sets and retains
+coverage gaps. It supplies no key, storage service or public signing route.
+The snapshot consumer still requires its own trusted policy and key.
+
 ## Private benchmark procedure
 
 The offline scorer validates submitted observations. It does not collect
@@ -110,12 +162,22 @@ corpus, scanner accuracy or trial measurements are bundled.
    lab trust store. Obtain both raw file SHA-256 pins **out of band** from
    those verified manifests. Never derive trusted pins from untrusted input.
    Use private owner-only regular files (maximum 32 MiB each) in an empty
-   restricted directory outside the checkout. On Linux with Python 3.12 run
+   restricted directory outside the checkout. Under it provide an owner-only
+   `evidence` directory (0700). Each original report, normalized inventory,
+   telemetry record, adjudication decision and interruption record must be
+   a separate nonempty file named by its lowercase SHA-256. Use direct files
+   with mode 0400 or 0600, same owner, no links. Store inventory bytes as
+   the exact compact JSON of sorted package IDs described below, without a
+   trailing newline. Keep the full raw inventories separately for reviewers.
+   The scorer verifies bytes in 64 KiB chunks before emitting scores, up to
+   128 MiB per file and 2 GiB of unique objects. Split larger campaigns into
+   independently pinned complete pairs. On Linux with Python 3.12 run
 
    ```sh
    umask 077
    python3 -IB /path/to/scanner/scripts/scanner_benchmark.py \
-     truth.json "$TRUSTED_TRUTH_SHA256" trials.json "$TRUSTED_RUNS_SHA256" > scores.json
+     truth.json "$TRUSTED_TRUTH_SHA256" trials.json "$TRUSTED_RUNS_SHA256" \
+     ./evidence > scores.json
    ```
 
 5. The performance and detection reviewers independently check trace

@@ -89,6 +89,18 @@ Trivy, Clair, Grype and Krino CVE assessment remains an external acceptance item
 
 ![Guided worker assessment with partial coverage and a link to review results](docs/images/evaluation-native.png)
 
+### Inventory a small OCI archive
+
+Choose **Start assessment → Containers and registries → Comprehensive →
+Inventory a small OCI archive**. Select a sanitized, authorized single-image
+Linux OCI tar, choose the exact platform and enter the independently trusted
+platform manifest SHA-256. The local service receives the archive and
+checks its bytes without running the image. Review package versions, gaps
+and default-user posture. Download JSON for the inventory. The archive
+and expanded layers are each limited to 4 MiB in this profile. All four
+vulnerability engines remain unavailable for this selection. See
+[archive requirements and CLI limits](docs/s0-acceptance.md#inventory-a-small-archive).
+
 ### Check a local OCI image
 
 Choose **Start assessment → Containers and registries → Comprehensive →
