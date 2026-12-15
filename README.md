@@ -89,6 +89,15 @@ Trivy, Clair, Grype and Krino CVE assessment remains an external acceptance item
 
 ![Guided worker assessment with partial coverage and a link to review results](docs/images/evaluation-native.png)
 
+### Check a local OCI image
+
+Choose **Start assessment → Containers and registries → Comprehensive →
+Check a local OCI image**. Select an authorized Linux OCI layout directory
+and supply its trusted platform manifest digest. The browser checks the
+image blobs locally. The worker assesses the default user. All four CVE
+engines remain unavailable on this path. See [input limits and the private
+benchmark procedure](docs/s0-acceptance.md).
+
 ### Run Trivy, Grype and Clair together
 
 On Linux amd64 with rootless Podman, run this from your checkout.

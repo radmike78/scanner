@@ -85,6 +85,35 @@ endpoint, feed refresh, registry access or workload execution was added.
   findings, image handoff, registry permissions and the four-engine
   benchmark are outstanding under **scanners**. All 17 gates remain open.
 
+## S0 image integrity and private benchmark
+
+**Partial · P0 ENGINE, JOBS, UX, BENCH.** [Evaluation and private lab procedure](s0-acceptance.md).
+2026-12-15 · Implementation `0cc252a5230b2a89cfa7343bbacc08110f05b8ff` on
+`b86c3244ebb4b83e21202c5f981289549ab7393e` adds local OCI browser
+verification and posture assessment, four explicit unavailable CVE engines,
+reference inventory and configuration digest binding, fresh and cached
+body validation hooks, typed gaps, measured fixture timing and process
+usage, and private paired-trial scoring. The reference inventory digest
+does not establish independent engine inventories.
+
+- Local `make lint`, `go test -count=1 ./...` (56 packages with tests),
+  targeted race tests (19 packages), `python3 -B -m unittest discover -s scripts`
+  (29 tests), feed pin validation and both Gosec 2.30.0 passes (197 files,
+  13 reviewed sites, zero unresolved) passed. Authenticated Chromium at
+  390, 820, 1100 and 1440 pixels and analyst/reviewer flows passed with
+  disposable PostgreSQL 17, loopback and relocated filesystem paths.
+  Tested digest rejection, submitted projection, four gaps and review
+  persistence. Hosted rootless results belong to the exact PR check runs.
+- **Open implementation** · Authorized workload orchestration, independent
+  inventories including empty-result validation, actual database identity,
+  signed result binding, enforced live freshness, full-service telemetry,
+  raw evidence retention and live scanner progress in the wizard. The
+  offline scorer requires external measurements and independently trusted
+  pins. No customer workload, production feed, detection or speed claim.
+- **Open acceptance** · Private authorized operator, independently adjudicated
+  corpus, interruption records, full resource traces and signed reviewer
+  decisions required. Preserve all 17 administrator gates and the release hold.
+
 ## Guided evaluation after PR #67
 
 **P0 · implemented and internally tested for the local profile.** Baseline
