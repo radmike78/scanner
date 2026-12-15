@@ -89,7 +89,7 @@ func sharedChanges(findings []Instance) []SharedChange {
 	}
 	groups := map[key]*group{}
 	for _, f := range findings {
-		if f.Proposal == "" || f.Decision != nil || len(f.Overlap.Disagreements) > 0 || f.Overlap.Complete != f.Overlap.Expected {
+		if f.Intelligence.Incident || f.Intelligence.Confidence == "conflicting" || f.Proposal == "" || f.Decision != nil || len(f.Overlap.Disagreements) > 0 || f.Overlap.Complete != f.Overlap.Expected {
 			continue
 		}
 		k := key{f.Proposal, f.Component, f.Installed}

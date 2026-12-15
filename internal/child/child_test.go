@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,14 @@ import (
 
 func TestOutputFixture(t *testing.T) {
 	switch os.Getenv("KRINO_LOCAL_TEST_CHILD") {
+	case "stdin":
+		b, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			os.Exit(2)
+		}
+		fmt.Print(string(b))
+	case "reply":
+		fmt.Print(strings.Repeat("x", 4097))
 	case "stdout":
 		fmt.Print(strings.Repeat("x", maxOutput+1))
 	case "stderr":
@@ -52,5 +61,27 @@ func TestChildBoundary(t *testing.T) {
 	cancel()
 	if _, err := Capture(ctx, bin, nil, nil); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestPrivateExchange(t *testing.T) {
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"stdin", "reply", "failure", "stderr"} {
+		got, err := Exchange(t.Context(), bin, []string{"-test.run=^TestOutputFixture$"}, []string{"KRINO_LOCAL_TEST_CHILD=" + mode}, []byte("private"))
+		if mode == "stdin" {
+			if err != nil || string(got) != "private" {
+				t.Fatal("lost message", err)
+			}
+		} else if err == nil || len(got) != 0 {
+			t.Fatal("unsafe reply", mode)
+		}
+	}
+	for _, b := range [][]byte{nil, make([]byte, 1025)} {
+		if _, err := Exchange(t.Context(), bin, nil, nil, b); err == nil {
+			t.Fatal("invalid input")
+		}
 	}
 }

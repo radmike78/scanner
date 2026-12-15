@@ -30,6 +30,7 @@ type snapshot struct {
 }
 
 type workload struct {
+	Maintenance   *Maintenance      `json:"maintenance,omitempty"`
 	Inventory     *PackageInventory `json:"package_inventory,omitempty"`
 	Configuration *Configuration    `json:"configuration,omitempty"`
 	Posture       *Posture          `json:"posture,omitempty"`
@@ -141,7 +142,7 @@ func (s *snapshot) validate() error {
 		if a.Inventory != nil && !a.Inventory.valid(a) {
 			return errors.New("invalid inventory projection")
 		}
-		if !label(a.ID) || ids[a.ID] || !label(a.Kind) || !label(a.App) || len(a.Expected) == 0 || len(a.Expected) > 16 {
+		if !a.Maintenance.valid() || !label(a.ID) || ids[a.ID] || !label(a.Kind) || !label(a.App) || len(a.Expected) == 0 || len(a.Expected) > 16 {
 			return fmt.Errorf("invalid asset, duplicate ID or missing engine scope at asset %d", i)
 		}
 		ids[a.ID] = true
@@ -175,7 +176,7 @@ func (s *snapshot) validate() error {
 				return errors.New("too many observations")
 			}
 			for k, o := range r.Observations {
-				if o.Context != nil && !o.Context.valid() {
+				if o.Context != nil && (!o.Context.valid() || !o.Context.Advisory.valid(s.Captured)) {
 					return errors.New("invalid observation risk context")
 				}
 				if (o.Impact != "" && !label(o.Impact)) || ((o.Priority != "" || o.Rationale != "") && (!label(o.Priority) || !label(o.Rationale))) {

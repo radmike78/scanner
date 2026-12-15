@@ -1,0 +1,25 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/radmike78/scanner/internal/automation"
+)
+
+func labPreflight(args []string) error {
+	if len(args) != 2 || args[0] != "--state" || args[1] == "" {
+		return errors.New("expected lab-preflight --state PRIVATE_DIR")
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	receipt, err := automation.Check(ctx, args[1])
+	if receipt.Permit != "" {
+		err = errors.Join(err, json.NewEncoder(os.Stdout).Encode(receipt))
+	}
+	return err
+}

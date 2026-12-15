@@ -1061,3 +1061,15 @@ main {padding-top:24px}
   .context-strip .sample-chip {font-size:12px}
   .heading h2 {font-size:18px}
 }
+
+.bar nav {gap:clamp(12px,1.6vw,24px)}
+.perspectives {flex-wrap:wrap;justify-content:flex-start;gap:6px}
+.perspective {padding:9px 12px;border:1px solid var(--line);border-radius:8px;min-height:44px}
+.perspective[aria-pressed=true] {background:#086758;color:#fff;border-color:#086758}
+.campaign summary {line-height:1.7}
+.campaign .kv,.campaign .note {margin-block:12px}
+@media(min-width:901px) and (max-width:1100px){
+ .bar {flex-wrap:wrap;gap:6px}
+ .bar .right {margin-left:auto}
+ .bar nav {order:3;width:100%;justify-content:space-between}
+}

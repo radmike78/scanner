@@ -1,0 +1,30 @@
+---
+- name: Verify local-only scope
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname == 'lab'
+      - ansible_connection == 'local'
+      - package_name is match('^[a-z0-9][a-z0-9+.-]{1,79}$')
+      - installed_version is match('^[0-9][A-Za-z0-9.+:~-]{0,95}$')
+      - candidate_version is match('^[0-9][A-Za-z0-9.+:~-]{0,95}$')
+- name: Check current package state
+  ansible.builtin.command:
+    argv: ['/usr/bin/dpkg-query', '--show', '--showformat=${db:Status-Abbrev}|${Version}', '--', '{{ package_name }}']
+    expand_argument_vars: false
+  register: package_state
+  changed_when: false
+  failed_when: package_state.rc != 0 or package_state.stdout != 'ii |' + installed_version
+- name: Reject a downgrade
+  ansible.builtin.command:
+    argv: ['/usr/bin/dpkg', '--compare-versions', '{{ installed_version }}', 'le', '{{ candidate_version }}']
+  changed_when: false
+- name: Simulate exact candidate offline
+  ansible.builtin.command:
+    argv: ['/usr/bin/apt-get', '--simulate', '--no-download', '--no-remove', 'install', '--', '{{ package_name }}={{ candidate_version }}']
+  changed_when: false
+- name: Check package database health
+  ansible.builtin.command:
+    argv: ['/usr/bin/dpkg', '--audit']
+  register: health
+  failed_when: health.rc != 0 or health.stdout != '' or health.stderr != ''
+  changed_when: false

@@ -1,6 +1,7 @@
 {
   "sha256": {
-    "internal/child/child.go": "3a91853cdd58848d27e36ba501986afb4544cdc7a9cf18d770cfc469518779f0",
+    "internal/automation/runner_linux.go": "10450b8a435304ded120a45048ef4c6d0bb54460c2811703863ea3ea10db9544",
+    "internal/child/child.go": "efee55942610cd4ccb63debe77226f8e647b9545955870b359c19186ba0c572f",
     "internal/child/trust_linux.go": "34a57d4ada05efda073f5265b6fff72dfbbc45c65551ee115680870558d6ca73",
     "internal/child/trust_other.go": "ca3770c5f603b498c966168e9004d8237bcf9bd8796e34bd3c31336ffb707dca",
     "internal/console/backup.go": "212f203681b67178b94db1c35b4cf5edb12dcc9a29d60c219149c3c309affe64",
@@ -19,7 +20,7 @@
     "pkg/verify/verify.go": "a21587b732a1e9a6a0c30307a333a50a6aee04dc1acd41c3bd0502c0859cca91"
   },
   "sites": {
-    "internal/child/child.go:73:9:G204": "Trusted program and directory checks on Linux, separate argv, bounded streams and deadline.",
+    "internal/child/child.go:87:9:G204": "Trusted program and directory checks on Linux, separate argv, bounded streams and deadline.",
     "internal/console/backup.go:81:50:G407": "NewGCMWithRandomNonce requires nil and prepends a fresh nonce. TestArchive.",
     "internal/enginecheck/check_linux_amd64.go:127:9:G204": "Fixed prlimit and bwrap, verified executable bytes on stdin, no shell.",
     "internal/enginecheck/check_linux_amd64.go:31:12:G304": "Fixed tool basenames with O_NOFOLLOW and pinned digest, or /proc/self/exe.",

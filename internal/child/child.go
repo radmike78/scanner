@@ -51,10 +51,11 @@ type stream struct {
 	buf      bytes.Buffer
 	cancel   context.CancelFunc
 	overflow bool
+	limit    int
 }
 
 func (s *stream) Write(p []byte) (int, error) {
-	if len(p) > maxOutput-s.buf.Len() {
+	if len(p) > s.limit-s.buf.Len() {
 		s.overflow = true
 		s.cancel()
 		return 0, errors.New("child output limit")
@@ -64,6 +65,19 @@ func (s *stream) Write(p []byte) (int, error) {
 
 // Capture never returns partial output or stderr on failure.
 func Capture(parent context.Context, name string, args, env []string) ([]byte, error) {
+	return capture(parent, name, args, env, nil, maxOutput)
+}
+
+// Exchange passes a small private message through stdin, outside argv and
+// environment. Both reply streams have a tighter bound than Capture.
+func Exchange(parent context.Context, name string, args, env []string, input []byte) ([]byte, error) {
+	if len(input) == 0 || len(input) > 1024 {
+		return nil, errors.New("invalid child request length")
+	}
+	return capture(parent, name, args, env, input, 4096)
+}
+
+func capture(parent context.Context, name string, args, env []string, input []byte, limit int) ([]byte, error) {
 	path, err := Resolve(name)
 	if err != nil {
 		return nil, err
@@ -71,9 +85,12 @@ func Capture(parent context.Context, name string, args, env []string) ([]byte, e
 	ctx, cancel := context.WithTimeout(parent, time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- Trusted program and directory checks on Linux, separate argv, bounded streams and deadline.
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
 	cmd.Env = env
 	cmd.WaitDelay = 2 * time.Second
-	stdout, stderr := stream{cancel: cancel}, stream{cancel: cancel}
+	stdout, stderr := stream{cancel: cancel, limit: limit}, stream{cancel: cancel, limit: limit}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
 	if stdout.overflow || stderr.overflow {

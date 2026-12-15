@@ -12,6 +12,7 @@ import (
 
 	"github.com/radmike78/scanner/internal/console"
 	"github.com/radmike78/scanner/internal/fileguard"
+	"github.com/radmike78/scanner/pkg/assistant"
 	"github.com/radmike78/scanner/pkg/report"
 )
 
@@ -26,7 +27,8 @@ func reportCmd(w io.Writer, args []string) error {
 	bundle := fs.String("bundle", "", "local Krino bundle")
 	previous := fs.String("previous", "", "earlier input of the same type")
 	app := fs.String("application", "", "exact application label")
-	format := fs.String("format", "json", "json, html, csv, xlsx, sarif, dashboard or catalog")
+	index := fs.Int("finding-index", -1, "zero-based signed portfolio instance for local assistant context")
+	format := fs.String("format", "json", "json, html, csv, xlsx, sarif, dashboard, assistant or catalog")
 	var originals imageArchive
 	fs.StringVar(&originals.path, "evidence-archive", "", "Linux private encrypted v2 originals archive, replay by default")
 	fs.StringVar(&originals.key, "evidence-key", "", "private file containing a dedicated 32-byte archive key")
@@ -53,6 +55,9 @@ func reportCmd(w io.Writer, args []string) error {
 			return nil
 		}
 		return err
+	}
+	if (*format == "assistant") != (*index >= 0) {
+		return errors.New("assistant format requires --finding-index")
 	}
 	if *format == "catalog" {
 		allowed := 1
@@ -86,6 +91,9 @@ func reportCmd(w io.Writer, args []string) error {
 			reviewed = true
 		}
 	})
+	if *format == "assistant" && (!verified || originals.create || originals.extract) {
+		return errors.New("assistant requires a signed assessment without archive mutations")
+	}
 	if verified && (native || *policy == "" || *producer == "" || *sig == "" || (*previous == "") != (*priorSig == "")) {
 		return errors.New("verified reporting requires --snapshot, --coverage-policy, --snapshot-key, --snapshot-signature and a --previous-signature for any comparison")
 	}
@@ -202,7 +210,9 @@ func reportCmd(w io.Writer, args []string) error {
 			return err
 		}
 	}
-	if *format == "dashboard" {
+	if *format == "assistant" {
+		err = assistant.WriteFinding(w, p, *index)
+	} else if *format == "dashboard" {
 		err = console.Render(w, p, console.Session{})
 	} else {
 		err = p.Write(w, *format)

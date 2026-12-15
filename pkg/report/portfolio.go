@@ -12,8 +12,10 @@ import (
 const counting = "Vulnerability observations only. An instance is one reported advisory on one installed component of one asset, including disputed or suppressed claims. Proposals are estimates. Agreement does not establish correctness. Absence does not establish remediation."
 
 type Portfolio struct {
-	Inventories    []PackageInventory `json:"package_inventories,omitempty"`
-	Practices      *Practices         `json:"practices,omitempty"`
+	Campaigns      []Campaign              `json:"campaigns,omitempty"`
+	Maintenance    map[string]*Maintenance `json:"maintenance,omitempty"`
+	Inventories    []PackageInventory      `json:"package_inventories,omitempty"`
+	Practices      *Practices              `json:"practices,omitempty"`
 	technology     string
 	targets        map[string]practiceTarget
 	Checks         []Check         `json:"workload_checks,omitempty"`
@@ -84,9 +86,10 @@ type Identity struct {
 }
 
 type Instance struct {
-	WorkloadSignals []string  `json:"workload_signals,omitempty"`
-	Risk            Priority  `json:"review_priority"`
-	Decision        *Decision `json:"signed_decision,omitempty"`
+	Intelligence    Intelligence `json:"intelligence"`
+	WorkloadSignals []string     `json:"workload_signals,omitempty"`
+	Risk            Priority     `json:"review_priority"`
+	Decision        *Decision    `json:"signed_decision,omitempty"`
 	Identity
 	Overlap  Overlap    `json:"overlap"`
 	Engines  []string   `json:"reporting_engines"`
@@ -173,6 +176,12 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 		if app != "" && app != a.App {
 			continue
 		}
+		if a.Maintenance != nil {
+			if p.Maintenance == nil {
+				p.Maintenance = map[string]*Maintenance{}
+			}
+			p.Maintenance[a.ID] = a.Maintenance
+		}
 		p.Totals.Assets++
 		if a.Inventory != nil {
 			p.Inventories = append(p.Inventories, *a.Inventory)
@@ -238,6 +247,7 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 		}
 		f.Overlap = p.Overlap.record(f, scopes[key.Asset])
 		f.Risk = Rank(f)
+		f.Intelligence = investigate(f)
 		p.Findings = append(p.Findings, f)
 	}
 	p.Actions = groupProposals(p.Findings)
@@ -251,6 +261,7 @@ func buildPortfolio(s *snapshot, digest, app string) (*Portfolio, error) {
 	} else {
 		p.ScopedOrder = len(order) > 0
 	}
+	p.buildCampaigns()
 	return p, nil
 }
 
@@ -266,7 +277,7 @@ func groupProposals(findings []Instance) []Proposal {
 	}
 	groups := map[key]*group{}
 	for _, f := range findings {
-		if f.Proposal == "" {
+		if f.Intelligence.Incident || f.Proposal == "" {
 			continue
 		}
 		k := key{f.App, f.Proposal}

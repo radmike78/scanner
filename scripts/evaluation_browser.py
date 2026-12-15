@@ -9,6 +9,10 @@ def navigate(page, name):
     toggle=page.locator(".nav-toggle")
     if toggle.is_visible() and toggle.get_attribute("aria-expanded")=="false":
         toggle.click()
+    if name in ("Integrations","My assessments","All tools"):
+        page.locator("header nav").get_by_text("Settings",exact=True).click()
+        page.locator("main").get_by_text(name,exact=True).click()
+        return
     page.locator("header nav").get_by_text(name,exact=True).click()
 
 
@@ -138,6 +142,12 @@ def exercise(browser, width, port, key, capture):
     home()
     click("Review risks")
     page.locator("button.finding").filter(has_text="DEMO-123").first.click()
+    click("Administrator")
+    assert page.get_by_text("Recovery",exact=True).is_visible()
+    click("Security engineer")
+    assert page.get_by_text("Function use",exact=True).is_visible()
+    click("Executive")
+    assert page.get_by_text("Applicability",exact=True).is_visible()
     page.locator("dialog details summary").first.click()
     assert page.get_by_text("Original sample evidence").is_visible()
     shot("evidence")
@@ -147,7 +157,11 @@ def exercise(browser, width, port, key, capture):
     assert page.get_by_text("Conflicting fixes").is_visible()
     click("Close")
     home()
+    navigate(page,"Automation")
+    assert page.get_by_text("Ansible Runner",exact=True).is_visible()
     navigate(page,"Remediation")
+    page.locator("details.campaign summary").first.click()
+    page.locator("details.campaign[open]").get_by_text("Change risk",exact=True).wait_for()
     page.get_by_text("Shared changes and dependencies").click()
     assert page.get_by_text("Shared changes", exact=True).is_visible()
     page.get_by_label("Across multiple applications only").check()

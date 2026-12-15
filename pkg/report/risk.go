@@ -9,15 +9,16 @@ import (
 
 // RiskContext is scoped to one engine observation. Omission conveys uncertainty.
 type RiskContext struct {
-	CVSS         *float64 `json:"cvss,omitempty"`
-	KEV          string   `json:"kev,omitempty"`
-	Exposure     string   `json:"exposure,omitempty"`
-	Reachability string   `json:"reachability,omitempty"`
-	Runtime      string   `json:"runtime,omitempty"`
-	Privileges   string   `json:"privileges,omitempty"`
-	Business     string   `json:"business_impact,omitempty"`
-	Blast        string   `json:"blast_radius,omitempty"`
-	SSVC         string   `json:"ssvc,omitempty"`
+	Advisory     *AdvisoryFacts `json:"advisory_evidence,omitempty"`
+	CVSS         *float64       `json:"cvss,omitempty"`
+	KEV          string         `json:"kev,omitempty"`
+	Exposure     string         `json:"exposure,omitempty"`
+	Reachability string         `json:"reachability,omitempty"`
+	Runtime      string         `json:"runtime,omitempty"`
+	Privileges   string         `json:"privileges,omitempty"`
+	Business     string         `json:"business_impact,omitempty"`
+	Blast        string         `json:"blast_radius,omitempty"`
+	SSVC         string         `json:"ssvc,omitempty"`
 }
 
 func (r RiskContext) valid() bool {
@@ -115,6 +116,13 @@ func Rank(f Instance) Priority {
 		}
 	}
 	p.Severity = labels[worst]
+	for _, e := range f.Evidence {
+		if e.Context != nil && e.Context.Advisory != nil && e.Context.Advisory.Incident != "" {
+			p.Level = "Urgent"
+			p.Reasons = []string{"Local compromise was reported or suspected. Escalate to incident response and preserve the evidence."}
+			return p
+		}
+	}
 	if f.Decision != nil && f.Decision.Verdict == "false_positive" {
 		p.Level = "Reviewed"
 		p.Reasons = []string{"Signed false-positive decision at export. " + f.Decision.Reason}
@@ -170,6 +178,17 @@ func Rank(f Instance) Priority {
 		}
 		active := c.Runtime == "executed" || c.Runtime == "network_exposed" || c.Reachability == "reachable"
 		broad := c.Blast == "cluster" || c.Blast == "enterprise" || c.Business == "critical" || c.Privileges == "privileged"
+		if a := c.Advisory; a != nil {
+			if a.Maturity == "in_the_wild" {
+				immediate["reported exploitation in the wild"] = true
+			}
+			if a.Function == "observed" {
+				high["reported use of the affected function"] = true
+			}
+			if a.Maturity == "functional" {
+				high["reported functional exploit maturity"] = true
+			}
+		}
 		if c.KEV == "listed" {
 			immediate["a known exploited vulnerability listing"] = true
 		}

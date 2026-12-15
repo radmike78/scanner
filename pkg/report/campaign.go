@@ -1,0 +1,146 @@
+package report
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"time"
+)
+
+// Maintenance describes planning constraints only. No command, approval,
+// controller credential or execution destination is accepted.
+type Maintenance struct {
+	Owner     string    `json:"owner"`
+	Start     time.Time `json:"window_start"`
+	End       time.Time `json:"window_end"`
+	Restart   string    `json:"restart"`
+	Recovery  string    `json:"rollback_ref"`
+	Redundant bool      `json:"redundant"`
+}
+
+func (m *Maintenance) valid() bool {
+	return m == nil || label(m.Owner) && label(m.Recovery) && !m.Start.IsZero() && m.Start.Before(m.End) && slices.Contains([]string{"unknown", "none", "service", "reboot"}, m.Restart)
+}
+
+type Campaign struct {
+	Wave       int        `json:"wave"`
+	Action     string     `json:"action"`
+	Component  string     `json:"component"`
+	Installed  string     `json:"installed"`
+	Security   string     `json:"security_priority"`
+	ChangeRisk string     `json:"change_risk"`
+	Reasons    []string   `json:"change_reasons"`
+	Findings   []int      `json:"finding_indices"`
+	Assets     []string   `json:"workloads"`
+	Advisories []string   `json:"advisories"`
+	Blocks     []string   `json:"holds,omitempty"`
+	Start      *time.Time `json:"window_start,omitempty"`
+	End        *time.Time `json:"window_end,omitempty"`
+}
+
+func campaignPriority(priority string) int {
+	return slices.Index([]string{"Urgent", "High", "Review", "Routine", "Reviewed"}, priority)
+}
+
+// Separate waves even for identical changes. A cross-application estimate
+// must never cancel a prerequisite or conceal a conflicting target version.
+func (p *Portfolio) buildCampaigns() {
+	p.Campaigns = nil
+	waves := map[string]int{}
+	for _, w := range p.Order {
+		waves[w.Asset] = w.Wave
+	}
+	type key struct {
+		wave                         int
+		component, installed, action string
+	}
+	type subject struct{ asset, component, installed string }
+	actions := map[subject]string{}
+	conflicts := map[subject]bool{}
+	groups := map[key][]int{}
+	for i, f := range p.Findings {
+		if f.Decision != nil && !f.Intelligence.Incident {
+			continue
+		}
+		id := subject{f.Asset, f.Component, f.Installed}
+		if old, ok := actions[id]; ok && old != f.Proposal || f.Conflict {
+			conflicts[id] = true
+		}
+		actions[id] = f.Proposal
+		k := key{max(1, waves[f.Asset]), f.Component, f.Installed, f.Proposal}
+		groups[k] = append(groups[k], i)
+	}
+	for k, indices := range groups {
+		c := Campaign{Wave: k.wave, Action: k.action, Component: k.component, Installed: k.installed, Security: "Routine", ChangeRisk: "Standard review", Findings: indices}
+		assets, advisories, blocks, reasons := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+		if p.ScopedOrder {
+			blocks["Review dependencies in the full portfolio."] = true
+		}
+		if c.Action == "" {
+			c.Action = "Review applicability and interim mitigation"
+			blocks["No unambiguous correction."] = true
+		}
+		for _, i := range indices {
+			f := p.Findings[i]
+			if campaignPriority(f.Risk.Level) < campaignPriority(c.Security) {
+				c.Security = f.Risk.Level
+			}
+			assets[f.Asset], advisories[f.Advisory] = true, true
+			if f.Overlap.Complete < f.Overlap.Expected {
+				blocks["Complete missing engine coverage."] = true
+			}
+			if f.Intelligence.Incident {
+				blocks["Coordinate incident response before remediation."] = true
+			}
+			if len(f.Overlap.Disagreements) > 0 || f.Intelligence.Confidence == "conflicting" || conflicts[subject{f.Asset, f.Component, f.Installed}] {
+				blocks["Resolve conflicting evidence or changes."] = true
+			}
+			m := p.Maintenance[f.Asset]
+			if m == nil {
+				blocks["Identify owner, maintenance window and recovery plan."] = true
+				continue
+			}
+			if m.Restart == "unknown" {
+				blocks["Confirm restart requirements."] = true
+			}
+			if !m.Redundant {
+				reasons["Redundancy unconfirmed."] = true
+			}
+			if m.Restart == "reboot" {
+				reasons["Host reboot required."] = true
+			}
+			if m.Restart == "service" {
+				reasons["Service interruption possible."] = true
+			}
+			if c.Start == nil || m.Start.After(*c.Start) {
+				c.Start = &m.Start
+			}
+			if c.End == nil || m.End.Before(*c.End) {
+				c.End = &m.End
+			}
+		}
+		if c.Start != nil && !c.Start.Before(*c.End) {
+			blocks["No common maintenance window. Split the change."] = true
+		}
+		if c.End != nil && !c.End.After(p.Captured) {
+			blocks["Window expired before assessment."] = true
+		}
+		if len(assets) > 1 {
+			reasons["Stage and verify one workload at a time."] = true
+		}
+		if len(reasons) > 0 {
+			c.ChangeRisk = "Elevated"
+		} else if len(blocks) > 0 {
+			c.ChangeRisk = "Unknown"
+		}
+		if len(reasons) == 0 {
+			reasons["Confirm compatibility and rehearse rollback before approval."] = true
+		}
+		c.Assets, c.Advisories = slices.Sorted(maps.Keys(assets)), slices.Sorted(maps.Keys(advisories))
+		c.Blocks, c.Reasons = slices.Sorted(maps.Keys(blocks)), slices.Sorted(maps.Keys(reasons))
+		p.Campaigns = append(p.Campaigns, c)
+	}
+	slices.SortFunc(p.Campaigns, func(a, b Campaign) int {
+		return cmp.Or(cmp.Compare(a.Wave, b.Wave), cmp.Compare(campaignPriority(a.Security), campaignPriority(b.Security)), cmp.Compare(len(b.Findings), len(a.Findings)), cmp.Compare(a.Findings[0], b.Findings[0]))
+	})
+}

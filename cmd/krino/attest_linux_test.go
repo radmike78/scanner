@@ -131,4 +131,19 @@ func TestAttestImages(t *testing.T) {
 	if err != nil || !strings.Contains(buf.String(), `"all_declared_reported":true`) || !strings.Contains(buf.String(), "DEMO-ONLY-2") {
 		t.Fatal("round trip", err)
 	}
+
+	opts := []string{"--snapshot", out, "--format", "assistant", "--finding-index", "0"}
+	buf.Reset()
+	if reportCmd(&buf, opts) == nil || buf.Len() != 0 {
+		t.Fatal("unsigned context")
+	}
+	opts = append(opts, "--snapshot-signature", out+".sig", "--snapshot-key", pub, "--coverage-policy", filepath.Join(dir, "policy.json"))
+	if err := reportCmd(&buf, opts); err != nil || !strings.Contains(buf.String(), `"citations":[{`) || !strings.Contains(buf.String(), `"id":"f0-e0"`) || strings.Contains(buf.String(), dir) {
+		t.Fatal("bad context", err)
+	}
+	buf.Reset()
+	opts[5] = "9999"
+	if reportCmd(&buf, opts) == nil || buf.Len() != 0 {
+		t.Fatal("bad index")
+	}
 }
