@@ -23,6 +23,7 @@ var fleetPage string
 
 type action struct {
 	platform.FleetTask
+	Shared     int
 	Workload   string
 	Historical bool
 	Request    string
@@ -52,6 +53,8 @@ func renderQualification(w io.Writer, result platform.FleetSummary, r *automatio
 	}
 	matched := 0
 	var list []action
+	type workload struct{ app, name string }
+	groups := map[string]map[workload]bool{}
 	for _, item := range result.Entries {
 		for _, task := range item.Tasks {
 			a := action{FleetTask: task, Workload: item.Workload, Historical: item.Status != "partial" || task.Missing}
@@ -74,7 +77,19 @@ func renderQualification(w io.Writer, result platform.FleetSummary, r *automatio
 					a.Validation = review
 				}
 			}
+			if !a.Historical && task.Job == item.Job && task.State == "open" && link.Valid() && (task.Kind == "container" || task.Kind == "oci_image" || task.Kind == "container_image") {
+				if groups[task.Asset] == nil {
+					groups[task.Asset] = map[workload]bool{}
+				}
+				groups[task.Asset][workload{task.App, item.Workload}] = true
+				a.Shared = 1
+			}
 			list = append(list, a)
+		}
+	}
+	for i, a := range list {
+		if a.Shared == 1 {
+			list[i].Shared = len(groups[a.Asset])
 		}
 	}
 	if r != nil && matched != 1 {

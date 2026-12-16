@@ -43,7 +43,16 @@ openssl pkeyutl -sign -inkey "$root/test.key" -rawin -in "$root/source/plan.json
 rm -- "$root/test.key"
 pin=$(sha256sum "$root/source/authority.pem" | cut -d' ' -f1)
 cmd=(python3 -B "$here/worker.py" "$root/evaluation" "$root/source" "$pin" evaluation "$root/syft")
-timeout --kill-after=15 1200 "${cmd[@]}"
+if [[ -n "${KRINO_LAB_RUNNER:-}" ]]; then
+ timeout --kill-after=15 1200 env -i HOME="$HOME" PATH="$KRINO_LAB_RUNNER/bin:/usr/bin:/bin" \
+   XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:?}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}" \
+   "$KRINO_LAB_RUNNER/bin/python" -IB "$here/orchestrate.py" "$root" "$pin"
+ for r in "$root"/evaluation/*/state.json; do cat "$r"; echo; done
+ cat "$root"/evaluation/*.metrics
+ echo
+else
+ timeout --kill-after=15 1200 "${cmd[@]}"
+fi
 python3 -B demo.py "$root/source" "$root/evaluation"
 if "${cmd[@]}" 2>"$root/replay"; then exit 1; fi
 grep -q FileExistsError "$root/replay"

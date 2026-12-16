@@ -24,7 +24,10 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Rebuild approved distribution examples and verify recovery
-        run: bash deploy/automation/image/smoke.sh
+        run: |
+          "$RUNNER_TOOL_CACHE"/Python/3.12.*/x64/bin/python3.12 -m venv "$RUNNER_TEMP/runner"
+          "$RUNNER_TEMP/runner/bin/python" -m pip install --only-binary=:all: --require-hashes -r deploy/automation/lab/requirements.txt
+          KRINO_LAB_RUNNER="$RUNNER_TEMP/runner" bash deploy/automation/image/smoke.sh
       - name: Record public fixture receipts with an ephemeral lab key
         run: bash deploy/automation/image/record.sh
       - name: Replay both signed SBOMs and reject tampering and cross-tenant access

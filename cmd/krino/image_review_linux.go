@@ -30,7 +30,7 @@ func reviewImage(w io.Writer, args []string) error {
 		return err
 	}
 	if *format == "dashboard" {
-		t, e := template.New("image").Parse(imagePage)
+		t, e := template.New("trial").Parse(imagePage)
 		if e != nil {
 			return e
 		}

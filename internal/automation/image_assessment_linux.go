@@ -102,7 +102,7 @@ func (d packet) checkAssessment(result *ImageReview, record []byte, assessor str
 	q := Qualification{Recovery: true, Receipt: Receipt{Trial: &TrialInfo{Component: v.Component, Advisory: v.CVE}}}
 	q.classify(sets, 4, v.Result == "fixed" && (v.Path == "vendor-update" || v.Path == "vendor-backport"), v.Result == "mitigated")
 	result.Findings = q.Findings
-	result.Holds[0] = "Control and independent application review required"
+	result.Holds[0] = "Control and independent application review required."
 	result.Holds = append(result.Holds, q.Holds...)
 	result.Recovery = result.Recovery && q.Recovery
 	return nil

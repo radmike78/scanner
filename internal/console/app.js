@@ -1448,12 +1448,65 @@
     box.append(rows);
     main.append(box);
   }
+  function imagePlans(selected) {
+    const images = new Map();
+    for (const run of runs) {
+      if (!['container','container_image','oci_image'].includes(run.kind) || !/^sha256:[a-f0-9]{64}$/.test(run.asset)) continue;
+      if (!images.has(run.asset)) images.set(run.asset,new Set());
+      images.get(run.asset).add(run.application);
+    }
+    const box = el('details','box stack',el('summary','','Remediate a container image'));
+    const body = el('div','stack');
+    const picker = select('Select an image digest',[...images.keys()],draw);
+    picker.style.maxWidth='100%';
+    if (images.has(selected?.asset)) picker.value=selected.asset;
+    box.append(text('Compare options before requesting an isolated build. Only approved lab recipes run outside the dashboard.'));
+    if (images.size) box.append(picker);
+    box.append(body);
+    const strategies = [
+      ['Vendor security update','Prefer a supported backport on the same software stream.','Check the vendor advisory and package signature.','Low to moderate'],
+      ['Targeted OS package update','Retain the application release.','Check dependent packages, ABI and service startup.','Moderate'],
+      ['Application dependency update','Limit the lockfile delta and review transitive changes.','Test the API, licenses and dependency resolution.','Moderate'],
+      ['Base image replacement','Move to a maintained platform digest.','Retest runtime libraries, user, paths and entrypoint.','High'],
+      ['Application upgrade','Adopt a maintained application release.','Check data migrations and client compatibility.','High'],
+      ['Current-version repair','Retain the release with an upstream fix.','Confirm support and retest pinned dependencies.','Moderate'],
+      ['Reviewed custom patch','Organization maintains the patch. Vendor support may change.','Require independent source, build and security review.','High'],
+      ['Component removal','Eliminate an unused dependency.','Prove it is unused and test optional features.','Moderate'],
+      ['Compensating control','Reduce exposure while the vulnerability remains open.','Test enforcement and monitor for drift.','Context dependent'],
+      ['Time-limited exception','Accept residual risk without reducing it.','Require an owner, approval and expiry.','Context dependent']
+    ];
+    function draw() {
+      body.replaceChildren();
+      const id=picker.value;
+      if (!images.has(id)) {
+        body.append(text('Select a digest from an assessment or supply an authorized image and inventory through the assessment workflow.'));
+        return;
+      }
+      const findings=list.filter(f=>f.asset===id);
+      body.append(kv('Applications',[...images.get(id)].join(', ')),link(quantity(findings.length,'finding'),()=>go('risks',{asset:id})));
+      const fixes=new Map();
+      for(const f of findings){
+        const key=f.proposal||'No agreed fix';
+        if(!fixes.has(key))fixes.set(key,new Set());
+        fixes.get(key).add(f.advisory);
+      }
+      for(const [change,ids] of fixes)body.append(kv(change,[...ids].join(', ')));
+      body.append(text('Planning guidance only. Confirm applicability and vendor support for every affected component.'));
+      for(const [title,benefit,test,risk] of strategies){
+        body.append(el('details','image-option',el('summary','',title),text(benefit),kv('Testing',test),kv('Indicative change risk and effort',risk)));
+      }
+      body.append(text('Keep the original digest and a separate data recovery plan. Test each application profile independently. Use krino image-review to verify signed lab results offline. No production deployment.'));
+    }
+    draw();
+    main.append(box);
+  }
   function remediation(selected) {
     page('Remediation','Review and test proposed changes. No changes are executed here.');
     if(s.Local||s.Evaluation)main.append(localLink('All saved remediation tasks','#campaigns'));
     if (s.Local) main.append(note('Local review only', 'Separate analyst and reviewer keys record decisions. Closure is a human attestation.'));
     else if (!s.Lab && !s.Evaluation && !s.Role) main.append(note('Read-only export','A certificate-authenticated session is required to request or approve testing.'));
     if(s.Lab)main.append(proofPanel());
+    imagePlans(selected);
     campaigns(selected);
     coordinated();
     if(s.Evaluation) main.append(rehearsal());

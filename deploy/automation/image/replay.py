@@ -21,6 +21,10 @@ def verify(folder,valid,tenant="evaluation",recorder=pin,extra=()):
         raise ValueError("expected held observation or hard rejection")
     if valid:
         row=json.loads(result.stdout)
+        if folder.name=="debian":
+            page=subprocess.run([*result.args,"--format","dashboard"],capture_output=True,timeout=20,check=False)
+            if not page.returncode or b"On hold" not in page.stdout or b"Image remediation" not in page.stdout:
+                raise ValueError("missing dashboard")
         if not row["holds"] or not row["recovery"] or row["record"]["production_authorized"]:
             raise ValueError("unsafe observation")
         return row

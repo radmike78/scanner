@@ -1,0 +1,19 @@
+---
+- name: Build a signed lab plan in a disposable worker account
+  hosts: image_lab
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Run the approved offline image provider
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -B
+          - "{{ provider }}"
+          - "{{ lab }}/evaluation"
+          - "{{ lab }}/source"
+          - "{{ authority }}"
+          - evaluation
+          - "{{ lab }}/syft"
+        expand_argument_vars: false
+      changed_when: true

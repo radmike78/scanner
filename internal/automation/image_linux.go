@@ -245,7 +245,7 @@ func ReviewImage(dir, tenant, authority, recorder, assessor string, now time.Tim
 	if (r.State == "validation pending") != (passed && restored && !j.Negative) {
 		return result, badTrial
 	}
-	result = ImageReview{Record: r, Application: passed, Recovery: restored, PermitExpired: now.Unix() >= p.Expires, Holds: []string{"Independent vulnerability comparison and control review required", "Release signature and human approval absent"}}
+	result = ImageReview{Record: r, Application: passed, Recovery: restored, PermitExpired: now.Unix() >= p.Expires, Holds: []string{"Independent vulnerability comparison and control review required.", "Release signature and human approval absent."}}
 	if result.PermitExpired {
 		result.Holds = append(result.Holds, "Build authorization expired. Historical observations only.")
 	}
