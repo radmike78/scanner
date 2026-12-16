@@ -142,7 +142,11 @@ stored data. A review approval does not prove technical remediation.
 
 ## Scheduled signed evidence
 
-Migrate to schema 4 with the owner before updating all processes. Registration
+Migrate to schema 5 with the owner before updating all processes.
+Schema 5 preserves existing signed streams and adds the optional
+[signed file review watcher](software-assurance.md#follow-an-independently-approved-review-in-postgresql).
+It uses the existing tenant queue, workers and audit log. Historical file
+review jobs remain partial even with valid reviewer signatures. Registration
 is durable. Polling uses a manager process on a trusted host. A stream
 belongs to one tenant and one protected coverage policy. Use different names
 for independent inventories. The manager controls enrollment and is a

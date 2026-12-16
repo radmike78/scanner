@@ -12,6 +12,7 @@ import (
 const counting = "Vulnerability observations only. An instance is one reported advisory on one installed component of one asset, including disputed or suppressed claims. Proposals are estimates. Agreement does not establish correctness. Absence does not establish remediation."
 
 type Portfolio struct {
+	Software       *SoftwareProof          `json:"software_review,omitempty"`
 	Imports        []ImportedEvidence      `json:"imported_evidence,omitempty"`
 	Campaigns      []Campaign              `json:"campaigns,omitempty"`
 	Maintenance    map[string]*Maintenance `json:"maintenance,omitempty"`

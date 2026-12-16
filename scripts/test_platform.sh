@@ -90,6 +90,9 @@ go test -count=1 -race ./internal/console -run '^TestDatabaseConsole$' -v
 "$tmp/platform" audit-backup --config "$tmp/app_a" --output "$tmp/first.audit" --initial >"$tmp/first.anchor"
 go test -count=1 -race ./pkg/operator -run '^TestOperatorDatabaseHandoff$' -v
 scripts/test_renewal.sh "$tmp"
+if [[ ${1:-local} == local && ${2:-} == software ]]; then
+  scripts/test_software_review.sh "$tmp"
+fi
 # Force pagination and interleave a foreign tenant in this isolated fixture.
 psql -Xq -v ON_ERROR_STOP=1 -d platform <<'SQL'
 INSERT INTO krino.audit(tenant,action) SELECT 'blue','fixture' FROM generate_series(1,525);
@@ -134,6 +137,19 @@ echo "PostgreSQL assessment, dashboard and isolated restore verified"
 "$tmp/platform" current --config "$tmp/recovered-read_a" --stream payments --policy "$tmp/scope" --key "$tmp/producer.pem" >"$tmp/rechecked"
 grep -q '"snapshot_authentication"' "$tmp/rechecked"
 echo "Reverified signed assessment after restore"
+if [[ ${1:-local} == local && ${2:-} == software ]]; then
+  review="$tmp/review"
+  job=$(python3 -IB -c 'import json,sys;print(json.load(open(sys.argv[1]))["job"])' "$review/receipt")
+  pin=$(openssl pkey -pubin -in "$review/reviewer.pub" -outform DER | sha256sum | cut -d' ' -f1)
+  "$tmp/platform" software-status --config "$tmp/recovered-read_a" --job "$job" \
+    --key "$review/reviewer.pub" --key-sha256 "$pin" | cmp "$review/latest.json" -
+  echo "Restored signed software assessment reproduced byte for byte"
+  if [[ -n ${KRINO_SOFTWARE_EVIDENCE_DIR:-} ]]; then
+    [[ "$KRINO_SOFTWARE_EVIDENCE_DIR" == /* ]]
+    mkdir -m 700 -- "$KRINO_SOFTWARE_EVIDENCE_DIR"
+    cp "$review"/{initial.results,context.json,decision.json,decision.sig,reviewer.pub,observations.json,event.json,repeated.json,latest.json,latest.html} "$KRINO_SOFTWARE_EVIDENCE_DIR/"
+  fi
+fi
 
 "$tmp/platform" audit-backup --config "$tmp/recovered-app_a" --output "$tmp/restored.audit" --prior "$tmp/full.anchor" >"$tmp/restored.anchor"
 cmp "$tmp/restored.audit" "$tmp/full.audit"

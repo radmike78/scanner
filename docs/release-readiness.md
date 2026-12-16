@@ -19,6 +19,21 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Signed software review updates · 2026-12-16
+
+Base [PR #81](https://github.com/radmike78/scanner/pull/81) merged at
+`9a54d2258ce5f7cb1082062b668e3e2381a5ab99`. Its clean-clone hosted
+rootless Podman test confirmed inventory search and persistence after restart.
+The public maintenance check passed a manual dispatch outside the renewal
+window. Scheduled replacement and the optional draft PR path still require
+operator observation. All 17 external gates, including S0, remain open.
+
+| Scope | Internal test evidence | Remaining requirements |
+|---|---|---|
+| PostgreSQL file review | Schema 5, tenant and parent binding, serial append, immutable decisions, job and audit history. `scripts/test_platform.sh` on disposable PostgreSQL 17.12 tested upgrade, races, wrong signer, tenant isolation, stale decisions and replay. | External DBA upgrade and recovery acceptance, key custody and rotation. A restored database still needs an independently retained checkpoint. |
+| Continuous updates | [Private acceptance](software-assurance.md#reproduce-the-private-acceptance-test) ran `scripts/test_platform.sh local software`. A running manager picked up a signed decision after the empty first poll. The worker processed a real Syft 1.57.2 certifi wheel inventory and two imported observations from the existing lab trial. Cosign 3.1.6 used a disposable reviewer key. Repeating the same signed decision created no job. Restored status matched byte for byte. | One configured baseline per watcher. Requires externally adjudicated observations and independent feed review. Fleet-wide discovery, external notifications, independent rescanning and automatic closure remain open. |
+| Campaign and status | A single held campaign retained four coverage gaps. Tests distinguish a generic proposal from a reported vendor backport. Offline Chromium checked signer, change notices, reported upgrade and coverage at 1280, 768, 390 and 320 pixels. | Support dates and fixes are reviewer statements. Vendor confirmation, automatic cross-version reopening, independent patch assurance and release signing remain open. No production deployment. |
+
 ## Software inventory and assurance · 2026-12-16
 
 Base [PR #80](https://github.com/radmike78/scanner/pull/80) merged at
@@ -29,8 +44,8 @@ cover the file profile and the separate trust decisions. No production gate clos
 |---|---|---|
 | File SBOM | Tested Syft 1.57.2 on original certifi 2024.6.2 and 2026.11.20 wheels. Both imported individually and together as Syft JSON, SPDX 2.3 and CycloneDX 1.7 for each artifact. An npm lockfile preserved two packages and one dependency. | Larger inputs, other platforms, container inventory and independently measured completeness. |
 | Private signatures | Cosign 3.1.6 test keys, signed blobs, signed CycloneDX predicates and disconnected Krino verification passed. Changed bytes, altered predicate, wrong signer and swapped attestation rejected. | Independent cryptographic review, release authorization, protected signing service, actual release image and binary signatures. |
-| Inventory history | Existing results storage plus catalog search and component drill-down. Chromium passed desktop and mobile with real generated reports and intercepted catalog transport. Hosted Podman persistence test added. | Confirm hosted persistence on the proposed revision. End-of-support data, trusted signature status in storage and larger tenant catalogs remain open. |
-| Reassessment | Signed external review of stored inventory produced a new results version and partial findings. Tests reject stale, crossed and replayed input against the supplied prior version. Missing observations remain inconclusive. | Automatic detection on intelligence updates, trusted latest-version enforcement, notification delivery, patch alerts and automatic campaign reopening across version changes. |
+| Inventory history | Existing results storage plus catalog search and component drill-down. Chromium passed desktop and mobile with real generated reports and intercepted catalog transport. Hosted Podman persistence test added. | Hosted persistence passed in PR #81. See signed updates above for scoped review status and support dates. Larger tenant catalogs and trusted artifact publisher status remain open. |
+| Reassessment | Signed external review of stored inventory produced a new results version and partial findings. Tests reject stale, crossed and replayed input against the supplied prior version. Missing observations remain inconclusive. | See signed updates above for latest-version enforcement and per-inventory notifications. Fleet-wide detection and cross-version reopening remain open. |
 | Trial assurance | Local Ansible Runner lab upgraded and restored the two pinned wheels. `scripts/test_supply_chain.sh` bound observations to the SBOM pair and rejected the deliberate failed trial and reversed pair. | Independent isolation, full security delta, protected trial identity, approval and release signing. S0 four-engine selected-image scanning and all 17 external gates remain open. |
 | Maintenance | Both current archives passed `python3 -B scripts/feed_lock.py stage DIR --check-parent`. Renewal window, unchanged and stale candidate tests passed. | Administrator opt-in to draft PRs, observed hosted schedule and private regression for each replacement. |
 

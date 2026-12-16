@@ -62,6 +62,7 @@ func TestPostgres(t *testing.T) {
 		t.Fatal("runtime can delete audit")
 	}
 	verifyRenewals(t, a)
+	verifySoftware(t, a)
 	verifyJobs(t, a)
 	// Roll back a deliberately altered checksum after confirming the migration gate.
 	if _, err := owner.db.ExecContext(ctx, "UPDATE krino.migrations SET checksum=decode('00','hex') WHERE v=2"); err != nil {
