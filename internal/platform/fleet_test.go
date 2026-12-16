@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,7 +84,31 @@ func verifyFleet(t *testing.T, s, reader, other *Store, root string, key Softwar
 	if r, err := s.SoftwareFleet(ctx, plan, key, inbox); err != nil || r.Queued != 1 || r.Partial != 0 {
 		t.Fatal(r, err)
 	}
+	// A draining process hands the signed update to a different worker
+	// without publishing a provisional campaign or retaining write access.
+	interrupted, err := database(t, "work_b").Register(ctx, Budget{CPU: 250, Memory: 128})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := interrupted.claim(ctx)
+	if err != nil || lease == nil {
+		t.Fatal("no lease", err)
+	}
+	if err = interrupted.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Reap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = interrupted.finish(ctx, lease, nil, nil); !errors.Is(err, lost) {
+		t.Fatal("stale worker retained lease", err)
+	}
+	if r, err := s.SoftwareFleet(ctx, plan, key, inbox); err != nil || r.Pending != 1 || r.Partial != 0 || r.NewAlerts != 0 {
+		t.Fatal("retry presented as current", r, err)
+	}
+	time.Sleep(2100 * time.Millisecond)
 	process()
+	t.Log("Interrupted signed fleet job reclaimed by second worker, stale lease rejected")
 	updated, err := s.SoftwareFleet(ctx, plan, key, inbox)
 	if err != nil || updated.NewAlerts != 2 || updated.Partial != 1 || updated.Urgent != 1 {
 		t.Fatal(updated, err)
