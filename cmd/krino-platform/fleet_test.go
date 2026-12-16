@@ -50,6 +50,14 @@ func TestFleetTrialBoundToAction(t *testing.T) {
 	if err := renderTrials(&page, summary, r); err != nil || !strings.Contains(page.String(), "Hold for investigation") || !strings.Contains(page.String(), "Request a lab review") {
 		t.Fatal(err)
 	}
+	for _, state := range []string{"human closure", "exception"} {
+		summary.Entries[0].Tasks[0].State = state
+		page.Reset()
+		if renderQualification(&page, summary, r, &trialReview{}) == nil || page.Len() != 0 {
+			t.Fatal("qualified a closed or excepted action")
+		}
+	}
+	summary.Entries[0].Tasks[0].State = "open"
 	for _, change := range []func(){
 		func() { trial.Tenant = "other" },
 		func() { trial.Link.Campaign = strings.Repeat("e", 64) },

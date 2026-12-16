@@ -27,6 +27,15 @@ database, cluster, certificate enrollment or enterprise login is needed.
 
 [Tablet](docs/images/evaluation-home-820.png) · [Mobile](docs/images/evaluation-home-390.png) · [Dark theme](docs/images/evaluation-dark.png)
 
+### Check a Linux remediation trial
+
+[Run a disposable APT trial or inspect independent evidence](docs/guest-qualification.md).
+The offline assurance dashboard separates installation, vulnerability status,
+application health and recovery. Linux lab operators can use
+`krino qualify-guest --evidence DIR --profile FILE --format dashboard`
+to generate a private report. The quickstart does not provision signing
+keys or deploy patches.
+
 ### What you can explore
 
 - [Combine separate scanner reports](docs/unified-reporting.md#combine-separate-reports-for-one-image)

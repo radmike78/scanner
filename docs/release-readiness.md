@@ -19,6 +19,24 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Independent Linux qualification · PR #86 · 2026-12-16
+
+Base `fa11a11637e2e3151970c86f2ccd4e53edd23473`. Guest dispatch
+`bcba866492658a1437e0b1370f1712c1cfacf072`, qualification
+`a540c9eedcd094183df707350d36cb2ba9227185`, content-addressed index
+selection `c7322e76a1e744393225157a312003b760257565` and manifest
+assembly `3211b547e26aa6c879e78a9d57ef3581d29ca9bd`.
+[Operator and engineering handoff](guest-qualification.md) ·
+[Hosted Debian and Ubuntu execution](https://github.com/radmike78/scanner/actions/runs/49841505103).
+
+| Requirement | Observed result | Open work |
+|---|---|---|
+| Hosted dispatch | [Debian 13](https://github.com/radmike78/scanner/actions/runs/49837357662/job/153561287474) passed real Krino, rootless Podman, Ansible Runner, QEMU, HTTP/SQLite, service restart, second boot, restoration and replay rejection with a signed test plan. 157.15 s total, 61/42/49 s per boot. | No deployment authority or proof of CVE closure. |
+| Powered-off disks | Local direct Runner and QEMU, Debian passwd 1:4.17.4-2+deb13u1 → 1:4.17.5-0+deb13u1. 574.96 s elapsed. Syft 1.57.2 and dpkg matched 322 rows per disk, no other version change. A separate incorrect application count blocked the updated guest and recovery passed (445.45 s total). | Local lab used no Podman or independent signer. Restore means fresh baseline, not production data recovery. |
+| Distribution qualification | Local Ubuntu 24.04 wget trial exceeded the 390 s boot limit, quarantined. Fresh recovery boot passed. Hosted Ubuntu initially rejected a mismatched rolling index. Fetch by signed digest with exact-match fallback. See hosted job above for the separate retry. | EL9 blocked. Rocky and AlmaLinux generic images reviewed here advertise 10 GiB, above the 8 GiB limit. Supply approved compatible media and keys. |
+| Independent validation | Signed fixture regression exercised seven classifications, expiry, role separation, test failure, performance limits, missing or replaced evidence. Review-only dashboards tested offline at 1280, 768, 390 and 320 px for both Debian outcomes. | Require independently administered three-phase captures and signed security and recovery results. No live four-engine acceptance or automatic fleet closure. |
+| Regression | `make lint`, `go test -count=1 -p 1 ./...` and race variant passed 58 packages, Python discovery 34, feed pins valid, affected race tests and staging retested. Gosec v2.30.0 checked 239 files with 13 reviewed sites and zero unresolved. PostgreSQL 17 disposable fleet test with data directory on tmpfs passed worker recovery, tenant boundaries, backup, restored alerts and tamper checks. 1,000 synthetic fleet inventories across two tenants in 42.223 s, 3,000 notices, zero repeats during concurrent guest load. | Database timing measures fleet processing only. Private qualification files remain external. Keep all 17 administrator gates open. |
+
 ## Disposable Linux guest trials · 2026-12-16
 
 Base PR #83 merged at `f621437f1ba82d963d98834378ef348da01a503d`.

@@ -27,6 +27,7 @@ type action struct {
 	Historical bool
 	Request    string
 	Receipt    *automation.Receipt
+	Validation *trialReview
 }
 
 func renderFleet(w io.Writer, result platform.FleetSummary) error {
@@ -36,6 +37,16 @@ func renderFleet(w io.Writer, result platform.FleetSummary) error {
 // A signed historical observation cannot upgrade the partial software
 // inventory to host coverage or authorize the dashboard to run anything.
 func renderTrials(w io.Writer, result platform.FleetSummary, r *automation.Receipt) error {
+	return renderQualification(w, result, r, nil)
+}
+
+type trialReview struct {
+	State, Classification string
+	Application, Recovery bool
+	Holds                 []string
+}
+
+func renderQualification(w io.Writer, result platform.FleetSummary, r *automation.Receipt, review *trialReview) error {
 	if r != nil && !r.ValidTrial(result.At) {
 		return failure("inconsistent lab evidence")
 	}
@@ -56,7 +67,11 @@ func renderTrials(w io.Writer, result platform.FleetSummary, r *automation.Recei
 				t := r.Trial
 				if t.Tenant == result.Tenant && *t.Link == link && t.Advisory == task.Advisory && t.Component == task.Component && t.Installed == task.Installed && task.Action == t.Component+"="+t.Candidate {
 					matched++
+					if review != nil && (a.Historical || task.Job != item.Job || task.State != "open") {
+						return failure("qualification requires a current open task")
+					}
 					a.Receipt = r
+					a.Validation = review
 				}
 			}
 			list = append(list, a)
@@ -100,7 +115,7 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 	var after int64
 	var interval int
 	var dashboard bool
-	var trialDir, trialPin string
+	var trialDir, trialPin, profile string
 	if op == "software-notices" {
 		fs.Int64Var(&after, "after", 0, "last processed notification batch sequence")
 	} else {
@@ -111,6 +126,7 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 			fs.StringVar(&inbox, "inbox", "", "private review directory")
 			fs.IntVar(&interval, "interval", 0, "seconds between cycles (30 to 86400), default once")
 		} else {
+			fs.StringVar(&profile, "qualification-profile", "", "independent test authority profile for the trial directory")
 			fs.StringVar(&trialDir, "trial-dir", "", "private directory of signed guest receipt")
 			fs.StringVar(&trialPin, "trial-key-sha256", "", "independently pinned lab evidence key")
 			fs.BoolVar(&dashboard, "dashboard", false, "export a standalone HTML report")
@@ -124,7 +140,17 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 		return failure("invalid fleet options")
 	}
 	var reviewed *automation.Receipt
-	if trialDir != "" || trialPin != "" {
+	var validation *trialReview
+	if profile != "" {
+		if !dashboard || trialDir == "" || trialPin != "" {
+			return failure("use --dashboard and --trial-dir with the qualification profile")
+		}
+		var err error
+		reviewed, validation, err = qualifiedTrial(trialDir, profile, pin)
+		if err != nil {
+			return err
+		}
+	} else if trialDir != "" || trialPin != "" {
 		if trialDir == "" || !dashboard || len(trialPin) != 64 || trialPin == pin {
 			return failure("use a distinct lab key for a signed dashboard review")
 		}
@@ -175,7 +201,7 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 			slog.Warn("fleet cycle failed, check policy, capacity, permissions and database")
 		} else {
 			if dashboard {
-				return renderTrials(out, result, reviewed)
+				return renderQualification(out, result, reviewed, validation)
 			}
 			if inbox != "" {
 				// Bound recurring output. Detailed tasks belong to the private report.

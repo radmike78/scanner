@@ -1,0 +1,30 @@
+name: Disposable guest qualification
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'deploy/automation/guest/**'
+      - 'deploy/automation/project/guest.yml'
+      - 'internal/automation/**'
+      - '.github/workflows/guest-qualification.yml'
+permissions:
+  contents: read
+jobs:
+  guest:
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [debian, ubuntu]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 34
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Exercise a disposable guest through signed Krino package dispatch
+        run: bash deploy/automation/guest/smoke.sh ${{ matrix.distribution }}

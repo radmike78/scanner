@@ -48,7 +48,13 @@ func packageState(t *testing.T, image, catalog, mode string) string {
 		t.Fatal(err)
 	}
 	put("producer.pem", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
-	cfg := put("inventory.json", encode(inventory{"test", "sandbox", image, "ansible-runner", hex.EncodeToString(owner)}))
+	target := "sandbox"
+	if mode == "guest-debian" {
+		target = "deb13-lab"
+	} else if mode == "guest-ubuntu" {
+		target = "noble-lab"
+	}
+	cfg := put("inventory.json", encode(inventory{"test", target, image, "ansible-runner", hex.EncodeToString(owner)}))
 	now := time.Now().UTC().Truncate(time.Second)
 	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
 	plan := packagePlan{Scope: report.PackageScope{Ecosystem: "deb", Distribution: "debian-13", Stream: "trixie", Platform: "linux/amd64"}, Restart: "none", Recovery: "restore-original", Advisories: map[string]string{"DEMO-DATA": "LAB-1"}, Repository: "lab-only", Catalog: catalog, Profile: "apt-private-root/v1"}
@@ -68,6 +74,16 @@ func packageState(t *testing.T, image, catalog, mode string) string {
 		plan.Advisories = map[string]string{"CVE-2025-12345": "DSA-1234-1"}
 		body = strings.NewReplacer("none", "reboot", "DEMO-DATA", "CVE-2025-12345", "LAB-1", "DSA-1234-1", "upgrade", "vendor_backport").Replace(body)
 		switch mode {
+		case "guest-ubuntu":
+			plan.Scope.Distribution, plan.Scope.Stream, plan.Repository = "ubuntu-24.04", "noble", "noble-security"
+			plan.Guest.Disk = "8b30889c4dd7210ebb9a875fb57ea0a678064afcbeea2c73fc921352dacf8757"
+			plan.Advisories = map[string]string{"CVE-2021-31879": "USN-9811-1"}
+			body = strings.NewReplacer("sandbox", target, "krino-example", "wget", "1.0", "1.21.4-1ubuntu4.5", "1.1", "1.21.4-1ubuntu4.6", "CVE-2025-12345", "CVE-2021-31879", "DSA-1234-1", "USN-9811-1", "debian-13", "ubuntu-24.04", "trixie", "noble").Replace(body)
+		case "guest-debian":
+			plan.Guest.Disk = "003af4aaabaa9d85652a235b56ee2a15c8cfc2eb8f2c933d4d4223358e7e0bf0"
+			plan.Guest.Fix = "vendor_patch"
+			plan.Advisories = map[string]string{"CVE-2026-150246": "DSA-6714-1"}
+			body = strings.NewReplacer("sandbox", target, "krino-example", "passwd", "1.0", "1:4.17.4-2+deb13u1", "1.1", "1:4.17.5-0+deb13u1", "CVE-2025-12345", "CVE-2026-150246", "DSA-1234-1", "DSA-6714-1", "vendor_backport", "vendor_patch").Replace(body)
 		case "guest", "guest-asset":
 			plan.Guest.Fleet = &FleetLink{Job: "699f18e0-b772-4b31-bbbb-8ddc310990d1", Campaign: strings.Repeat("a", 64), Artifact: "sha256:" + strings.Repeat("d", 64), App: "data"}
 			if mode == "guest-asset" {
@@ -93,7 +109,7 @@ func packageState(t *testing.T, image, catalog, mode string) string {
 	}
 	snap := put("snapshot.json", []byte(body))
 	put("snapshot.sig", ed25519.Sign(producer, snap))
-	policy := put("coverage.json", []byte(fmt.Sprintf(`{"schema":"krino.coverage/v1","producer_key_sha256":%q,"valid_from":%q,"expires_at":%q,"max_age_seconds":3600,"assets":[{"id":"sandbox","kind":"host","application":"data","engines":[{"engine":"inventory","version":"1","feed":"fixture"}]}]}`, digest(der), at(-time.Hour), at(time.Hour))))
+	policy := put("coverage.json", []byte(strings.ReplaceAll(fmt.Sprintf(`{"schema":"krino.coverage/v1","producer_key_sha256":%q,"valid_from":%q,"expires_at":%q,"max_age_seconds":3600,"assets":[{"id":"sandbox","kind":"host","application":"data","engines":[{"engine":"inventory","version":"1","feed":"fixture"}]}]}`, digest(der), at(-time.Hour), at(time.Hour)), "sandbox", target)))
 	switch mode {
 	case "advisory":
 		plan.Advisories["DEMO-DATA"] = "WRONG"
@@ -109,6 +125,12 @@ func packageState(t *testing.T, image, catalog, mode string) string {
 		plan.Repository = "https://example.invalid"
 	}
 	a := permit{&plan, schema, digest(cfg), digest(snap), digest(policy), strings.Repeat("b", 64), now, now.Add(ttl), "krino-example", "1.0", "1.1"}
+	if mode == "guest-debian" {
+		a.Package, a.Installed, a.Candidate = "passwd", "1:4.17.4-2+deb13u1", "1:4.17.5-0+deb13u1"
+	}
+	if mode == "guest-ubuntu" {
+		a.Package, a.Installed, a.Candidate = "wget", "1.21.4-1ubuntu4.5", "1.21.4-1ubuntu4.6"
+	}
 	raw := put("permit.json", encode(a))
 	put("permit.sig", ed25519.Sign(key, raw))
 	return d
@@ -237,5 +259,61 @@ func TestGuestSources(t *testing.T) {
 		if p.sourceOK(x.reference) {
 			t.Fatal(x)
 		}
+	}
+}
+
+// This test-only signed campaign is an authorization fixture, never scanner
+// evidence. The disk, transaction and service probes run in a real VM.
+func TestApprovedGuestPodman(t *testing.T) {
+	image := os.Getenv("KRINO_GUEST_TEST_IMAGE")
+	if image == "" {
+		t.Skip("requires the pinned public guest lab")
+	}
+	mode := os.Getenv("KRINO_GUEST_TEST_MODE")
+	if mode != "guest-debian" && mode != "guest-ubuntu" {
+		t.Fatal("unapproved guest")
+	}
+	d := packageState(t, image, os.Getenv("KRINO_GUEST_TEST_CATALOG"), mode)
+	r, err := PackageLab(t.Context(), d)
+	if err != nil || r.State != "guest_rehearsed" || !r.Guest.consistent() {
+		t.Fatalf("guest trial failed (%v), state %q, completed %v", err, r.State, r.Checks)
+	}
+	g := r.Guest
+	for _, phase := range []*boot{g.Apply, g.Post, g.Recovery} {
+		if phase.ApplicationMS <= 0 || phase.ApplicationMS > 20000 {
+			t.Fatal("missing application observation")
+		}
+	}
+	if g.Apply.CandidateMS <= 0 || g.Apply.CandidateMS > 20000 {
+		t.Fatal("missing candidate observation")
+	}
+	if _, err = PackageLab(t.Context(), d); err == nil {
+		t.Fatal("permit replay")
+	}
+	t.Logf("%s offline APT transaction, journal restart, SQLite HTTP contract, reboot, recovery and replay rejection passed. Boot durations %d/%d/%d seconds. No CVE closure.", mode, g.Apply.Seconds, g.Post.Seconds, g.Recovery.Seconds)
+}
+
+func TestDebianGuestPermit(t *testing.T) {
+	d := packageState(t, strings.Repeat("a", 64), strings.Repeat("b", 64), "guest-debian")
+	reached := false
+	r, err := dispatch(t.Context(), d, checkFunc(func(_ context.Context, _ string, order request) (observation, error) {
+		reached = order.Selector != nil && order.Selector.Target == "deb13-lab" && order.Package == "passwd" && order.Candidate == "1:4.17.5-0+deb13u1"
+		return observation{}, context.Canceled
+	}), true)
+	if !reached || err == nil || r.State != "quarantined" {
+		t.Fatal("failed guest reservation or lost quarantine", r.State, err)
+	}
+}
+
+func TestUbuntuGuestPermit(t *testing.T) {
+	d := packageState(t, strings.Repeat("a", 64), strings.Repeat("b", 64), "guest-ubuntu")
+	r, err := dispatch(t.Context(), d, checkFunc(func(_ context.Context, _ string, order request) (observation, error) {
+		if order.Selector == nil || order.Selector.Target != "noble-lab" || order.Package != "wget" || order.Candidate != "1.21.4-1ubuntu4.6" {
+			t.Fatal("wrong USN target")
+		}
+		return observation{}, context.Canceled
+	}), true)
+	if err == nil || r.State != "quarantined" {
+		t.Fatal("failed guest reservation or lost quarantine", r.State, err)
 	}
 }

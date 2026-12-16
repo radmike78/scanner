@@ -1,0 +1,94 @@
+{
+  "schema": "krino.qualification/v1",
+  "tenant": "<tenant>",
+  "target": "<guest>",
+  "application": "<application>",
+  "executor": "recorder",
+  "assessor": "validation",
+  "permit_sha256": "<permit.json>",
+  "worker_spki_sha256": "<receipt.pub DER>",
+  "reviewer_spki_sha256": "<qualification.pub DER>",
+  "coverage_sha256": "<scan-coverage.json>",
+  "vendor_sha256": "<vendor.json>",
+  "max_regression_percent": 15,
+  "tests": [
+    {
+      "category": "service",
+      "name": "service",
+      "expected": "ok",
+      "max_ms": 20000
+    },
+    {
+      "category": "api",
+      "name": "api",
+      "expected": "ok",
+      "max_ms": 20000
+    },
+    {
+      "category": "database",
+      "name": "database",
+      "expected": "ok",
+      "max_ms": 20000
+    },
+    {
+      "category": "authentication",
+      "name": "authentication",
+      "expected": "ok",
+      "max_ms": 20000
+    },
+    {
+      "category": "authorization",
+      "name": "authorization",
+      "expected": "ok",
+      "max_ms": 20000
+    },
+    {
+      "category": "transaction",
+      "name": "orders",
+      "expected": "ok",
+      "max_ms": 20000
+    },
+    {
+      "category": "data",
+      "name": "data",
+      "expected": "ok",
+      "max_ms": 20000
+    },
+    {
+      "category": "configuration",
+      "name": "configuration",
+      "expected": "ok",
+      "max_ms": 20000
+    },
+    {
+      "category": "dependencies",
+      "name": "dependencies",
+      "expected": "ok",
+      "max_ms": 20000
+    },
+    {
+      "category": "performance",
+      "name": "performance",
+      "expected": "ok",
+      "max_ms": 20000
+    },
+    {
+      "category": "reboot",
+      "name": "reboot",
+      "expected": "ok",
+      "max_ms": 20000
+    },
+    {
+      "category": "security_controls",
+      "name": "security-controls",
+      "expected": "ok",
+      "max_ms": 20000
+    },
+    {
+      "category": "package_integrity",
+      "name": "package-integrity",
+      "expected": "ok",
+      "max_ms": 20000
+    }
+  ]
+}

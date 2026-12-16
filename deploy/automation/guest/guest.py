@@ -89,12 +89,18 @@ def perform(p):
         result["before"] = inventory(package, p["candidate_version"] if p["phase"] == "postflight" else p["installed_version"])
         result["stage"] = "health"
         old = service()
+        if "application" in p:
+            result["stage"] = "application"
+            result["application_ms"] = exercise(p["application"], "baseline" if p["phase"] == "apply" else p["phase"])
         if p["phase"] == "apply":
             result["stage"] = "transaction"
             result["transaction"] = install_rpm(p) if rpm else install(p)
             result["stage"] = "restart"
             command("systemctl", "restart", "systemd-journald.service")
             require(old != service())
+            if "application" in p:
+                result["stage"] = "application"
+                result["candidate_ms"] = exercise(p["application"], "candidate")
             result["stage"] = "delta"
             result["after"] = inventory(package, p["candidate_version"])
             for field in ("others", "count", "configuration"):

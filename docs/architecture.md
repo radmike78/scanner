@@ -111,3 +111,21 @@ Everything else is demoted to a visible bucket with a reason attached.
 Go: static binary, mature OCI libraries, first-class eBPF support. SARIF for CI
 consumers, CycloneDX/SPDX for SBOM, OpenVEX/CSAF for exceptions, and a local
 cached vulnerability database so scans work offline and fast.
+
+## Guest remediation assurance
+
+The Go lab dispatcher validates the original inventory, campaign and
+single-use authorization before handing a local selector to Ansible Runner.
+The unprivileged offline guest worker boots disposable overlays. Its result
+is an observation. A separate recorder binds that receipt to its execution
+key. An independent test authority owns the expected results, scanner policy
+and vendor decision. A distinct scanner producer signs each host snapshot.
+An assessor signs the linked phase evidence offline after inspecting it.
+
+The [qualification verifier](guest-qualification.md) checks this chain on
+every read. It compares OS inventories against Syft, checks boot continuity,
+configuration, controls, tests and scanner disagreements, and emits a
+review report. Fleet rendering joins that report to exactly one current
+tenant campaign. The PostgreSQL tenant role has no signing capability.
+Neither dashboard mutates lifecycle decisions. Key custody, acquisition and
+validation must be separated operationally.

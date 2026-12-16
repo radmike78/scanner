@@ -98,6 +98,10 @@ def verify(plan, directory):
     require("backing-filename" not in image and image["virtual-size"] <= 8 << 30)
     now = dt.datetime.now(dt.UTC)
     params = {"distribution": distribution, "stream": data["stream"]}
+    if "application" in data:
+        import runpy
+        validator = runpy.run_path(str(ROOT / "application.py"))["validate_profile"]
+        params["application"] = validator(data["application"])
     if rpm:
         # The independent approver pins one supported BaseOS RPM and signing key.
         # No online solver, third-party repositories or unsigned candidates.
@@ -136,6 +140,8 @@ def boot(phase):
     Path("meta-data").write_text(f"instance-id: {ticket}\nlocal-hostname: krino-lab\n")
     Path("network-config").write_text("version: 2\nethernets: {}\n")
     code = (ROOT / "guest.py").read_text()
+    if "application" in params:
+        code += "\n" + (ROOT / "application.py").read_text()
     Path("user-data").write_text("#!/usr/bin/python3\n" + code + "\nperform(" + repr(dict(params, ticket=ticket, phase=phase)) + ")\n")
     subprocess.run(["genisoimage", "-quiet", "-V", "cidata", "-J", "-r", "-o", "seed.iso",
                     "meta-data", "network-config", "user-data"], check=True, timeout=10)
