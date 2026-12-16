@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/radmike78/scanner/pkg/provenance"
+	"github.com/radmike78/scanner/pkg/provenance/blobproof"
 	"github.com/radmike78/scanner/pkg/report"
 )
 
@@ -55,7 +55,7 @@ func (key SoftwareAuthority) decode(tenant, root string, body, sig []byte) (repo
 	if len(body) > 1<<20 {
 		return a, invalid
 	}
-	if _, err := provenance.VerifyPrivate(body, key.Public, sig, nil, nil, key.Pin); err != nil {
+	if _, err := blobproof.VerifyPrivate(body, key.Public, sig, nil, nil, key.Pin); err != nil {
 		return a, err
 	}
 	if json.Unmarshal(body, &a, json.RejectUnknownMembers(true)) != nil || a.Tenant != tenant || a.Baseline != root {
