@@ -84,6 +84,7 @@ func TestQualification(t *testing.T) {
 		snapshot := encode(obj{"schema": "krino.snapshot/v1", "captured_at": time.Now().UTC(), "assets": []obj{{"id": "sandbox", "kind": "host", "application": "data", "expected": []string{"inventory"}, "runs": []obj{{"engine": "inventory", "version": "1", "feed": "fixture", "status": "complete", "source_sha256": h, "observations": []obj{{"advisory": tr.Advisory, "component": tr.Component, "installed": ver, "disposition": state, "package_scope": a.Plan.Scope}}}}}}})
 		s.Snapshot = put(name+".snapshot", snapshot)
 		put(name+".sig", ed25519.Sign(k, snapshot))
+		put(name+".tests.json", encode(obj{"boot": s.Boot, "tests": s.Tests}))
 		e.Phases[name] = s
 	}
 	boots[0].After = boots[1].Before
@@ -111,6 +112,19 @@ func TestQualification(t *testing.T) {
 		must(err)
 		put("qualification.bundle", encode(obj{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json", "verificationMaterial": obj{"publicKey": obj{"hint": hint[:]}}, "messageSignature": obj{"messageDigest": obj{"algorithm": "SHA2_256", "digest": h[:]}, "signature": sig}}))
 	}
+	seal()
+	draft, err := PrepareReview(d, profile)
+	must(err)
+	var unsigned evaluation
+	must(json.Unmarshal(draft, &unsigned))
+	if unsigned.Receipt != e.Receipt || unsigned.Phases["candidate"].Boot != boots[1].ID {
+		t.Fatal("lost phase binding")
+	}
+	put("qualification.json", draft)
+	if _, err := Qualify(d, profile); err == nil {
+		t.Fatal("accepted unsigned draft")
+	}
+	e = unsigned
 	seal()
 	got, err := Qualify(d, profile)
 	must(err)
@@ -163,6 +177,49 @@ func TestDispositionComparison(t *testing.T) {
 		q.classify([3]observationSet{a, b, a}, 2, true, test[3] == "mitigated")
 		if q.Classification != test[3] {
 			t.Fatal(test, q.Findings)
+		}
+	}
+}
+
+// Compare powered-off disk exports independently of the execution agent.
+// Never grants closure. The public regression uses no private inventory.
+func TestColdInventory(t *testing.T) {
+	d := os.Getenv("KRINO_COLD_DEBIAN")
+	if d == "" {
+		t.Skip("private pinned Debian before and after exports required")
+	}
+	root, err := fileguard.LocalRoot(d, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	q, err := InspectGuest(filepath.Join(d, "lab.json"))
+	if err != nil || q.State != "Package update successful" || q.Ready {
+		t.Fatal("missing original guest observations")
+	}
+	g := q.Receipt.Guest
+	for i, name := range []string{"debian-before", "debian-after"} {
+		b := []*boot{g.Apply, g.Post}[i]
+		raw, err := read(root, name+".inventory", 4<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sb, err := read(root, name+".syft.json", 16<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ver := []string{"1:4.17.4-2+deb13u1", "1:4.17.5-0+deb13u1"}[i]
+		versions, err := compareSBOM(raw, sb, b, "deb", "passwd", ver)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s matched %d package versions, passwd %s", name, len(versions), ver)
+		if _, err = compareSBOM(raw, sb, []*boot{g.Post, g.Apply}[i], "deb", "passwd", ver); err == nil {
+			t.Fatal("swapped phase accepted")
 		}
 	}
 }

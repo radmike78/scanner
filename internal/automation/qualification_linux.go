@@ -310,11 +310,14 @@ func (d packet) software(phase string, s stageRecord, b *boot, eco, component, e
 	if b.ID != s.Boot || b.Before.Inventory != s.Inventory || s.Configuration != b.Before.Configuration || d.bound(phase+".controls", 1<<20, s.Controls) == nil || d.bound(phase+".configuration", 1<<20, s.Configuration) == nil {
 		return nil, badTrial
 	}
-	raw := d.bound(phase+".inventory", 4<<20, s.Inventory)
+	return compareSBOM(d.bound(phase+".inventory", 4<<20, s.Inventory), d.bound(phase+".syft.json", 16<<20, s.SBOM), b, eco, component, expected)
+}
+
+func compareSBOM(raw, syft []byte, b *boot, eco, component, expected string) (map[string]string, error) {
 	rows := strings.Split(string(raw), "\n")
 	versions := map[string]string{}
 	var others []string
-	if len(raw) == 0 || len(rows) != b.Before.Count || !slices.IsSorted(rows) {
+	if len(raw) == 0 || digest(raw) != b.Before.Inventory || len(rows) != b.Before.Count || !slices.IsSorted(rows) {
 		return nil, badTrial
 	}
 	for _, row := range rows {
@@ -354,7 +357,7 @@ func (d packet) software(phase string, s stageRecord, b *boot, eco, component, e
 			} `json:"metadata"`
 		} `json:"artifacts"`
 	}
-	if json.Unmarshal(d.bound(phase+".syft.json", 16<<20, s.SBOM), &sb) != nil || sb.Schema.Version != "16.1.13" || sb.Descriptor.Name != "syft" || sb.Descriptor.Version != "1.57.2" || len(sb.Artifacts) != len(rows) {
+	if json.Unmarshal(syft, &sb) != nil || sb.Schema.Version != "16.1.13" || sb.Descriptor.Name != "syft" || sb.Descriptor.Version != "1.57.2" || len(sb.Artifacts) != len(rows) {
 		return nil, badTrial
 	}
 	seen := map[string]bool{}
@@ -419,7 +422,35 @@ func (d packet) replay(p testPolicy, e evaluation, q *Qualification, scope repor
 
 // Qualify is read-only. The operator supplies the policy through an independent
 // trust channel. No credential or deployment action is available here.
-func Qualify(dir, profile string) (result Qualification, err error) {
+func Qualify(dir, profile string) (Qualification, error) { return qualify(dir, profile, false) }
+
+// PrepareReview builds an unsigned manifest for inspection by the independent
+// assessor. Only Qualify can return a reviewable verdict. No signing key is
+// loaded and no status or measurement is inferred from package installation.
+func PrepareReview(dir, profile string) ([]byte, error) {
+	q, err := qualify(dir, profile, true)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(q.Evidence)
+}
+
+func (d packet) draft(p testPolicy, r Receipt, policy, receipt []byte, now time.Time) (evaluation, error) {
+	e := evaluation{Schema: "krino.validation/v1", Policy: digest(policy), Receipt: digest(receipt), Assessor: p.Assessor, Issued: now, Expires: r.Started.Add(24 * time.Hour), Phases: map[string]stageRecord{}}
+	for _, name := range phaseNames {
+		var tests struct {
+			Boot  string                 `json:"boot"`
+			Tests map[string]measurement `json:"tests"`
+		}
+		if json.Unmarshal(d.get(name+".tests.json", 64<<10), &tests, json.RejectUnknownMembers(true)) != nil || len(tests.Tests) == 0 {
+			return evaluation{}, badTrial
+		}
+		e.Phases[name] = stageRecord{Boot: tests.Boot, Snapshot: digest(d.get(name+".snapshot", 4<<20)), SBOM: digest(d.get(name+".syft.json", 16<<20)), Inventory: digest(d.get(name+".inventory", 4<<20)), Controls: digest(d.get(name+".controls", 1<<20)), Configuration: digest(d.get(name+".configuration", 1<<20)), Tests: tests.Tests}
+	}
+	return e, nil
+}
+
+func qualify(dir, profile string, draft bool) (result Qualification, err error) {
 	raw, err := fileguard.Read(profile, 64<<10, true)
 	var p testPolicy
 	if err != nil || json.Unmarshal(raw, &p, json.RejectUnknownMembers(true)) != nil || !p.valid() {
@@ -435,7 +466,18 @@ func Qualify(dir, profile string) (result Qualification, err error) {
 	var e evaluation
 	now := time.Now().UTC()
 	receipt := d.verify("receipt", p.Worker, &r)
-	if receipt == nil || d.verify("qualification", p.Reviewer, &e) == nil || e.Schema != "krino.validation/v1" || e.Assessor != p.Assessor || e.Policy != digest(raw) || e.Receipt != digest(receipt) || len(e.Phases) != 3 || e.Issued.Before(r.Finished) || e.Issued.After(now) || !now.Before(e.Expires) || e.Expires.Sub(r.Started) > 24*time.Hour {
+	if receipt == nil {
+		return result, badTrial
+	}
+	if draft {
+		e, err = d.draft(p, r, raw, receipt, now)
+		if err != nil {
+			return result, badTrial
+		}
+	} else if d.verify("qualification", p.Reviewer, &e) == nil {
+		return result, badTrial
+	}
+	if e.Schema != "krino.validation/v1" || e.Assessor != p.Assessor || e.Policy != digest(raw) || e.Receipt != digest(receipt) || len(e.Phases) != 3 || e.Issued.Before(r.Finished) || e.Issued.After(now) || !now.Before(e.Expires) || e.Expires.Sub(r.Started) > 24*time.Hour {
 		return result, badTrial
 	}
 	i, a, plan, err := authorize(root, r.Started)
@@ -460,6 +502,9 @@ func Qualify(dir, profile string) (result Qualification, err error) {
 	q := Qualification{Receipt: r, ExecutorKey: p.Worker, AssessorKey: p.Reviewer}
 	if err = d.replay(p, e, &q, v.Scope, now, v); err != nil {
 		return result, err
+	}
+	if draft {
+		return Qualification{Evidence: q.Evidence}, nil
 	}
 	return q, nil
 }

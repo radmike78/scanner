@@ -19,12 +19,21 @@ func qualifyGuest(w io.Writer, args []string) error {
 	dir := opts.String("evidence", "", "private evidence directory")
 	profile := opts.String("profile", "", "independently approved qualification policy")
 	observations := opts.String("observations", "", "provider observations only")
+	prepare := opts.Bool("prepare", false, "assemble unsigned evidence for independent signing")
 	format := opts.String("format", "json", "json or dashboard")
 	if err := opts.Parse(args); err != nil {
 		return err
 	}
-	if opts.NArg() != 0 || *format != "json" && *format != "dashboard" || (*observations == "") != (*dir != "" && *profile != "") || *observations != "" && (*dir != "" || *profile != "") {
+	if *prepare && (*observations != "" || *format != "json") || opts.NArg() != 0 || *format != "json" && *format != "dashboard" || (*observations == "") != (*dir != "" && *profile != "") || *observations != "" && (*dir != "" || *profile != "") {
 		return errors.New("use --evidence DIR --profile FILE or --observations FILE and optional --format json|dashboard")
+	}
+	if *prepare {
+		raw, err := automation.PrepareReview(*dir, *profile)
+		if err != nil {
+			return err
+		}
+		_, err = w.Write(append(raw, '\n'))
+		return err
 	}
 	var q automation.Qualification
 	var err error
