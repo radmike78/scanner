@@ -12,11 +12,12 @@ import unittest
 
 
 class Inputs(unittest.TestCase):
-    def test_approved_debian_snapshot(self):
+    def test_approved_apt_snapshot(self):
         controller = runpy.run_path(str(Path(__file__).with_name("controller.py")))
         source = controller["INPUT"]
         data = json.loads((source / "catalog.json").read_bytes())
-        self.assertEqual(data["repository"], "trixie-security")
+        self.assertIn(data["repository"], ("trixie-security", "noble-security"))
+        ubuntu = data["repository"] == "noble-security"
         verify = controller["verify"]
         for altered in ("none", "target", "InRelease", "Packages.xz", "candidate.deb", "kernel"):
             with self.subTest(altered=altered), tempfile.TemporaryDirectory() as folder:
@@ -26,7 +27,7 @@ class Inputs(unittest.TestCase):
                     if name == altered:
                         raw = (source / name).read_bytes()
                         if name == "InRelease":
-                            raw = raw.replace(b"Origin: Debian", b"Origin: Other")
+                            raw = raw.replace(b"Origin: Ubuntu" if ubuntu else b"Origin: Debian", b"Origin: Other")
                             self.assertNotEqual(raw, (source / name).read_bytes())
                         else:
                             raw += b"wrong"
@@ -40,7 +41,7 @@ class Inputs(unittest.TestCase):
                 body = json.dumps(catalog).encode()
                 (root / "catalog.json").write_bytes(body)
                 selector = {key: data[key] for key in ("repository", "target", "advisory", "reference", "fix_path", "disk_sha256")}
-                selector.update(distribution="debian-13", profile="apt-guest/v1", catalog_sha256=hashlib.sha256(body).hexdigest())
+                selector.update(distribution="ubuntu-24.04" if ubuntu else "debian-13", profile="apt-guest/v1", catalog_sha256=hashlib.sha256(body).hexdigest())
                 if altered == "target":
                     selector["target"] += "-other"
                 plan = {key: data[key] for key in ("package_name", "installed_version", "candidate_version")}

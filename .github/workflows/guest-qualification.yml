@@ -11,7 +11,11 @@ on:
 permissions:
   contents: read
 jobs:
-  debian-guest:
+  guest:
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [debian, ubuntu]
     runs-on: ubuntu-24.04
     timeout-minutes: 34
     steps:
@@ -22,5 +26,5 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Exercise a disposable Debian guest through signed Krino package dispatch
-        run: bash deploy/automation/guest/smoke.sh
+      - name: Exercise a disposable guest through signed Krino package dispatch
+        run: bash deploy/automation/guest/smoke.sh ${{ matrix.distribution }}
