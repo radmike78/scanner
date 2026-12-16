@@ -9,8 +9,10 @@ import signal
 import subprocess
 import tempfile
 import time
+import threading
 from collections import Counter
 
+CANCEL = threading.Event()
 HERE = Path(__file__).resolve().parent
 TOOLS = "/usr/bin:/bin"
 SYFT = "17cc40c1e40dbfdeb8c84b6d9928909bceb793f22e8a8023ef408625f1d96ec5"
@@ -66,6 +68,7 @@ def private(path):
 
 
 def run(*args, timeout=120, diagnostic=False):
+    require(not CANCEL.is_set(), "job cancelled")
     env = {k: os.environ[k] for k in ("HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS") if k in os.environ}
     env.update(PATH=TOOLS, LANG="C.UTF-8", SYFT_CHECK_FOR_APP_UPDATE="false",
                SYFT_PARALLELISM="2", GOMAXPROCS="2")
@@ -75,6 +78,7 @@ def run(*args, timeout=120, diagnostic=False):
             end = time.monotonic() + timeout
             try:
                 while child.poll() is None:
+                    require(not CANCEL.is_set(), "job cancelled")
                     require(time.monotonic() < end and out.tell() + err.tell() < 2 << 20, "job limit")
                     time.sleep(.05)
             finally:
@@ -129,10 +133,16 @@ def authorize(root, pin, tenant, now):
     for name in ("plan.json", "plan.sig", "authority.pem"):
         private(root / name)
         hashed(root / name, 16384)
-    require(hashed(root / "authority.pem") == pin, "wrong approval authority")
-    run("openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-inkey", root / "authority.pem",
-        "-sigfile", root / "plan.sig", "-in", root / "plan.json")
-    plan = read(root / "plan.json")
+    with tempfile.TemporaryDirectory() as directory:
+        # Decode the same private snapshot that OpenSSL actually verifies.
+        tmp = Path(directory)
+        for name in ("plan.json", "plan.sig", "authority.pem"):
+            shutil.copyfile(root/name, tmp/name)
+        require(hashed(tmp / "authority.pem") == pin, "wrong approval authority")
+        run("openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-inkey", tmp / "authority.pem",
+            "-sigfile", tmp / "plan.sig", "-in", tmp / "plan.json")
+        plan = read(tmp / "plan.json")
+        require(sha(encode(plan)) == hashed(tmp/"plan.json"), "noncanonical plan")
     require(set(plan) == {"archive", "schema", "tenant", "owner", "nonce", "issued", "expires", "jobs", "workers", "thresholds"}
             and plan["schema"] == "krino.image-lab/v1" and plan["tenant"] == tenant
             and LABEL.fullmatch(tenant) and LABEL.fullmatch(plan["owner"]) and DIGEST.fullmatch(plan["nonce"])
@@ -147,6 +157,7 @@ def authorize(root, pin, tenant, now):
     require(verified(root) == plan["archive"], "changed repository evidence")
     seen = set()
     for job in plan["jobs"]:
+        require(DIGEST.fullmatch(job["inputs"]["probe"]), "invalid application identity")
         require(type(job["negative"]) is bool and job == contract(job["family"], job["inputs"]["probe"], job["negative"])
                 and sha(encode(job)) not in seen, "invalid or duplicate build")
         seen.add(sha(encode(job)))
@@ -203,7 +214,7 @@ def compare(a, b, expected):
         new = matches[0]
         require(new[2] == license_id, "license change requires review: " + name)
         changes[name] = [old, new[1]]
-    require(len(added) == len(removed) and changes == expected and changes, "unapproved dependency delta: "+str(changes)[:600])
+    require(len(added) == len(removed) and changes == expected and changes, "unapproved dependency delta")
     return changes
 
 
@@ -278,4 +289,5 @@ def build(job, source, output, syft, updated):
     rows = inventory(read(output / "syft-json", 32 << 20))
     return {"manifest": "sha256:"+hashed(manifest), "image_id": image, "config": settings,
             "bytes": size, "base": ref, "sboms": sboms, "package_count": sum(rows.values()),
+            "recipe_sha256": hashed(output / "Containerfile"), "log_sha256": hashed(output / "build.log"),
             "build_s": elapsed, "export_s": extraction, "sbom_s": round(time.monotonic()-start, 3)}, rows

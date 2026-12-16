@@ -1,0 +1,261 @@
+package automation
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/x509"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"encoding/pem"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/radmike78/scanner/internal/fileguard"
+	"github.com/radmike78/scanner/pkg/provenance/blobproof"
+)
+
+type imageStage struct {
+	Recipe     string            `json:"recipe_sha256"`
+	Log        string            `json:"log_sha256"`
+	Manifest   string            `json:"manifest"`
+	ImageID    string            `json:"image_id"`
+	Base       string            `json:"base"`
+	SBOMs      map[string]string `json:"sboms"`
+	Config     map[string]string `json:"config"`
+	Packages   int               `json:"package_count"`
+	Bytes      int64             `json:"bytes"`
+	Build      float64           `json:"build_s"`
+	Export     float64           `json:"export_s"`
+	Generation float64           `json:"sbom_s"`
+}
+type imageProbe struct {
+	Release       string  `json:"release"`
+	Prediction    string  `json:"prediction"`
+	Authorization string  `json:"authorization"`
+	Storage       string  `json:"storage"`
+	UID           int     `json:"uid"`
+	Transactions  int     `json:"transactions"`
+	Ready         int     `json:"ready_us"`
+	Latency       int     `json:"latency_us"`
+	Rate          float64 `json:"requests_s"`
+	Wall          float64 `json:"wall_ms"`
+	Passed        bool    `json:"passed"`
+}
+type imageReceipt struct {
+	Family     string                `json:"family"`
+	Platform   string                `json:"platform"`
+	Tenant     string                `json:"tenant"`
+	Trial      string                `json:"trial"`
+	Owner      string                `json:"owner"`
+	Job        string                `json:"job"`
+	Plan       string                `json:"plan"`
+	Action     string                `json:"action"`
+	State      string                `json:"state"`
+	Security   string                `json:"security"`
+	Previous   string                `json:"previous"`
+	At         float64               `json:"at"`
+	Elapsed    float64               `json:"elapsed_s"`
+	Original   imageStage            `json:"original"`
+	Candidate  imageStage            `json:"candidate"`
+	Tests      map[string]imageProbe `json:"tests"`
+	Changes    map[string][]string   `json:"changes"`
+	Production *bool                 `json:"production_authorized"`
+}
+type ImageReview struct {
+	Findings      []conclusion `json:"findings,omitempty"`
+	Record        imageReceipt `json:"record"`
+	Application   bool         `json:"application"`
+	Recovery      bool         `json:"recovery"`
+	PermitExpired bool         `json:"permit_expired"`
+	Holds         []string     `json:"holds"`
+}
+type imageJob struct {
+	Family      string              `json:"family"`
+	Platform    string              `json:"platform"`
+	Base        string              `json:"base"`
+	Replacement string              `json:"replacement"`
+	Action      string              `json:"action"`
+	Release     string              `json:"release"`
+	Profile     string              `json:"profile"`
+	Recipe      string              `json:"recipe"`
+	Negative    bool                `json:"negative"`
+	Inputs      map[string]string   `json:"inputs"`
+	Delta       map[string][]string `json:"delta"`
+}
+type imagePlan struct {
+	Schema     string            `json:"schema"`
+	Tenant     string            `json:"tenant"`
+	Nonce      string            `json:"nonce"`
+	Owner      string            `json:"owner"`
+	Archive    map[string]string `json:"archive"`
+	Issued     int64             `json:"issued"`
+	Expires    int64             `json:"expires"`
+	Workers    int               `json:"workers"`
+	Jobs       []jsontext.Value  `json:"jobs"`
+	Thresholds map[string]int    `json:"thresholds"`
+}
+
+func imageDecode(b []byte, out any) bool {
+	return json.Unmarshal(b, out, json.RejectUnknownMembers(true)) == nil
+}
+
+func (p imageProbe) passes(l map[string]int) bool {
+	return p.Release == "1.0" && p.Prediction == "high" && p.UID == 65532 && p.Transactions == 20 && p.Authorization == "401/403" && p.Storage == "ephemeral" && p.Ready > 0 && p.Ready <= l["ready_us"] && p.Latency >= 0 && p.Latency <= l["latency_us"] && p.Rate >= float64(l["min_requests_s"]) && p.Wall > 0 && p.Wall <= float64(l["wall_ms"])
+}
+
+func (d packet) checkImage(stage string, s imageStage, key []byte, pin string) bool {
+	if !strings.HasPrefix(s.Manifest, "sha256:") || !hash.MatchString(s.ImageID) || s.Packages < 1 || s.Bytes < 1 || len(s.SBOMs) != 3 || len(s.Config) != 11 {
+		return false
+	}
+	for _, field := range []string{"Entrypoint", "Cmd", "Env", "User", "Labels", "WorkingDir", "Healthcheck", "ExposedPorts", "Volumes", "StopSignal", "Shell"} {
+		if !hash.MatchString(s.Config[field]) {
+			return false
+		}
+	}
+	if d.bound(stage+".Containerfile", 65536, s.Recipe) == nil || d.bound(stage+".build.log", 2<<20, s.Log) == nil {
+		return false
+	}
+	m := d.bound(stage+".manifest.json", 65536, strings.TrimPrefix(s.Manifest, "sha256:"))
+	var manifest struct {
+		Config struct {
+			Digest string `json:"digest"`
+		} `json:"config"`
+		Layers []struct {
+			Size int64 `json:"size"`
+		} `json:"layers"`
+	}
+	if json.Unmarshal(m, &manifest) != nil || manifest.Config.Digest != "sha256:"+s.ImageID || len(manifest.Layers) > 64 {
+		return false
+	}
+	var total int64
+	for _, l := range manifest.Layers {
+		if l.Size <= 0 || l.Size > 512<<20 {
+			return false
+		}
+		total += l.Size
+	}
+	if total != s.Bytes {
+		return false
+	}
+	if stage == "original" {
+		if _, err := blobproof.VerifyPrivate(m, key, d.get("original.bundle", 4096), nil, nil, pin); err != nil {
+			return false
+		}
+	}
+	for _, fmt := range []string{"syft-json", "spdx-json", "cyclonedx-json"} {
+		raw := d.bound(stage+"."+fmt, 32<<20, s.SBOMs[fmt])
+		if raw == nil {
+			return false
+		}
+		if fmt == "cyclonedx-json" {
+			if _, err := blobproof.VerifyImageSBOM(m, key, d.get(stage+".att", 4<<20), raw, pin); err != nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (d packet) history(raw []byte, quarantine bool) bool {
+	lines := bytes.Split(bytes.TrimSuffix(d.get("history.jsonl", 128<<10), []byte("\n")), []byte("\n"))
+	expected := []string{"build queued", "building", "candidate constructed", "validation in progress", "validation pending"}
+	if quarantine {
+		expected = append(expected[:4], "validation failed", "quarantined")
+	}
+	if len(lines) != len(expected) || !bytes.Equal(lines[len(lines)-1], raw) {
+		return false
+	}
+	prev := ""
+	for i, b := range lines {
+		var step struct {
+			State      string `json:"state"`
+			Previous   string `json:"previous"`
+			Production *bool  `json:"production_authorized"`
+		}
+		if json.Unmarshal(b, &step) != nil || step.State != expected[i] || step.Previous != prev || step.Production == nil || *step.Production {
+			return false
+		}
+		prev = digest(b)
+	}
+	return true
+}
+
+// ReviewImage replays a lab record. Expired permits allow historical review only.
+// No authentication path here creates a release signature or approval.
+func ReviewImage(dir, tenant, authority, recorder, assessor string, now time.Time) (result ImageReview, err error) {
+	root, err := fileguard.LocalRoot(dir, true)
+	if err != nil {
+		return result, badTrial
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	d := packet{root}
+	raw := d.get("record.json", 64<<10)
+	key := d.get("recorder.pub", 4096)
+	var r imageReceipt
+	if _, e := blobproof.VerifyPrivate(raw, key, d.get("record.bundle", 4096), nil, nil, recorder); e != nil || !imageDecode(raw, &r) || r.Production == nil || *r.Production || r.Tenant != tenant || !ident.MatchString(tenant) || r.Security != "unverified" || !d.history(raw, r.State == "quarantined") {
+		return result, badTrial
+	}
+	plan := d.bound("plan.json", 16384, r.Plan)
+	pub := d.bound("authority.pem", 4096, authority)
+	block, rest := pem.Decode(pub)
+	if block == nil || len(rest) != 0 || block.Type != "PUBLIC KEY" || !bytes.Equal(pem.EncodeToMemory(block), pub) {
+		return result, badTrial
+	}
+	parsed, e := x509.ParsePKIXPublicKey(block.Bytes)
+	signer, ok := parsed.(ed25519.PublicKey)
+	var p imagePlan
+	if e != nil || !ok || !ed25519.Verify(signer, plan, d.get("plan.sig", 64)) || !imageDecode(plan, &p) || p.Schema != "krino.image-lab/v1" || p.Tenant != tenant || p.Owner != r.Owner || p.Nonce != r.Trial || !hash.MatchString(p.Nonce) || p.Issued <= 0 || p.Expires-p.Issued > 3600 || r.At < float64(p.Issued) || r.At >= float64(p.Expires) || r.At >= float64(now.Unix()+1) {
+		return result, badTrial
+	}
+	var j imageJob
+	count := 0
+	for _, item := range p.Jobs {
+		if digest(item) == r.Job {
+			count++
+			if !imageDecode(item, &j) {
+				return result, badTrial
+			}
+		}
+	}
+	if count != 1 || r.Platform != "linux/amd64" || j.Platform != r.Platform || j.Family != r.Family || j.Action != r.Action || j.Profile != "cpu-classifier/v1" || j.Release != "1.0" || r.Original.Base != j.Base || r.Candidate.Base != j.Replacement || r.Original.Manifest == r.Candidate.Manifest || len(j.Delta) == 0 || !maps.EqualFunc(j.Delta, r.Changes, slices.Equal[[]string]) || !maps.Equal(r.Original.Config, r.Candidate.Config) {
+		return result, badTrial
+	}
+	if !d.checkImage("original", r.Original, key, recorder) || !d.checkImage("candidate", r.Candidate, key, recorder) {
+		return result, badTrial
+	}
+	for _, k := range []string{"ready_us", "latency_us", "min_requests_s", "wall_ms"} {
+		if p.Thresholds[k] <= 0 || p.Thresholds[k] > 10000000 {
+			return result, badTrial
+		}
+	}
+	if len(r.Tests) != 4 {
+		return result, badTrial
+	}
+	for _, name := range []string{"original", "candidate", "restart", "recovery"} {
+		v, exists := r.Tests[name]
+		if !exists || v.passes(p.Thresholds) != v.Passed {
+			return result, badTrial
+		}
+	}
+	passed := r.Tests["original"].Passed && r.Tests["candidate"].Passed && r.Tests["restart"].Passed
+	restored := r.Tests["recovery"].Passed
+	if (r.State == "validation pending") != (passed && restored && !j.Negative) {
+		return result, badTrial
+	}
+	result = ImageReview{Record: r, Application: passed, Recovery: restored, PermitExpired: now.Unix() >= p.Expires, Holds: []string{"Independent vulnerability comparison and control review required", "Release signature and human approval absent"}}
+	if result.PermitExpired {
+		result.Holds = append(result.Holds, "Build authorization expired. Historical observations only.")
+	}
+	if r.State == "quarantined" {
+		result.Holds = append(result.Holds, "Quarantined. Do not promote.")
+	}
+	if assessor != "" {
+		if assessor == recorder || d.checkAssessment(&result, raw, assessor, now) != nil {
+			return ImageReview{}, badTrial
+		}
+	}
+	return result, nil
+}

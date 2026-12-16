@@ -14,6 +14,7 @@ signer generate-key-pair --output-key-prefix recorder
 openssl pkey -pubin -in recorder.pub -outform der | sha256sum | cut -d' ' -f1 >public/recorder.pin
 sha256sum source/authority.pem | cut -d' ' -f1 >public/authority.pin
 cat public/{recorder,authority}.pin
+start=$SECONDS
 cp evaluation/*.metrics public/metrics.json
 for f in evaluation/*/state.json; do
   dir="${f%/*}"
@@ -34,3 +35,4 @@ for f in evaluation/*/state.json; do
   # An input signature tests the transport path without signing a held candidate.
   signer sign-blob --key recorder.key --signing-config offline.json --bundle "$out/original.bundle" --yes "$out/original.manifest.json"
 done
+echo "Recorded lab signatures and attestations in $((SECONDS-start)) seconds"
