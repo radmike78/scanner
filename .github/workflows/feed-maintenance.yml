@@ -1,0 +1,83 @@
+name: Review public regression feed expiry
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 */3 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: public-regression-feed-review
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'radmike78/scanner' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      metadata: ${{ steps.check.outputs.metadata }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - id: check
+        name: Verify public metadata and archive hashes in a read-only job
+        run: |
+          set -euo pipefail
+          if ! pins=$(python3 -B scripts/maintain_feeds.py "$RUNNER_TEMP/pins"); then
+            echo "::error::Feed review failed. Check upstream availability, expiry and agreement before updating pins."
+            exit 1
+          fi
+          if [[ -n "$pins" ]]; then
+            echo "::warning::Regression feed renewal is due. Review the verified public pin proposal."
+            printf 'metadata=%s\n' "$pins" >> "$GITHUB_OUTPUT"
+            printf 'Verified public metadata\n```json\n%s\n```\n' "$pins" >> "$GITHUB_STEP_SUMMARY"
+          fi
+  draft:
+    needs: verify
+    if: needs.verify.outputs.metadata != '' && vars.KRINO_FEED_REVIEW_PRS == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Recheck fixed fields and freshness without opening archives
+        env:
+          METADATA: ${{ needs.verify.outputs.metadata }}
+        run: |
+          python3 -B - <<'PY'
+          import datetime as dt, json, os, sys
+          sys.path.insert(0, "scripts")
+          import maintain_feeds as m
+          lock = m.lock
+          proposal = lock.decode(os.environ["METADATA"].encode())
+          m.candidate(proposal, lock.decode(lock.LOCK.read_bytes()), dt.datetime.now(dt.UTC))
+          lock.LOCK.write_text(json.dumps(proposal, indent=2) + "\n")
+          PY
+      - name: Propose only the pin file on a new branch for human review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file=internal/advisoryfixture/feeds.json
+          branch=krino/feeds-$(sha256sum "$file" | cut -c1-20)
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [[ "$current" = "$GITHUB_SHA" ]] || { echo 'Main changed. Retry from current main.'; exit 1; }
+          existing=$(gh pr list --state all --head "$branch" --json number --jq length)
+          if [[ "$existing" != 0 ]]; then echo 'Already proposed. Review the previous PR.'; exit 0; fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --silent 2>/dev/null; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA" --silent
+          fi
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)
+          if [[ "$head" = "$GITHUB_SHA" ]]; then
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$file" -f branch="$branch" \
+              -f message='Propose public regression database pins' -f sha="$(git rev-parse "HEAD:$file")" \
+              -f content="$(base64 -w0 "$file")" --silent
+          fi
+          remote=$(gh api "repos/$GITHUB_REPOSITORY/commits/$branch" --jq '[.parents[].sha, .files[].filename, .files[].sha] | join(" ")')
+          [[ "$remote" = "$GITHUB_SHA $file $(git hash-object "$file")" ]]
+          gh pr create --draft --base main --head "$branch" --title 'Review regression feed expiry and updated pins' \
+            --body 'Review source integrity, expiry and private regression results. A maintainer must trigger required CI and approve. No automatic activation or merge.'

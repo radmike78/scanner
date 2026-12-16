@@ -231,3 +231,17 @@ enters this check. The original private feed regression is unchanged.
 Krino creates its own explicitly synthetic rule and inert marker package
 with no third-party code. No commercial redistribution, production use
 or independent signature review is implied.
+
+### Local inventory and offline signature tools
+
+Optional, operator-supplied Linux amd64 tools checked on 2026-12-16.
+Release asset SHA-256 matched the GitHub release digest and upstream
+checksum list. This is an integrity check against those sources. Independent
+publisher authentication, full dependency and notice review and permission
+to redistribute remain release gates. No tool binaries or databases ship
+with this change. Preserve applicable Apache-2.0 notices.
+
+| Tool | Release asset SHA-256 | Executable SHA-256 |
+|---|---|---|
+| [Syft 1.57.2](https://github.com/anchore/syft/releases/tag/v1.57.2) Linux amd64 tar.gz | `ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b` | `17cc40c1e40dbfdeb8c84b6d9928909bceb793f22e8a8023ef408625f1d96ec5` |
+| [Cosign 3.1.6](https://github.com/sigstore/cosign/releases/tag/v3.1.6) Linux amd64 binary for private acceptance | `318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6` | Same as asset |

@@ -208,6 +208,12 @@
 <div id="shortcuts" class="actions" hidden><a href="#native" id="nativeLink">Native assessment</a><a href="#import" id="importLink">Import evidence</a></div>
 <div class="row"><h2>Assessment history</h2><button class="quiet" id="refresh">Refresh</button></div>
 <p id="count"></p>
+<details id="software" hidden><summary>Search software inventory</summary>
+<form id="softwareForm"><label>Application, package, version, license or digest
+<input type="search" id="softwareQuery" maxlength="150" placeholder="e.g. certifi"></label>
+<button type="submit">Search history</button></form>
+<p>Saved file inventories only. Check current deployment and signature status separately.</p>
+<p role="status" id="softwareStatus"></p><div id="softwareRows"></div></details>
 <div id="list"></div>
 <details><summary>How do I review a change?</summary>
 <p>Open a finding with a proposed fix. Assign it and request testing. To try the reviewer role, run <code>./quickstart.sh reviewer</code> privately and use that key in a separate browser profile. Decisions are local evaluation records. They cannot execute changes or independently verify a fix.</p></details>

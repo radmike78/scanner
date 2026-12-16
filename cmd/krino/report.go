@@ -235,11 +235,11 @@ func importResultsCmd(w io.Writer, args []string) error {
 	destination := fs.String("output", "", "new private snapshot file (default stdout)")
 	path := fs.String("input", "", "local krino.results/v1 file to normalize to krino.snapshot/v1")
 	require := fs.Bool("require-complete", false, "return failure after export for incomplete coverage")
-	manifest := fs.String("manifest", "", "platform manifest sha256 digest for separate reports")
+	manifest := fs.String("manifest", "", "platform manifest or Syft file sha256 digest for separate reports")
 	app := fs.String("application", "", "application for separate reports")
 	at := fs.String("captured", "", "RFC3339 evidence capture time for separate reports")
 	paths := map[string]string{}
-	for _, format := range []string{"trivy", "grype", "clair", "krino", "cyclonedx", "spdx", "openvex", "xccdf", "oval"} {
+	for _, format := range []string{"trivy", "grype", "clair", "krino", "syft", "cyclonedx", "spdx", "openvex", "xccdf", "oval"} {
 		fs.Func(format, "local "+format+" evidence file", func(path string) error {
 			if path == "" || paths[format] != "" {
 				return errors.New("expected one file per format")

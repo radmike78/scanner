@@ -165,3 +165,18 @@ need native permission review. This repeat analysis is internal.
 ### Lab preflight call site
 
 A direct Podman invocation in the preflight prototype triggered G204. It was removed. The existing child launcher now shares its checked executable resolution, deadline, cancellation and bounded streams between Capture and Exchange. The existing reviewed call moved from line 73 to 87. The reason and number of approved sites are unchanged. Exchange adds up to 1 KiB of private stdin and a 4 KiB limit per stream. The new caller is pinned alongside the launcher. It supplies an absolute Podman path, a minimal environment, a fixed argument list with a validated full local image ID and a typed request through stdin. No shell is involved. The operator must still control the local account, configuration, hooks and image supply chain. Check TestChildBoundary, TestPrivateExchange, TestRejectBeforeDispatch and TestPreflightReceipt. Independent security review remains open.
+
+### Offline file inventory caller
+
+Review of G204 at the existing child launcher now includes
+`internal/supply/syft.go`. The Linux amd64 caller checks an absolute,
+trusted executable path and a compiled SHA-256 pin. It supplies a fixed
+scan or conversion operation and a path in a fresh private directory.
+Only an allowlisted basename is copied. The collector has a stripped
+environment, one minute per command, 90 seconds overall and bounded
+output. Keep its executable, working directory and account under operator
+control. Use OS-level resource and network isolation for the external
+parser. TestBoundedInputs and the private offline acceptance script cover
+archive rejection and the real child. The registry caller's reviewed hash
+changed only for the package comment distinguishing registry verification
+from offline blob verification. No site or exception was added.

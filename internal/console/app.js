@@ -659,20 +659,46 @@
       const entries=Object.entries(imported.sources);
       const box=el('details','box inventory-detail',
         el('summary','', 'Imported evidence · '+quantity(entries.length,'file')+' · '+quantity(imported.packages?.length||0,'package')),
-        kv('Manifest',imported.manifest),text('External reports only. Source hashes identify supplied files. Feed freshness and execution are unverified.'));
+        kv(imported.file_inventory?'File digest':'Manifest',imported.manifest),text('External reports only. Source hashes identify supplied files. Feed freshness and execution are unverified.'));
       for(const [name,digest] of entries)box.append(kv(name+' SHA-256',digest));
       if(imported.statements){
         box.append(h2('Product VEX claims'),text('Unverified statements cannot suppress findings or authorize closure.'));
         for(const claim of imported.statements)box.append(kv(claim.advisory,claim.status+' · '+claim.author+' · '+claim.at));
       }
+      const file=imported.file_inventory;
+      if(file){
+        box.append(kv('File',file.name+' · '+file.generator),kv('Inventory captured',file.inventory_at),
+          kv('Inventory limits',file.gaps+' known gaps · Completeness unknown'),
+          kv('Provenance','Signature and support lifecycle unverified here. Use krino sbom verify with an independent key pin.'));
+        if(file.distribution||file.architecture)box.append(kv('Platform',[file.distribution,file.architecture].filter(Boolean).join(' · ')));
+      }
       if(imported.packages){
+        const packages=file?.packages||imported.packages;
+        const names=new Map(packages.map(item=>[item.id,item.name+' '+item.version]));
+        const deps=new Map(),advisories=new Map();
+        for(const edge of file?.dependencies||[]){
+          if(!deps.has(edge.from))deps.set(edge.from,[]);
+          deps.get(edge.from).push(names.get(edge.to));
+        }
+        for(const finding of p.instances||[]){
+          if(finding.asset!==imported.manifest)continue;
+          if(!advisories.has(finding.component))advisories.set(finding.component,[]);
+          advisories.get(finding.component).push(finding.advisory);
+        }
         const search=el('input','');
         search.type='search';search.placeholder='Filter imported packages';search.setAttribute('aria-label',search.placeholder);
         const list=el('div','stack');
         const render=()=>{
-          const rows=imported.packages.filter(item=>[item.id,item.type,item.name,item.version].join(' ').toLowerCase().includes(search.value.toLowerCase()));
+          const rows=packages.filter(item=>[item.id,item.type,item.name,item.version,item.purl,item.licenses,advisories.get(item.id)].join(' ').toLowerCase().includes(search.value.toLowerCase()));
           list.replaceChildren(text('Showing '+Math.min(50,rows.length)+' of '+rows.length+' matching packages'));
-          for(const item of rows.slice(0,50))list.append(kv(item.id,item.type+' · '+item.name+' '+item.version));
+          for(const item of rows.slice(0,50)){
+            list.append(kv(item.id,item.purl||item.type+' · '+item.name+' '+item.version));
+            if(item.licenses)list.append(kv('Declared licenses',item.licenses.join(', ')));
+            if(item.architecture)list.append(kv('Architecture',item.architecture));
+            if(item.hashes)list.append(kv('Hashes',item.hashes.join(', ')));
+            if(deps.has(item.id))list.append(kv('Depends on',deps.get(item.id).join(', ')));
+            if(advisories.has(item.id))list.append(kv('Reported findings',advisories.get(item.id).join(', ')));
+          }
         };
         search.oninput=render;render();box.append(search,list);
       }

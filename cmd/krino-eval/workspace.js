@@ -16,7 +16,7 @@
     'oci-config':'Choose a sanitized OCI image configuration JSON, including os, architecture and config.User. Remove environment variables and credentials.',
     configuration: 'Choose a sanitized krino.configuration/v1 JSON export. Try testdata/practices.json for synthetic data. No credentials or scanner reports.',
     combine: 'Use sanitized, authorized files for one manifest. Supply a digest-bound SBOM with scanner reports. Original files are stored locally. Imported coverage stays incomplete. VEX is advisory only.',
-    results: 'Choose a krino.results/v1 JSON document with a digest, package inventory and embedded scanner reports. Try testdata/results.json for a synthetic example.',
+    results: 'Choose a krino.results/v1 JSON document with embedded reports or a file inventory from krino sbom generate. Try testdata/results.json for a synthetic example.',
     snapshot: 'Choose a krino.snapshot/v1 JSON document. Try testdata/coordination.json for a synthetic review exercise.',
     bundle: 'Choose a Krino bundle JSON with asset collection times. Coverage stays unknown or partial.',
     'dpkg-status': 'Use a copy of a Debian status file. Only summarized inventory and evidence fingerprints are retained.',
@@ -572,6 +572,43 @@
     };
   }
   let generation = 0, timer, submitting = false;
+  let inventoryJobs=[];
+  $('softwareForm').onsubmit=async event=>{
+    event.preventDefault();
+    const submit=event.target.querySelector('button');
+    if(submit.disabled)return;
+    submit.disabled=true;
+    const query=$('softwareQuery').value.toLowerCase().trim();
+    const list=$('softwareRows'),status=$('softwareStatus');
+    list.replaceChildren();
+    let count=0,missing=0;
+    // Read authorized saved assessments sequentially. Keep only the visible page.
+    try{
+      for(const job of inventoryJobs){
+        status.textContent='Searching '+job.label+'…';
+        let result;
+        try{result=await api('report/'+job.id+'/assessment.json');}
+        catch{missing++;continue;}
+        const apps=new Map(result.coverage.map(c=>[c.asset,c.application]));
+        for(const source of result.imported_evidence||[]){
+          const inv=source.file_inventory;
+          if(!inv)continue;
+          const app=apps.get(source.manifest);
+          for(const pkg of inv.packages||[]){
+            if(![app,source.manifest,inv.name,pkg.name,pkg.version,pkg.purl,pkg.licenses].join(' ').toLowerCase().includes(query))continue;
+            if(++count>50)continue;
+            const row=el('article'),link=el('a',app+' · '+pkg.name+' '+pkg.version);
+            link.href='/local/report/'+job.id+'/view';
+            row.append(link,el('p',inv.name+' · '+(pkg.licenses?.join(', ')||'License unknown')),
+              el('time','Inventory '+new Date(inv.inventory_at).toLocaleString()+' · Assessment '+new Date(job.captured).toLocaleString()),
+              el('p',source.manifest));
+            list.append(row);
+          }
+        }
+      }
+      status.textContent='Showing '+Math.min(count,50)+' of '+count+' matches. '+missing+' assessments unavailable.';
+    }finally{submit.disabled=false;}
+  };
   async function refresh() {
     const current = ++generation;
     clearTimeout(timer);
@@ -581,6 +618,8 @@
       if(!$('retry').hidden){notice('');$('retry').hidden=true;}
       const analyst = role === 'analyst';
       $('role').textContent = analyst ? 'Analyst' : 'Reviewer';
+      inventoryJobs=jobs.filter(j=>j.captured&&j.kinds?.includes('software_artifact'));
+      $('software').hidden=!inventoryJobs.length;
       view(analyst,jobs);
       track(jobs,analyst);
       progress(sampling, analyst);
