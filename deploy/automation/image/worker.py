@@ -78,8 +78,8 @@ def execute(root, source, pin, tenant, syft):
     require(os.geteuid() != 0 and root.name == tenant and root.resolve() != source.resolve(),
             "dedicated tenant lab required")
     require(hashed(syft) == SYFT, "wrong Syft version")
-    require(pod("info", "--format", "{{.Host.Security.Rootless}} {{.Host.CgroupVersion}}").strip()
-            == b"true v2", "rootless cgroup v2 required")
+    require(pod("info", "--format", "{{.Host.Security.Rootless}}").strip()
+            == b"true" and Path("/sys/fs/cgroup/cgroup.controllers").is_file(), "rootless cgroup v2 required")
     with (root / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         # Interrupted jobs cannot be automatically retried or approved.

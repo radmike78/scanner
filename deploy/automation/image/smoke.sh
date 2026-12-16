@@ -22,6 +22,13 @@ PIN
  tar -xzf syft.tar.gz syft
  chmod 500 cosign syft
  cd source
+ fetch https://ftp-master.debian.org/keys/archive-key-13-security.asc debian.asc
+ fetch https://ftp-master.debian.org/keys/archive-key-12-security.asc bookworm.asc
+ url=https://deb.debian.org/debian-security/dists/trixie-security
+ fetch "$url/InRelease" InRelease
+ index=$(awk 'length($1)==64 && $3=="main/binary-amd64/Packages.xz" {print $1}' InRelease)
+ [[ $index =~ ^[0-9a-f]{64}$ ]]
+ fetch "$url/main/binary-amd64/by-hash/SHA256/$index" Packages.xz
  fetch https://deb.debian.org/debian-security/pool/updates/main/s/shadow/passwd_4.17.5-0+deb13u1_amd64.deb candidate.deb
  fetch https://files.pythonhosted.org/packages/5b/11/1e78951465b4a225519b8c3ad29769c49e0d8d157a070f681d5b6d64737f/certifi-2024.6.2-py3-none-any.whl certifi-2024.6.2-py3-none-any.whl
  fetch https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl certifi-2026.11.20-py3-none-any.whl

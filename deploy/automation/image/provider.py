@@ -84,7 +84,7 @@ def run(*args, timeout=120, diagnostic=False):
             if child.returncode and diagnostic:
                 err.seek(0)
                 # Only fixed test images, no arbitrary registry or caller logs.
-                print(err.read(1024).decode(errors="replace"), flush=True)
+                print(err.read(1500).decode(errors="replace"), flush=True)
             require(child.returncode == 0, "failed " + Path(args[0]).name + " " + str(args[1]))
             out.seek(0)
             return out.read()
@@ -133,7 +133,7 @@ def authorize(root, pin, tenant, now):
     run("openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-inkey", root / "authority.pem",
         "-sigfile", root / "plan.sig", "-in", root / "plan.json")
     plan = read(root / "plan.json")
-    require(set(plan) == {"schema", "tenant", "owner", "nonce", "issued", "expires", "jobs", "workers", "thresholds"}
+    require(set(plan) == {"archive", "schema", "tenant", "owner", "nonce", "issued", "expires", "jobs", "workers", "thresholds"}
             and plan["schema"] == "krino.image-lab/v1" and plan["tenant"] == tenant
             and LABEL.fullmatch(tenant) and LABEL.fullmatch(plan["owner"]) and DIGEST.fullmatch(plan["nonce"])
             and type(plan["issued"]) is int and type(plan["expires"]) is int
@@ -143,6 +143,8 @@ def authorize(root, pin, tenant, now):
     limits = plan["thresholds"]
     require(set(limits) == {"ready_us", "latency_us", "min_requests_s", "wall_ms"}
             and all(type(v) is int and 0 < v <= 10000000 for v in limits.values()), "invalid profile")
+    from archive import verified
+    require(verified(root) == plan["archive"], "changed repository evidence")
     seen = set()
     for job in plan["jobs"]:
         require(type(job["negative"]) is bool and job == contract(job["family"], job["inputs"]["probe"], job["negative"])
