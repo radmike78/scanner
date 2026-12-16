@@ -148,3 +148,15 @@ dashboard joins one signed result to the exact tenant, job, application,
 campaign, asset, advisory and package change. Live monitoring, automatic
 routing, patch comparison, independent application testing, vulnerability
 rescanning and verified closure remain open. A receipt grants no access.
+
+## Validation commands
+
+Run `go test ./internal/automation ./internal/child ./cmd/krino-platform`
+and `python3 -B -m unittest scripts.test_guest`. For archive tamper checks,
+stage a private copy of this directory with the approved Debian snapshot
+in its input subdirectory and run `python3 -IB test_inputs.py -v` there.
+This test never boots a VM. For the actual trial use the separately
+authorized package-lab command above. Exercise a second isolated test
+build with an intentionally unavailable journal health marker after
+restart. Require a new permit, a quarantined receipt and successful
+baseline recovery. Keep fault injection out of the shipping playbook.

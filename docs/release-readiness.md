@@ -19,6 +19,30 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Disposable Linux guest trials · 2026-12-16
+
+Base PR #83 merged at `f621437f1ba82d963d98834378ef348da01a503d`.
+Implementation `37d817e5cc2fe916ec5100c35619a475ec338883`.
+[Operator procedure, trust boundaries and acceptance](../deploy/automation/guest/README.md).
+
+| Requirement | Internal evidence | Remaining acceptance |
+|---|---|---|
+| Debian APT | Ansible Runner 2.4.3, Core 2.21.7 and QEMU TCG with no network. Debian 13 genericcloud amd64 20261209-2687, SHA-256 `003af4aaabaa9d85652a235b56ee2a15c8cfc2eb8f2c933d4d4223358e7e0bf0`. Verified trixie-security InRelease, Packages.xz and local passwd package, 1:4.17.4-2+deb13u1 → 1:4.17.5-0+deb13u1. DSA-6714-1 covers source package shadow. A separate powered-off disk comparison found one changed package in 322 and unchanged login.defs. | No claim of binary vulnerability applicability or CVE closure. Verify the guest image provenance independently. |
+| Restart and recovery | Replaced journald invocation, wrote and read journal records, booted the updated overlay, booted a new overlay from original and reproduced inventory, configuration and health. 376.968 s wall time. An initial result was quarantined until ordered Runner start and finish events were validated. The final separate negative run required an absent health marker, blocked at restart, restored the baseline and remained quarantined in 268.734 s. | Same lab trust boundary. Require independent security, service and application tests, data recovery and interrupted worker drill. No performance target inferred. |
+| Authorization and fleet | Signed host and permit controls, replay, wrong stream, dependency drift, health failure, recovery mismatch, incomplete evidence and tenant binding tested. Private dashboard accepts an explicitly supplied signed result. | The real offline lab invoked the Runner directly. End-to-end signed permit dispatch through rootless Podman, private dashboard intake with actual customer approvals, live job monitoring, approval routing and option comparison remain open. |
+| Ubuntu and EL9 | Separate source, stream, signature and offline APT/DNF transaction paths. Scope tests only. | Require approved Ubuntu 24.04 and EL9 guests, authorized package repositories, vendor key and advisory review, live restart and recovery. Do not use an inert package result as guest evidence. |
+
+Local checks included `make lint`, `go test -count=1 -p 1 ./...` and its
+`-race` variant (58 packages each), 34 tests with
+`python3 -B -m unittest discover -s scripts`, and the optional Debian
+`test_inputs.py -v` with five rejected substitutions. Builder staging and Runner preflight passed.
+Gosec v2.30.0 checked 236 files with 13 exact reviewed sites and zero
+unresolved alerts. The G204 review
+retains the absolute executable, no shell, bounded input and output,
+controlled environment and deadline. Only the guest exchange has the longer
+Podman deadline. Production remains disabled. All 17 external gates and
+independent live scanning remain open.
+
 ## Scheduled fleet reassessment · 2026-12-16
 
 [Operator instructions and limits](software-assurance.md#monitor-a-fleet).
