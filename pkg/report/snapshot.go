@@ -30,6 +30,7 @@ type snapshot struct {
 }
 
 type workload struct {
+	Imported      *ImportedEvidence `json:"imported_evidence,omitempty"`
 	Maintenance   *Maintenance      `json:"maintenance,omitempty"`
 	Inventory     *PackageInventory `json:"package_inventory,omitempty"`
 	Configuration *Configuration    `json:"configuration,omitempty"`
@@ -140,7 +141,7 @@ func (s *snapshot) validate() error {
 	ids := map[string]bool{}
 	total := 0
 	for i, a := range s.Assets {
-		if a.Inventory != nil && !a.Inventory.valid(a) {
+		if !a.Imported.valid(a, s.Captured) || a.Inventory != nil && !a.Inventory.valid(a) {
 			return errors.New("invalid inventory projection")
 		}
 		if !a.Maintenance.valid() || !label(a.ID) || ids[a.ID] || !label(a.Kind) || !label(a.App) || len(a.Expected) == 0 || len(a.Expected) > 16 {

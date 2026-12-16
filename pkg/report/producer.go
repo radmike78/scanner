@@ -99,6 +99,9 @@ func deriveImageCoverage(in ProducerInput, inventory func(string, []component) e
 	var remaining int64 = 8 << 30
 	for i := range s.Assets {
 		a := &s.Assets[i]
+		if len(doc.Assets[i].Documents) != 0 {
+			return nil, nil, errProducer
+		}
 		want, ok := approved[a.ID]
 		if !ok || want.App != a.App {
 			return nil, nil, errProducer

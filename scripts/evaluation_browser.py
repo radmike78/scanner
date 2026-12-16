@@ -466,10 +466,53 @@ def workspace(browser, port, key, reviewer, capture=False):
     assert "fail" in analyst.locator(".practice-detail").first.inner_text()
     local_image(analyst,port)
     archive_inventory(analyst,port)
+    combine_reports(analyst,port)
     assert not errors, errors
     analyst.close()
     approval.close()
 
+
+
+def combine_reports(analyst, port):
+    """Exercise the public, synthetic report set through the authenticated worker."""
+    import json
+    from pathlib import Path
+    asset=json.loads(Path("testdata/results.json").read_bytes())["assets"][0]
+    analyst.goto(f"http://localhost:{port}/local/#assess/vulnerabilities/containers")
+    analyst.click("#next")
+    analyst.click("#next")
+    analyst.select_option("#method","combine")
+    analyst.fill("#application","Imported sample")
+    analyst.fill("#asset",asset["id"])
+    analyst.fill("#captured","2026-12-10T13:00")
+
+    def upload(key, obj):
+        analyst.set_input_files("#"+key,{"name":key+".json","mimeType":"application/json",
+                                         "buffer":json.dumps(obj).encode()})
+
+    for run in asset["runs"]:
+        upload(run["engine"],run["report"])
+    analyst.check("#confirm")
+    analyst.click("#next")
+    analyst.locator("#notice").filter(has_text="Include an SPDX").wait_for()
+    upload("cyclonedx",{"bomFormat":"CycloneDX","specVersion":"1.6",
+          "metadata":{"component":{"type":"container","hashes":[{"alg":"SHA-256","content":asset["id"][7:]}]}},
+          "components":[{"bom-ref":c["id"],"name":c["name"],"version":c["version"],
+                         "purl":"pkg:deb/"+c["name"]+"@"+c["version"]} for c in asset["components"]]})
+    analyst.click("#next")
+    assert "trivy.json" in analyst.locator("#review").inner_text()
+    analyst.click("#next")
+    analyst.locator("#tracking").filter(has_text="4 incomplete runs").wait_for()
+    analyst.locator(".open-result").click()
+    analyst.locator(".inventory-detail summary").filter(has_text="Imported evidence").click()
+    analyst.get_by_label("Filter imported packages").fill("demo-lib")
+    analyst.get_by_text("deb · demo-lib 1.0",exact=True).wait_for()
+    assert "demo-data 2.0" not in analyst.locator(".inventory-detail").inner_text()
+    navigate(analyst,"Automation")
+    analyst.get_by_label("Lab observations",exact=True).set_input_files(
+        {"name":"invalid.json","mimeType":"application/json","buffer":b'{"production_authorized":true}'})
+    analyst.get_by_role("button",name="Review lab observations").click()
+    analyst.get_by_text("Review blocked.",exact=False).wait_for()
 
 
 def local_image(analyst, port):

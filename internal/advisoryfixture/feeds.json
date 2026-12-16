@@ -1,14 +1,14 @@
 {
   "trivy": {
-    "archive": "48dd5ab0582c115e0a3a461ce998acc3dccc63f6563f6d0bf8a16c77e116185d",
-    "bytes": 155037748,
-    "metadata": "fb6f6ccc00e15ce23a6c6df4b04420777f437ea1e3222e50d58439de6829aa74",
-    "updated": "2026-12-14T19:30:08.290311424Z",
-    "expires": "2026-12-15T19:30:08.290311083Z"
+    "archive": "3d95e5cf77766ac142b1cfbcf629f8c93bad3502f76d2fc63818876f251a5303",
+    "bytes": 155801596,
+    "metadata": "8ad529c38903b2f2051edac8aa6592b050f46c0b9917c25acb5f55a36e6c9f84",
+    "updated": "2026-12-16T01:11:48.179131099Z",
+    "expires": "2026-12-17T01:11:48.179130708Z"
   },
   "grype": {
-    "archive": "934b2a8d3c38fa469767447e401aecb5860e99f94863c8513a009cea21f63bb1",
-    "file": "vulnerability-db_v6.1.10_2026-12-14T00:26:31Z_1797229998.tar.zst",
-    "updated": "2026-12-14T06:33:18Z"
+    "archive": "12fa62a9471914b1380ed63adce1fa09f16b3d7fdbe176120aea25fa204e164f",
+    "file": "vulnerability-db_v6.1.10_2026-12-15T00:24:49Z_1797315918.tar.zst",
+    "updated": "2026-12-15T06:25:18Z"
   }
 }

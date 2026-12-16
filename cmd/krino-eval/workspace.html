@@ -130,6 +130,7 @@
 <label class="quick">Evidence type
 <select id="format">
 <optgroup label="Assessment reports">
+<option value="combine">Combine image reports</option>
 <option value="results">Multi-engine results</option>
 <option value="configuration">Configuration and best practices</option>
 <option value="snapshot">Krino snapshot</option>
@@ -168,6 +169,18 @@
 <label><span id="assetPrompt">Asset or control target ID</span><input id="asset" required maxlength="200"></label>
 <label id="extra"><span id="prompt"></span><input id="source" required maxlength="100"></label>
 <label>Captured at (local time)<input id="captured" type="datetime-local" required step="1"></label>
+</fieldset>
+<fieldset id="documents" hidden disabled>
+<legend>Evidence for one image · Under 3 MiB combined before encoding</legend>
+<label>CycloneDX SBOM<input type="file" id="cyclonedx"></label>
+<label>SPDX SBOM<input type="file" id="spdx"></label>
+<label>Trivy JSON<input type="file" id="trivy"></label>
+<label>Grype JSON<input type="file" id="grype"></label>
+<label>Clair JSON<input type="file" id="clair"></label>
+<label>Krino native observations<input type="file" id="krino"></label>
+<label>OpenVEX JSON<input type="file" id="openvex"></label>
+<label>OpenSCAP XCCDF XML<input type="file" id="xccdf"></label>
+<label>OVAL results XML<input type="file" id="oval"></label>
 </fieldset>
 <fieldset id="layoutLabel" hidden disabled>
 <legend>Local OCI image</legend>

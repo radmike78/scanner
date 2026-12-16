@@ -1,6 +1,6 @@
 # Consolidated requirements, traceability and release readiness
 
-2026-12-15 · **Hold for commercial and government use.** This is the sole
+2026-12-16 · **Hold for commercial and government use.** This is the sole
 delivery backlog for both assignments. Design documents provide detail.
 The priority of each parent requirement also applies to its extensions.
 Work on the core product precedes P1 and P2 expansion.
@@ -18,6 +18,27 @@ A merged feature can still have open release work. For the precise merge
 state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
+
+## External assessment and isolated trial review · 2026-12-16
+
+| Scope | Status and evidence | Outstanding acceptance |
+|---|---|---|
+| [Consolidated import](unified-reporting.md#combine-separate-reports-for-one-image) | Implemented and locally tested at `ce7d02df05970c8c305360bd040267e8fffd942a` on the PR #79 branch. Four scanner files, two inventory formats, product-level OpenVEX, XCCDF and OVAL. One synthetic CLI set produced five observations, two instances, one proposal conflict and four incomplete runs. | Authenticated Podman workflow requires the hosted browser gate. Require site-specific exporter compatibility review. No independent accuracy claim. |
+| Intelligence and lab review | Recognized CWE and CVSS context feeds existing explanations. Separate offline certifi upgrade and intentional health failure restored the baseline. Handler replay returned unverified and blocked respectively. Debian 13 non-root Ansible/apt scratch test restored the prior revision after a candidate permission change. | No authority to patch an imported image. DNF resolution requires EL9 testing. VM transactions, vendor backports, service restarts, reboot, independent reassessment and recovery remain open. |
+| Feed integrity | `a2c90eed72939a8a2178e59f776b697e5f21daea` replaces an expired regression pin. `python3 -B scripts/feed_lock.py propose DIR` and `stage DIR --check-parent` verified both archives. Trivy expires 2026-12-17 01:11 UTC. | Recheck at use time. This snapshot cannot establish live workload coverage or ongoing freshness. |
+| [S0 handoff](s0-acceptance.md#engineering-handoff-for-selected-image-execution) | Partial. Inventory, synthetic comparison, imported observations and signed image policy validation remain distinct. | Authorized worker implementation and reviewed workload trials are outstanding. All 17 administrator gates remain open. |
+
+Local validation used `make lint`, `go test -count=1 -p 1 ./...` and
+`go test -race -count=1 -p 1 ./...` (57 packages each). The first race
+build overlapped creation of the review handler. The completed tree passed.
+`python3 -B -m unittest discover -s scripts` passed 30 tests with local
+socket permission. Gosec 2.30.0 checked 224 files with 13 exact reviewed
+sites and zero unresolved alerts. `python3 -IB deploy/automation/test_package.py`
+passed the private dpkg and rollback tests. `scripts/console_browser.py`
+passed at four widths. Chromium replayed recorded HTTP handler responses
+at two widths. No local Podman, disposable VM or independent verifier was
+available. Keep private trial receipts and scanner reports out of public CI.
+
 
 ## Integration roadmap
 

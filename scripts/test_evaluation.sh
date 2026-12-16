@@ -72,7 +72,7 @@ PY
 workspace_state() {
     if [[ -z "${BROWSER_PYTHON:-}" ]]; then return; fi
     python3 -IB - "$1" "$2" <<'PY'
-import http.client, json, subprocess, sys
+import base64, hashlib, http.client, json, subprocess, sys
 port, expected = map(int,sys.argv[1:])
 conn = http.client.HTTPConnection('localhost',port,timeout=10)
 key = subprocess.check_output(['podman','exec','krino-eval-web','/krino-eval','key']).decode()
@@ -93,7 +93,19 @@ desk=get("campaigns")
 assert desk["saved"]+desk["other"]==expected
 assert bool(desk["rows"]) == bool(expected)
 if expected:
-    assert sorted(j["origin"] for j in jobs)==["Imported evidence"]*7+["Native · OCI inventory","Native · entered settings","Native · running worker"]
+    assert sorted(j["origin"] for j in jobs)==["Imported evidence"]*8+["Native · OCI inventory","Native · entered settings","Native · running worker"]
+    combined, = [j for j in jobs if j["label"].startswith("Imported sample · ")]
+    assert combined["origin"] == "Imported evidence" and combined["state"] == "partial" and combined["gaps"] == 4
+    prefix = "report/" + combined["id"] + "/"
+    original = get(prefix + "source.json")["assets"][0]
+    report = get(prefix + "assessment.json")
+    imported, = report["imported_evidence"]
+    assert imported["manifest"] == original["id"]
+    assert set(imported["sources"]) == {"cyclonedx", "trivy", "grype", "krino", "clair"}
+    assert imported["sources"] == {k: hashlib.sha256(base64.b64decode(v, validate=True)).hexdigest()
+                                   for k,v in original["documents"].items()}
+    assert report["totals"]["instances"] == 2 and report["totals"]["conflicting_proposals"] == 1
+    assert report["totals"]["incomplete_runs"] == 4
     assert all(j["state"]=="partial" and j["gaps"] for j in jobs if j["origin"].startswith("Native"))
     assert not any({"key","reason","evidence","subject"} & set(row) for row in desk["rows"])
     reopened,=[row for row in desk["rows"] if row["recurrence"]]
@@ -106,17 +118,17 @@ conn.close()
 PY
 }
 
-workspace_state 8080 10
+workspace_state 8080 11
 ./quickstart.sh stop
 if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh --port 8181
 test "$first" = "$(job)"
-workspace_state 8181 10
+workspace_state 8181 11
 podman stop krino-eval-db >/dev/null
 if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh --port 8181
 test "$first" = "$(job)"
-workspace_state 8181 10
+workspace_state 8181 11
 if ./quickstart.sh reset 2>/dev/null; then exit 1; fi
 # Break only the synthetic job reference in this disposable test volume.
 podman exec krino-eval-db sh -ec 'echo invalid > "$PGDATA/$(sha256sum /opt/sample.json | cut -d" " -f1)"'

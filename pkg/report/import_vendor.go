@@ -134,7 +134,7 @@ func grypeImage(id string, raw []byte) bool {
 	return true
 }
 
-func (idx componentIndex) vendor(id string, src resultRun) ([]Observation, error) {
+func (idx componentIndex) vendor(id string, src resultRun, hash string) ([]Observation, error) {
 	var dispositions []string
 	var valid bool
 	if src.Engine == "trivy" {
@@ -160,6 +160,20 @@ func (idx componentIndex) vendor(id string, src resultRun) ([]Observation, error
 			return nil, errors.New("unmapped package identity")
 		}
 		o := Observation{Component: c.ID, Installed: c.Version, Advisory: f.ID, SourceAdvisory: f.ID, Severity: string(f.Severity)}
+		if !src.importedAt.IsZero() {
+			// Only explain recognized fields. Never derive reachability, local
+			// exploitation or vendor support from a scanner's severity or fix text.
+			facts := &AdvisoryFacts{Observed: src.importedAt, Reference: "sha256:" + hash}
+			if len(f.Weaknesses) == 1 && cwePattern.MatchString(f.Weaknesses[0]) {
+				facts.CWE = f.Weaknesses[0]
+			}
+			if baseVector.MatchString(f.Threat.CVSSVector) {
+				facts.Vector = f.Threat.CVSSVector
+			}
+			if facts.Vector != "" || facts.CWE != "" {
+				o.Context = &RiskContext{Advisory: facts}
+			}
+		}
 		if r.Engine == "grype" && strings.HasPrefix(f.ID, "GHSA-") && exactCVE.MatchString(f.RuleID) {
 			o.Advisory = f.RuleID
 		}

@@ -19,11 +19,12 @@ type resultDocument struct {
 	Assets   []resultAsset `json:"assets"`
 }
 type resultAsset struct {
-	Requires   []string    `json:"review_after,omitempty"`
-	ID         string      `json:"id"`
-	App        string      `json:"application"`
-	Components []component `json:"components"`
-	Runs       []resultRun `json:"runs"`
+	Documents  map[string][]byte `json:"documents,omitempty"`
+	Requires   []string          `json:"review_after,omitempty"`
+	ID         string            `json:"id"`
+	App        string            `json:"application"`
+	Components []component       `json:"components"`
+	Runs       []resultRun       `json:"runs"`
 }
 type component struct {
 	ID      string `json:"id"`
@@ -33,12 +34,13 @@ type component struct {
 	ClairID string `json:"clair_id,omitempty"`
 }
 type resultRun struct {
-	Engine  string         `json:"engine"`
-	Version string         `json:"version,omitempty"`
-	Feed    string         `json:"feed,omitempty"`
-	Lineage string         `json:"lineage,omitempty"`
-	Status  string         `json:"status"`
-	Report  jsontext.Value `json:"report,omitempty"`
+	importedAt time.Time
+	Engine     string         `json:"engine"`
+	Version    string         `json:"version,omitempty"`
+	Feed       string         `json:"feed,omitempty"`
+	Lineage    string         `json:"lineage,omitempty"`
+	Status     string         `json:"status"`
+	Report     jsontext.Value `json:"report,omitempty"`
 }
 
 type coordinate struct{ kind, name, version string }
@@ -78,14 +80,20 @@ func ImportResults(input io.Reader, output io.Writer) (int, error) {
 	s := snapshot{Schema: "krino.snapshot/v1", Captured: doc.Captured}
 	total, gaps := 0, 0
 	for i, a := range doc.Assets {
-		if !strings.HasPrefix(a.ID, "sha256:") || !sourceHash.MatchString(a.ID[7:]) || a.ID[7:] == strings.Repeat("0", 64) || len(a.Components) == 0 || a.Runs == nil || len(a.Runs) > 4 {
+		if !strings.HasPrefix(a.ID, "sha256:") || !sourceHash.MatchString(a.ID[7:]) || a.ID[7:] == strings.Repeat("0", 64) || len(a.Documents) == 0 && (len(a.Components) == 0 || a.Runs == nil) || len(a.Documents) > 9 {
 			return 0, fmt.Errorf("invalid manifest, inventory or runs at asset %d", i)
+		}
+		w := workload{Requires: a.Requires, ID: a.ID, Kind: "container", App: a.App, Expected: []string{"krino", "trivy", "grype", "clair"}}
+		if err := a.expandFiles(&w, doc.Captured); err != nil {
+			return 0, fmt.Errorf("asset %d: %w", i, err)
+		}
+		if len(a.Runs) > 4 {
+			return 0, errors.New("too many reports for one image")
 		}
 		idx, err := indexComponents(a.Components)
 		if err != nil {
 			return 0, fmt.Errorf("asset %d: %w", i, err)
 		}
-		w := workload{Requires: a.Requires, ID: a.ID, Kind: "container", App: a.App, Expected: []string{"krino", "trivy", "grype", "clair"}}
 		gaps += len(w.Expected)
 		for j, r := range a.Runs {
 			item, err := idx.normalize(a.ID, r, maxObservations-total)
@@ -109,7 +117,7 @@ func ImportResults(input io.Reader, output io.Writer) (int, error) {
 	if _, err := s.reviewOrder(); err != nil {
 		return 0, err
 	}
-	data, err := json.Marshal(s)
+	data, err := json.Marshal(s, json.Deterministic(true))
 	if err != nil || len(data) > maxSnapshotBytes || checkComplexity(data) != nil {
 		return 0, errors.New("normalized snapshot exceeds size or complexity limit")
 	}
@@ -150,7 +158,7 @@ func (idx componentIndex) normalize(id string, src resultRun, remaining int) (ru
 		}
 		r.Observations = body.Observations
 	case "trivy", "grype":
-		r.Observations, err = idx.vendor(id, src)
+		r.Observations, err = idx.vendor(id, src, r.SourceHash)
 	case "clair":
 		r.Observations, err = idx.clair(id, src.Report, remaining)
 	default:

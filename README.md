@@ -29,6 +29,9 @@ database, cluster, certificate enrollment or enterprise login is needed.
 
 ### What you can explore
 
+- [Combine separate scanner reports](docs/unified-reporting.md#combine-separate-reports-for-one-image)
+  for one manifest with a matching SBOM, OpenVEX and OpenSCAP evidence.
+  Imported files remain unverified. No live image scan runs.
 - Follow a risk from the executive overview to a component, its exposure,
   business impact and individual scanner observations. Compare four-source
   agreement, conflicting proposals and missing coverage.

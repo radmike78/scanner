@@ -4,6 +4,47 @@
 [readiness matrix](release-readiness.md#s0-image-integrity-and-private-benchmark) for status.
 Keep the [17 external gates](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates) open.
 
+## Engineering handoff for selected-image execution
+
+**S0 remains open.** This environment permits defensive report processing.
+General-purpose vulnerability discovery on user-selected real workloads is
+outside the work performed here. The limitation does not establish a defect
+in Clair or a limitation of the Go architecture. A maintainer and authorized
+security engineering team own live integration and acceptance. Keep the
+fixed comparison and offline importer separate.
+
+| Existing boundary | Current behavior | Human engineering or acceptance still required |
+|---|---|---|
+| `cmd/krino/oci_inventory.go` → `inventoryOCI`, `pkg/collect/offline.go` → `OfflineInventory`, `directory_linux.go` → `OfflineDirectory` | Bounded offline image identity and package inventory for supported inputs | Establish an approved, isolated workload handling path with immutable platform identity, tenant ownership and retention limits. An inventory receipt is insufficient. |
+| `cmd/krino-eval/workspace.js` → `inspectLayout`, `cmd/krino-local/intake.go` → `prepare` and `submission.project`, `pkg/report/oci_inventory.go` → `InventorySnapshot` | The browser layout path sends a reduced posture projection. Archive intake persists a reduced inventory. Neither queues four live CVE engines. | Review data residency, explicit authorization, actual job progress, cancellation, engine-specific failure states and retrieval of original evidence. Preserve the no-socket control plane. |
+| `cmd/krino-compare/main.go` → `run`, `sample.verify`, `target.compare` | Restricted comparison of two pinned inert fixtures with Krino, Trivy, Grype and Clair. Its lab advisory and measured intervals apply only to that test. | Keep fixture restrictions intact. A separate reviewed worker implementation and current, approved scanner databases are missing for selected images. |
+| `internal/evidencebatch/batch.go` → `Task`, `Key`, `Batch.Run`, `Result` | Offline scheduling, budget reservations, deadlines, cancellation, progress and validation hooks | Verify enforced process and service limits, tenant boundaries, independent engine inventories, current source identities, cache invalidation and failure containment in the lab. |
+| `pkg/report/producer.go` → `ProduceImageCoverage`, `internal/evidencebatch/archive_linux.go` → `OpenArchive`, `Original`, `Finish` | Verifies and retains supplied evidence under existing trust policy | Independent reviewers must bind originals to observed executions and verify key separation, freshness, archival confidentiality and recovery. File imports never issue this evidence. |
+| `pkg/report/import.go` → `ImportResults`, `pkg/report/intelligence.go` → `investigate`, `internal/console/app.js` | Normalization, findings, coverage, disagreements, prioritization and review of imported claims | Validate the full selected-image workflow against independently adjudicated outcomes, including cases where engines disagree. |
+
+**Administrator prerequisites.** Use a dedicated private Linux lab with rootless
+Podman, cgroup v2 accounting, restricted non-root workers, read-only inputs,
+bounded scratch, separate worker and reviewer identities, trusted time,
+independent signing keys and a private encrypted evidence store. Provide an
+isolated Clair service and PostgreSQL with scoped credentials. Approve each
+engine build, feed license, authenticated signature or digest, update policy,
+expiration and rollback floor. Use no public CI for customer evidence, registry
+credentials or restricted feeds. Keep workloads inert and deny unnecessary
+network access. Reserve capacity for all workers and both services together.
+
+**Release evidence.** The administrator must retain authorized affected and
+fixed manifest/platform pairs, independent package and vendor-backport truth,
+original per-engine outputs, inventories, feed identity, measured overlap,
+resource totals including services, and sequential, parallel, cold and warm
+observations. Require rejection of mismatched identities, stale or tampered
+data, invalid cache hits, cross-tenant access and expired authorization.
+Exercise missing engines, cancellation, exhaustion and service interruption.
+Confirm the UI and exports never turn partial coverage into a clean assessment.
+Have a reviewer outside the execution team adjudicate precision, recall,
+false positives, false negatives and omitted inventory using the existing
+`scripts/scanner_benchmark.py` contract. Missing artifacts, unreviewed truth
+or synthetic-only evidence leave this gate open.
+
 ## Inventory a small archive
 
 Start `./quickstart.sh`, sign in as analyst at [localhost](http://localhost:8080)
