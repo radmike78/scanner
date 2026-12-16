@@ -19,7 +19,7 @@ cp "$a"/runner.py "$ctx/krino/"
 (
   cd "$ctx/krino/guest/input"
   fetch() {
-    curl --proto '=https' --fail --silent --show-error --retry 2 --max-time 150 -L "$1" -o "$2"
+    curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --retry 2 --max-time 150 -L "$1" -o "$2"
   }
   if [[ $distribution == ubuntu ]]; then
     fetch https://cloud-images.ubuntu.com/noble/20261215/noble-server-cloudimg-amd64.img disk.qcow2
@@ -31,22 +31,38 @@ cp "$a"/runner.py "$ctx/krino/"
 PINS
     suite=noble-security
   else
-  fetch https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-genericcloud-amd64-20261209-2687.qcow2 disk.qcow2
-  security=https://deb.debian.org/debian-security
-  fetch "$security/pool/updates/main/s/shadow/passwd_4.17.5-0+deb13u1_amd64.deb" candidate.deb
-  sha256sum -c - <<'PINS'
+    fetch https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-genericcloud-amd64-20261209-2687.qcow2 disk.qcow2
+    security=https://deb.debian.org/debian-security
+    fetch "$security/pool/updates/main/s/shadow/passwd_4.17.5-0+deb13u1_amd64.deb" candidate.deb
+    sha256sum -c - <<'PINS'
 003af4aaabaa9d85652a235b56ee2a15c8cfc2eb8f2c933d4d4223358e7e0bf0  disk.qcow2
 35deae8ce611c865bc9fc88120d9e4eaa93e001324a1db8403adfec280ce693b  candidate.deb
 PINS
-  suite=trixie-security
+    suite=trixie-security
   fi
   # A mirror can advance between requests. Select only the content-addressed
   # index for this release. The worker verifies the signature before use.
-  fetch "$security/dists/$suite/InRelease" InRelease
-  index=$(awk 'length($1)==64 && $3=="main/binary-amd64/Packages.xz" {print $1}' InRelease)
-  [[ $index =~ ^[0-9a-f]{64}$ ]]
-  fetch "$security/dists/$suite/main/binary-amd64/by-hash/SHA256/$index" Packages.xz
-  echo "$index  Packages.xz" | sha256sum -c -
+  mirrors=("$security")
+  if [[ $distribution == ubuntu ]]; then
+    mirrors=(https://archive.ubuntu.com/ubuntu "$security")
+  fi
+  matched=false
+  for mirror in "${mirrors[@]}"; do
+    path="$mirror/dists/$suite"
+    fetch "$path/InRelease" InRelease || continue
+    index=$(awk 'length($1)==64 && $3=="main/binary-amd64/Packages.xz" {print $1}' InRelease)
+    [[ $index =~ ^[0-9a-f]{64}$ ]] || continue
+    for resource in "by-hash/SHA256/$index" Packages.xz; do
+      if fetch "$path/main/binary-amd64/$resource" Packages.xz &&          echo "$index  Packages.xz" | sha256sum --check --status; then
+        matched=true
+        break 2
+      fi
+    done
+  done
+  if [[ $matched != true ]]; then
+    echo "No matching release and package index from approved mirrors" >&2
+    exit 1
+  fi
   # The build and guest provider both require a valid current vendor signature.
   python3 -IB - <<'PY'
 from pathlib import Path
