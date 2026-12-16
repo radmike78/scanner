@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>Krino · Fleet risk</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f7fb;--fg:#122a42;--card:white;--muted:#475d72;--line:#ced9e5;--accent:#075f5c;--alert:#ac321e}
+@media(prefers-color-scheme:dark){:root{--bg:#101a23;--fg:#edf6ff;--card:#192835;--line:#385066;--muted:#bfd1e1;--alert:#ffa68f;--accent:#68dbca}}
+body{margin:auto;padding:clamp(14px,4vw,56px);max-width:1150px;background:var(--bg);color:var(--fg);font:1rem/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+header,section,details{margin-bottom:1.3rem}h1{font-size:clamp(2rem,5vw,3rem);margin:.25rem 0}h2{font-size:1.3rem}p{margin:.45rem 0;color:var(--muted)}b,a{color:var(--accent)}strong{color:var(--alert)}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(138px,100%),1fr));gap:12px}
+article,details,li{border:1px solid var(--line);border-radius:12px;background:var(--card);padding:1rem}
+article span,article strong{display:block;font-size:2rem;font-weight:650}
+summary{font-weight:650;cursor:pointer}ul,ol{padding:0;list-style:none}li{margin-bottom:9px}small{color:var(--muted);display:block}
+summary:focus-visible{outline:3px solid var(--accent)}li details{border:0;margin:0;padding:.45rem 0 0}time{font-variant-numeric:tabular-nums}
+</style></head><body>
+<header><b>KRINO &nbsp; / &nbsp; {{.Tenant}}</b><h1>Fleet risk</h1>
+<p>Assessment window started {{.At.Format "02 Jan 2006 · 15:04 UTC"}} · {{len .Entries}} inventories</p>
+<p><strong>Incomplete coverage.</strong> Signed reviews of stored inventories. No live scanner coverage or verified closure is implied. Recheck after expiry.</p></header>
+<section aria-label="Fleet summary"><article><span>{{.Outstanding}}</span>Outstanding</article><article><strong>{{.Overdue}}</strong>Overdue</article><article><span>{{.Urgent}}</span>Urgent</article><article><span>{{.High}}</span>High</article><article><span>{{.HumanClosed}}</span>Human closures</article></section>
+<details><summary>Inventory coverage · {{.Partial}} partial · {{.Pending}} pending · {{.Unavailable}} unavailable</summary><ul>
+{{range .Entries}}<li><b>{{.App}}</b> · {{.Workload}} · {{.Status}}<small>Baseline {{.Root}}{{if .Job}} · Review {{.Job}}{{end}}{{with .Expires}} · Expires {{.UTC.Format "02 Jan 2006 15:04 UTC"}}{{end}}</small></li>{{end}}</ul></details>
+<h2>Remediation priorities</h2><p>Overdue actions first. Includes {{.Historical}} historical observations. Missing evidence leaves work open.</p>
+<ol>{{range .Actions}}<li><b>{{.Priority}} · {{.App}}</b> / {{.Workload}}{{if .Overdue}} · <strong>Overdue</strong>{{end}}{{if .Historical}} · <strong>Historical only</strong>{{end}}
+<p>{{.Advisory}} · {{.Action}}</p>{{.Owner}} · Due {{.Due.UTC.Format "02 Jan 2006 15:04 UTC"}} · {{.State}}{{if .Held}} · On hold{{end}}
+<details><summary>Campaign and evidence</summary><p>{{.Component}} · Installed {{.Installed}} · First observed {{.First.UTC.Format "02 Jan 2006 15:04 UTC"}}</p>
+{{if .Until}}<p>Exception through {{.Until}} UTC</p>{{end}}<small>Asset {{.Asset}}<br>Campaign {{.Campaign}}<br>Review {{.Job}}</small></details></li>
+{{else}}<li>No recorded actions. Check inventory coverage before drawing conclusions.</li>{{end}}</ol>
+</body></html>

@@ -142,7 +142,8 @@ stored data. A review approval does not prove technical remediation.
 
 ## Scheduled signed evidence
 
-Migrate to schema 5 with the owner before updating all processes.
+Migrate to schema 6 with the owner before updating all processes.
+Schema 6 retains tenant-specific [fleet tasks and notices](software-assurance.md#monitor-a-fleet) in the same backup. Test restore with the same trusted reviewer pins.
 Schema 5 preserves existing signed streams and adds the optional
 [signed file review watcher](software-assurance.md#follow-an-independently-approved-review-in-postgresql).
 It uses the existing tenant queue, workers and audit log. Historical file

@@ -1,0 +1,157 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	_ "embed"
+	"encoding/json/v2"
+	"flag"
+	"html/template"
+	"io"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/radmike78/scanner/internal/platform"
+)
+
+//go:embed fleet.html
+var fleetPage string
+
+type action struct {
+	platform.FleetTask
+	Workload   string
+	Historical bool
+}
+
+func renderFleet(w io.Writer, result platform.FleetSummary) error {
+	var list []action
+	for _, item := range result.Entries {
+		for _, task := range item.Tasks {
+			list = append(list, action{task, item.Workload, item.Status != "partial" || task.Missing})
+		}
+	}
+	ranks := []string{"Urgent", "High", "Review", "Routine", "Reviewed"}
+	slices.SortStableFunc(list, func(a, b action) int {
+		if (a.State == "human closure") != (b.State == "human closure") {
+			if a.State == "human closure" {
+				return 1
+			}
+			return -1
+		}
+		if a.Overdue != b.Overdue {
+			if a.Overdue {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(cmp.Compare(slices.Index(ranks, a.Priority), slices.Index(ranks, b.Priority)), a.Due.Compare(b.Due))
+	})
+	page, err := template.New("fleet").Parse(fleetPage)
+	if err != nil {
+		return err
+	}
+	return page.Execute(w, struct {
+		platform.FleetSummary
+		Actions []action
+	}{result, list})
+}
+
+func fleet(ctx context.Context, args []string, out io.Writer) error {
+	op := args[0]
+	fs := flag.NewFlagSet(op, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	config := fs.String("config", "", "private database login")
+	var planPath, inbox, pubPath, pin string
+	var after int64
+	var interval int
+	var dashboard bool
+	if op == "software-notices" {
+		fs.Int64Var(&after, "after", 0, "last processed notification batch sequence")
+	} else {
+		fs.StringVar(&planPath, "plan", "", "private fleet policy JSON")
+		fs.StringVar(&pubPath, "key", "", "trusted reviewer public key")
+		fs.StringVar(&pin, "key-sha256", "", "independent reviewer SPKI SHA-256")
+		if op == "software-fleet" {
+			fs.StringVar(&inbox, "inbox", "", "private review directory")
+			fs.IntVar(&interval, "interval", 0, "seconds between cycles (30 to 86400), default once")
+		} else {
+			fs.BoolVar(&dashboard, "dashboard", false, "export a standalone HTML report")
+		}
+	}
+	if err := fs.Parse(args[1:]); err == flag.ErrHelp {
+		fs.SetOutput(out)
+		fs.PrintDefaults()
+		return err
+	} else if err != nil || fs.NArg() != 0 || after < 0 || op == "software-fleet" && inbox == "" || interval != 0 && (interval < 30 || interval > 86400) {
+		return failure("invalid fleet options")
+	}
+	db, err := platform.Open(ctx, *config)
+	if err != nil {
+		return failure("private fleet database login required")
+	}
+	defer db.Close()
+	write := func(v any) error {
+		if err := json.MarshalWrite(out, v); err != nil {
+			return err
+		}
+		_, err := io.WriteString(out, "\n")
+		return err
+	}
+	if op == "software-notices" {
+		batches, err := db.FleetNotices(ctx, after)
+		if err != nil {
+			return err
+		}
+		return write(batches)
+	}
+	raw, err := platform.Private(planPath, 1<<20)
+	var plan platform.FleetPlan
+	if err != nil || json.Unmarshal(raw, &plan, json.RejectUnknownMembers(true)) != nil {
+		return failure("invalid fleet plan")
+	}
+	pub, err := platform.Private(pubPath, 4096)
+	if err != nil || len(pin) != 64 {
+		return failure("independent reviewer key required")
+	}
+	key := platform.SoftwareAuthority{Public: pub, Pin: pin}
+	for {
+		result, err := db.SoftwareFleet(ctx, plan, key, inbox)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			if interval == 0 {
+				return failure("check fleet policy, capacity, permissions and database")
+			}
+			slog.Warn("fleet cycle failed, check policy, capacity, permissions and database")
+		} else {
+			if dashboard {
+				return renderFleet(out, result)
+			}
+			if inbox != "" {
+				// Bound recurring output. Detailed tasks belong to the private report.
+				for i := range result.Entries {
+					result.Entries[i].Tasks = nil
+				}
+			}
+			if err := write(result); err != nil {
+				return err
+			}
+			if inbox != "" && result.Unavailable > 0 {
+				if interval == 0 {
+					return failure("incomplete fleet intake, inspect private results and retry")
+				}
+				slog.Warn("some fleet inputs unavailable or rejected", "count", result.Unavailable)
+			}
+		}
+		if interval == 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(time.Duration(interval) * time.Second):
+		}
+	}
+}
