@@ -14,6 +14,7 @@ import (
 	"github.com/radmike78/scanner/internal/automation"
 	"github.com/radmike78/scanner/internal/console"
 	"github.com/radmike78/scanner/internal/fileguard"
+	"github.com/radmike78/scanner/pkg/report"
 )
 
 func rehearsal(out io.Writer, args []string) error {
@@ -76,4 +77,25 @@ func rehearsal(out io.Writer, args []string) error {
 		return err
 	}
 	return errors.Join(runErr, console.Render(out, p, console.Session{Lab: raw}))
+}
+
+func attachTrial(result map[string]any, path string, a, b report.FileRecord) (bool, error) {
+	data, err := fileguard.Read(path, 4096, false)
+	if err != nil {
+		return true, err
+	}
+	lab, err := automation.Inspect(data)
+	if err != nil {
+		return true, err
+	}
+	if _, err = lab.Portfolio(0); err != nil {
+		return true, err
+	}
+	for i, r := range []report.FileRecord{a, b, a} {
+		if r.Artifact != "sha256:"+lab.Run.Events[i].Wheel || len(r.Inventory.Packages) != 1 || r.Inventory.Gaps != 0 || r.Inventory.Packages[0].PURL != "pkg:pypi/certifi@"+lab.Run.Probes[i].Version {
+			return true, errors.New("inconsistent trial or wheel inventory")
+		}
+	}
+	result["lab_replay"] = lab
+	return len(lab.Failed) != 0, nil
 }

@@ -178,6 +178,9 @@ test file, confirm authorization and click **Start assessment**. The local
 worker checks the input and prepares a report. Partial coverage stays
 visible. Reopen stored jobs, compare compatible captures and review findings.
 
+- [Generate a file inventory with Syft and verify Cosign evidence offline](docs/software-assurance.md).
+  Upload the results under **Multi-engine results**. Search stored packages
+  and versions under **History → Search software inventory**.
 - Try **Multi-engine results** with `testdata/results.json` to see partial
   coverage or **Krino snapshot** with `testdata/coordination.json` to try
   change requests. Both files are synthetic.

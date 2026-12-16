@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import feed_lock as lock
+import maintain_feeds as maintenance
 
 
 class FeedReviewTests(unittest.TestCase):
@@ -36,6 +37,22 @@ class FeedReviewTests(unittest.TestCase):
         newer["trivy"]["updated"] = self.now.isoformat().replace("+00:00", "Z")
         with self.assertRaises(ValueError):
             lock.validate(self.pins, self.now, newer)
+
+    def test_renewal_window(self):
+        deadline = lock.timestamp(self.pins["trivy"]["expires"])
+        when = deadline - dt.timedelta(hours=12)
+        self.assertNotIn("trivy", maintenance.due(self.pins, when - dt.timedelta(seconds=1)))
+        self.assertIn("trivy", maintenance.due(self.pins, when))
+        self.assertIn("trivy", maintenance.due(self.pins, deadline))
+        with self.assertRaises(ValueError):
+            maintenance.candidate(self.pins, self.pins, when)
+        prior = copy.deepcopy(self.pins)
+        prior["trivy"]["archive"] = "f"*64
+        prior["trivy"]["updated"] = "2025-01-01T00:00:00Z"
+        prior["trivy"]["expires"] = "2025-01-02T00:00:00Z"
+        self.assertEqual(self.pins, lock.decode(maintenance.candidate(self.pins, prior, self.now)))
+        with self.assertRaises(ValueError):
+            maintenance.candidate(self.pins, prior, when)
 
     def test_embedded_expiry(self):
         path = self.root / "archive"

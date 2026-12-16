@@ -60,6 +60,8 @@ func run(args []string) error {
 		return fmt.Errorf("a subcommand is required")
 	}
 	switch args[0] {
+	case "sbom":
+		return sbomCmd(os.Stdout, args[1:])
 	case "capture-dpkg":
 		return captureDebian(args[1:])
 	case "rehearse":
@@ -160,6 +162,7 @@ func writeUsage(w io.Writer) {
   krino console-state --config PATH preflight
   krino console-state --config PATH --tenant ID checkpoint
   krino console-state --config PATH --tenant ID --key PATH --archive PATH [--expect-sha256 HASH] backup|check|restore
+  krino sbom generate|verify|compare|reassess [flags]  (local Syft inventory and private Cosign evidence)
   krino capture-dpkg --root ABSOLUTE_GUEST_ROOT --output NEW_FILE (Linux)
   krino rehearse [--mode assisted --state PRIVATE_DIR | --observations FILE] [--format json|before|after|recovery|dashboard]
   krino package-lab --state PRIVATE_DIR

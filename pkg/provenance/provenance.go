@@ -11,8 +11,8 @@
 // someone signed; which someone is the question, and it needs a policy (the
 // expected signer identity and issuer, or a public key). Without one, this
 // package reports "found, not verified", and says what to pass to verify.
-// Verification is delegated to cosign, the Sigstore reference client, when it
-// is installed; Krino does not reimplement signature verification.
+// Registry verification uses the Cosign reference client. VerifyPrivate
+// handles a separate, explicitly pinned offline file-bundle policy.
 package provenance
 
 import (

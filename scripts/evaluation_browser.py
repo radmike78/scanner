@@ -467,6 +467,29 @@ def workspace(browser, port, key, reviewer, capture=False):
     local_image(analyst,port)
     archive_inventory(analyst,port)
     combine_reports(analyst,port)
+    # Minimal public fixture for persistence. Real Syft interoperability is
+    # exercised with authorized artifacts in test_supply_chain.sh.
+    import base64
+    digest="b"*64
+    bom={"schema":{"version":"16.1.13"},"descriptor":{"name":"syft","version":"1.57.2"},
+         "source":{"type":"file","name":"example.whl","version":"sha256:"+digest,
+                   "metadata":{"digests":[{"algorithm":"sha256","value":digest}]}},
+         "artifacts":[{"id":"demo","name":"example","version":"2","purl":"pkg:pypi/example@2",
+                       "licenses":[{"value":"MIT"}]}]}
+    data={"schema":"krino.results/v1","captured_at":"2026-12-10T13:00:00Z","assets":[{
+        "id":"sha256:"+digest,"application":"Synthetic file",
+        "documents":{"syft":base64.b64encode(json.dumps(bom).encode()).decode()}}]}
+    analyst.goto(f"http://localhost:{port}/local/#import")
+    submit("results",{"name":"file.json","mimeType":"application/json","buffer":json.dumps(data).encode()},202)
+    analyst.click("#historyLink")
+    analyst.click("#software summary")
+    analyst.fill("#softwareQuery","example@2")
+    analyst.click("#softwareForm button")
+    analyst.locator("#softwareRows a").filter(has_text="Synthetic file").click()
+    navigate(analyst,"Overview")
+    analyst.locator(".inventory-detail summary").click()
+    analyst.get_by_label("Filter imported packages").fill("MIT")
+    analyst.get_by_text("pkg:pypi/example@2",exact=True).wait_for()
     assert not errors, errors
     analyst.close()
     approval.close()

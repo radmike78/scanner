@@ -19,6 +19,30 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Software inventory and assurance · 2026-12-16
+
+Base [PR #80](https://github.com/radmike78/scanner/pull/80) merged at
+`7a39debca2d2fae39d692dfaa30d1df01e63cabf`. [Evaluation instructions](software-assurance.md)
+cover the file profile and the separate trust decisions. No production gate closes here.
+
+| Scope | Implementation and local evidence | Open work |
+|---|---|---|
+| File SBOM | Tested Syft 1.57.2 on original certifi 2024.6.2 and 2026.11.20 wheels. Both imported individually and together as Syft JSON, SPDX 2.3 and CycloneDX 1.7 for each artifact. An npm lockfile preserved two packages and one dependency. | Larger inputs, other platforms, container inventory and independently measured completeness. |
+| Private signatures | Cosign 3.1.6 test keys, signed blobs, signed CycloneDX predicates and disconnected Krino verification passed. Changed bytes, altered predicate, wrong signer and swapped attestation rejected. | Independent cryptographic review, release authorization, protected signing service, actual release image and binary signatures. |
+| Inventory history | Existing results storage plus catalog search and component drill-down. Chromium passed desktop and mobile with real generated reports and intercepted catalog transport. Hosted Podman persistence test added. | Confirm hosted persistence on the proposed revision. End-of-support data, trusted signature status in storage and larger tenant catalogs remain open. |
+| Reassessment | Signed external review of stored inventory produced a new results version and partial findings. Tests reject stale, crossed and replayed input against the supplied prior version. Missing observations remain inconclusive. | Automatic detection on intelligence updates, trusted latest-version enforcement, notification delivery, patch alerts and automatic campaign reopening across version changes. |
+| Trial assurance | Local Ansible Runner lab upgraded and restored the two pinned wheels. `scripts/test_supply_chain.sh` bound observations to the SBOM pair and rejected the deliberate failed trial and reversed pair. | Independent isolation, full security delta, protected trial identity, approval and release signing. S0 four-engine selected-image scanning and all 17 external gates remain open. |
+| Maintenance | Both current archives passed `python3 -B scripts/feed_lock.py stage DIR --check-parent`. Renewal window, unchanged and stale candidate tests passed. | Administrator opt-in to draft PRs, observed hosted schedule and private regression for each replacement. |
+
+Local checks included `make lint`, `go test -count=1 -p 1 ./...` and the same
+with `-race` (58 packages each), 31 Python tests, and offline dashboard tests
+at 1280, 768, 390 and 320 px. After tightening file identity checks, reran
+affected Go packages with race detection, vet and private acceptance. The
+initial reviewed-file hash mismatch was a registry verifier comment edit.
+After review and pinning the additional subprocess caller, the two-pass
+Gosec v2.30.0 gate checked 228 files, 13 existing sites and zero unresolved alerts.
+No raw private reports, test keys or database archives enter public CI.
+
 ## External assessment and isolated trial review · 2026-12-16
 
 | Scope | Status and evidence | Outstanding acceptance |

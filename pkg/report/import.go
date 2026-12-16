@@ -19,12 +19,13 @@ type resultDocument struct {
 	Assets   []resultAsset `json:"assets"`
 }
 type resultAsset struct {
-	Documents  map[string][]byte `json:"documents,omitempty"`
-	Requires   []string          `json:"review_after,omitempty"`
-	ID         string            `json:"id"`
-	App        string            `json:"application"`
-	Components []component       `json:"components"`
-	Runs       []resultRun       `json:"runs"`
+	InventoryAt time.Time         `json:"inventory_at,omitzero"`
+	Documents   map[string][]byte `json:"documents,omitempty"`
+	Requires    []string          `json:"review_after,omitempty"`
+	ID          string            `json:"id"`
+	App         string            `json:"application"`
+	Components  []component       `json:"components"`
+	Runs        []resultRun       `json:"runs"`
 }
 type component struct {
 	ID      string `json:"id"`
@@ -86,6 +87,9 @@ func ImportResults(input io.Reader, output io.Writer) (int, error) {
 		w := workload{Requires: a.Requires, ID: a.ID, Kind: "container", App: a.App, Expected: []string{"krino", "trivy", "grype", "clair"}}
 		if err := a.expandFiles(&w, doc.Captured); err != nil {
 			return 0, fmt.Errorf("asset %d: %w", i, err)
+		}
+		if !a.InventoryAt.IsZero() && w.Kind != "software_artifact" {
+			return 0, invalidExternal
 		}
 		if len(a.Runs) > 4 {
 			return 0, errors.New("too many reports for one image")

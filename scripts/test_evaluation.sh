@@ -93,7 +93,11 @@ desk=get("campaigns")
 assert desk["saved"]+desk["other"]==expected
 assert bool(desk["rows"]) == bool(expected)
 if expected:
-    assert sorted(j["origin"] for j in jobs)==["Imported evidence"]*8+["Native · OCI inventory","Native · entered settings","Native · running worker"]
+    assert sorted(j["origin"] for j in jobs)==["Imported evidence"]*9+["Native · OCI inventory","Native · entered settings","Native · running worker"]
+    file, = [j for j in jobs if "software_artifact" in j.get("kinds",[])]
+    assert file["gaps"] == 4 and file["state"] == "partial" and file["origin"] == "Imported evidence"
+    inventory = get("report/"+file["id"]+"/assessment.json")["imported_evidence"][0]["file_inventory"]
+    assert inventory["packages"][0]["purl"] == "pkg:pypi/example@2"
     combined, = [j for j in jobs if j["label"].startswith("Imported sample · ")]
     assert combined["origin"] == "Imported evidence" and combined["state"] == "partial" and combined["gaps"] == 4
     prefix = "report/" + combined["id"] + "/"
@@ -118,17 +122,17 @@ conn.close()
 PY
 }
 
-workspace_state 8080 11
+workspace_state 8080 12
 ./quickstart.sh stop
 if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh --port 8181
 test "$first" = "$(job)"
-workspace_state 8181 11
+workspace_state 8181 12
 podman stop krino-eval-db >/dev/null
 if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh --port 8181
 test "$first" = "$(job)"
-workspace_state 8181 11
+workspace_state 8181 12
 if ./quickstart.sh reset 2>/dev/null; then exit 1; fi
 # Break only the synthetic job reference in this disposable test volume.
 podman exec krino-eval-db sh -ec 'echo invalid > "$PGDATA/$(sha256sum /opt/sample.json | cut -d" " -f1)"'

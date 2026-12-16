@@ -2,7 +2,6 @@ package report
 
 import (
 	"encoding/json/v2"
-	"net/url"
 	"strings"
 
 	"github.com/radmike78/scanner/pkg/ingest"
@@ -19,10 +18,7 @@ func readSBOM(format string, b []byte, id string) ([]component, error) {
 		if !ok || !strings.HasPrefix(purl, "pkg:") || !engineName.MatchString(kind) || strings.Contains(purl, "#") {
 			return invalidExternal
 		}
-		path, raw, ok := strings.Cut(tail, "@")
-		n, err := url.PathUnescape(path[strings.LastIndex(path, "/")+1:])
-		ver, e := url.PathUnescape(raw)
-		if !ok || err != nil || e != nil || ver != version || n != name || strings.Contains(raw, "@") {
+		if !matchesPURL(tail, name, version) {
 			return invalidExternal
 		}
 		if ref == "" {

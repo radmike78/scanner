@@ -19,6 +19,7 @@ import (
 // ImportedEvidence records unverified statements separately from engine runs.
 // A product-level VEX claim cannot change package applicability or sign a review.
 type ImportedEvidence struct {
+	File       *FileInventory    `json:"file_inventory,omitempty"`
 	Manifest   string            `json:"manifest"`
 	Sources    map[string]string `json:"sources"`
 	Packages   []component       `json:"packages,omitempty"`
@@ -37,7 +38,31 @@ func (v *ImportedEvidence) valid(w workload, at time.Time) bool {
 	if v == nil {
 		return true
 	}
-	if w.Kind != "container" || v.Manifest != w.ID || !strings.HasPrefix(v.Manifest, "sha256:") || !imageHash(v.Manifest[7:]) || len(v.Sources) == 0 || len(v.Packages) > maxObservations || len(v.Statements) > 2000 {
+	if v.File != nil {
+		if w.Kind != "software_artifact" || !v.File.valid() || len(w.Runs) > 1 || v.File.Captured.IsZero() || v.File.Captured.After(at) || len(v.Statements) != 0 || len(v.Sources) > 3 {
+			return false
+		}
+		if len(w.Runs) == 1 {
+			r := w.Runs[0]
+			if r.Engine != "krino" || r.Status != "partial" || r.SourceHash == "" || !imageHash(r.Feed) || r.Version == "" || r.Lineage == "" || !v.File.Captured.Before(at) || len(v.Sources) != 3 {
+				return false
+			}
+		} else if !v.File.Captured.Equal(at) {
+			return false
+		}
+		for k := range v.Sources {
+			if k != "syft" && k != "cyclonedx" && k != "spdx" {
+				return false
+			}
+		}
+		items, err := v.File.items()
+		if err != nil || !slices.Equal(items, v.Packages) {
+			return false
+		}
+	} else if w.Kind != "container" || v.Sources["syft"] != "" {
+		return false
+	}
+	if v.Manifest != w.ID || !strings.HasPrefix(v.Manifest, "sha256:") || !imageHash(v.Manifest[7:]) || len(v.Sources) == 0 || len(v.Packages) > maxObservations || len(v.Statements) > 2000 {
 		return false
 	}
 	if _, err := indexComponents(v.Packages); err != nil {
@@ -48,8 +73,8 @@ func (v *ImportedEvidence) valid(w workload, at time.Time) bool {
 			return false
 		}
 		switch name {
-		case "cyclonedx", "spdx":
-			if len(v.Packages) == 0 {
+		case "syft", "cyclonedx", "spdx":
+			if len(v.Packages) == 0 && v.File == nil {
 				return false
 			}
 		case "openvex":
@@ -114,7 +139,43 @@ func (a *resultAsset) expandFiles(w *workload, at time.Time) error {
 		digest := fmt.Sprintf("%x", sha256.Sum256(b))
 		v.Sources[name] = digest
 		switch name {
-		case "spdx", "cyclonedx":
+		case "spdx", "cyclonedx", "syft":
+			file, err := fileSBOM(name, b, a.ID)
+			if err != nil {
+				return err
+			}
+			if file != nil {
+				if len(a.Components) > 0 || len(a.Documents) > 3 {
+					return invalidExternal
+				}
+				if v.File != nil {
+					if file.Name != v.File.Name || len(file.Packages) != len(v.File.Packages) {
+						return invalidExternal
+					}
+					prev := map[string]FilePackage{}
+					for _, p := range v.File.Packages {
+						prev[p.PURL] = p
+					}
+					for _, p := range file.Packages {
+						other, ok := prev[p.PURL]
+						if !ok || other.Name != p.Name || other.Version != p.Version {
+							return invalidExternal
+						}
+						delete(prev, p.PURL)
+					}
+					gaps := max(file.Gaps, v.File.Gaps)
+					if name != "syft" {
+						file = v.File
+					}
+					file.Gaps = gaps
+				}
+				v.File = file
+				w.Kind = "software_artifact"
+				continue
+			}
+			if v.File != nil {
+				return invalidExternal
+			}
 			items, err := readSBOM(name, b, a.ID)
 			if err != nil {
 				return err
@@ -169,6 +230,22 @@ func (a *resultAsset) expandFiles(w *workload, at time.Time) error {
 			a.Runs = append(a.Runs, r)
 		default:
 			return invalidExternal
+		}
+	}
+	if v.File != nil {
+		v.File.Captured = at
+		if len(a.Runs) > 0 {
+			if a.InventoryAt.IsZero() || len(a.Runs) != 1 || len(a.Documents) != 3 || a.Runs[0].Report == nil {
+				return invalidExternal
+			}
+			v.File.Captured = a.InventoryAt
+		} else if !a.InventoryAt.IsZero() {
+			return invalidExternal
+		}
+		var err error
+		a.Components, err = v.File.items()
+		if err != nil {
+			return err
 		}
 	}
 	if len(a.Runs) > 0 && len(a.Components) == 0 {
