@@ -655,6 +655,19 @@
     if(p.overlap.instances_with_disagreements) warnings.push(quantity(p.overlap.instances_with_disagreements,'scanner disagreement'));
     if(warnings.length) main.append(el('div','coverage-alert',icon('risks'),el('span','',warnings.join(' · ')),link('Check coverage',()=>go('inventory'))));
     imageCoverage();
+    if(p.software_review){
+      const review=p.software_review;
+      const expired=Date.parse(review.expires_at)<=Date.now();
+      const card=el('details','box software-review',
+        el('summary','',expired?'Expired software review':'Signed inventory review · '+quantity(review.notices.length,'change')),
+        text('Krino verified the reviewer signature at export. This check covers the supplied observations only. The installed version and current exposure remain unverified.'),
+        kv('Review expires',review.expires_at),kv('Reviewer key SHA-256',review.reviewer_spki_sha256),
+        kv('Signed approval SHA-256',review.approval_sha256),kv('Previous assessment',review.previous));
+      const names=new Map((p.imported_evidence?.[0]?.file_inventory?.packages||[]).map(item=>[item.id,item.purl]));
+      for(const item of review.notices)card.append(kv(item.advisory,item.change.replaceAll('_',' ')+' · '+names.get(item.component)+(item.action?' · '+item.action:'')+(item.reported_fix_path?' · Reported '+item.reported_fix_path.replaceAll('_',' '):'')+(item.evidence_ref?' · '+item.evidence_ref:'')));
+      for(const item of review.lifecycle||[])card.append(kv(names.get(item.component),'Reported support end · '+item.support_ends+' · '+item.reference));
+      main.append(card);
+    }
     for(const imported of p.imported_evidence||[]){
       const entries=Object.entries(imported.sources);
       const box=el('details','box inventory-detail',
@@ -669,7 +682,7 @@
       if(file){
         box.append(kv('File',file.name+' · '+file.generator),kv('Inventory captured',file.inventory_at),
           kv('Inventory limits',file.gaps+' known gaps · Completeness unknown'),
-          kv('Provenance','Signature and support lifecycle unverified here. Use krino sbom verify with an independent key pin.'));
+          kv('Provenance','Artifact publisher unverified here. Use krino sbom verify with an independent publisher key pin.'));
         if(file.distribution||file.architecture)box.append(kv('Platform',[file.distribution,file.architecture].filter(Boolean).join(' · ')));
       }
       if(imported.packages){

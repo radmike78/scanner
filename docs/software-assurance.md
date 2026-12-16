@@ -101,6 +101,110 @@ the reviewer for the intelligence and advisory applicability. It does not
 fetch a feed, prevent selection of an older baseline, sign a decision,
 or perform background matching or automatic campaign transitions.
 
+## Follow an independently approved review in PostgreSQL
+
+Use this profile when the reviewer supplies decisions about known components
+of an authorized, stored file inventory. A manager process watches one inbox
+for one baseline. The database assigns the tenant from the login. Each new
+approval names the exact previous input and a new intelligence digest.
+The existing worker recalculates priorities and proposed campaigns. This
+does not discover vulnerabilities, contact vendors, execute fixes, close
+cases or grant release authority. No change to the basic Podman startup is
+required.
+
+1. Follow [platform storage](platform-storage.md) for PostgreSQL 15 or newer.
+   Back up and test restore before migration. Stop old clients, migrate as the
+   dedicated owner to schema 5 and upgrade clients together. Roll back using
+   the prior binaries and verified pre-upgrade backup. Use distinct manager,
+   reader and worker logins. Start a worker with at least 250 mCPU and 128 MiB.
+2. Use absolute paths to 0600 files in private directories. Generate a
+   three-format results file with the previous instructions. Use a private
+   manager and reader connection file and the digest of the approved processing
+   configuration. Keep reviewer credentials off all Krino workers.
+
+```sh
+umask 077
+go build -o bin/krino-platform ./cmd/krino-platform
+bin/krino-platform submit --config "$MANAGER" --format results \
+  --input "$PWD/before.results" --revision "$CONFIG_SHA256"
+# Set JOB to the new UUID. Wait for the worker to finish with partial coverage.
+bin/krino-platform software-context --config "$READER" --job "$JOB" > context.json
+```
+
+3. Supply the context to the independent reviewer through a private channel.
+   The reviewer checks the application, immutable file identity, inventory,
+   approved intelligence source and actual applicability. Use only the
+   `review_template` object as the decision body. Preserve schema, tenant,
+   baseline, previous job UUID, previous input SHA-256, application and
+   artifact. Set UTC RFC3339 `issued_at` and `expires_at` at most 24 hours
+   apart, `source` and the lowercase SHA-256 of the approved evidence in
+   `feed_sha256`. Include a full array of `observations` with exact component
+   IDs, installed versions and either affected, unknown or under_investigation
+   disposition. Each component and advisory pair must be unique. Use a
+   proposal only with supporting evidence. For an explicitly documented
+   vendor fix, supply `context.advisory_evidence` with `evidence_ref`,
+   `observed_at` and `fix_path` of vendor_patch or vendor_backport.
+   Optional `lifecycle` entries contain `component`, `support_ends` (YYYY-MM-DD)
+   and `reference`. Omission leaves lifecycle unknown. The reviewer is
+   responsible for feed authenticity, timeliness and support claims.
+4. On the independent signing service, produce a private Cosign v0.3 P-256
+   blob bundle over the exact JSON bytes. Publish the signed decision and
+   bundle as separate files in the protected inbox by atomic replacement.
+   A transient mismatched pair is rejected and retried. Provision the
+   trusted reviewer public key and its DER SHA-256 through a separate
+   administrator-controlled channel. Use a separate key per tenant and
+   restart the watcher after a trust change.
+
+```sh
+bin/krino-platform software-watch --config "$MANAGER" --job "$JOB" \
+  --key "$REVIEWER_PUB" --key-sha256 "$REVIEWER_PIN" \
+  --input "$INBOX/decision.json" --signature "$INBOX/decision.sig" \
+  --interval 60 >> private-events.jsonl
+```
+
+The default is a single check. Poll intervals are 30–86400 seconds.
+Protect stdout as sensitive data. Watch events contain changes in
+observations, priorities and proposed fixes. A queue event is provisional.
+An identical decision and signature do not enqueue another job. Read the
+verified latest record for durable notices if event delivery was interrupted.
+After the worker finishes, use the same original JOB for both the new
+context and current status.
+
+```sh
+bin/krino-platform software-status --config "$READER" --job "$JOB" \
+  --key "$REVIEWER_PUB" --key-sha256 "$REVIEWER_PIN" > review.json
+bin/krino-platform software-status --config "$READER" --job "$JOB" \
+  --key "$REVIEWER_PUB" --key-sha256 "$REVIEWER_PIN" --dashboard > review.html
+```
+
+Open Overview and expand **Signed inventory review**. The offline page
+records verification at export time. Rerun status to verify current evidence.
+Pending, cancelled, failed, superseded or expired updates cannot fall back
+to a prior success. Failed jobs require a fresh review against the new
+context and a new feed revision after bounded retries. A held campaign
+cannot inherit an earlier approval. An absent finding remains inconclusive.
+An operator with database restore privileges must check the independent
+audit checkpoint to exclude rollback of the entire database.
+
+### Reproduce the private acceptance test
+
+On an unprivileged Linux amd64 test host with the PostgreSQL tools on PATH,
+the two approved certifi wheels and successful raw lab observations, run
+
+```sh
+SYFT_BIN=/opt/tools/syft COSIGN_BIN=/opt/tools/cosign \
+  WHEEL_DIR=/private/lab/wheels LAB_RECEIPT=/private/lab/pass.json \
+  KRINO_SOFTWARE_EVIDENCE_DIR=/private/lab/new-evidence \
+  scripts/test_platform.sh local software
+```
+
+The optional evidence destination must be new. The test uses a disposable
+review key, an isolated PostgreSQL cluster and the real local file provider.
+It delivers a signed decision after the first poll, checks a repeat,
+restores the database and compares the authenticated results. It performs
+no new package installation or live rescanning. Use approved, sanitized
+inputs only. Never run this private mode with customer data in public CI.
+
 ## Compare with a disposable trial
 
 Generate and verify the second wheel as above. Run the existing authorized
