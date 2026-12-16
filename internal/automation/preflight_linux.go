@@ -67,7 +67,7 @@ type provider interface {
 var (
 	denied  = errors.New("lab preflight denied: check inventory, signatures, coverage, campaign and authorization window")
 	failed  = errors.New("lab preflight incomplete: inspect the private reservation and result before requesting another permit")
-	ident   = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}$`)
+	ident   = hostID
 	pkg     = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{1,79}$`)
 	version = regexp.MustCompile(`^[0-9][A-Za-z0-9.+:~-]{0,95}$`)
 	stages  = []string{"scope", "installed", "version", "simulation", "package_health"}
@@ -126,7 +126,7 @@ func eligible(p *report.Portfolio, i inventory, a permit) bool {
 			f := p.Findings[idx]
 			if a.Plan != nil && a.Plan.Guest != nil && a.Plan.Guest.Fleet != nil {
 				l := a.Plan.Guest.Fleet
-				if l.App != f.App || !hash.MatchString(l.Campaign) || !jobID.MatchString(l.Job) {
+				if l.App != f.App || !l.Valid() {
 					return false
 				}
 			}

@@ -25,10 +25,10 @@ summary:focus-visible{outline:3px solid var(--accent)}li details{border:0;margin
 <details><summary>Campaign and evidence</summary><p>{{.Component}} · Installed {{.Installed}} · First observed {{.First.UTC.Format "02 Jan 2006 15:04 UTC"}}</p>
 {{if .Until}}<p>Exception through {{.Until}} UTC</p>{{end}}<small>Asset {{.Asset}}<br>Campaign {{.Campaign}}<br>Review {{.Job}}</small></details>
 {{with .Request}}<details><summary>Request a lab review</summary>
-<p>Copy this campaign reference into a private review request. Ask the approver to compare a supported backport with the proposed upgrade. Full signed host evidence, a disposable disk and a separate permit are required. This page cannot start a job.</p>
+<p>Copy this campaign reference into a private review request. Ask the approver to compare a supported backport with the proposed upgrade. Confirm the artifact belongs to the proposed guest. Full signed host evidence, a disposable disk and a separate permit are required. This page cannot start a job.</p>
 <code>{{.}}</code></details>{{end}}
 {{with .Receipt}}<details open><summary>Signed lab result · {{.State}}</summary>
-<p>{{.Trial.Distribution}} · {{.Trial.Reference}} · {{.Trial.Fix}} · {{.Trial.Installed}} → {{.Trial.Candidate}}</p>
+<p>Guest {{.Trial.Target}} · {{.Trial.Distribution}} · {{.Trial.Reference}} · {{.Trial.Fix}} · {{.Trial.Installed}} → {{.Trial.Candidate}}</p>
 {{if eq .State "quarantined"}}<strong>Hold for investigation. Recovery and acceptance remain unconfirmed.</strong>{{else}}
 <p>Restart, second boot and restoration checks passed in the lab. Independent security and application review required.</p>{{end}}
 {{with .Guest}}{{with .Apply}}<small>Update · {{.Stage}} · {{.Seconds}} s</small>{{end}}{{with .Post}}<small>Second boot · {{.Stage}} · {{.Seconds}} s</small>{{end}}{{with .Recovery}}<small>Restoration · {{.Stage}} · {{.Seconds}} s</small>{{end}}{{end}}

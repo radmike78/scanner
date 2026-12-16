@@ -68,6 +68,11 @@ func packageState(t *testing.T, image, catalog, mode string) string {
 		plan.Advisories = map[string]string{"CVE-2025-12345": "DSA-1234-1"}
 		body = strings.NewReplacer("none", "reboot", "DEMO-DATA", "CVE-2025-12345", "LAB-1", "DSA-1234-1", "upgrade", "vendor_backport").Replace(body)
 		switch mode {
+		case "guest", "guest-asset":
+			plan.Guest.Fleet = &FleetLink{Job: "699f18e0-b772-4b31-bbbb-8ddc310990d1", Campaign: strings.Repeat("a", 64), Artifact: "sha256:" + strings.Repeat("d", 64), App: "data"}
+			if mode == "guest-asset" {
+				plan.Guest.Fleet.Artifact = "sandbox"
+			}
 		case "guest-target":
 			body = strings.ReplaceAll(body, "sandbox", "another")
 		case "guest-stream":
@@ -167,7 +172,7 @@ func TestRootlessPackageLab(t *testing.T) {
 }
 
 func TestGuestAuthorization(t *testing.T) {
-	for _, mode := range []string{"guest", "guest-target", "guest-stream", "guest-deps", "guest-service", "guest-fix", "guest-short", "guest-expired", "guest-old", "guest-worker", "guest-health", "guest-reuse", "guest-delta", "guest-recovery"} {
+	for _, mode := range []string{"guest", "guest-asset", "guest-target", "guest-stream", "guest-deps", "guest-service", "guest-fix", "guest-short", "guest-expired", "guest-old", "guest-worker", "guest-health", "guest-reuse", "guest-delta", "guest-recovery"} {
 		t.Run(mode, func(t *testing.T) {
 			d := packageState(t, strings.Repeat("a", 64), strings.Repeat("b", 64), mode)
 			calls := 0
@@ -203,6 +208,9 @@ func TestGuestAuthorization(t *testing.T) {
 				return observation{trial, r.Request, []string{"catalog", "baseline", "resolution", "candidate", "restart", "reboot", "postflight", "recovery"}, "guest_rehearsed"}, nil
 			})
 			r, err := dispatch(t.Context(), d, worker, true)
+			if mode == "guest" && (r.Trial == nil || r.Trial.Link == nil || r.Trial.Link.Artifact != "sha256:"+strings.Repeat("d", 64) || r.Trial.Target != "sandbox") {
+				t.Fatal("signed artifact link lost")
+			}
 			if (err == nil) != (mode == "guest") || calls == 1 && mode != "guest" && r.State != "quarantined" {
 				t.Fatal(r, err)
 			}

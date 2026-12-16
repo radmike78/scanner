@@ -32,6 +32,11 @@ Implementation `37d817e5cc2fe916ec5100c35619a475ec338883`.
 | Authorization and fleet | Signed host and permit controls, replay, wrong stream, dependency drift, health failure, recovery mismatch, incomplete evidence and tenant binding tested. Private dashboard accepts an explicitly supplied signed result. | The real offline lab invoked the Runner directly. End-to-end signed permit dispatch through rootless Podman, private dashboard intake with actual customer approvals, live job monitoring, approval routing and option comparison remain open. |
 | Ubuntu and EL9 | Separate source, stream, signature and offline APT/DNF transaction paths. Scope tests only. | Require approved Ubuntu 24.04 and EL9 guests, authorized package repositories, vendor key and advisory review, live restart and recovery. Do not use an inert package result as guest evidence. |
 
+The follow-up to PR #84 binds the fleet artifact digest separately from
+the short guest ID. The approver must establish that mapping. Signed
+receipt intake, an edited guest ID and artifact substitution are covered
+by `go test ./cmd/krino-platform ./internal/automation`.
+
 Local checks included `make lint`, `go test -count=1 -p 1 ./...` and its
 `-race` variant (58 packages each), 34 tests with
 `python3 -B -m unittest discover -s scripts`, and the optional Debian

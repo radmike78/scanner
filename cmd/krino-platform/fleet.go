@@ -6,8 +6,6 @@ import (
 	_ "embed"
 	"encoding/json/v2"
 	"flag"
-	"github.com/radmike78/scanner/internal/automation"
-	"github.com/radmike78/scanner/pkg/provenance/blobproof"
 	"html/template"
 	"io"
 	"log/slog"
@@ -15,7 +13,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/radmike78/scanner/internal/automation"
 	"github.com/radmike78/scanner/internal/platform"
+	"github.com/radmike78/scanner/pkg/provenance/blobproof"
 )
 
 //go:embed fleet.html
@@ -44,8 +44,8 @@ func renderTrials(w io.Writer, result platform.FleetSummary, r *automation.Recei
 	for _, item := range result.Entries {
 		for _, task := range item.Tasks {
 			a := action{FleetTask: task, Workload: item.Workload, Historical: item.Status != "partial" || task.Missing}
-			link := automation.FleetLink{Job: task.Job, Campaign: task.Campaign, App: task.App}
-			if !a.Historical && task.State == "open" && task.Job == item.Job && task.Campaign != "" && task.Action != "" {
+			link := automation.FleetLink{Artifact: task.Asset, Job: task.Job, Campaign: task.Campaign, App: task.App}
+			if !a.Historical && task.State == "open" && task.Job == item.Job && link.Valid() && task.Action != "" {
 				b, err := json.Marshal(link)
 				if err != nil {
 					return err
@@ -54,7 +54,7 @@ func renderTrials(w io.Writer, result platform.FleetSummary, r *automation.Recei
 			}
 			if r != nil {
 				t := r.Trial
-				if t.Tenant == result.Tenant && t.Target == task.Asset && *t.Link == link && t.Advisory == task.Advisory && t.Component == task.Component && t.Installed == task.Installed && task.Action == t.Component+"="+t.Candidate {
+				if t.Tenant == result.Tenant && *t.Link == link && t.Advisory == task.Advisory && t.Component == task.Component && t.Installed == task.Installed && task.Action == t.Component+"="+t.Candidate {
 					matched++
 					a.Receipt = r
 				}
