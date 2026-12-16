@@ -147,3 +147,12 @@ func ReviewSoftware(previous []byte, a SoftwareReview, now time.Time) ([]byte, *
 	}
 	return update, p, notices, nil
 }
+
+// ReviewSubject binds console operations to a specific observation and proposal.
+func ReviewSubject(f Instance) string {
+	data, _ := json.Marshal(struct {
+		ID       Identity
+		Proposal string
+	}{f.Identity, f.Proposal})
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}

@@ -19,6 +19,23 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Scheduled fleet reassessment · 2026-12-16
+
+[Operator instructions and limits](software-assurance.md#monitor-a-fleet).
+Base PR #82 merged at `51ae065fa40cce008c05ff57d40095cef9aca88b`.
+Implementation `ad4331cb1d369a2aa4132f73c6421d3c9aaab8d9` and additional
+worker recovery regression `664804fcdf712691bdaef4e720db4981f68b56d5`.
+
+| Requirement | Internal evidence | Remaining acceptance |
+|---|---|---|
+| Tenant fleet scheduling | PostgreSQL 17.12 schema 6 and existing worker queue. `scripts/test_platform.sh local fleet` processed two tenants, ten applications per tenant, 500 distinct synthetic inventory identities per tenant. A 30-second poll retried two delayed inputs without duplicate jobs and stopped on SIGTERM. `scripts/test_platform.sh` additionally exercised signed job handoff, stale lease rejection and reprocessing by another worker. | Validate customer policies, administrator key rotation and sustained operation with realistic inventory sizes. One independently reviewed signed decision per baseline. No automatic inventory discovery or upstream advisory matching. |
+| Campaigns and alerts | A new signed review changed priority and proposed patch while retaining the earlier clock. The fleet drill recorded 1,500 notices per tenant and zero on replay. All blue notification batches matched after authenticated restore. Console assignment and independent exception grant kept the original SLA and hold. UTC expiration and missing evidence tested in TestFleetPolicyAndClock. Larger audit histories exposed a fixed-line tamper fixture. The drill now changes the 400th matching fixture and checks the mutation before expecting rejection. | Operators must manage policy files, restrict access to exports and retain cursors. External delivery and independently verified remediation remain open. |
+| Risk dashboard | The reader exported 500 actions in 2.481 s. Offline Chromium verified coverage, evidence drill-down and layout at 1280, 768, 390 and 320 CSS pixels. | Point-in-time export. Revalidate before use. No new management endpoint or authorization. |
+| Scale measurement | Two concurrent workers and two managers processed 1,000 signed updates in 10.997 s including persistence of notices (90.93 inventories/s). Child CPU 13.708 s, sampled summed RSS 76,544 KiB, database growth 9,256,960 bytes, WAL 11,511,176 bytes, zero deadlocks. | One observation per synthetic inventory. Seeding, repeat checks, restore and HTML generation timed separately or excluded. Local Unix sockets. CPU and memory exclude PostgreSQL. No production capacity or live scanner performance claim. |
+
+All 17 external gates remain open, including S0 live four-engine scanning.
+Earlier single-inventory limitations below describe the historical PR #82 scope.
+
 ## Signed software review updates · 2026-12-16
 
 Base [PR #81](https://github.com/radmike78/scanner/pull/81) merged at

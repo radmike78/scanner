@@ -93,6 +93,11 @@ scripts/test_renewal.sh "$tmp"
 if [[ ${1:-local} == local && ${2:-} == software ]]; then
   scripts/test_software_review.sh "$tmp"
 fi
+if [[ ${1:-local} == local && ${2:-} == fleet ]]; then
+  KRINO_FLEET_LAB=1 go test -count=1 ./internal/platform -run '^TestPrepareFleet$' -v
+  python3 -B scripts/measure_fleet.py
+  KRINO_FLEET_LAB=1 go test -count=1 -race ./internal/console -run '^TestFleetReviewProgress$' -v
+fi
 # Force pagination and interleave a foreign tenant in this isolated fixture.
 psql -Xq -v ON_ERROR_STOP=1 -d platform <<'SQL'
 INSERT INTO krino.audit(tenant,action) SELECT 'blue','fixture' FROM generate_series(1,525);
@@ -106,7 +111,9 @@ if "$tmp/platform" audit-backup --config "$tmp/read_a" --output "$tmp/denied" --
 test ! -e "$tmp/denied"
 if "$tmp/platform" audit-backup --config "$tmp/app_a" --output "$tmp/first.audit" --initial 2>"$tmp/error"; then exit 1; fi
 "$tmp/platform" verify-audit --input "$tmp/first.audit" --checkpoint "$tmp/first.anchor"
-sed '400s/fixture/changed/' "$tmp/full.audit" >"$tmp/edited"
+# Exercise a late page even when additional workload audit entries precede the fixture.
+awk '/"action":"fixture"/ && ++seen==400 {sub(/"action":"fixture"/, "\"action\":\"changed\"")} {print}' "$tmp/full.audit" >"$tmp/edited"
+test "$(grep -c '"action":"changed"' "$tmp/edited")" = 1
 if "$tmp/platform" verify-audit --input "$tmp/edited" --checkpoint "$tmp/full.anchor" 2>"$tmp/error"; then exit 1; fi
 "$tmp/platform" audit --config "$tmp/app_a" >"$tmp/log"
 pg_dump -Fc --file "$tmp/backup" platform
@@ -137,6 +144,9 @@ echo "PostgreSQL assessment, dashboard and isolated restore verified"
 "$tmp/platform" current --config "$tmp/recovered-read_a" --stream payments --policy "$tmp/scope" --key "$tmp/producer.pem" >"$tmp/rechecked"
 grep -q '"snapshot_authentication"' "$tmp/rechecked"
 echo "Reverified signed assessment after restore"
+if [[ ${1:-local} == local && ${2:-} == fleet ]]; then
+  python3 -B scripts/measure_fleet.py restore
+fi
 if [[ ${1:-local} == local && ${2:-} == software ]]; then
   review="$tmp/review"
   job=$(python3 -IB -c 'import json,sys;print(json.load(open(sys.argv[1]))["job"])' "$review/receipt")

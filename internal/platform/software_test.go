@@ -43,24 +43,7 @@ func verifySoftware(t *testing.T, s *Store) {
 	rec, err := s.Submit(ctx, Request{Source: b, Format: "results", Feed: strings.Repeat("b", 64), Need: budget, Timeout: 300, Attempts: 2})
 	must(err)
 	process()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	must(err)
-	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
-	must(err)
-	hint := sha256.Sum256(der)
-	trust := SoftwareAuthority{pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), fmt.Sprintf("%x", hint)}
-	sign := func(a report.SoftwareReview) ([]byte, []byte) {
-		raw, e := json.Marshal(a)
-		must(e)
-		h := sha256.Sum256(raw)
-		sig, e := ecdsa.SignASN1(rand.Reader, key, h[:])
-		must(e)
-		type obj = map[string]any
-		bundle, e := json.Marshal(obj{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json", "verificationMaterial": obj{"publicKey": obj{"hint": hint[:]}},
-			"messageSignature": obj{"messageDigest": obj{"algorithm": "SHA2_256", "digest": h[:]}, "signature": sig}})
-		must(e)
-		return raw, bundle
-	}
+	trust, sign := reviewSigner(t)
 	c, err := reader.SoftwareContext(ctx, rec.Job)
 	must(err)
 	now := time.Now().UTC().Truncate(time.Second)
@@ -156,5 +139,34 @@ func verifySoftware(t *testing.T, s *Store) {
 	if _, err := reader.SoftwareContext(ctx, patch.Job); err == nil {
 		t.Fatal("derived baseline accepted")
 	}
+	verifyFleet(t, s, reader, other, rec.Job, trust, next, proof, p, sign, process)
 	must(worker.Drain(ctx))
+}
+
+func reviewSigner(t *testing.T) (SoftwareAuthority, func(report.SoftwareReview) ([]byte, []byte)) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	must(err)
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	must(err)
+	hint := sha256.Sum256(der)
+	trust := SoftwareAuthority{pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), fmt.Sprintf("%x", hint)}
+	sign := func(a report.SoftwareReview) ([]byte, []byte) {
+		raw, e := json.Marshal(a)
+		must(e)
+		h := sha256.Sum256(raw)
+		sig, e := ecdsa.SignASN1(rand.Reader, key, h[:])
+		must(e)
+		type obj = map[string]any
+		bundle, e := json.Marshal(obj{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json", "verificationMaterial": obj{"publicKey": obj{"hint": hint[:]}},
+			"messageSignature": obj{"messageDigest": obj{"algorithm": "SHA2_256", "digest": h[:]}, "signature": sig}})
+		must(e)
+		return raw, bundle
+	}
+	return trust, sign
 }

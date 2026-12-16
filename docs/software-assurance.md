@@ -114,7 +114,7 @@ required.
 
 1. Follow [platform storage](platform-storage.md) for PostgreSQL 15 or newer.
    Back up and test restore before migration. Stop old clients, migrate as the
-   dedicated owner to schema 5 and upgrade clients together. Roll back using
+   dedicated owner to schema 6 and upgrade clients together. Roll back using
    the prior binaries and verified pre-upgrade backup. Use distinct manager,
    reader and worker logins. Start a worker with at least 250 mCPU and 128 MiB.
 2. Use absolute paths to 0600 files in private directories. Generate a
@@ -254,3 +254,123 @@ workflows on token-created events. Have a maintainer trigger required checks
 on the proposed revision, run the private offline regression with approved
 databases and verify current dates before promotion. Review failures and
 missed schedules manually. No expiry override is available.
+
+## Monitor a fleet
+
+Use the PostgreSQL profile for multiple authorized file inventories. Each
+target is an immutable original three-format inventory job. A separate
+reviewer supplies a full signed decision for each affected baseline using
+[the existing review process](#follow-an-independently-approved-review-in-postgresql).
+The workload name is an operator label. The reviewer binds the application,
+file digest, prior job and prior bytes. Nothing here establishes that this
+file is running on that host. This workflow consumes approved intelligence.
+It does not monitor upstream feeds or run live scanners.
+
+### Prepare the watcher
+
+1. Stop old clients, verify a backup and rehearse restore. Apply schema 6
+   with the dedicated database owner and deploy matching clients together.
+   Keep the evaluation quickstart separate. Use PostgreSQL 15 or later.
+2. Run at least one existing worker per tenant with 250 mCPU and 128 MiB
+   or more. Use separate manager, worker, reader and console logins.
+   Provision a distinct trusted reviewer key and pin per tenant through an
+   independent channel. Never give a worker the signing key.
+3. Create a tenant-specific directory with mode 0700. Protect the plan,
+   login files, public key, signed decisions and output with mode 0600.
+   Set all path variables below to absolute paths. Use a separate inbox
+   per tenant. Only the trusted reviewer should publish there.
+4. Save a plan like this as `$PLAN`, substituting real original job UUIDs,
+   application names, owners and service-level targets in hours.
+
+```json
+{
+  "tenant": "blue",
+  "sla_hours": {"Urgent": 4, "High": 48, "Review": 168, "Routine": 720},
+  "owners": {"Billing": "finance-apps", "Checkout": "commerce"},
+  "targets": [
+    {"baseline": "30cf9d19-88e4-4fa3-a9c3-16424a2870d8", "workload": "invoice-api", "application": "Billing"},
+    {"baseline": "565ddea4-cb4b-4a0a-ad16-b2bb1497d122", "workload": "order-api", "application": "Checkout"}
+  ]
+}
+```
+
+Publish each decision as `$INBOX/<baseline>.json` with its Cosign bundle at
+`$INBOX/<baseline>.sig` using atomic replacement. Keep both files in place
+until the next update. Use one watcher per plan. Restart after a policy,
+membership or key change. Keep each baseline paired with its original
+workload label. Follow a new deployment under a new baseline.
+
+```sh
+umask 077
+bin/krino-platform software-fleet --config "$MANAGER" --plan "$PLAN" \
+  --inbox "$INBOX" --key "$REVIEWER_PUB" --key-sha256 "$REVIEWER_PIN" \
+  --interval 60 >> private-cycles.jsonl
+```
+
+The process waits 30–86400 seconds between completed cycles. Omit
+`--interval` to run one pass. First intake queues jobs. A subsequent pass
+after worker completion persists the new campaign summaries and alerts.
+The existing per-tenant queue caps active work at 256. Run consumers
+concurrently. Rejected entries, transiently mismatched files and busy
+queues are retried on later polls. A single pass returns failure on an
+unavailable item and still reports successful intakes. Check manager logs
+and cycle output. Resolve failed jobs with a fresh signed revision. Stop
+with SIGTERM. Repeated delivery cannot duplicate an accepted review.
+
+### Review work and notifications
+
+```sh
+umask 077
+bin/krino-platform software-fleet-report --config "$READER" --plan "$PLAN" \
+  --key "$REVIEWER_PUB" --key-sha256 "$REVIEWER_PIN" --dashboard > fleet.html
+bin/krino-platform software-notices --config "$READER" --after 0 > batches.json
+```
+
+Open the private HTML file offline. Omit `--dashboard` for JSON. Refresh
+the export to revalidate each review. Individual entries reflect their read
+times during the cycle. Expand coverage and each action to find review job
+IDs. Use the original console for assignments, exceptions and decisions.
+The fleet view is read-only. It shows operational progress from the ledger,
+including human closure. All imported reviews remain partial. Outstanding
+counts include historical actions when evidence expires or disappears.
+There is no inferred fix, inherited approval or privileged action.
+
+SLA hours must be nondecreasing from Urgent to Routine, from 1 to 8760.
+Reviewed items use Review hours. The first tracked signed observation starts
+the clock. A tighter policy, higher priority or earlier console due date
+can shorten it. A repeated review, lower priority or exception cannot extend
+it. Console assignments override the application owner on that job.
+Calendar dates include the full UTC day. Only a granted exception can
+generate an expiration alert. Expiry and overdue checks run during polling.
+
+The notification inbox persists in PostgreSQL. It reports new observations,
+priority changes, proposed changes, explicitly reported vendor patches or
+backports, expired exceptions and missed deadlines. Vendor support remains
+a reviewer statement. Poll until the result is empty, passing the last
+successfully consumed batch sequence to `--after`. Store each tenant cursor
+separately. Deduplicate by tenant and sequence after a consumer restart.
+Each page holds at most 32 batches and 4 MiB of alert payloads. There is
+no external messaging service. Keep the append-only operational history
+under the same access and backup controls as other security records.
+Manager and reader logins can see task progress, never raw decision reasons
+or credential fingerprints through this projection.
+
+A private plan fits 1 MiB and up to 4,096 unique baselines. Limit each
+report to 20,000 tracked observations and each baseline to 4,096 tasks,
+4 MiB of summary and 2 MiB of notices per change. Split large plans before
+running. Exceeding limits can leave a partial cycle. Check the durable
+notification cursor before retrying.
+
+### Reproduce the fleet drill
+
+Run `scripts/test_platform.sh local fleet` as an unprivileged Linux user
+with the normal PostgreSQL test prerequisites. Optionally set
+`KRINO_FLEET_HTML` to a new absolute private file. The drill creates
+1,000 controlled file identities, signs scoped fixture reviews using
+ephemeral keys, processes two tenants with two worker processes, checks
+idempotency, console progress and restored notification history. The timer
+starts after seeding. It includes intake, worker normalization and durable
+notification reconciliation. CPU and sampled summed resident memory cover
+the manager and worker children. PostgreSQL activity and storage growth
+are measured separately. These local socket measurements characterize
+review processing only. They convey no vulnerability detection accuracy.

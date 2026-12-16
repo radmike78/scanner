@@ -17,13 +17,7 @@ import (
 	"github.com/radmike78/scanner/internal/fileguard"
 )
 
-func subject(f report.Instance) string {
-	data, _ := json.Marshal(struct {
-		ID       report.Identity
-		Proposal string
-	}{f.Identity, f.Proposal})
-	return hashHex(data)
-}
+func subject(f report.Instance) string { return report.ReviewSubject(f) }
 
 type Event struct {
 	fields
