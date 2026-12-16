@@ -655,6 +655,29 @@
     if(p.overlap.instances_with_disagreements) warnings.push(quantity(p.overlap.instances_with_disagreements,'scanner disagreement'));
     if(warnings.length) main.append(el('div','coverage-alert',icon('risks'),el('span','',warnings.join(' · ')),link('Check coverage',()=>go('inventory'))));
     imageCoverage();
+    for(const imported of p.imported_evidence||[]){
+      const entries=Object.entries(imported.sources);
+      const box=el('details','box inventory-detail',
+        el('summary','', 'Imported evidence · '+quantity(entries.length,'file')+' · '+quantity(imported.packages?.length||0,'package')),
+        kv('Manifest',imported.manifest),text('External reports only. Source hashes identify supplied files. Feed freshness and execution are unverified.'));
+      for(const [name,digest] of entries)box.append(kv(name+' SHA-256',digest));
+      if(imported.statements){
+        box.append(h2('Product VEX claims'),text('Unverified statements cannot suppress findings or authorize closure.'));
+        for(const claim of imported.statements)box.append(kv(claim.advisory,claim.status+' · '+claim.author+' · '+claim.at));
+      }
+      if(imported.packages){
+        const search=el('input','');
+        search.type='search';search.placeholder='Filter imported packages';search.setAttribute('aria-label',search.placeholder);
+        const list=el('div','stack');
+        const render=()=>{
+          const rows=imported.packages.filter(item=>[item.id,item.type,item.name,item.version].join(' ').toLowerCase().includes(search.value.toLowerCase()));
+          list.replaceChildren(text('Showing '+Math.min(50,rows.length)+' of '+rows.length+' matching packages'));
+          for(const item of rows.slice(0,50))list.append(kv(item.id,item.type+' · '+item.name+' '+item.version));
+        };
+        search.oninput=render;render();box.append(search,list);
+      }
+      main.append(box);
+    }
     for(const inv of p.package_inventories||[]){
       const items=inv.packages;
       const inventory=el('details','box inventory-detail',
@@ -939,6 +962,14 @@
     if (f.overlap.shared_lineages)
       body.append(kv('Shared intelligence', f.overlap.shared_lineages.join(', ')));
     if (f.signed_decision) body.append(kv('Review reference', f.signed_decision.evidence_ref));
+    const external=p.imported_evidence?.find(item=>item.manifest===f.asset);
+    if(external){
+      body.append(text('Imported evidence · No live verification. Check vendor applicability and the workload configuration before acting.'));
+      const names=[f.advisory,...f.evidence.map(e=>e.source_advisory).filter(Boolean)];
+      for(const claim of external.statements||[])if(names.includes(claim.advisory)){
+        body.append(note('Unverified product VEX · '+claim.status,claim.author+' · '+claim.at+' · Check applicability independently. This claim does not override scanner evidence.'));
+      }
+    }
     body.append(h2('Scanner evidence'), ...f.evidence.map((e) => evidence(f, e)));
     if (s.Local) body.append(download(s.ReportRoot + '/source.json', 'Download stored evidence'));
     if (s.Evaluation) body.append(download('/sample.json', 'Original sample evidence'));
@@ -1286,16 +1317,39 @@
       kv('AWX and Red Hat AAP','Unavailable. Requires a reviewed controller integration and scoped template credentials.'),
       kv('GitOps and cloud','Unavailable. Requires approved provider adapters.'),
       link('Review campaigns',()=>go('verify'))));
+    if(s.Local&&s.Role==='analyst'){
+      const file=el('input','');file.type='file';file.accept='.json';
+      const output=el('div','stack');output.setAttribute('aria-live','polite');
+      const review=btn('quiet',async()=>{
+        output.replaceChildren();
+        const doc=file.files[0];
+        if(!doc?.size||doc.size>4096){output.append(text('Choose a non-empty observations file up to 4 KiB.'));return;}
+        review.disabled=true;file.disabled=true;
+        try{
+          const response=await fetch('/local/lab-review',{method:'POST',
+            headers:{'Content-Type':'application/json','X-Krino-Intent':'local'},body:doc});
+          if(!response.ok)throw Error('Cannot verify lab input');
+          const result=await response.json();
+          output.append(text('Unverified replay · Independent execution and workload identity are unconfirmed.'),proofPanel(result));
+        }catch{
+          output.append(text('Review blocked. Check session, observation format, pinned artifacts and recovery evidence.'));
+        }finally{review.disabled=false;file.disabled=false;}
+      },'Review lab observations');
+      file.onchange=()=>output.replaceChildren();
+      main.append(el('section','box stack',h2('Inspect a separate lab trial'),
+        text('Authorized certifi observations.json only. Rechecks the recorded test outcomes locally. No changes, saved decisions or verification of this assessment.'),
+        el('label','', 'Lab observations',file),review,output));
+    }
   }
-  function proofPanel(){
-    const lab=s.Lab, blocked=lab.failed_checks.length>0, run=lab.observations;
+  function proofPanel(lab=s.Lab){
+    const blocked=lab.failed_checks.length>0, run=lab.observations;
     const grid=el('div','proof-grid');
     const box=el('section','box stack proof',row(h2('Certifi upgrade'),badge(blocked?'Blocked':'Checks passed',blocked?'gap':'ok')),
       text('Disposable Python client · Two trust-root withdrawals · Production deployment disabled'),grid);
     const detail=el('details','',el('summary','','Review validation results'),
       kv('Verifier SHA-256',run.suite),
       kv('Authorization',lab.image_id?'One-use lab permit':'Local evidence replay. No authenticated worker receipt.'));
-    const policy=p.coverage.find(run=>run.engine==='root-policy');
+    const policy=s.Lab&&p.coverage.find(run=>run.engine==='root-policy');
     if(policy)detail.append(kv('Advisory scope',policy.feed),kv('Observations SHA-256',policy.source_sha256));
     if(lab.image_id)detail.append(kv('Worker image',lab.image_id));
     run.probes.forEach((probe,i)=>{
@@ -1596,7 +1650,7 @@
         'box stack',
         h2('1. Choose saved results'),
         text(
-          'Use a private krino.results/v1 file with a manifest digest and the available engine reports.',
+          'Combine separate scanner files with a digest-bound SBOM or use a private krino.results/v1 file.',
         ),
         h2('2. Import with the local CLI'),
         el(

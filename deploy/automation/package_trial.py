@@ -100,8 +100,25 @@ def transaction(folder, phase, name, version, payload):
                     '-f=${Package}|${Version}|${Status}\n')
     require(state.decode() == name+'|'+version+'|install ok installed\n')
     require(command('/usr/bin/dpkg', '--root='+str(root), '--audit') == b'')
-    found = {str(path.relative_to(root)): path.read_bytes() for path in (root/'usr').rglob('*') if path.is_file()}
-    require(found == payload)
+    verify_payload(root, payload)
+
+
+def verify_payload(root, payload):
+    # Check what dpkg actually left behind, including added files and mode
+    # changes. Never follow links in the installed tree.
+    require(not (root/'usr').is_symlink())
+    found = set()
+    for path in (root/'usr').rglob('*'):
+        require(not path.is_symlink())
+        if path.is_dir():
+            continue
+        name = str(path.relative_to(root))
+        require(name in payload and path.is_file())
+        st = path.stat()
+        require(st.st_nlink == 1 and st.st_size == len(payload[name]) and
+                st.st_mode & 0o7111 == 0 and path.read_bytes() == payload[name])
+        found.add(name)
+    require(found == set(payload))
 
 
 def apt(folder, package, installed, candidate, stages):

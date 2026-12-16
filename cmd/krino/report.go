@@ -235,25 +235,62 @@ func importResultsCmd(w io.Writer, args []string) error {
 	destination := fs.String("output", "", "new private snapshot file (default stdout)")
 	path := fs.String("input", "", "local krino.results/v1 file to normalize to krino.snapshot/v1")
 	require := fs.Bool("require-complete", false, "return failure after export for incomplete coverage")
+	manifest := fs.String("manifest", "", "platform manifest sha256 digest for separate reports")
+	app := fs.String("application", "", "application for separate reports")
+	at := fs.String("captured", "", "RFC3339 evidence capture time for separate reports")
+	paths := map[string]string{}
+	for _, format := range []string{"trivy", "grype", "clair", "krino", "cyclonedx", "spdx", "openvex", "xccdf", "oval"} {
+		fs.Func(format, "local "+format+" evidence file", func(path string) error {
+			if path == "" || paths[format] != "" {
+				return errors.New("expected one file per format")
+			}
+			paths[format] = path
+			return nil
+		})
+	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
 	}
-	if fs.NArg() != 0 || *path == "" {
-		return errors.New("import-results requires --input FILE")
+	if fs.NArg() != 0 || (*path != "" && (len(paths) > 0 || *manifest != "" || *app != "" || *at != "")) {
+		return errors.New("use either --input or separate report files")
 	}
-	f, err := regularInput(*path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
 	var buf bytes.Buffer
 	if *destination != "" {
 		w = &buf
 	}
-	gaps, err := report.ImportResults(f, w)
+	var gaps int
+	var err error
+	if *path != "" {
+		f, e := regularInput(*path)
+		if e != nil {
+			return e
+		}
+		defer f.Close()
+		gaps, err = report.ImportResults(f, w)
+	} else {
+		when, e := time.Parse(time.RFC3339, *at)
+		if e != nil || when.After(time.Now()) || *app == "" || *manifest == "" || len(paths) == 0 {
+			return errors.New("import-results requires --input FILE or --manifest DIGEST --application NAME --captured TIMESTAMP and report files")
+		}
+		files := map[string][]byte{}
+		remaining := int64(4 << 20)
+		for format, path := range paths {
+			f, e := regularInput(path)
+			if e != nil {
+				return e
+			}
+			b, e := io.ReadAll(io.LimitReader(f, remaining+1))
+			if closeErr := f.Close(); e != nil || closeErr != nil || int64(len(b)) > remaining {
+				return errors.New("cannot read bounded external evidence")
+			}
+			remaining -= int64(len(b))
+			files[format] = b
+		}
+		gaps, err = report.ImportFiles(*manifest, *app, when, files, w)
+	}
 	if err != nil {
 		return err
 	}

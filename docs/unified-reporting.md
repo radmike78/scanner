@@ -253,7 +253,7 @@ inventory and feed revisions from independent approvals.
 ## Import saved scanner results
 
 Use `krino import-results` to turn embedded, previously saved JSON reports into
-an unsigned `krino.snapshot/v1`. It reads one local regular file. It never runs
+an unsigned `krino.snapshot/v1`. It reads local regular files. It never runs
 a scanner, reads an image, follows report URLs or requests credentials.
 The [synthetic example](../testdata/results.json) includes two applications.
 
@@ -270,6 +270,86 @@ four sources report one instance but disagree on the proposed fix. Two
 instances have only one reporting source. Demo billing has three gaps
 (timeout, unavailable and missing). A single source cannot establish a false
 positive. The checkout filter by itself says nothing about billing coverage.
+
+### Combine separate reports for one image
+
+In the Linux evaluation, sign in with the analyst key. Select **Vulnerabilities →
+Containers and registries → Continue → Continue → Combine image reports**.
+Enter one application, its trusted platform manifest digest and the capture time
+for this evidence set. Choose files by format, confirm authorization and review
+the selection. Use only sanitized, licensed inputs. **My assessments** retains
+the source envelope, including the full base64 files. Do not include credentials,
+restricted content or personal data. Use **Reports → Stored assessment input**
+to retrieve it. Base64 provides no confidentiality.
+
+The CLI accepts the same set of local files without the dashboard. Omit absent
+formats. Use a new private output path. Keep immutable originals separately.
+
+```sh
+umask 077
+bin/krino import-results --manifest "$PLATFORM_MANIFEST" --application "$APP" \
+  --captured "$CAPTURED_RFC3339" --cyclonedx inventory.cdx.json \
+  --trivy trivy.json --grype grype.json --clair clair.json --krino native.json \
+  --openvex statements.json --xccdf results.xml --oval definitions.xml \
+  --output snapshot.json
+bin/krino report --snapshot snapshot.json --format dashboard > review.html
+bin/krino report --snapshot snapshot.json --format json > assessment.json
+```
+
+The supported subsets have deliberately narrow identity requirements.
+
+- Use one file per format. Supply a matching JSON SBOM with scanner files.
+  **CycloneDX 1.4–1.6** needs a container metadata component with a single
+  SHA-256 manifest hash. Use a flat component list with name, version and a
+  versioned PURL. Use a stable `bom-ref` matching native component IDs.
+  Nested components and embedded vulnerability lists are unsupported.
+- Alternatively use **SPDX 2.2/2.3 JSON** with `--spdx`. Supply one
+  `documentDescribes` root package with the platform manifest SHA256
+  checksum and other packages with SPDXID, name, versionInfo and one
+  purl external reference. Use SPDXIDs for native references. If both
+  SBOMs are supplied their package coordinates must agree. CycloneDX
+  IDs take precedence. Ambiguous installations, unsupported naming
+  conventions or mismatched versions need review outside the importer.
+  Never rewrite an unrelated digest or hostname to force a match.
+- Scanner files follow the engine table below. Clair package IDs are resolved
+  only for unambiguous name/version pairs. Every separate scanner file is
+  **partial** because its feed freshness, scope and execution are unverified.
+  Missing reports remain gaps. A complete run cannot be inferred from a
+  successful import. The signed image evidence producer rejects attachments.
+- **OpenVEX 0.2.0** accepts Krino's product-level subset. Supply a document ID,
+  author, positive version, timestamp and dated or undated statements with a
+  vulnerability name and one product whose `@id` is the manifest digest.
+  Do not supply subcomponents. An affected statement requires an action.
+  A not-affected statement needs a justification or impact statement.
+  Review the claim against the original file. It never excludes findings,
+  authorizes remediation, proves closure or counts as a fifth scanner.
+- **OpenSCAP** XCCDF 1.2 and OVAL results must name the exact manifest
+  target. Review the control results separately. A hostname-scoped result
+  belongs in its own workload assessment. Controls, SBOMs and VEX can be
+  imported alone and do not establish vulnerability coverage.
+- For API consumers, `assets[].documents` maps the lowercase CLI format
+  names to base64 file bytes in the existing exchange. This alternative
+  can omit `runs` and derive `components` from the SBOM. Each SHA-256 in
+  `imported_evidence` covers the entire decoded file. Keep the total input
+  under 4 MiB after encoding and the normalized snapshot under 4 MiB.
+  Large reports require a separate bounded storage workflow.
+
+Open **Overview → Imported evidence** to search packages and inspect hashes.
+In **Vulnerabilities**, compare observations and supplier statements. The
+security engineer view explains recognized, unambiguous CWE and CVSS
+evidence. Capture time is operator-supplied. Missing exploitation evidence,
+runtime use, impact or vendor support remains unknown. **Remediation** groups
+eligible proposals. Resolve conflicting fixes and verify support before testing.
+
+For the separate [approved certifi trial](../deploy/automation/lab/README.md),
+retain the raw observations privately. In a saved local assessment use
+**Automation → Inspect a separate lab trial** to review its `observations.json`
+(up to 4 KiB). The analyst-only check recomputes the pinned validation rules
+without persisting the file. A blocked candidate or inconsistent recovery
+cannot pass. This replay is unauthenticated evidence of a separate experiment.
+It cannot bind a package trial to your image, authorize a job, change a task
+or establish independent verification. For Debian and EL9 restrictions see
+[package trials](../deploy/automation/package-trials.md).
 
 ### Exchange contract for krino.results/v1
 

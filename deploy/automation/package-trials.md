@@ -71,4 +71,11 @@ krino package-lab --state "$PRIVATE_STATE"
 - **DNF** is a resolution-only implementation awaiting an EL9 lab. Use `dnf-resolution/v1`, `rpm`, `el9-baseos`, `rhel-9`, `rocky-9` or `almalinux-9` as appropriate, with only `candidate.rpm` in artifacts. Provide DNF 4 and RPM Python bindings, rpmkeys, the approved keyring and the installed baseline. The worker checks the installed EVR and uses the local RPM only. It must reject dependency side effects. No transaction is committed. A successful resolution returns `resolution_only`.
 - **Administrator acceptance** still requires a disposable VM per approved OS and stream, snapshots, verified vendor packages, a test application, an independent assessment account, separate keys and a recovery operator. Collect signed pre/post inventories, scanner findings, dependency, performance, configuration and application test logs, service restart or reboot evidence, error containment and proof of recovery. No guest control or independent live rescanning is included here.
 
-For an isolated non-root Debian 13 account with the locked Runner dependencies, run `python3 -IB deploy/automation/test_package.py`. For the dedicated public-input rootless smoke job only, build the [pinned Python lab](lab/README.md) then run `bash deploy/automation/package-smoke.sh "$image"`. That test authorizes a single disposable image using temporary test credentials. Its data packages and advisory are inert. Never supply customer artifacts to public CI.
+For an isolated non-root Debian 13 account with the locked Runner dependencies, run `python3 -IB deploy/automation/test_package.py`. For the dedicated public-input rootless smoke job only, build the [pinned Python lab](lab/README.md) then run `bash deploy/automation/package-smoke.sh "$image"`. That test authorizes a single disposable image using temporary test credentials. Its data packages and advisory are inert.
+
+The local Debian test additionally exercises epoch and distribution revision
+ordering. It introduces a permission change on an inert candidate file after
+installation. The worker must reject executable payloads, unexpected links,
+additional files and byte changes, then verify restoration of the baseline
+revision and payload. This is a separate postflight in the same trust boundary.
+It provides no assurance of a vendor backport or independent VM recovery. Never supply customer artifacts to public CI.

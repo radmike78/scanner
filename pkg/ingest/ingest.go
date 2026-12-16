@@ -109,8 +109,8 @@ func Parse(raw []byte, a *asset.Asset) (*Report, error) {
 	return r, nil
 }
 
-// pkgType maps the many names tools use onto Krino's package types.
-func pkgType(t string) string {
+// PackageType maps the many names tools use onto Krino's package types.
+func PackageType(t string) string {
 	switch strings.ToLower(t) {
 	case "deb", "debian", "ubuntu":
 		return "deb"
@@ -166,7 +166,7 @@ func newIndex(a *asset.Asset) index {
 // ref returns the package reference for an imported result, and whether
 // Krino's own inventory has the package.
 func (idx index) ref(a *asset.Asset, typ, name, version, purl string) (*finding.PackageRef, bool) {
-	typ = pkgType(typ)
+	typ = PackageType(typ)
 	version = normVersion(typ, version)
 	if p, ok := idx[typ+"|"+normName(typ, name)+"|"+version]; ok {
 		return &finding.PackageRef{AssetID: a.ID, PackageID: p.ID, Name: p.Name, Version: p.Version, Type: p.Type, PURL: p.PURL}, true

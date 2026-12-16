@@ -15,6 +15,7 @@
     'oci-layout':'Use a Linux OCI layout and its trusted platform manifest digest. Select the two metadata files, then the manifest, config and layers in blobs/sha256. You can select all files in that folder. Your browser checks the blobs. Only image identifiers, platform and a user classification go to the local worker. No vulnerability feeds or CVE engines run.',
     'oci-config':'Choose a sanitized OCI image configuration JSON, including os, architecture and config.User. Remove environment variables and credentials.',
     configuration: 'Choose a sanitized krino.configuration/v1 JSON export. Try testdata/practices.json for synthetic data. No credentials or scanner reports.',
+    combine: 'Use sanitized, authorized files for one manifest. Supply a digest-bound SBOM with scanner reports. Original files are stored locally. Imported coverage stays incomplete. VEX is advisory only.',
     results: 'Choose a krino.results/v1 JSON document with a digest, package inventory and embedded scanner reports. Try testdata/results.json for a synthetic example.',
     snapshot: 'Choose a krino.snapshot/v1 JSON document. Try testdata/coordination.json for a synthetic review exercise.',
     bundle: 'Choose a Krino bundle JSON with asset collection times. Coverage stays unknown or partial.',
@@ -50,9 +51,12 @@
     const layout=type==='oci-layout';
     $('layoutLabel').hidden=$('layoutLabel').disabled=!layout;
     $('layout').value=$('blobs').value='';
-    $('fileLabel').hidden=$('file').disabled=layout;
-    $('assetPrompt').textContent=(layout||archive)?'Trusted platform manifest digest (sha256:…)':'Asset or control target ID';
-    if(layout||archive)$('asset').pattern='sha256:[0-9a-f]{64}';
+    const combine=type==='combine';
+    $('documents').hidden=$('documents').disabled=!combine;
+    for(const field of $('documents').elements)field.value='';
+    $('fileLabel').hidden=$('file').disabled=layout||combine;
+    $('assetPrompt').textContent=(layout||archive||combine)?'Trusted platform manifest digest (sha256:…)':'Asset or control target ID';
+    if(layout||archive||combine)$('asset').pattern='sha256:[0-9a-f]{64}';
     else $('asset').removeAttribute('pattern');
     $('guide').textContent = notes[type];
     $('context').disabled = $('context').hidden = !contextual;
@@ -167,6 +171,7 @@
     worker:['Measure the running worker','security practices'],
     kubernetes:['Enter Kubernetes settings','security practices'],
     ocp:['Enter OpenShift settings','security practices'],
+    combine:['Combine image reports','vulnerabilities'],
     results:['Import scanner results','vulnerabilities'],
     snapshot:['Import a Krino snapshot',''],
     bundle:['Import a Krino bundle',''],
@@ -188,7 +193,7 @@
   };
   const technologies=[
     ['worker','Krino evaluation worker','worker','evaluation_worker','Local process only. No host permissions required.'],
-    ['containers','Containers and registries','oci-archive oci-layout oci-config results configuration','container container_image oci_image running_container','Inventory a small sanitized OCI archive, check a local layout or review exported results. Live registry access requires an isolated worker and read-only pull rights.'],
+    ['containers','Containers and registries','oci-archive oci-layout oci-config results combine configuration','container container_image oci_image running_container','Inventory a small sanitized OCI archive, check a local layout or review exported results. Live registry access requires an isolated worker and read-only pull rights.'],
     ['kubernetes','Kubernetes','kubernetes pod configuration','kubernetes k8s','Enter settings or use Pod JSON from an authorized namespace reader.'],
     ['openshift','Red Hat OpenShift','ocp openshift configuration','openshift','Use entered settings or an admitted Pod export. Confirm SCC and release with the cluster owner.'],
     ['vmware','VMware vSphere','vsphere guest configuration','vsphere vmware esxi vcenter','Read-only vCenter property exports or authorized guest inventory.'],
@@ -274,7 +279,7 @@
   function review(){
     const file=$('file').files[0];
     const subject=method()==='oci-layout'?[$('application').value,$('asset').value,'Local OCI layout'].join(' · '):native()?method()==='worker'?'This evaluation worker':[$('appName').value,$('workloadID').value,$('cluster').value,$('namespace').value].join(' / '):
-      [file.name,...($('context').disabled?[]:[$('application').value,$('asset').value,$('captured').value])].join(' · ');
+      [method()==='combine'?selectedFiles().map(([key,f])=>key+' · '+f.name).join(', '):file.name,...($('context').disabled?[]:[$('application').value,$('asset').value,$('captured').value])].join(' · ');
     const pairs=[['Technology',type()[1]],['Scope',scopes[$('focus').value]],['Method',methods[method()][0]],['Target',subject]];
     if(native()&&method()!=='worker'){
       pairs.push(['Exposure',$('exposure').selectedOptions[0].text],['Host access',$('access').selectedOptions[0].text]);
@@ -328,7 +333,8 @@
   function intercept(){
     if(!guided) return false;
     if(step===3) {
-      if(!native()&&method()!=='oci-layout'&&(!$('file').files[0]?.size||$('file').files[0].size>4194304)){
+      if(method()==='combine'&&selectionError()){notice(selectionError());return true;}
+      if(!native()&&!['oci-layout','combine'].includes(method())&&(!$('file').files[0]?.size||$('file').files[0].size>4194304)){
         notice('Choose a non-empty file up to 4 MiB.');return true;
       }
       if(native()&&method()!=='worker'&&!$('access').value&&!$('exposure').value&&
@@ -704,12 +710,41 @@
       /^[1-9][0-9]{0,9}$/.test(id)&&Number(id)<4294967295?'nonroot':'manual';
     return btoa(JSON.stringify({os,architecture,variant,identity,manifest:pin,config:image.config.digest}));
   }
+  function selectedFiles(){
+    return Array.from($('documents').querySelectorAll('input')).filter(field=>field.files.length).map(field=>[field.id,field.files[0]]);
+  }
+  function selectionError(){
+    const files=selectedFiles();
+    if(!files.length||files.some(([,f])=>!f.size))return 'Choose at least one non-empty evidence file.';
+    if(files.reduce((total,[,f])=>total+f.size,0)>=3145728)return 'Select less than 3 MiB of evidence.';
+    const has=key=>files.some(([name])=>name===key);
+    if(['krino','trivy','grype','clair'].some(has)&&!has('cyclonedx')&&!has('spdx'))return 'Include an SPDX or CycloneDX SBOM for these reports.';
+    return '';
+  }
+  function encoded(file){
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onerror=()=>reject(Error('Cannot read evidence file.'));
+      reader.onload=()=>resolve(reader.result.split(',').pop());
+      reader.readAsDataURL(file);
+    });
+  }
+  async function combineReports(values){
+    const documents={};
+    for(const [name,file] of selectedFiles())documents[name]=await encoded(file);
+    const body=new Blob([JSON.stringify({schema:'krino.results/v1',captured_at:values.captured,
+      assets:[{id:values.asset,application:values.application,documents}]})]);
+    if(body.size>4194304)throw Error('Evidence exceeds 4 MiB after encoding.');
+    return encoded(body);
+  }
   $('submit').onsubmit = async event => {
     event.preventDefault();
     if (submitting || intercept()) return;
     const file = $('file').files[0];
     const layout=input.value==='oci-layout';
-    if (!layout&&(!file || file.size < 1 || file.size > 4194304)) return notice('Choose a non-empty file up to 4 MiB.');
+    const combine=input.value==='combine';
+    if(combine&&selectionError())return notice(selectionError());
+    if (!layout&&!combine&&(!file || file.size < 1 || file.size > 4194304)) return notice('Choose a non-empty file up to 4 MiB.');
     const ownerRoute=route;
     const values = { format: input.value };
     if(guided&&!['all','vulnerabilities'].includes($('focus').value))values.scope=$('focus').value;
@@ -731,12 +766,11 @@
         cancel.onclick=()=>controller.abort();
         $('tracking').replaceChildren(el('p','Checking local image identity…'),cancel);
       }
-      const data = layout ? await inspectLayout(Array.from($('layout').files),Array.from($('blobs').files),values.asset,controller.signal) : await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(Error('Cannot read file.'));
-        reader.onload = () => resolve(reader.result.split(',').pop());
-        reader.readAsDataURL(file);
-      });
+      const data = layout ? await inspectLayout(Array.from($('layout').files),Array.from($('blobs').files),values.asset,controller.signal) : combine ? await combineReports(values) : await encoded(file);
+      if(combine){
+        if(route!==ownerRoute)throw Error('Evidence submission cancelled.');
+        values.format='results';
+      }
       if(layout){
         if(route!==ownerRoute||controller.signal.aborted)throw Error('Image check cancelled.');
         if(guided)$('tracking').replaceChildren(el('p','Submitting posture evidence…'));
@@ -748,6 +782,7 @@
         if(guided)$('tracking').replaceChildren(el('p','Verifying the selected archive with the local worker…'));
       }
       const receipt = await api('submit', {...values, data});
+      if(combine)for(const field of $('documents').elements)field.value='';
       $('file').value = '';
       $('confirm').checked = false;
       if(guided&&route===ownerRoute&&step===5){notice('');ticket=receipt.job;}
