@@ -53,6 +53,23 @@ def check(browser, width, document, mixed, outputs):
     assert page.get_by_role("dialog", name="Start here").is_visible()
     page.keyboard.press("Escape")
     assert button("Start here").evaluate("b => b === document.activeElement")
+    navigate("Overview")
+    images = page.locator(".image-coverage")
+    images.locator("summary").click()
+    assert images.locator(".engine-status").count() == 8
+    for state in ("missing", "unavailable", "timed out"):
+        assert images.get_by_text(state, exact=True).is_visible()
+    fits()
+    if outputs and width in (1280, 390):
+        images.screenshot(path=outputs / f"image-coverage-{width}.png")
+    # Same engine across two images. Show only its reports on this image,
+    # retaining the other engines' observations for the disputed finding.
+    images.get_by_role("button", name="Review Grype observations for Demo checkout").click()
+    assert page.locator(".finding").count() == 1
+    page.locator(".finding").click()
+    assert page.locator("dialog summary", has_text="grype").is_visible()
+    assert page.locator("dialog summary", has_text="trivy").is_visible()
+    page.keyboard.press("Escape")
     breakdown()
     button("Review coverage for Demo billing, 3 incomplete runs").click()
     assert page.locator("main details").count() == 3

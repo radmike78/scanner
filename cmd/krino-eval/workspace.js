@@ -78,16 +78,22 @@
     if (cls) node.className = cls;
     return node;
   };
+  function outcome(job) {
+    if (job.origin === 'Native · OCI inventory') return 'Inventory only · Vulnerabilities not assessed';
+    if (job.origin.startsWith('Native')) return 'Posture only';
+    if (job.instances == null || (!job.instances && job.gaps)) return 'Vulnerability status unknown';
+    return job.instances + (job.instances === 1 ? ' reported finding' : ' reported findings');
+  }
   function render(job, jobs, analyst) {
     const entry = el('article');
     const header = el('div', '', 'row');
     header.append(el('h3', job.label || 'Job ' + job.id.slice(0,8)),
-      el('span', job.state === 'complete' ? 'Processed' : job.state.replaceAll('_',' '),
-        job.state === 'complete' ? 'badge' : 'badge warn'));
+      el('span', job.state === 'complete' ? (job.gaps ? 'Incomplete coverage' : 'Processed') : job.state.replaceAll('_',' '),
+        job.state === 'complete' && !job.gaps ? 'badge' : 'badge warn'));
     entry.append(header, el('div', job.origin, 'origin'), el('time', 'Submitted ' + new Date(job.created).toLocaleString()));
     if (job.captured) {
       entry.append(el('p', 'Captured ' + new Date(job.captured).toLocaleString() +
-        ' · ' + (job.origin.startsWith('Native') ? 'Posture only' : job.instances + ' vulnerability findings') + ' · ' + job.gaps + ' incomplete runs'));
+        ' · ' + outcome(job) + ' · ' + job.gaps + ' incomplete runs'));
       const actions = el('div', '', 'actions');
       const view = el('a', 'Open assessment →');
       view.href = '/local/report/' + job.id + '/view';
@@ -348,14 +354,15 @@
     lastState=job.state;
     notice('');
     const box=$('tracking');
-    box.replaceChildren(el('p','Job '+job.id.slice(0,8)+' · '+job.state.replaceAll('_',' ')));
+    const status=job.captured && job.gaps ? 'Processed with incomplete coverage' : job.state.replaceAll('_',' ');
+    box.replaceChildren(el('p','Job '+job.id.slice(0,8)+' · '+status));
     if(job.captured){
       showStep(6);
       const open=el('a','Review results →','open-result');
       open.href='/local/report/'+job.id+'/view';
       const restart=el('button','New assessment','quiet');
       restart.onclick=()=>{resetFields();ticket='';showStep(1);};
-      box.append(el('p',job.label+' · '+job.gaps+' incomplete run'+(job.gaps===1?'':'s')),open,restart);
+      box.append(el('p',job.label+' · '+outcome(job)+' · '+job.gaps+' incomplete run'+(job.gaps===1?'':'s')),open,restart);
     }else if(['queued','running'].includes(job.state)&&analyst){
       const stop=el('button','Cancel job','quiet');
       stop.onclick=async()=>{
