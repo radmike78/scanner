@@ -124,7 +124,7 @@ func TestPreflightReceipt(t *testing.T) {
 				if image != strings.Repeat("a", 64) || r.Package != "base-files" || r.Candidate != "2" {
 					t.Fatal("wrong job")
 				}
-				o := observation{r.Request, stages, "preflight_passed"}
+				o := observation{nil, r.Request, stages, "preflight_passed"}
 				switch mode {
 				case "missing":
 					o.Completed = stages[:4]

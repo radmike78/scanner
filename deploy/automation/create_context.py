@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-FILES = ("runner.py", "package_trial.py", "project/package.yml", "project/roles/package_trial/tasks/main.yml", "project/preflight.yml", "project/roles/preflight/tasks/main.yml")
+FILES = ("guest/controller.py", "guest/guest.py", "project/guest.yml", "runner.py", "package_trial.py", "project/package.yml", "project/roles/package_trial/tasks/main.yml", "project/preflight.yml", "project/roles/preflight/tasks/main.yml")
 
 
 def create(base, dest):

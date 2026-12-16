@@ -24,7 +24,7 @@ class BuildInputs(unittest.TestCase):
             for invalid in ["localhost/base:latest", base+"\nRUN false", "other@sha256:abc"]:
                 stage(invalid, "bad", False)
             first = stage(base, "a", True)
-            self.assertEqual(len(first), 7)
+            self.assertEqual(len(first), 10)
             stage(base, "a", False)
             self.assertEqual(first, stage(base, "b", True))
 

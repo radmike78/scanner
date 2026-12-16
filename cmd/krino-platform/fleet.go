@@ -6,9 +6,12 @@ import (
 	_ "embed"
 	"encoding/json/v2"
 	"flag"
+	"github.com/radmike78/scanner/internal/automation"
+	"github.com/radmike78/scanner/pkg/provenance/blobproof"
 	"html/template"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -22,14 +25,45 @@ type action struct {
 	platform.FleetTask
 	Workload   string
 	Historical bool
+	Request    string
+	Receipt    *automation.Receipt
 }
 
 func renderFleet(w io.Writer, result platform.FleetSummary) error {
+	return renderTrials(w, result, nil)
+}
+
+// A signed historical observation cannot upgrade the partial software
+// inventory to host coverage or authorize the dashboard to run anything.
+func renderTrials(w io.Writer, result platform.FleetSummary, r *automation.Receipt) error {
+	if r != nil && !r.ValidTrial(result.At) {
+		return failure("inconsistent lab evidence")
+	}
+	matched := 0
 	var list []action
 	for _, item := range result.Entries {
 		for _, task := range item.Tasks {
-			list = append(list, action{task, item.Workload, item.Status != "partial" || task.Missing})
+			a := action{FleetTask: task, Workload: item.Workload, Historical: item.Status != "partial" || task.Missing}
+			link := automation.FleetLink{Job: task.Job, Campaign: task.Campaign, App: task.App}
+			if !a.Historical && task.State == "open" && task.Job == item.Job && task.Campaign != "" && task.Action != "" {
+				b, err := json.Marshal(link)
+				if err != nil {
+					return err
+				}
+				a.Request = string(b)
+			}
+			if r != nil {
+				t := r.Trial
+				if t.Tenant == result.Tenant && t.Target == task.Asset && *t.Link == link && t.Advisory == task.Advisory && t.Component == task.Component && t.Installed == task.Installed && task.Action == t.Component+"="+t.Candidate {
+					matched++
+					a.Receipt = r
+				}
+			}
+			list = append(list, a)
 		}
+	}
+	if r != nil && matched != 1 {
+		return failure("lab evidence does not match one fleet action")
 	}
 	ranks := []string{"Urgent", "High", "Review", "Routine", "Reviewed"}
 	slices.SortStableFunc(list, func(a, b action) int {
@@ -66,6 +100,7 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 	var after int64
 	var interval int
 	var dashboard bool
+	var trialDir, trialPin string
 	if op == "software-notices" {
 		fs.Int64Var(&after, "after", 0, "last processed notification batch sequence")
 	} else {
@@ -76,6 +111,8 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 			fs.StringVar(&inbox, "inbox", "", "private review directory")
 			fs.IntVar(&interval, "interval", 0, "seconds between cycles (30 to 86400), default once")
 		} else {
+			fs.StringVar(&trialDir, "trial-dir", "", "private directory of signed guest receipt")
+			fs.StringVar(&trialPin, "trial-key-sha256", "", "independently pinned lab evidence key")
 			fs.BoolVar(&dashboard, "dashboard", false, "export a standalone HTML report")
 		}
 	}
@@ -85,6 +122,17 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	} else if err != nil || fs.NArg() != 0 || after < 0 || op == "software-fleet" && inbox == "" || interval != 0 && (interval < 30 || interval > 86400) {
 		return failure("invalid fleet options")
+	}
+	var reviewed *automation.Receipt
+	if trialDir != "" || trialPin != "" {
+		if trialDir == "" || !dashboard || len(trialPin) != 64 || trialPin == pin {
+			return failure("use a distinct lab key for a signed dashboard review")
+		}
+		var err error
+		reviewed, err = readTrial(trialDir, trialPin)
+		if err != nil {
+			return err
+		}
 	}
 	db, err := platform.Open(ctx, *config)
 	if err != nil {
@@ -127,7 +175,7 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 			slog.Warn("fleet cycle failed, check policy, capacity, permissions and database")
 		} else {
 			if dashboard {
-				return renderFleet(out, result)
+				return renderTrials(out, result, reviewed)
 			}
 			if inbox != "" {
 				// Bound recurring output. Detailed tasks belong to the private report.
@@ -154,4 +202,18 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 		case <-time.After(time.Duration(interval) * time.Second):
 		}
 	}
+}
+
+func readTrial(dir, pin string) (*automation.Receipt, error) {
+	body, err := platform.Private(filepath.Join(dir, "receipt.json"), 16384)
+	pub, e1 := platform.Private(filepath.Join(dir, "reviewer.pem"), 4096)
+	sig, e2 := platform.Private(filepath.Join(dir, "receipt.bundle"), 4096)
+	var r automation.Receipt
+	if err != nil || e1 != nil || e2 != nil {
+		return nil, failure("missing private trial evidence")
+	}
+	if _, err = blobproof.VerifyPrivate(body, pub, sig, nil, nil, pin); err != nil || json.Unmarshal(body, &r, json.RejectUnknownMembers(true)) != nil {
+		return nil, failure("invalid trial evidence or signature")
+	}
+	return &r, nil
 }
