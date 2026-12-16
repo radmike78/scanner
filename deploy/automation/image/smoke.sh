@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Only approved public distribution fixtures. A dedicated disposable runner is mandatory.
+set -euo pipefail
+umask 077
+test "$(id -u)" != 0
+test "$(podman --remote=false info --format '{{.Host.Security.Rootless}}')" = true
+test "$(uname -m)" = x86_64
+root=${RUNNER_TEMP:?}/image-lab
+mkdir -m700 "$root" "$root/source" "$root/evaluation" "$root/public"
+CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$root/source/probe" ./deploy/automation/image/probe
+cd deploy/automation/image
+here=$PWD
+fetch() { curl --proto '=https' --proto-redir '=https' -fsSL --max-time 150 --retry 2 "$1" -o "$2"; }
+(
+ cd "$root"
+ fetch https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz syft.tar.gz
+ fetch https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 cosign
+ sha256sum -c - <<'PIN'
+ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b  syft.tar.gz
+318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign
+PIN
+ tar -xzf syft.tar.gz syft
+ chmod 500 cosign syft
+ cd source
+ fetch https://deb.debian.org/debian-security/pool/updates/main/s/shadow/passwd_4.17.5-0+deb13u1_amd64.deb candidate.deb
+ fetch https://files.pythonhosted.org/packages/5b/11/1e78951465b4a225519b8c3ad29769c49e0d8d157a070f681d5b6d64737f/certifi-2024.6.2-py3-none-any.whl certifi-2024.6.2-py3-none-any.whl
+ fetch https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl certifi-2026.11.20-py3-none-any.whl
+)
+python3 -B demo.py "$root/source"
+while read -r ref; do
+ podman --remote=false pull --platform linux/amd64 "$ref"
+done < <(python3 -B -c 'from provider import BASES, reference; print(*map(reference,BASES),sep="\n")')
+openssl genpkey -algorithm ED25519 -out "$root/test.key"
+openssl pkey -in "$root/test.key" -pubout -out "$root/source/authority.pem"
+openssl pkeyutl -sign -inkey "$root/test.key" -rawin -in "$root/source/plan.json" -out "$root/source/plan.sig"
+rm -- "$root/test.key"
+pin=$(sha256sum "$root/source/authority.pem" | cut -d' ' -f1)
+cmd=(python3 -B "$here/worker.py" "$root/evaluation" "$root/source" "$pin" evaluation "$root/syft")
+timeout --kill-after=15 1200 "${cmd[@]}"
+python3 -B demo.py "$root/source" "$root/evaluation"
+if "${cmd[@]}" 2>"$root/replay"; then exit 1; fi
+grep -q FileExistsError "$root/replay"
+echo 'Rejected replay and recovered original after application failure'
