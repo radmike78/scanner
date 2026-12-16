@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+var hostID = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,62}$`)
+var artifactID = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 var hash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var jobID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 var guestChecks = []string{"catalog", "baseline", "resolution", "candidate", "restart", "reboot", "postflight", "recovery"}
@@ -13,10 +15,16 @@ var guestChecks = []string{"catalog", "baseline", "resolution", "candidate", "re
 // A fleet link is a correlation reference only. Full, independently signed
 // host evidence and a fresh permit remain compulsory.
 type FleetLink struct {
+	Artifact string `json:"artifact"`
 	Job      string `json:"job"`
 	Campaign string `json:"campaign"`
 	App      string `json:"application"`
 }
+
+func (link *FleetLink) Valid() bool {
+	return link != nil && link.App != "" && artifactID.MatchString(link.Artifact) && jobID.MatchString(link.Job) && hash.MatchString(link.Campaign)
+}
+
 type TrialInfo struct {
 	Link         *FleetLink `json:"fleet,omitempty"`
 	Tenant       string     `json:"tenant"`
@@ -90,7 +98,7 @@ func (g *guestResult) consistent() bool {
 // Any missing observations remain quarantined. This never grants closure.
 func (r Receipt) ValidTrial(now time.Time) bool {
 	t := r.Trial
-	if t == nil || t.Link == nil || !jobID.MatchString(t.Link.Job) || !hash.MatchString(t.Link.Campaign) || !hash.MatchString(r.Permit) || !hash.MatchString(t.Image) || !hash.MatchString(t.Disk) || !hash.MatchString(t.Catalog) || r.Started.IsZero() || r.Finished.After(now) || !r.Finished.After(r.Started) {
+	if t == nil || !t.Link.Valid() || !hostID.MatchString(t.Target) || !hash.MatchString(r.Permit) || !hash.MatchString(t.Image) || !hash.MatchString(t.Disk) || !hash.MatchString(t.Catalog) || r.Started.IsZero() || r.Finished.After(now) || !r.Finished.After(r.Started) {
 		return false
 	}
 	return r.State == "quarantined" || r.State == "guest_rehearsed" && slices.Equal(r.Checks, guestChecks) && r.Guest.consistent() && r.Finished.Sub(r.Started) <= 23*time.Minute

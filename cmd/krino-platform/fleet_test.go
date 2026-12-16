@@ -2,6 +2,16 @@ package main
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/json/v2"
+	"encoding/pem"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -31,10 +41,11 @@ func TestFleetTrialBoundToAction(t *testing.T) {
 	pin := strings.Repeat("d", 64)
 	summary := platform.FleetSummary{At: now, Tenant: "alpha"}
 	task := platform.FleetTask{Job: id, Campaign: pin, State: "open", Action: "demo=2"}
-	task.App, task.Asset, task.Advisory, task.Component, task.Installed = "service", "guest", "CVE-2026-12345", "demo", "1"
+	task.App, task.Asset, task.Advisory, task.Component, task.Installed = "service", "sha256:"+pin, "CVE-2026-12345", "demo", "1"
 	summary.Entries = []platform.FleetEntry{{Job: id, Status: "partial", Tasks: []platform.FleetTask{task}}}
-	trial := &automation.TrialInfo{Tenant: "alpha", Target: "guest", Link: &automation.FleetLink{Job: id, Campaign: pin, App: "service"}, Component: "demo", Installed: "1", Candidate: "2", Advisory: task.Advisory, Disk: pin, Catalog: pin, Image: pin}
+	trial := &automation.TrialInfo{Tenant: "alpha", Target: "guest", Link: &automation.FleetLink{Artifact: task.Asset, Job: id, Campaign: pin, App: "service"}, Component: "demo", Installed: "1", Candidate: "2", Advisory: task.Advisory, Disk: pin, Catalog: pin, Image: pin}
 	r := &automation.Receipt{Trial: trial, Permit: pin, Started: now.Add(-time.Minute), Finished: now, State: "quarantined"}
+	checkSignedReceipt(t, r)
 	var page bytes.Buffer
 	if err := renderTrials(&page, summary, r); err != nil || !strings.Contains(page.String(), "Hold for investigation") || !strings.Contains(page.String(), "Request a lab review") {
 		t.Fatal(err)
@@ -42,6 +53,8 @@ func TestFleetTrialBoundToAction(t *testing.T) {
 	for _, change := range []func(){
 		func() { trial.Tenant = "other" },
 		func() { trial.Link.Campaign = strings.Repeat("e", 64) },
+		func() { trial.Link.Artifact = "sha256:" + strings.Repeat("a", 64) },
+		func() { trial.Target = "sha256:" + pin },
 		func() { trial.Candidate = "3" },
 		func() { r.State = "guest_rehearsed" },
 	} {
@@ -52,5 +65,47 @@ func TestFleetTrialBoundToAction(t *testing.T) {
 			t.Fatal("misattribution or missing evidence")
 		}
 		*trial, *trial.Link, r.State = original, link, state
+	}
+}
+
+// Exercise the same signed intake as software-fleet-report, including
+// a valid host label distinct from the artifact digest under review.
+func checkSignedReceipt(t *testing.T, r *automation.Receipt) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	must(err)
+	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	must(err)
+	hint := sha256.Sum256(der)
+	pin := fmt.Sprintf("%x", hint)
+	body, err := json.Marshal(r)
+	must(err)
+	h := sha256.Sum256(body)
+	sig, err := ecdsa.SignASN1(rand.Reader, key, h[:])
+	must(err)
+	type obj = map[string]any
+	bundle, err := json.Marshal(obj{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json", "verificationMaterial": obj{"publicKey": obj{"hint": hint[:]}},
+		"messageSignature": obj{"messageDigest": obj{"algorithm": "SHA2_256", "digest": h[:]}, "signature": sig}})
+	must(err)
+	d := t.TempDir()
+	must(os.Chmod(d, 0700))
+	put := func(n string, b []byte) { t.Helper(); must(os.WriteFile(filepath.Join(d, n), b, 0600)) }
+	put("receipt.json", body)
+	put("receipt.bundle", bundle)
+	put("reviewer.pem", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+	got, err := readTrial(d, pin)
+	must(err)
+	if *got.Trial.Link != *r.Trial.Link || got.Trial.Target != r.Trial.Target {
+		t.Fatal("identity lost")
+	}
+	put("receipt.json", bytes.Replace(body, []byte("guest"), []byte("other"), 1))
+	if _, err = readTrial(d, pin); err == nil {
+		t.Fatal("accepted edited target")
 	}
 }

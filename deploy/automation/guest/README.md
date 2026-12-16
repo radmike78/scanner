@@ -112,7 +112,10 @@ nonce, the exact package versions and this additional plan.
 
 For fleet review, expand **Request a lab review** on the campaign in the
 [private dashboard](../../../docs/software-assurance.md#monitor-a-fleet).
-Include its object as optional `plan.guest.fleet` before signing. A partial
+Include its object as optional `plan.guest.fleet` before signing. The reference binds
+the job, campaign, application and exact artifact digest. The inventory
+binds a separate guest ID. The approver must verify the digest belongs to
+the guest and package under review. Never use a host label as a digest. A partial
 fleet inventory cannot replace the required host assessment.
 
 ```sh
