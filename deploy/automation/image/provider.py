@@ -186,7 +186,11 @@ def inventory(sbom):
     rows = Counter()
     for a in sbom["artifacts"]:
         require(a["name"] and a["type"] and a["version"], "incomplete package")
-        rows[(a["type"] + ":" + a["name"], a["version"], sha(encode(a.get("licenses", []))))] += 1
+        # Syft records image layer coordinates on each license observation.
+        # Compare declarations, retaining the exact locations in the original SBOM.
+        licenses = sorted(encode({k: v for k, v in lic.items() if k != "locations"})
+                          for lic in a.get("licenses") or [])
+        rows[(a["type"] + ":" + a["name"], a["version"], sha(b"\n".join(licenses)))] += 1
     return rows
 
 
@@ -197,9 +201,9 @@ def compare(a, b, expected):
         matches = [row for row in added if row[0] == name]
         require(len(matches) == 1 and name not in changes, "unexpected removal or ambiguous package")
         new = matches[0]
-        require(new[2] == license_id, "license change requires review")
+        require(new[2] == license_id, "license change requires review: " + name)
         changes[name] = [old, new[1]]
-    require(len(added) == len(removed) and changes == expected and changes, "unapproved dependency delta")
+    require(len(added) == len(removed) and changes == expected and changes, "unapproved dependency delta: "+str(changes)[:600])
     return changes
 
 

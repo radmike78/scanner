@@ -25,3 +25,12 @@ jobs:
           cache: false
       - name: Rebuild approved distribution examples and verify recovery
         run: bash deploy/automation/image/smoke.sh
+      - name: Record public fixture receipts with an ephemeral lab key
+        run: bash deploy/automation/image/record.sh
+      - name: Retain only public sample manifests, SBOMs and test receipts
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: public-image-examples
+          path: ${{ runner.temp }}/image-lab/public
+          retention-days: 1
+          if-no-files-found: error

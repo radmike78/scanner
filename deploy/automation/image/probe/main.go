@@ -28,6 +28,8 @@ func main() {
 	if score >= 8 && string(cfg) == "v1" {
 		label = "high"
 	}
+	f, err := os.CreateTemp("", "prediction-*")
+	check(err == nil && f.Close() == nil)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/ready" {
 			w.WriteHeader(204)
@@ -45,7 +47,7 @@ func main() {
 			w.WriteHeader(404)
 			return
 		}
-		if err := os.WriteFile("/tmp/prediction", []byte(label), 0600); err != nil {
+		if err := os.WriteFile(f.Name(), []byte(label), 0600); err != nil {
 			w.WriteHeader(500)
 			return
 		}
@@ -76,7 +78,7 @@ func main() {
 		check(got == label)
 	}
 	elapsed := time.Since(begin)
-	data, err := os.ReadFile("/tmp/prediction")
+	data, err := os.ReadFile(f.Name())
 	check(err == nil && string(data) == got)
 	check(json.NewEncoder(os.Stdout).Encode(map[string]any{"release": "1.0", "prediction": got, "transactions": 20, "ready_us": ready, "latency_us": elapsed.Microseconds() / 20, "requests_s": 20 / elapsed.Seconds(), "uid": os.Geteuid(), "authorization": "401/403", "storage": "ephemeral"}) == nil)
 }
