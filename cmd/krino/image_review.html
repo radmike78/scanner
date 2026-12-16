@@ -16,7 +16,7 @@ details{margin:12px 0}summary{cursor:pointer}summary:focus-visible{outline:3px s
 <header><div><b>Krino</b><span>Remediation &nbsp; / &nbsp; Image trial</span></div></header>
 <main>{{$r:=.Record}}<h1>Image remediation</h1>
 <p>{{$r.Family}} · {{$r.Platform}} · {{$r.Action}} · Owner {{$r.Owner}}</p>
-<aside><strong class="{{if eq $r.State "quarantined"}}bad{{else}}warn{{end}}">{{if eq $r.State "quarantined"}}Quarantined{{else}}Validation pending{{end}}</strong>
+<aside><strong class="{{if eq $r.State "quarantined"}}bad{{else}}warn{{end}}">{{if eq $r.State "quarantined"}}Quarantined{{else if .Approved}}Approved for evaluation{{else if .Qualified}}Independently qualified{{else}}Validation pending{{end}}</strong>
 <p>Production deployment is disabled. {{range .Holds}}{{.}} {{end}}</p></aside>
 <section>
 <article><h2>Application checks</h2>{{if .Application}}<strong>Passed</strong><p>Release 1.0 passed on first run and restart.</p>{{else}}<strong class="bad">Failed</strong><p>Review predictions and performance against the baseline.</p>{{end}}</article>
@@ -24,7 +24,7 @@ details{margin:12px 0}summary{cursor:pointer}summary:focus-visible{outline:3px s
 <article><h2>Image recovery</h2>{{if .Recovery}}<strong>Passed</strong>{{else}}<strong class="bad">Failed</strong>{{end}}<p>Original application replay only. Persistent data and services are outside this trial.</p></article>
 <article><h2>Vulnerability status</h2>{{if .Findings}}<strong class="warn">Review findings</strong><p>See scanner observations below.</p>{{else}}<strong class="warn">Unverified</strong><p>Missing independent evidence. Fixed, remaining and new CVEs are unknown.</p>{{end}}</article>
 <article><h2>Evidence integrity</h2><strong>Verified</strong><p>Plan, test record, manifests and SBOMs match the supplied keys.</p></article>
-<article><h2>Ready for approval?</h2><strong class="warn">On hold</strong><p>The recorder signed test evidence only. No candidate release signature.</p></article>
+<article><h2>Ready for approval?</h2>{{if .Approved}}<strong>Evaluation only</strong>{{else}}<strong class="warn">On hold</strong>{{end}}<p>{{if .Signed}}Detached candidate signature verified.{{else}}No candidate release signature.{{end}}</p></article>
 </section>
 {{if .Findings}}<details><summary>Independent observations</summary>{{range .Findings}}<div class="row">{{.Advisory}} · {{.Component}} · {{.State}}<p>{{.Why}}</p>{{range $n,$claims:=.Claims}}<p>{{$n}} · {{range $claims}}{{.}} {{end}}</p>{{end}}</div>{{end}}</details>{{end}}
 <details open><summary>Package changes</summary>{{range $name,$pair:=$r.Changes}}<div class="row">{{$name}} · <code>{{index $pair 0}} → {{index $pair 1}}</code></div>{{end}}</details>

@@ -65,12 +65,19 @@ type imageReceipt struct {
 	Production *bool                 `json:"production_authorized"`
 }
 type ImageReview struct {
-	Findings      []conclusion `json:"findings,omitempty"`
-	Record        imageReceipt `json:"record"`
-	Application   bool         `json:"application"`
-	Recovery      bool         `json:"recovery"`
-	PermitExpired bool         `json:"permit_expired"`
-	Holds         []string     `json:"holds"`
+	Qualified        bool         `json:"independently_qualified"`
+	Signed           bool         `json:"signed"`
+	Approved         bool         `json:"approved_for_evaluation_only"`
+	RecordDigest     string       `json:"record_sha256"`
+	AssessmentDigest string       `json:"assessment_sha256,omitempty"`
+	Assessed         time.Time    `json:"assessed_at,omitzero"`
+	ValidUntil       time.Time    `json:"valid_until,omitzero"`
+	Findings         []conclusion `json:"findings,omitempty"`
+	Record           imageReceipt `json:"record"`
+	Application      bool         `json:"application"`
+	Recovery         bool         `json:"recovery"`
+	PermitExpired    bool         `json:"permit_expired"`
+	Holds            []string     `json:"holds"`
 }
 type imageJob struct {
 	Family      string              `json:"family"`
@@ -185,7 +192,7 @@ func (d packet) history(raw []byte, quarantine bool) bool {
 
 // ReviewImage replays a lab record. Expired permits allow historical review only.
 // No authentication path here creates a release signature or approval.
-func ReviewImage(dir, tenant, authority, recorder, assessor string, now time.Time) (result ImageReview, err error) {
+func ReviewImage(dir, tenant, authority, recorder, assessor, release, approver string, now time.Time) (result ImageReview, err error) {
 	root, err := fileguard.LocalRoot(dir, true)
 	if err != nil {
 		return result, badTrial
@@ -220,8 +227,13 @@ func ReviewImage(dir, tenant, authority, recorder, assessor string, now time.Tim
 			}
 		}
 	}
-	if count != 1 || r.Platform != "linux/amd64" || j.Platform != r.Platform || j.Family != r.Family || j.Action != r.Action || j.Profile != "cpu-classifier/v1" || j.Release != "1.0" || r.Original.Base != j.Base || r.Candidate.Base != j.Replacement || r.Original.Manifest == r.Candidate.Manifest || len(j.Delta) == 0 || !maps.EqualFunc(j.Delta, r.Changes, slices.Equal[[]string]) || !maps.Equal(r.Original.Config, r.Candidate.Config) {
+	if count != 1 || r.Platform != "linux/amd64" || j.Platform != r.Platform || j.Family != r.Family || j.Action != r.Action || j.Profile != "cpu-classifier/v1" || j.Release != "1.0" || r.Original.Base != j.Base || r.Candidate.Base != j.Replacement || r.Original.Manifest == r.Candidate.Manifest || len(j.Delta) == 0 || len(j.Delta) > 256 || !maps.EqualFunc(j.Delta, r.Changes, slices.Equal[[]string]) || !maps.Equal(r.Original.Config, r.Candidate.Config) {
 		return result, badTrial
+	}
+	for _, pair := range j.Delta {
+		if len(pair) != 2 || pair[0] == "" || pair[1] == "" || pair[0] == pair[1] {
+			return result, badTrial
+		}
 	}
 	if !d.checkImage("original", r.Original, key, recorder) || !d.checkImage("candidate", r.Candidate, key, recorder) {
 		return result, badTrial
@@ -245,7 +257,7 @@ func ReviewImage(dir, tenant, authority, recorder, assessor string, now time.Tim
 	if (r.State == "validation pending") != (passed && restored && !j.Negative) {
 		return result, badTrial
 	}
-	result = ImageReview{Record: r, Application: passed, Recovery: restored, PermitExpired: now.Unix() >= p.Expires, Holds: []string{"Independent vulnerability comparison and control review required.", "Release signature and human approval absent."}}
+	result = ImageReview{RecordDigest: digest(raw), Record: r, Application: passed, Recovery: restored, PermitExpired: now.Unix() >= p.Expires, Holds: []string{"Independent vulnerability comparison and control review required.", "Release signature and human approval absent."}}
 	if result.PermitExpired {
 		result.Holds = append(result.Holds, "Build authorization expired. Historical observations only.")
 	}
@@ -253,9 +265,12 @@ func ReviewImage(dir, tenant, authority, recorder, assessor string, now time.Tim
 		result.Holds = append(result.Holds, "Quarantined. Do not promote.")
 	}
 	if assessor != "" {
-		if assessor == recorder || d.checkAssessment(&result, raw, assessor, now) != nil {
+		if assessor == recorder || d.checkAssessment(&result, raw, assessor, digest(block.Bytes), p.Thresholds, now) != nil {
 			return ImageReview{}, badTrial
 		}
+	}
+	if d.decision(&result, recorder, assessor, release, approver, now) != nil {
+		return ImageReview{}, badTrial
 	}
 	return result, nil
 }

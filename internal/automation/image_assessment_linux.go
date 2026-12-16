@@ -2,20 +2,23 @@ package automation
 
 import (
 	"bytes"
-	"github.com/radmike78/scanner/internal/fileguard"
-	"github.com/radmike78/scanner/pkg/report"
 	"io"
 	"time"
+
+	"github.com/radmike78/scanner/internal/fileguard"
+	"github.com/radmike78/scanner/pkg/report"
 )
 
 // An independent assessor signs a binding to three existing coverage-v2
 // exchanges. The builder cannot select this key or assert scanner coverage.
 type imageAssessment struct {
-	Record      string         `json:"record_sha256"`
-	Application string         `json:"application"`
-	Issued      time.Time      `json:"issued_at"`
-	Expires     time.Time      `json:"expires_at"`
-	Vendor      vendorDecision `json:"vendor"`
+	Tests       map[string]imageProbe `json:"independent_tests"`
+	Controls    map[string]string     `json:"control_evidence"`
+	Record      string                `json:"record_sha256"`
+	Application string                `json:"application"`
+	Issued      time.Time             `json:"issued_at"`
+	Expires     time.Time             `json:"expires_at"`
+	Vendor      vendorDecision        `json:"vendor"`
 	Phases      map[string]struct {
 		Snapshot string `json:"snapshot_sha256"`
 		Policy   string `json:"policy_sha256"`
@@ -48,16 +51,23 @@ func imageClaims(p *report.Portfolio, v vendorDecision, version string) (observa
 	return out, nil
 }
 
-func (d packet) checkAssessment(result *ImageReview, record []byte, assessor string, now time.Time) error {
+func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, authority string, limits map[string]int, now time.Time) error {
 	var a imageAssessment
 	r := result.Record
-	if d.verify("assessment", assessor, &a) == nil || a.Record != digest(record) || len(a.Phases) != 3 || !ident.MatchString(a.Application) || a.Issued.After(now) || !now.Before(a.Expires) || a.Expires.Sub(time.Unix(int64(r.At), 0)) > 24*time.Hour {
+	evidence := d.verify("assessment", assessor, &a)
+	if evidence == nil || a.Record != digest(record) || len(a.Phases) != 3 || !ident.MatchString(a.Application) || a.Issued.After(now) || !now.Before(a.Expires) || a.Expires.Sub(time.Unix(int64(r.At), 0)) > 24*time.Hour {
 		return badTrial
 	}
 	v := a.Vendor
 	delta := r.Changes[v.Scope.Ecosystem+":"+v.Component]
 	if len(delta) != 2 || delta[0] != v.Installed || delta[1] != v.Candidate || v.Installed == v.Candidate || v.CVE == "" || v.Reference == "" || v.Scope.Distribution != r.Family || v.Scope.Platform != r.Platform || v.Scope.Stream != map[string]string{"debian": "13", "ubuntu": "24.04", "alpine": "3.24"}[r.Family] || v.Issued.IsZero() || v.Issued.After(a.Issued) || !now.Before(v.Expires) {
 		return badTrial
+	}
+	result.AssessmentDigest = digest(evidence)
+	result.Assessed = a.Issued
+	result.ValidUntil = a.Expires
+	if v.Expires.Before(result.ValidUntil) {
+		result.ValidUntil = v.Expires
 	}
 	var sets [3]observationSet
 	previous := time.Unix(int64(r.At), 0)
@@ -84,6 +94,12 @@ func (d packet) checkAssessment(result *ImageReview, record []byte, assessor str
 		if err != nil || p.Authentication == nil || p.Authentication.Gaps != 0 || p.Totals.Gaps != 0 || p.Totals.Assets != 1 || len(p.Coverage) != 4 || !p.Captured.After(previous) || p.Captured.After(a.Issued) {
 			return badTrial
 		}
+		if p.Authentication.KeyDigest == authority {
+			return badTrial
+		}
+		if p.Authentication.ValidUntil.Before(result.ValidUntil) {
+			result.ValidUntil = p.Authentication.ValidUntil
+		}
 		previous = p.Captured
 		if i == 0 {
 			initial = p.Coverage
@@ -102,8 +118,48 @@ func (d packet) checkAssessment(result *ImageReview, record []byte, assessor str
 	q := Qualification{Recovery: true, Receipt: Receipt{Trial: &TrialInfo{Component: v.Component, Advisory: v.CVE}}}
 	q.classify(sets, 4, v.Result == "fixed" && (v.Path == "vendor-update" || v.Path == "vendor-backport"), v.Result == "mitigated")
 	result.Findings = q.Findings
-	result.Holds[0] = "Control and independent application review required."
+	result.Holds = nil
+	if result.PermitExpired || r.State != "validation pending" || !result.Application || !result.Recovery {
+		result.Holds = append(result.Holds, "Expired build permit or unsuccessful trial.")
+	}
+	if len(a.Tests) != 4 || len(a.Controls) != 3 {
+		return badTrial
+	}
+	for _, name := range []string{"original", "candidate", "restart", "recovery"} {
+		v, ok := a.Tests[name]
+		if !ok || !v.Passed || !v.passes(limits) {
+			if name == "recovery" {
+				result.Recovery = false
+			} else {
+				result.Application = false
+			}
+			result.Holds = append(result.Holds, "Independent test failed or incomplete.")
+		}
+	}
+	for _, name := range phaseNames {
+		var controls struct {
+			Manifest string            `json:"manifest"`
+			Checks   map[string]string `json:"checks"`
+		}
+		expected := r.Original.Manifest
+		if name == "candidate" {
+			expected = r.Candidate.Manifest
+		}
+		if !imageDecode(d.bound(name+".controls", 65536, a.Controls[name]), &controls) || controls.Manifest != expected {
+			return badTrial
+		}
+		required := []string{"nonroot", "permissions", "secrets", "provenance", "base_support", "repositories", "dependency_integrity", "security_configuration", "isolation", "resource_limits"}
+		if len(controls.Checks) != len(required) {
+			return badTrial
+		}
+		for _, check := range required {
+			if controls.Checks[check] != "pass" {
+				result.Holds = append(result.Holds, name+" control missing or failed: "+check)
+			}
+		}
+	}
 	result.Holds = append(result.Holds, q.Holds...)
 	result.Recovery = result.Recovery && q.Recovery
+	result.Qualified = len(result.Holds) == 0 && result.Recovery && result.Application && q.Classification == "remediated" && now.Before(result.ValidUntil)
 	return nil
 }

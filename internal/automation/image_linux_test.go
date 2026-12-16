@@ -2,6 +2,7 @@ package automation
 
 import (
 	"testing"
+	"time"
 
 	"github.com/radmike78/scanner/pkg/report"
 )
@@ -41,4 +42,23 @@ func TestImageClaimsNoImpliedFix(t *testing.T) {
 	check("2", "disputed")
 	f.Evidence = f.Evidence[1:]
 	check("2", "unknown")
+}
+
+func TestIncompleteTrialCannotAdvance(t *testing.T) {
+	var d packet
+	for _, entry := range []struct {
+		qualified         bool
+		release, approver string
+	}{
+		{false, "release", ""}, {false, "", "human"}, {true, "recorder", ""}, {true, "assessor", ""},
+	} {
+		r := ImageReview{Qualified: entry.qualified}
+		if d.decision(&r, "recorder", "assessor", entry.release, entry.approver, time.Now()) == nil || r.Approved || r.Signed {
+			t.Fatal("invalid trust transition")
+		}
+	}
+	r := ImageReview{Qualified: true}
+	if d.decision(&r, "recorder", "assessor", "", "", time.Now()) != nil || r.Approved || r.Signed || len(r.Holds) != 1 {
+		t.Fatal("qualification cannot approve")
+	}
 }

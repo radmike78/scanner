@@ -21,11 +21,13 @@ func reviewImage(w io.Writer, args []string) error {
 	authority := f.String("authority-sha256", "", "independent plan PEM pin")
 	recorder := f.String("recorder-sha256", "", "Cosign lab recorder SPKI pin")
 	assessor := f.String("assessor-sha256", "", "optional independent comparison SPKI pin")
+	release := f.String("release-sha256", "", "optional candidate signer SPKI pin")
+	approver := f.String("approval-sha256", "", "optional human reviewer SPKI pin")
 	format := f.String("format", "json", "json or dashboard")
 	if f.Parse(args) != nil || f.NArg() != 0 || *path == "" || *authority == "" || *tenant == "" || *recorder == "" || (*format != "json" && *format != "dashboard") {
 		return errors.New("invalid image review options")
 	}
-	q, err := automation.ReviewImage(*path, *tenant, *authority, *recorder, *assessor, time.Now())
+	q, err := automation.ReviewImage(*path, *tenant, *authority, *recorder, *assessor, *release, *approver, time.Now())
 	if err != nil {
 		return err
 	}
@@ -44,6 +46,9 @@ func reviewImage(w io.Writer, args []string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if q.Approved {
+		return nil
 	}
 	return errors.New("image qualification held for independent review")
 }

@@ -15,7 +15,7 @@ def dispatch(root, authority):
     events=[]
 
     def observe(event):
-        if event["event"].startswith("runner_on_"):
+        if event["event"].startswith("runner_on_") and event["event"] != "runner_on_start":
             data=event.get("event_data",{})
             events.append((event["event"],data.get("host"),data.get("task")))
         return False
@@ -31,6 +31,7 @@ def dispatch(root, authority):
             quiet=True,timeout=1150,event_handler=observe)
         if result.rc!=0 or result.status!="successful" or events!=[
                 ("runner_on_ok","image_lab","Run the approved offline image provider")]:
+            print("Dispatch status",result.status,result.rc,[e[0] for e in events])
             raise RuntimeError("image lab dispatch failed, inspect the private worker state")
     print("Ansible Runner completed the signed local image plan")
 
