@@ -1,0 +1,80 @@
+# Container image qualification
+
+## Evaluation scope
+
+Use **Remediation → Remediate a container image** to group findings on one manifest, compare proposed changes and review alternative strategies. Confirm affected versions, advisory, source, support, runtime and risk with each owner. Prefer a supported repair that preserves the release. A mitigation or time-limited exception leaves the underlying risk open. Only the three closed lab recipes below run. The web application has no build socket or signing service.
+
+| Linux amd64 example | Approved change | Compatibility checks |
+|---|---|---|
+| Debian 13 slim | passwd 1:4.17.4-2 to 1:4.17.5-0+deb13u1 via dpkg | Verify Debian security InRelease, index and exact package, check APT consistency and reject collateral changes |
+| Ubuntu 24.04 | Replace the pinned parent | Match all 16 changes in ubuntu-delta.json, reject other package and runtime-setting changes |
+| Python 3.12 on Alpine 3.24 | certifi 2024.6.2 to 2026.11.20 | Verify wheel hash, install offline without dependency downloads, run pip check |
+| Same Alpine baseline | Same wheel with broken preprocessing configuration | Reject on incorrect output even when HTTP readiness passes. Replay the original |
+
+The application is a small release 1.0 CPU classifier. It checks one fixed linear prediction, HTTP readiness, authorization denials, 20 transactions and temporary data integrity. Two separate runs check repeat startup. A final run reuses the verified original image. This does not test a model framework, GPUs, persistent data, databases, production traffic, or orchestration rollback. No claim of a CVE fix follows from these examples.
+
+## Installation and execution
+
+Keep the [normal quickstart](evaluation.md) unchanged. Use a separate disposable Linux amd64 account per tenant, with a private home, private working directory, local rootless Podman, subuid/subgid mappings, cgroup v2 CPU and memory delegation and an externally enforced storage quota. The hosted profile uses Ubuntu 24.04. Provide Go matching go.mod, Python 3.12, OpenSSL, GnuPG, curl, tar, coreutils and Bash. Reserve space for four pinned public base images, tools, scratch layers and evidence. A runner with two CPUs, 4 GiB RAM and 8 GiB of private scratch is a starting budget, not a measured minimum. Do not run under sudo, forward a host socket, share credentials, or use an existing production Podman account.
+
+To reproduce the public comparison on a clean disposable worker, run from the repository root.
+
+```sh
+set -eu
+umask 077
+export RUNNER_TEMP="$(mktemp -d)"
+python3.12 -m venv "$RUNNER_TEMP/runner"
+"$RUNNER_TEMP/runner/bin/python" -m pip install --only-binary=:all: --require-hashes -r deploy/automation/lab/requirements.txt
+KRINO_LAB_RUNNER="$RUNNER_TEMP/runner" bash deploy/automation/image/smoke.sh
+bash deploy/automation/image/record.sh
+go build -o "$RUNNER_TEMP/krino" ./cmd/krino
+LAB="$RUNNER_TEMP/image-lab"
+python3 -IB deploy/automation/image/replay.py "$LAB/public" "$RUNNER_TEMP/krino"
+```
+
+The smoke helper is test-only. It fetches approved public material, compiles the reviewed application, generates a one-use Ed25519 plan and removes the temporary private key before execution. Ansible Runner dispatches only the fixed localhost playbook. Without KRINO_LAB_RUNNER, the helper directly exercises the same Python worker. No imported shell commands, build files, inventories or remote targets are accepted. The recorder runs after execution and creates a separate, ephemeral P-256 key. One hosted runner does not demonstrate independent administration. Never supply private data to this example or upload a customer packet to a public runner.
+
+## Operator contract and disconnected transfer
+
+The entry point for already provisioned, dedicated workers is
+
+```sh
+umask 077
+timeout --kill-after=15 1200 python3 -B deploy/automation/image/worker.py \
+  "$STATE/$TENANT" "$SOURCE" "$PLAN_AUTHORITY_SHA256" "$TENANT" "$SYFT"
+```
+
+1. Independently approve the exact checkout and compiled application. Pin the linux/amd64 **child** manifest references in provider.py, never a tag alone. Preload all referenced identities into the dedicated Podman store. An approved transport may use a private mirror or imported archives only if the expected RepoDigests survive transfer. Verify transport signatures against the organization's registry policy. Never pass secrets as arguments or bake them into layers. Arbitrary customer sources, Docker conversion, registry discovery and multi-platform rebuilds are outside this provider.
+2. Stage the probe, two wheels, candidate.deb, InRelease, Packages.xz, debian.asc and bookworm.asc using the names and origins in smoke.sh. Transfer Syft 1.57.2, Cosign 3.1.6, verified runner wheels and trusted public keys on approved media. Check the pinned tool hashes. Reject expired or changed security metadata. Keep the authenticated original repository snapshot and exact approval separately. Wheel hashes establish exact bytes only. Verify upstream support and redistribution terms separately.
+3. Use demo.py fixtures as a **format example**. Have an independent authority review the canonical sorted compact JSON plan, approve the SHA-256 of the provider, probe and inputs, tenant, owner, random 32-byte nonce, exact delta, profile limits and UTC epoch window of at most one hour. Place plan.json, its raw Ed25519 plan.sig and public authority.pem in the private source directory. Supply the full PEM SHA-256 independently. Use owner-only files, trusted read-only input staging and a persistent 0700 tenant state directory. Provision no signing credential in the worker.
+4. Disconnect network access at the worker boundary. The build and application containers explicitly use no network. Pulling, tool downloads and archive refresh occur separately. The signed batch runs at most two trials concurrently, with one tenant writer, exclusive nonce reservations and reuse of a matching original within that batch. The provider invokes Podman locally, exports OCI layouts, checks descriptors, hashes runtime attributes and creates three Syft outputs. Restrict the worker itself with a parent cgroup, disk quota and time budget. A stuck or cancelled task requires account cleanup and review. The next exclusive invocation quarantines interrupted jobs before scheduling. Do not remove reservations or blindly retry.
+5. Retain the private tenant folder, including original/image and candidate/image, build logs, SBOMs and state. Keep the original immutable and separately backed up. Check manifest hashes and every referenced blob after transfer. A failed candidate stays quarantined. Do not publish or apply a candidate to any running workload. Remove only disposable worker resources after verified export. Do not prune shared stores.
+
+The reference workflow uses Podman-native OCI layouts. Harbor, Quay, Artifactory, Nexus and Pulp require operator verification of digest preservation, trust, access controls, retention, offline transfer and referrer support. No product-specific interoperability has been established.
+
+## Review CLI and signing
+
+For public **test packets only**, compare the pins against the original workflow log. For private evidence use a separate trusted channel. Extract on Linux under umask 077 into owner-only directories. Example for the test packet produced above
+
+```sh
+E="$LAB/public"
+"$RUNNER_TEMP/krino" image-review --tenant evaluation --evidence "$E/debian" \
+  --authority-sha256 "$(cat "$E/authority.pin")" --recorder-sha256 "$(cat "$E/recorder.pin")" \
+  --format dashboard >debian.html
+```
+
+A verified held packet writes a report and exits nonzero. Invalid packets fail before rendering. Default output is JSON. Expired build permits are historical only. Use a fresh controlled trial for qualification. The authenticated plan, chain of state records, recipe, logs, config hashes, manifests, inventory hashes, original signature and two CycloneDX attestations must agree. Detached Cosign sign-blob and attest-blob bundles use pinned P-256 SPKI SHA-256 and Sigstore v0.3, with no online lookup. This profile does not establish a public transparency timestamp or sign registry tags.
+
+### Independent evidence and human decisions
+
+- Keep assessor, scanner, recorder, build authority, release and approval credentials outside one another's execution environments. Only trusted operators supply expected pins. Private keys are never supplied to image-review.
+- With --assessor-sha256 require assessment.json, assessment.pub and assessment.bundle. The assessor signs the record digest, application, issue and expiry, vendor decision, independent application checks, control hashes and three coverage exchanges. Exact JSON field names are in internal/automation/image_assessment_linux.go. Require fresh results within 24 hours and the plan window. For each of before, candidate and recovery provide NAME.snapshot, NAME.sig, NAME.coverage, NAME.controls, a pinned-policy scan.pem and object-HEX for each original report or inventory. Coverage v2 must authenticate all four engines, matching feed, platform, configuration and original/candidate/original manifests. Approved independent scanner policies must come from a trusted source. Never infer a fix from silence.
+- Independent probe results use original, candidate, restart and recovery with the approved thresholds. The control documents identify each manifest and the ten named checks in checkAssessment. Provide separate review of the actual underlying evidence. These are assessor attestations, not automatic secret detection or cluster evaluation. The seven guest classifications apply. A positive target requires explicit affected → fixed → original affected evidence and an applicable vendor-update or vendor-backport decision. Disputed, mitigated and missing evidence hold the trial.
+- Only after an independently qualified verdict may the separate release officer use an approved offline Cosign process to sign the exact candidate.manifest.json bytes. Verify release.pub and candidate.bundle with --release-sha256. The final independent reviewer signs approval.json, binding tenant, record, assessment, manifest and signature hashes, issue and expiry. See imageApproval in image_decision_linux.go. Verify approval.pub and approval.bundle with --approval-sha256. A decision of retain-for-evaluation permits offline retention only. A reject decision blocks it. The CLI has no deployment capability. No complete independently approved sample has been obtained.
+- Compare all affected applications separately, including service dependencies, runtime controls, SLAs and required recovery. Shared digests suggest reuse of one build only. No evidence is inherited across tenants or profiles.
+
+## Reproduction tests and handoff
+
+Run make lint, go test ./..., go test -race ./... and python3 -B -m unittest discover -s scripts. replay.py checks the four lab records, replay consistency and 17 negative inputs. For browser verification render debian.html, ubuntu.html, alpine.html and negative.html from their respective packets, check each held exit and run python3 -IB scripts/test_image_browser.py INPUT_DIR PRIVATE_SCREENSHOT_DIR with Chromium and the Playwright dependencies in scripts/evaluation-browser-requirements.txt. Check metrics.json for two-worker timing and resource accounting. Child CPU and largest single-child RSS exclude detached container processes. Disk covers retained trial files only. Base layer compression, package timestamps and inventory identifiers can change output hashes. Recheck each exact digest.
+
+The [release matrix](release-readiness.md) tracks engineering and independent acceptance separately. Keep the current 8 GiB guest limit until a signed per-job policy is bounded by the worker quota including two overlays, scratch and recovery, with capacity reservation and cleanup tests. Do not resize an EL9 image or bypass its checks to fit.

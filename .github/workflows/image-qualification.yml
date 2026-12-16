@@ -1,0 +1,43 @@
+name: Container qualification
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'deploy/automation/image/**'
+      - 'internal/automation/image*'
+      - '.github/workflows/image-qualification.yml'
+permissions:
+  contents: read
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Use only digest-verified public test images
+        run: bash scripts/ci_public_podman.sh
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Rebuild approved distribution examples and verify recovery
+        run: |
+          "$RUNNER_TOOL_CACHE"/Python/3.12.*/x64/bin/python3.12 -m venv "$RUNNER_TEMP/runner"
+          "$RUNNER_TEMP/runner/bin/python" -m pip install --only-binary=:all: --require-hashes -r deploy/automation/lab/requirements.txt
+          KRINO_LAB_RUNNER="$RUNNER_TEMP/runner" bash deploy/automation/image/smoke.sh
+      - name: Record public fixture receipts with an ephemeral lab key
+        run: bash deploy/automation/image/record.sh
+      - name: Replay both signed SBOMs and reject tampering and cross-tenant access
+        run: |
+          go build -o "$RUNNER_TEMP/krino-review" ./cmd/krino
+          python3 -IB deploy/automation/image/replay.py "$RUNNER_TEMP/image-lab/public" "$RUNNER_TEMP/krino-review"
+      - name: Retain only public sample manifests, SBOMs and test receipts
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: public-image-examples
+          path: ${{ runner.temp }}/image-lab/public
+          retention-days: 1
+          if-no-files-found: error

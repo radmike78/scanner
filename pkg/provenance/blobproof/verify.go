@@ -51,6 +51,25 @@ var invalidProof = errors.New("private Cosign signature, key pin, subject or SBO
 // VerifyPrivate verifies Cosign v0.3 ECDSA P-256 bundles, optionally requiring
 // a second DSSE signature over a CycloneDX predicate for the same blob.
 func VerifyPrivate(artifact, key, signature, attestation, sbom []byte, pin string) (PrivateProof, error) {
+	return verify(artifact, key, signature, attestation, sbom, pin, false)
+}
+
+// VerifyImageSBOM checks a DSSE subject against the exact bytes of a single
+// platform manifest. The predicate authenticates an inventory, never a release.
+func VerifyImageSBOM(manifest, key, attestation, sbom []byte, pin string) (PrivateProof, error) {
+	var m struct {
+		Schema int `json:"schemaVersion"`
+		Config struct {
+			Digest string `json:"digest"`
+		} `json:"config"`
+	}
+	if len(manifest) > 65536 || json.Unmarshal(manifest, &m) != nil || m.Schema != 2 || len(m.Config.Digest) != 71 || len(sbom) == 0 || len(attestation) == 0 {
+		return PrivateProof{}, invalidProof
+	}
+	return verify(manifest, key, nil, attestation, sbom, pin, true)
+}
+
+func verify(artifact, key, signature, attestation, sbom []byte, pin string, image bool) (PrivateProof, error) {
 	fail := PrivateProof{}
 	if len(artifact) == 0 || len(key) > 4096 || len(signature) > 4096 || len(attestation) > 4<<20 || len(sbom) > 1<<20 {
 		return fail, invalidProof
@@ -73,7 +92,7 @@ func VerifyPrivate(artifact, key, signature, attestation, sbom []byte, pin strin
 	}
 	h := sha256.Sum256(artifact)
 	var sig privateBundle
-	if !read(signature, &sig) || sig.Envelope != nil || sig.Message == nil || sig.Message.Digest.Algorithm != "SHA2_256" || !bytes.Equal(sig.Message.Digest.Value, h[:]) || !ecdsa.VerifyASN1(pub, h[:], sig.Message.Signature) {
+	if !image && (!read(signature, &sig) || sig.Envelope != nil || sig.Message == nil || sig.Message.Digest.Algorithm != "SHA2_256" || !bytes.Equal(sig.Message.Digest.Value, h[:]) || !ecdsa.VerifyASN1(pub, h[:], sig.Message.Signature)) {
 		return fail, invalidProof
 	}
 	proof := PrivateProof{Artifact: fmt.Sprintf("%x", h), Key: pin, Policy: "offline pinned P-256 key only, no public log, timestamp or release authorization"}
@@ -118,7 +137,7 @@ func VerifyPrivate(artifact, key, signature, attestation, sbom []byte, pin strin
 	}
 	provided := jsontext.Value(bytes.Clone(sbom))
 	// Cosign reorders JSON object fields. Never coerce numbers via float64.
-	if json.Unmarshal(sbom, &bom) != nil || bom.Format != "CycloneDX" || bom.Metadata.Root.Type != "file" || bom.Metadata.Root.Version != "sha256:"+proof.Artifact || provided.Format(jsontext.ReorderRawObjects(true)) != nil || statement.Predicate.Format(jsontext.ReorderRawObjects(true)) != nil || !bytes.Equal(provided, statement.Predicate) {
+	if json.Unmarshal(sbom, &bom) != nil || bom.Format != "CycloneDX" || (image && bom.Metadata.Root.Type != "container") || (!image && (bom.Metadata.Root.Type != "file" || bom.Metadata.Root.Version != "sha256:"+proof.Artifact)) || provided.Format(jsontext.ReorderRawObjects(true)) != nil || statement.Predicate.Format(jsontext.ReorderRawObjects(true)) != nil || !bytes.Equal(provided, statement.Predicate) {
 		return fail, invalidProof
 	}
 	proof.Predicate = statement.PredicateType

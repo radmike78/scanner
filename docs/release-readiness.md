@@ -19,6 +19,20 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Container trials · PR #87 · 2026-12-16
+
+[Operator instructions, exact inputs and acceptance handoff](image-qualification.md).
+From ec481ddbbf2fce20a8bd8687ae4c54e8597df5de. Engineering evaluation only.
+
+| Scope | Evidence and limits |
+|---|---|
+| Rootless source rebuilds and local application recovery · demonstrated | [Public lab run 49908251742](https://github.com/radmike78/scanner/actions/runs/49908251742) at a1dc4637b18d4794eaf66f4c3ec8f731cb417c35. Debian passwd, Ubuntu parent and Alpine certifi, Linux amd64. One deliberate classifier regression quarantined and original retested. All four withheld for independent assessment. |
+| Measurements · controlled lab | Two workers, four trials in 19.453 s, 0.206 trials/s, 37.77 child CPU seconds, 221648 KiB largest child, 267857920 retained bytes. Candidate builds 1.168/0.365/2.823 s respectively, Syft 1.998/1.856/1.377 s. Four seconds for fixture signing and attestations. No aggregate container peak, live scan or capacity claim. |
+| Integrity · tested | Original signature and two CycloneDX attestations per pair. Replayed genuine receipts and rejected 17 invalid packets. Offline Chromium, 16 viewport/case checks at 320–1280 px after template fix. Existing PostgreSQL worker recovery, isolated restore, 1000 inventories across two tenants and notice restoration passed locally. These are separate fleet regressions. |
+| Integration · implemented with limits | 9ca8fad2dab75bb4f2d651714f4ebb018d15293d adds comparison UI, shared-digest planning and Runner dispatch. 0f601c35b25633827eb3e45c76b8b92202e1361c corrects Runner start-event accounting and adds independent review and detached evaluation approval verification. See exact [PR checks](https://github.com/radmike78/scanner/pull/87/checks) for final revision results. No live release signatures or approved artifacts. |
+| Partial or blocked | Restricted sources, fixed test application and local tenant journal. Need customer source and registry authorization, portable archive transport, broader lockfile and OS adapters, runtime and secret checks, sustained concurrent recovery under quotas, durable platform candidate queue and end-to-end browser retrieval. Require owner profiles, independently operated controls and fresh signed four-engine assessments of all three phases, disconnected transfer acceptance, separate release and approval keys. |
+| Retained gates | S0 live four-engine customer image assessment, private worker isolation, EL9 and independent recovery remain open. All 17 administrator gates still apply. GPU/CUDA, AI patching and production deployment are outside this delivery. No license change. |
+
 ## Independent Linux qualification · PR #86 · 2026-12-16
 
 Base `fa11a11637e2e3151970c86f2ccd4e53edd23473`. Guest dispatch

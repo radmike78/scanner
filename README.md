@@ -27,6 +27,14 @@ database, cluster, certificate enrollment or enterprise login is needed.
 
 [Tablet](docs/images/evaluation-home-820.png) · [Mobile](docs/images/evaluation-home-390.png) · [Dark theme](docs/images/evaluation-dark.png)
 
+### Review a container image change
+
+Open **Remediation → Remediate a container image** for a digest and options.
+The [disposable image lab](docs/image-qualification.md) rebuilds three pinned
+Linux examples with rootless Podman. Compare SBOMs, test the application
+and inspect a quarantined candidate with `krino image-review`. Independent
+security evidence and human approval remain required.
+
 ### Check a Linux remediation trial
 
 [Run a disposable APT trial or inspect independent evidence](docs/guest-qualification.md).

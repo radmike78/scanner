@@ -22,6 +22,7 @@ summary:focus-visible{outline:3px solid var(--accent)}li details{border:0;margin
 <h2>Remediation priorities</h2><p>Overdue actions first. Includes {{.Historical}} historical observations. Missing evidence leaves work open.</p>
 <ol>{{range .Actions}}<li><b>{{.Priority}} · {{.App}}</b> / {{.Workload}}{{if .Overdue}} · <strong>Overdue</strong>{{end}}{{if .Historical}} · <strong>Historical only</strong>{{end}}
 <p>{{.Advisory}} · {{.Action}}</p>{{.Owner}} · Due {{.Due.UTC.Format "02 Jan 2006 15:04 UTC"}} · {{.State}}{{if .Held}} · On hold{{end}}
+{{if gt .Shared 1}}<p>Shared image · {{.Shared}} workloads. Compare one candidate build and test each workload profile separately.</p>{{end}}
 <details><summary>Campaign and evidence</summary><p>{{.Component}} · Installed {{.Installed}} · First observed {{.First.UTC.Format "02 Jan 2006 15:04 UTC"}}</p>
 {{if .Until}}<p>Exception through {{.Until}} UTC</p>{{end}}<small>Asset {{.Asset}}<br>Campaign {{.Campaign}}<br>Review {{.Job}}</small></details>
 {{with .Request}}<details><summary>Request a lab review</summary>

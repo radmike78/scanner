@@ -117,3 +117,22 @@ func checkSignedReceipt(t *testing.T, r *automation.Receipt) {
 		t.Fatal("accepted edited target")
 	}
 }
+
+func TestSharedCandidate(t *testing.T) {
+	s := platform.FleetSummary{Tenant: "blue"}
+	for _, w := range []string{"one", "two", "historical"} {
+		task := platform.FleetTask{State: "open", Job: "12345678-1234-1234-1234-123456789abc", Campaign: strings.Repeat("a", 64)}
+		task.App = "inventory"
+		task.Asset = "sha256:" + strings.Repeat("1", 64)
+		task.Kind = "container"
+		item := platform.FleetEntry{Status: "partial", FleetTarget: platform.FleetTarget{Workload: w}, Job: task.Job, Tasks: []platform.FleetTask{task, task}}
+		if w == "historical" {
+			item.Status = "expired"
+		}
+		s.Entries = append(s.Entries, item)
+	}
+	var buf bytes.Buffer
+	if err := renderFleet(&buf, s); err != nil || strings.Count(buf.String(), "Shared image · 2 workloads") != 4 {
+		t.Fatal("incorrect reuse scope", err)
+	}
+}

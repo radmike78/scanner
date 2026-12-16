@@ -1,5 +1,7 @@
 # Local evaluation operations
 
+For **Remediation** and the optional rootless image worker, follow the [container lab and offline verification guide](image-qualification.md). The quickstart has no build or signing authority.
+
 Use the [quickstart](../README.md#try-krino-locally) on a single-user Linux
 workstation. The profile runs exactly the checkout's committed HEAD. Uncommitted
 source and untracked files are excluded from the build. Trust the checkout

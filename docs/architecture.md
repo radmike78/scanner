@@ -1,5 +1,7 @@
 # Architecture
 
+The [container lab](image-qualification.md) isolates signed plan issuance, a local rootless build worker, evidence recording and offline review. It shares the coverage-v2 importer, qualification classifier and pinned Cosign verifier with existing workflows. Candidate decisions never authorize deployment.
+
 See the [proposed assessment and governed remediation architecture](governed-remediation.md), [package audit](assessment-gap-analysis.md) and [integration roadmap](release-readiness.md#integration-roadmap). The release matrix distinguishes available behavior from design targets.
 
 Three engines share one shell. They have genuinely different shapes, and

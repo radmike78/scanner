@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Image remediation · Krino</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f7fa;--panel:#fff;--ink:#132a41;--muted:#486073;--line:#dae3ec;--good:#006456;--warn:#905006;--bad:#ad2c31}
+@media(prefers-color-scheme:dark){:root{--bg:#101923;--panel:#172632;--ink:#f4f8ff;--muted:#b6c9d8;--line:#314858;--good:#69dfc4;--warn:#ffd08e;--bad:#ff9b9d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}header{background:#102739;color:white}
+main,header div{margin:auto;width:min(1080px,92%)}header div{display:flex;align-items:center;gap:18px;padding:17px 0}b{font-size:22px;letter-spacing:.04em}header span{color:#b7d2e4;font-size:14px}
+h1{font-size:clamp(30px,4vw,44px);letter-spacing:-.04em;margin:30px 0 0}h2,summary{font-size:18px;font-weight:650;margin:0}
+p{margin:.35em 0;color:var(--muted)}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:14px;margin:22px 0}
+article,aside,details{padding:20px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere;min-width:0}
+aside{border-left:5px solid var(--warn);margin:20px 0}strong{font-size:20px;color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+details{margin:12px 0}summary{cursor:pointer}summary:focus-visible{outline:3px solid currentColor}li{margin-top:8px}ul{padding-left:20px;margin-bottom:0}
+.row{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}code{font-size:14px}main{padding-bottom:40px}
+</style>
+<header><div><b>Krino</b><span>Remediation &nbsp; / &nbsp; Image trial</span></div></header>
+<main>{{$r:=.Record}}<h1>Image remediation</h1>
+<p>{{$r.Family}} · {{$r.Platform}} · {{$r.Action}} · Owner {{$r.Owner}}</p>
+<aside><strong class="{{if eq $r.State "quarantined"}}bad{{else}}warn{{end}}">{{if eq $r.State "quarantined"}}Quarantined{{else if .Approved}}Approved for evaluation{{else if .Qualified}}Independently qualified{{else}}Validation pending{{end}}</strong>
+<p>Production deployment is disabled. {{range .Holds}}{{.}} {{end}}</p></aside>
+<section>
+<article><h2>Application checks</h2>{{if .Application}}<strong>Passed</strong><p>Release 1.0 passed on first run and restart.</p>{{else}}<strong class="bad">Failed</strong><p>Review predictions and performance against the baseline.</p>{{end}}</article>
+<article><h2>Software changes</h2><strong>{{len $r.Changes}} approved change{{if ne (len $r.Changes) 1}}s{{end}}</strong><p>Image settings match. Review the package versions below.</p></article>
+<article><h2>Image recovery</h2>{{if .Recovery}}<strong>Passed</strong>{{else}}<strong class="bad">Failed</strong>{{end}}<p>Original application replay only. Persistent data and services are outside this trial.</p></article>
+<article><h2>Vulnerability status</h2>{{if .Findings}}<strong class="warn">Review findings</strong><p>See scanner observations below.</p>{{else}}<strong class="warn">Unverified</strong><p>Missing independent evidence. Fixed, remaining and new CVEs are unknown.</p>{{end}}</article>
+<article><h2>Evidence integrity</h2><strong>Verified</strong><p>Plan, test record, manifests and SBOMs match the supplied keys.</p></article>
+<article><h2>Ready for approval?</h2>{{if .Approved}}<strong>Evaluation only</strong>{{else}}<strong class="warn">On hold</strong>{{end}}<p>{{if .Signed}}Detached candidate signature verified.{{else}}No candidate release signature.{{end}}</p></article>
+</section>
+{{if .Findings}}<details><summary>Independent observations</summary>{{range .Findings}}<div class="row">{{.Advisory}} · {{.Component}} · {{.State}}<p>{{.Why}}</p>{{range $n,$claims:=.Claims}}<p>{{$n}} · {{range $claims}}{{.}} {{end}}</p>{{end}}</div>{{end}}</details>{{end}}
+<details open><summary>Package changes</summary>{{range $name,$pair:=$r.Changes}}<div class="row">{{$name}} · <code>{{index $pair 0}} → {{index $pair 1}}</code></div>{{end}}</details>
+<details><summary>Application tests · CPU classifier</summary>{{range $n,$t:=$r.Tests}}<div class="row">{{$n}} · {{if $t.Passed}}Passed{{else}}Failed{{end}}<p>Prediction {{$t.Prediction}} (expected high) · {{$t.Transactions}} transactions · HTTP {{$t.Authorization}} · UID {{$t.UID}}</p><p>Ready in {{$t.Ready}} µs · {{$t.Latency}} µs/request · {{printf "%.0f" $t.Rate}} requests/s · {{$t.Wall}} ms total</p></div>{{end}}</details>
+<details><summary>Build and supply chain</summary><p>Trial {{$r.Trial}} · {{$r.Elapsed}} s</p>
+<div class="row">Original {{template "image" $r.Original}}</div><div class="row">Candidate {{template "image" $r.Candidate}}</div></details>
+</main></html>
+{{define "image"}}<code>{{.Manifest}}</code><p>Base {{.Base}}</p><p>{{.Packages}} components · {{.Bytes}} compressed layer bytes · {{.Build}} s build · {{.Export}} s export · {{.Generation}} s inventory</p>{{range $name,$sha:=.SBOMs}}<p>{{$name}} · <code>{{$sha}}</code></p>{{end}}{{end}}
