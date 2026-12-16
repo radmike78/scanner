@@ -1,5 +1,7 @@
 # Optional lab preflight on Linux
 
+See [offline guest updates](guest/README.md) for the separately authorized VM profile. The limitations below apply to lab-preflight.
+
 For the separate, explicitly authorized certifi upgrade and recovery exercise see the [disposable lab](lab/README.md). These approvals and execution images are not interchangeable.
 
 Krino can request an offline package simulation inside a **disposable Debian execution image**. The image itself is the entire lab. It cannot reach a guest, modify a package, restart a service or close a finding. Keep this optional worker off the scanning host and separate from the browser. The rootless evaluation has no worker credentials.

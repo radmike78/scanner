@@ -10,8 +10,9 @@ import (
 )
 
 // The approver binds a package plan to the authorized host campaign. The
-// worker receives only local selectors, never the tenant or advisory text.
+// worker receives only local selectors, never the tenant, credentials or free-form advisory text.
 type packagePlan struct {
+	Guest      *guestPlan          `json:"guest,omitempty"`
 	Scope      report.PackageScope `json:"scope"`
 	Advisories map[string]string   `json:"advisories"`
 	Restart    string              `json:"restart"`
@@ -22,6 +23,11 @@ type packagePlan struct {
 }
 
 type localSelector struct {
+	Target       string `json:"target,omitempty"`
+	Disk         string `json:"disk_sha256,omitempty"`
+	Advisory     string `json:"advisory,omitempty"`
+	Reference    string `json:"reference,omitempty"`
+	Fix          string `json:"fix_path,omitempty"`
 	Profile      string `json:"profile"`
 	Distribution string `json:"distribution"`
 	Repository   string `json:"repository"`
@@ -33,7 +39,7 @@ var vendorRef = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.:_+-]{1,99}$`)
 
 func (p *packagePlan) matches(a permit, c report.Campaign, m *report.Maintenance) bool {
 	if p == nil || c.Package == nil || p.Scope != *c.Package || p.Scope.Platform != "linux/amd64" ||
-		m == nil || p.Restart != "none" || m.Restart != p.Restart || p.Recovery != m.Recovery ||
+		m == nil || !isGuest(p.Profile) && (p.Guest != nil || p.Restart != "none") || m.Restart != p.Restart || p.Recovery != m.Recovery ||
 		!ident.MatchString(p.Repository) || !hash.MatchString(p.Catalog) || p.Catalog == strings.Repeat("0", 64) ||
 		a.Installed == a.Candidate || len(p.Advisories) < 1 || len(p.Advisories) != len(c.Advisories) {
 		return false
@@ -44,6 +50,8 @@ func (p *packagePlan) matches(a permit, c report.Campaign, m *report.Maintenance
 		}
 	}
 	switch p.Profile {
+	case guestProfile, rpmGuest:
+		return p.guestMatches(c)
 	case "apt-private-root/v1":
 		return p.Scope.Ecosystem == "deb" && ((p.Scope.Distribution == "debian-12" && p.Scope.Stream == "bookworm") ||
 			(p.Scope.Distribution == "debian-13" && p.Scope.Stream == "trixie") ||

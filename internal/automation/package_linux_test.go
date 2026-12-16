@@ -59,7 +59,34 @@ func packageState(t *testing.T, image, catalog, mode string) string {
 		plan.Profile = "dnf-resolution/v1"
 		plan.Scope = report.PackageScope{Ecosystem: "rpm", Distribution: "rhel-9", Stream: "el9-baseos", Platform: "linux/amd64"}
 	}
-	snap := put("snapshot.json", []byte(fmt.Sprintf(`{"schema":"krino.snapshot/v1","captured_at":%q,"assets":[{"id":"sandbox","kind":"host","application":"data","maintenance":{"owner":"ops","window_start":%q,"window_end":%q,"restart":"none","rollback_ref":"restore-original","redundant":true},"expected":["inventory"],"runs":[{"engine":"inventory","version":"1","feed":"fixture","status":"complete","observations":[{"advisory":"DEMO-DATA","component":"krino-example","installed":"1.0","disposition":"affected","proposal":"krino-example=1.1","package_scope":%s,"context":{"advisory_evidence":{"observed_at":%q,"evidence_ref":"LAB-1","fix_path":"upgrade"}}}]}]}]}`, at(-time.Minute), at(time.Hour), at(2*time.Hour), encode(plan.Scope), at(-2*time.Minute))))
+	body := fmt.Sprintf(`{"schema":"krino.snapshot/v1","captured_at":%q,"assets":[{"id":"sandbox","kind":"host","application":"data","maintenance":{"owner":"ops","window_start":%q,"window_end":%q,"restart":"none","rollback_ref":"restore-original","redundant":true},"expected":["inventory"],"runs":[{"engine":"inventory","version":"1","feed":"fixture","status":"complete","observations":[{"advisory":"DEMO-DATA","component":"krino-example","installed":"1.0","disposition":"affected","proposal":"krino-example=1.1","package_scope":%s,"context":{"advisory_evidence":{"observed_at":%q,"evidence_ref":"LAB-1","fix_path":"upgrade"}}}]}]}]}`, at(-time.Minute), at(time.Hour), at(2*time.Hour), encode(plan.Scope), at(-2*time.Minute))
+	schema, ttl := "krino.package-lab/v1", 5*time.Minute
+	if strings.HasPrefix(mode, "guest") {
+		schema, ttl = "krino.guest-lab/v1", 30*time.Minute
+		plan.Profile, plan.Restart, plan.Repository = guestProfile, "reboot", "trixie-security"
+		plan.Guest = &guestPlan{Disk: strings.Repeat("a", 64), Service: "systemd-journald.service", Dependencies: "unchanged", Fix: "vendor_backport"}
+		plan.Advisories = map[string]string{"CVE-2025-12345": "DSA-1234-1"}
+		body = strings.NewReplacer("none", "reboot", "DEMO-DATA", "CVE-2025-12345", "LAB-1", "DSA-1234-1", "upgrade", "vendor_backport").Replace(body)
+		switch mode {
+		case "guest-target":
+			body = strings.ReplaceAll(body, "sandbox", "another")
+		case "guest-stream":
+			plan.Scope.Stream = "bookworm"
+		case "guest-deps":
+			plan.Guest.Dependencies = "any"
+		case "guest-service":
+			plan.Guest.Service = "another.service"
+		case "guest-fix":
+			plan.Guest.Fix = "upgrade"
+		case "guest-short":
+			ttl = time.Minute * 5
+		case "guest-expired":
+			ttl = -time.Minute
+		case "guest-old":
+			schema = "krino.package-lab/v1"
+		}
+	}
+	snap := put("snapshot.json", []byte(body))
 	put("snapshot.sig", ed25519.Sign(producer, snap))
 	policy := put("coverage.json", []byte(fmt.Sprintf(`{"schema":"krino.coverage/v1","producer_key_sha256":%q,"valid_from":%q,"expires_at":%q,"max_age_seconds":3600,"assets":[{"id":"sandbox","kind":"host","application":"data","engines":[{"engine":"inventory","version":"1","feed":"fixture"}]}]}`, digest(der), at(-time.Hour), at(time.Hour))))
 	switch mode {
@@ -76,7 +103,7 @@ func packageState(t *testing.T, image, catalog, mode string) string {
 	case "untrusted":
 		plan.Repository = "https://example.invalid"
 	}
-	a := permit{&plan, "krino.package-lab/v1", digest(cfg), digest(snap), digest(policy), strings.Repeat("b", 64), now, now.Add(5 * time.Minute), "krino-example", "1.0", "1.1"}
+	a := permit{&plan, schema, digest(cfg), digest(snap), digest(policy), strings.Repeat("b", 64), now, now.Add(ttl), "krino-example", "1.0", "1.1"}
 	raw := put("permit.json", encode(a))
 	put("permit.sig", ed25519.Sign(key, raw))
 	return d
@@ -96,7 +123,7 @@ func TestPackageAuthorization(t *testing.T) {
 				if id != image || r.Selector == nil || r.Selector.Catalog != pin {
 					t.Fatal("wrong selector")
 				}
-				o := observation{r.Request, []string{"catalog", "baseline", "resolution", "candidate", "recovery"}, "package_rehearsed"}
+				o := observation{nil, r.Request, []string{"catalog", "baseline", "resolution", "candidate", "recovery"}, "package_rehearsed"}
 				if mode == "dnf" {
 					o.State = "resolution_only"
 					o.Completed = o.Completed[:3]
@@ -137,4 +164,70 @@ func TestRootlessPackageLab(t *testing.T) {
 		t.Fatal("replay")
 	}
 	t.Log("APT resolution, private dpkg 1.0 -> 1.1 -> 1.0, payload recovery and replay rejection passed")
+}
+
+func TestGuestAuthorization(t *testing.T) {
+	for _, mode := range []string{"guest", "guest-target", "guest-stream", "guest-deps", "guest-service", "guest-fix", "guest-short", "guest-expired", "guest-old", "guest-worker", "guest-health", "guest-reuse", "guest-delta", "guest-recovery"} {
+		t.Run(mode, func(t *testing.T) {
+			d := packageState(t, strings.Repeat("a", 64), strings.Repeat("b", 64), mode)
+			calls := 0
+			worker := checkFunc(func(_ context.Context, _ string, r request) (observation, error) {
+				calls++
+				s := r.Selector
+				if s == nil || s.Fix != "vendor_backport" || s.Target != "sandbox" || s.Reference != "DSA-1234-1" || s.Profile != guestProfile {
+					t.Fatal("wrong candidate")
+				}
+				a := guestInventory{digest([]byte("prior")), digest([]byte("others")), digest([]byte("config")), 12}
+				b := a
+				b.Inventory = digest([]byte("candidate"))
+				c := a
+				trial := &guestResult{
+					Apply:    &boot{ID: "699f18e0-b772-4b31-bbbb-8ddc310990d1", Stage: "passed", Seconds: 90, Before: &a, After: &b, Transaction: digest([]byte("log"))},
+					Post:     &boot{ID: "699f18e0-b772-4b31-bbbb-8ddc310990d2", Stage: "passed", Seconds: 75, Before: &b},
+					Recovery: &boot{ID: "699f18e0-b772-4b31-bbbb-8ddc310990d3", Stage: "passed", Seconds: 74, Before: &c}}
+				switch mode {
+				case "guest-worker":
+					return observation{}, failed
+				case "guest-health":
+					trial.Post.Stage = "health"
+				case "guest-reuse":
+					trial.Post.ID = trial.Apply.ID
+				case "guest-delta":
+					b.Others = digest(nil)
+				case "guest-recovery":
+					c.Configuration = digest(nil)
+				case "guest":
+				default:
+					t.Fatal("invalid guest dispatched")
+				}
+				return observation{trial, r.Request, []string{"catalog", "baseline", "resolution", "candidate", "restart", "reboot", "postflight", "recovery"}, "guest_rehearsed"}, nil
+			})
+			r, err := dispatch(t.Context(), d, worker, true)
+			if (err == nil) != (mode == "guest") || calls == 1 && mode != "guest" && r.State != "quarantined" {
+				t.Fatal(r, err)
+			}
+			if _, err = dispatch(t.Context(), d, worker, true); err == nil || calls > 1 {
+				t.Fatal("replay")
+			}
+		})
+	}
+}
+
+func TestGuestSources(t *testing.T) {
+	for _, x := range []struct{ profile, distro, stream, manager, reference, repo string }{
+		{guestProfile, "ubuntu-24.04", "noble", "deb", "USN-1234-1", "noble-security"},
+		{guestProfile, "debian-13", "trixie", "deb", "DSA-1234-1", "trixie-security"},
+		{rpmGuest, "almalinux-9", "el9-baseos", "rpm", "ALSA-2026:1234", "almalinux-9-baseos"},
+		{rpmGuest, "rocky-9", "el9-baseos", "rpm", "RLSA-2026:1234", "rocky-9-baseos"},
+		{rpmGuest, "rhel-9", "el9-baseos", "rpm", "RHSA-2026:1234", "rhel-9-baseos"},
+	} {
+		p := packagePlan{Profile: x.profile, Scope: report.PackageScope{Ecosystem: x.manager, Distribution: x.distro, Stream: x.stream}, Repository: x.repo}
+		if !p.sourceOK(x.reference) || p.sourceOK("OTHER-1") {
+			t.Fatal(x)
+		}
+		p.Scope.Stream = "unrelated"
+		if p.sourceOK(x.reference) {
+			t.Fatal(x)
+		}
+	}
 }

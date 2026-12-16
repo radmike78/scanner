@@ -65,7 +65,7 @@ func (s *stream) Write(p []byte) (int, error) {
 
 // Capture never returns partial output or stderr on failure.
 func Capture(parent context.Context, name string, args, env []string) ([]byte, error) {
-	return capture(parent, name, args, env, nil, maxOutput)
+	return capture(parent, name, args, env, nil, maxOutput, time.Minute)
 }
 
 // Exchange passes a small private message through stdin, outside argv and
@@ -74,15 +74,15 @@ func Exchange(parent context.Context, name string, args, env []string, input []b
 	if len(input) == 0 || len(input) > 1024 {
 		return nil, errors.New("invalid child request length")
 	}
-	return capture(parent, name, args, env, input, 4096)
+	return capture(parent, name, args, env, input, 4096, time.Minute)
 }
 
-func capture(parent context.Context, name string, args, env []string, input []byte, limit int) ([]byte, error) {
+func capture(parent context.Context, name string, args, env []string, input []byte, limit int, timeout time.Duration) ([]byte, error) {
 	path, err := Resolve(name)
 	if err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(parent, time.Minute)
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...) // #nosec G204 -- Trusted program and directory checks on Linux, separate argv, bounded streams and deadline.
 	if input != nil {
@@ -103,4 +103,12 @@ func capture(parent context.Context, name string, args, env []string, input []by
 		return nil, errors.New("trusted program failed")
 	}
 	return stdout.buf.Bytes(), nil
+}
+
+// GuestPodman permits a longer, still bounded exchange only for the local VM worker.
+func GuestPodman(ctx context.Context, args, env []string, input []byte) ([]byte, error) {
+	if len(input) == 0 || len(input) > 1024 {
+		return nil, errors.New("invalid guest request length")
+	}
+	return capture(ctx, "/usr/bin/podman", args, env, input, 4096, 23*time.Minute)
 }

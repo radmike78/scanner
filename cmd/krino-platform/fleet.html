@@ -23,6 +23,15 @@ summary:focus-visible{outline:3px solid var(--accent)}li details{border:0;margin
 <ol>{{range .Actions}}<li><b>{{.Priority}} · {{.App}}</b> / {{.Workload}}{{if .Overdue}} · <strong>Overdue</strong>{{end}}{{if .Historical}} · <strong>Historical only</strong>{{end}}
 <p>{{.Advisory}} · {{.Action}}</p>{{.Owner}} · Due {{.Due.UTC.Format "02 Jan 2006 15:04 UTC"}} · {{.State}}{{if .Held}} · On hold{{end}}
 <details><summary>Campaign and evidence</summary><p>{{.Component}} · Installed {{.Installed}} · First observed {{.First.UTC.Format "02 Jan 2006 15:04 UTC"}}</p>
-{{if .Until}}<p>Exception through {{.Until}} UTC</p>{{end}}<small>Asset {{.Asset}}<br>Campaign {{.Campaign}}<br>Review {{.Job}}</small></details></li>
+{{if .Until}}<p>Exception through {{.Until}} UTC</p>{{end}}<small>Asset {{.Asset}}<br>Campaign {{.Campaign}}<br>Review {{.Job}}</small></details>
+{{with .Request}}<details><summary>Request a lab review</summary>
+<p>Copy this campaign reference into a private review request. Ask the approver to compare a supported backport with the proposed upgrade. Full signed host evidence, a disposable disk and a separate permit are required. This page cannot start a job.</p>
+<code>{{.}}</code></details>{{end}}
+{{with .Receipt}}<details open><summary>Signed lab result · {{.State}}</summary>
+<p>{{.Trial.Distribution}} · {{.Trial.Reference}} · {{.Trial.Fix}} · {{.Trial.Installed}} → {{.Trial.Candidate}}</p>
+{{if eq .State "quarantined"}}<strong>Hold for investigation. Recovery and acceptance remain unconfirmed.</strong>{{else}}
+<p>Restart, second boot and restoration checks passed in the lab. Independent security and application review required.</p>{{end}}
+{{with .Guest}}{{with .Apply}}<small>Update · {{.Stage}} · {{.Seconds}} s</small>{{end}}{{with .Post}}<small>Second boot · {{.Stage}} · {{.Seconds}} s</small>{{end}}{{with .Recovery}}<small>Restoration · {{.Stage}} · {{.Seconds}} s</small>{{end}}{{end}}
+<small>Finished {{.Finished.UTC}} · Permit {{.Permit}} · No production approval</small></details>{{end}}</li>
 {{else}}<li>No recorded actions. Check inventory coverage before drawing conclusions.</li>{{end}}</ol>
 </body></html>

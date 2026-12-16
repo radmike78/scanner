@@ -1,8 +1,8 @@
 {
   "sha256": {
     "internal/automation/rehearsal_linux.go": "63292d905747d1b82cfebfd475d5cd7377064f205fa82a2e033292db9c08b922",
-    "internal/automation/runner_linux.go": "ca4b995fe5cc4002c28af14261dddd7f929f817f744e3f8a203bb52058fbcc6e",
-    "internal/child/child.go": "efee55942610cd4ccb63debe77226f8e647b9545955870b359c19186ba0c572f",
+    "internal/automation/runner_linux.go": "8e579e434821902178f9e84d1a127eac152d4ec6877e1301c743e1b89d09401a",
+    "internal/child/child.go": "2d6e0eb547ad2076e33171b1d5359901a61b4cf625fadd89622118498bbab790",
     "internal/child/trust_linux.go": "34a57d4ada05efda073f5265b6fff72dfbbc45c65551ee115680870558d6ca73",
     "internal/child/trust_other.go": "ca3770c5f603b498c966168e9004d8237bcf9bd8796e34bd3c31336ffb707dca",
     "internal/console/backup.go": "212f203681b67178b94db1c35b4cf5edb12dcc9a29d60c219149c3c309affe64",

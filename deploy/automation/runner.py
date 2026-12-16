@@ -41,6 +41,9 @@ def check(data):
             raise ValueError("version")
     if selected:
         import runpy
+        if selector.get("profile") in ("apt-guest/v1", "dnf-guest/v1"):
+            guest = runpy.run_path(str(PROJECT.parent / "guest/controller.py"))
+            return guest["run"](dict(params, selector=selector, request=request))
         trial=runpy.run_path(str(PROJECT.parent/"package_trial.py"))
         return trial["run"](dict(params,selector=selector,request=request),unique)
     events = []
