@@ -60,12 +60,14 @@ type guestInventory struct {
 }
 
 type boot struct {
-	ID          string          `json:"boot"`
-	Stage       string          `json:"stage"`
-	Seconds     int             `json:"seconds"`
-	Before      *guestInventory `json:"before,omitempty"`
-	After       *guestInventory `json:"after,omitempty"`
-	Transaction string          `json:"transaction,omitempty"`
+	ApplicationMS int             `json:"application_ms,omitempty"`
+	CandidateMS   int             `json:"candidate_ms,omitempty"`
+	ID            string          `json:"boot"`
+	Stage         string          `json:"stage"`
+	Seconds       int             `json:"seconds"`
+	Before        *guestInventory `json:"before,omitempty"`
+	After         *guestInventory `json:"after,omitempty"`
+	Transaction   string          `json:"transaction,omitempty"`
 }
 
 type guestResult struct {

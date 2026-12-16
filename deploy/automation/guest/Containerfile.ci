@@ -1,0 +1,17 @@
+# Only public test inputs. No execution, signing or cloud credentials.
+FROM docker.io/library/python@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    qemu-system-x86 qemu-utils seabios genisoimage e2fsprogs sqv debian-archive-keyring && \
+    test ! -e /usr/bin/python3 && ln -s /usr/local/bin/python3 /usr/bin/python3
+COPY requirements.txt /opt/
+RUN python -IB -m pip install --disable-pip-version-check --no-cache-dir --require-hashes --only-binary=:all: -r /opt/requirements.txt && python -IB -m pip check
+COPY --chown=65534:65534 krino /opt/krino
+USER 65534:65534
+WORKDIR /opt/krino/guest/input
+RUN qemu-img convert -f qcow2 -O raw disk.qcow2 /tmp/cloud.raw && \
+    dd if=/tmp/cloud.raw of=/tmp/cloud.ext4 bs=1M skip=128 conv=sparse status=none && \
+    /usr/sbin/debugfs -R 'dump /boot/vmlinuz-6.12.121+deb13-cloud-amd64 kernel' /tmp/cloud.ext4 && \
+    /usr/sbin/debugfs -R 'dump /boot/initrd.img-6.12.121+deb13-cloud-amd64 initrd' /tmp/cloud.ext4 && \
+    rm /tmp/cloud.raw /tmp/cloud.ext4 && python -IB ../test_inputs.py
+WORKDIR /tmp
