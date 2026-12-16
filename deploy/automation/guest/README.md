@@ -7,6 +7,15 @@ both the emulated machine serial and the response. There are no reusable guest
 credentials. The trial can modify only the disposable copy. It cannot update
 an existing VM, approve a release or close a finding.
 
+## Qualify an update
+
+See the [independent assessment guide](../../../docs/guest-qualification.md)
+for the two public Podman acceptance commands, configurable application
+tests, private packet layout and signing procedure. An approved guest catalog
+can include `"application":{"name":"orders/v1","expected":1,"max_ms":20000}`
+to run the bundled loopback SQLite workload. Include application.py when
+staging the guest controller. No customer command is accepted.
+
 ## Prepare an approved image
 
 1. Follow the [worker isolation and signing instructions](../README.md).
@@ -148,9 +157,7 @@ krino-platform software-fleet-report --config "$READER" --plan "$PLAN" \
 
 Provide reviewer.pem and its independently obtained SPKI SHA-256. The static
 dashboard joins one signed result to the exact tenant, job, application,
-campaign, asset, advisory and package change. Live monitoring, automatic
-routing, patch comparison, independent application testing, vulnerability
-rescanning and verified closure remain open. A receipt grants no access.
+campaign, asset, advisory and package change. Use the separate qualification profile to compare independent host reports and test results. Live monitoring, automatic routing, independent live rescanning and fleet closure remain open. A receipt grants no access.
 
 ## Validation commands
 
