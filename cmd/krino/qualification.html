@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>Remediation assurance · Krino</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f6fa;--ink:#132840;--muted:#485e74;--line:#cedbe8;--card:white;--accent:#006b61;--hold:#873e0c;--tint:#fff2dc}
+@media(prefers-color-scheme:dark){:root{--ink:#eef5fc;--bg:#101b2a;--card:#18283b;--line:#334962;--accent:#86e6d7;--hold:#ffd298;--tint:#48321c;--muted:#b8c8da}}
+*{box-sizing:border-box}body{margin:auto;max-width:1080px;padding:clamp(16px,4vw,48px);font:1rem/1.55 system-ui;color:var(--ink);background:var(--bg);overflow-wrap:anywhere}
+header{display:flex;justify-content:space-between;gap:1em;align-items:center;font-weight:650;color:var(--muted);font-size:.88rem}
+header strong{color:var(--accent);letter-spacing:.13em;font-size:1.1rem}h1{font-size:clamp(1.9rem,5vw,2.8rem);letter-spacing:-.04em;margin:.7em 0 .1em;line-height:1.12}
+h2,p{margin:0}h2{font-size:1rem;color:var(--muted);font-weight:550}p{color:var(--muted)}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr));gap:12px;margin:20px 0}
+article,details,aside{border:1px solid var(--line);padding:18px;border-radius:12px;background:var(--card);min-width:0}
+article strong{font-size:1.2rem;display:block;margin:.3em 0}article strong:first-letter{text-transform:uppercase}
+aside{background:var(--tint);color:var(--hold);margin:16px 0;border:0}details{margin:.65em 0}summary{cursor:pointer;color:var(--accent);font-weight:650}summary:focus-visible{outline:3px solid}
+div{border-top:1px solid var(--line);margin-top:.85em;padding-top:.85em}code{font-size:.9em}small{color:var(--muted)}
+</style>
+<header><strong>KRINO</strong><span>Disposable lab · Deployment disabled</span></header>
+<main><h1>Remediation assurance</h1>
+{{with .Receipt.Trial}}<p>{{.Target}} · {{.Advisory}} · {{.Component}} {{.Installed}} → {{.Candidate}}</p>{{else}}<p>Guest observations · Identity and execution authority unverified</p>{{end}}
+{{if .Holds}}<aside><b>{{.State}}</b>{{range .Holds}}<br>{{.}}{{end}}</aside>{{else}}<p>Independently verified · {{.State}}</p>{{end}}
+<section>
+<article><h2>Was the vulnerability fixed?</h2><strong>{{.Classification}}</strong><p>{{if .Ready}}The vendor decision and required reports agree.{{else}}No vulnerability closure granted.{{end}}</p></article>
+<article><h2>Does the application work?</h2><strong>{{if .Application}}Checks passed{{else if .Evidence}}Validation failed{{else}}Unverified{{end}}</strong>
+{{with .Receipt.Guest.Apply}}{{if eq .Stage "application"}}<p>Guest application check failed.</p>{{else if .CandidateMS}}<p>Guest transaction took {{.CandidateMS}} ms.</p>{{end}}{{end}}</article>
+<article><h2>Any new vulnerabilities?</h2><strong>{{if .Ready}}None reported{{else if .Evidence}}Review findings{{else}}Unknown{{end}}</strong><p>Limited to comparable assessments.</p></article>
+<article><h2>What else changed?</h2>{{range .Changed}}<p>{{.}}</p>{{else}}{{with .Receipt.Guest.Apply}}{{if and .After .Before}}<strong>{{.After.Count}} packages</strong><p>{{if eq .Before.Others .After.Others}}Other package hashes match in the guest.{{else}}Review package drift.{{end}}</p>{{else}}<strong>Incomplete inventory</strong>{{end}}{{end}}{{end}}</article>
+<article><h2>Can we recover?</h2><strong>{{if .Recovery}}Recovery successful{{else}}Unverified{{end}}</strong>{{with .Receipt.Guest.Recovery}}<p>Guest check {{.Stage}} · {{.Seconds}} s</p>{{end}}</article>
+<article><h2>Ready for approval?</h2><strong>{{if .Ready}}Yes, for review{{else}}On hold{{end}}</strong><p>No production authorization.</p></article>
+</section>
+<details><summary>Guest execution and recovery</summary>
+{{define "boot"}}<p>Stage {{.Stage}} · {{.Seconds}} s {{if .ApplicationMS}}· Application {{.ApplicationMS}} ms{{end}}</p>
+<small>Boot {{.ID}}</small>{{with .Before}}<p>Inventory <code>{{.Inventory}}</code></p>{{end}}{{with .After}}<p>Updated inventory <code>{{.Inventory}}</code></p>{{end}}{{end}}
+{{with .Receipt.Guest}}{{with .Apply}}<div><b>Package transaction</b>{{template "boot" .}}</div>{{end}}{{with .Post}}<div><b>After reboot</b>{{template "boot" .}}</div>{{end}}{{with .Recovery}}<div><b>Restored guest</b>{{template "boot" .}}</div>{{end}}{{end}}</details>
+<details><summary>Vulnerability evidence</summary>{{range .Findings}}<div><b>{{.Advisory}} · {{.Component}} · {{.State}}</b><p>{{.Why}}</p>{{range $phase,$claims:=.Claims}}<p>{{$phase}}{{range $claims}} · {{.}}{{end}}</p>{{end}}</div>{{else}}<p>Independent before, candidate and recovery reports required.</p>{{end}}</details>
+<details><summary>Test requirements and signatures</summary>
+{{with .Evidence}}<p>Assessed by {{.Assessor}} · Expires {{.Expires}}</p><p>Profile <code>{{.Policy}}</code></p>
+{{range $phase,$record:=.Phases}}<div><b>{{$phase}}</b><p>SBOM <code>{{$record.SBOM}}</code></p>{{range $.Checks}}<p>{{.Name}} · expected {{.Expected}} within {{.MaxMS}} ms · {{with index $record.Tests .Name}}{{.Status}} {{.Value}} ({{.MS}} ms){{end}}</p>{{end}}</div>{{end}}
+{{else}}<p>No independent validation signature supplied.</p>{{end}}</details>
+<small>Historical evidence only. Recheck current evidence before any decision.</small></main></html>

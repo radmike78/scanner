@@ -246,7 +246,7 @@ func dispatch(ctx context.Context, path string, worker provider, packageTrial bo
 	id := digest(raw)
 	receipt = Receipt{Permit: id, Started: time.Now().UTC(), State: "failed"}
 	if guest {
-		receipt.Trial = &TrialInfo{Tenant: i.Tenant, Target: i.Target, Link: a.Plan.Guest.Fleet, Profile: a.Plan.Profile, Distribution: a.Plan.Scope.Distribution, Component: a.Package, Installed: a.Installed, Candidate: a.Candidate, Advisory: selector.Advisory, Reference: selector.Reference, Fix: selector.Fix, Disk: selector.Disk, Catalog: selector.Catalog, Image: i.Image}
+		receipt.Trial = approvedTrial(i, a)
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -282,4 +282,11 @@ func dispatch(ctx context.Context, path string, worker provider, packageTrial bo
 		return receipt, errors.Join(failed, checkCtx.Err())
 	}
 	return receipt, nil
+}
+
+func approvedTrial(i inventory, a permit) *TrialInfo {
+	for id, ref := range a.Plan.Advisories {
+		return &TrialInfo{Tenant: i.Tenant, Target: i.Target, Link: a.Plan.Guest.Fleet, Profile: a.Plan.Profile, Distribution: a.Plan.Scope.Distribution, Component: a.Package, Installed: a.Installed, Candidate: a.Candidate, Advisory: id, Reference: ref, Fix: a.Plan.Guest.Fix, Disk: a.Plan.Guest.Disk, Catalog: a.Plan.Catalog, Image: i.Image}
+	}
+	return nil
 }

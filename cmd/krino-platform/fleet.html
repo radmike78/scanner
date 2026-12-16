@@ -27,9 +27,12 @@ summary:focus-visible{outline:3px solid var(--accent)}li details{border:0;margin
 {{with .Request}}<details><summary>Request a lab review</summary>
 <p>Copy this campaign reference into a private review request. Ask the approver to compare a supported backport with the proposed upgrade. Confirm the artifact belongs to the proposed guest. Full signed host evidence, a disposable disk and a separate permit are required. This page cannot start a job.</p>
 <code>{{.}}</code></details>{{end}}
-{{with .Receipt}}<details open><summary>Signed lab result · {{.State}}</summary>
+{{$validation := .Validation}}{{with .Receipt}}<details open><summary>Signed lab result · {{.State}}</summary>
 <p>Guest {{.Trial.Target}} · {{.Trial.Distribution}} · {{.Trial.Reference}} · {{.Trial.Fix}} · {{.Trial.Installed}} → {{.Trial.Candidate}}</p>
-{{if eq .State "quarantined"}}<strong>Hold for investigation. Recovery and acceptance remain unconfirmed.</strong>{{else}}
+{{if eq .State "quarantined"}}<strong>Hold for investigation. Recovery and acceptance remain unconfirmed.</strong>{{else if $validation}}
+{{with $validation}}<p><strong>{{.State}}</strong> · {{.Classification}}</p>
+<p>Application {{if .Application}}passed{{else}}on hold{{end}} · Recovery {{if .Recovery}}verified{{else}}unverified{{end}}</p>
+{{range .Holds}}<p>{{.}}</p>{{end}}{{end}}{{else}}
 <p>Restart, second boot and restoration checks passed in the lab. Independent security and application review required.</p>{{end}}
 {{with .Guest}}{{with .Apply}}<small>Update · {{.Stage}} · {{.Seconds}} s</small>{{end}}{{with .Post}}<small>Second boot · {{.Stage}} · {{.Seconds}} s</small>{{end}}{{with .Recovery}}<small>Restoration · {{.Stage}} · {{.Seconds}} s</small>{{end}}{{end}}
 <small>Finished {{.Finished.UTC}} · Permit {{.Permit}} · No production approval</small></details>{{end}}</li>

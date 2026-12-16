@@ -29,8 +29,7 @@ cp "$a"/runner.py "$ctx/krino/"
 8b30889c4dd7210ebb9a875fb57ea0a678064afcbeea2c73fc921352dacf8757  disk.qcow2
 2789f3ed752ecb402b9318b3e94799d87324678b6877ffb8c6d6f098c1fd1694  candidate.deb
 PINS
-    fetch "$security/dists/noble-security/InRelease" InRelease
-    fetch "$security/dists/noble-security/main/binary-amd64/Packages.xz" Packages.xz
+    suite=noble-security
   else
   fetch https://cloud.debian.org/images/cloud/trixie/20261209-2687/debian-13-genericcloud-amd64-20261209-2687.qcow2 disk.qcow2
   security=https://deb.debian.org/debian-security
@@ -39,9 +38,15 @@ PINS
 003af4aaabaa9d85652a235b56ee2a15c8cfc2eb8f2c933d4d4223358e7e0bf0  disk.qcow2
 35deae8ce611c865bc9fc88120d9e4eaa93e001324a1db8403adfec280ce693b  candidate.deb
 PINS
-  fetch "$security/dists/trixie-security/InRelease" InRelease
-  fetch "$security/dists/trixie-security/main/binary-amd64/Packages.xz" Packages.xz
+  suite=trixie-security
   fi
+  # A mirror can advance between requests. Select only the content-addressed
+  # index for this release. The worker verifies the signature before use.
+  fetch "$security/dists/$suite/InRelease" InRelease
+  index=$(awk 'length($1)==64 && $3=="main/binary-amd64/Packages.xz" {print $1}' InRelease)
+  [[ $index =~ ^[0-9a-f]{64}$ ]]
+  fetch "$security/dists/$suite/main/binary-amd64/by-hash/SHA256/$index" Packages.xz
+  echo "$index  Packages.xz" | sha256sum -c -
   # The build and guest provider both require a valid current vendor signature.
   python3 -IB - <<'PY'
 from pathlib import Path
