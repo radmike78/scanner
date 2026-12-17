@@ -114,7 +114,7 @@ required.
 
 1. Follow [platform storage](platform-storage.md) for PostgreSQL 15 or newer.
    Back up and test restore before migration. Stop old clients, migrate as the
-   dedicated owner to schema 6 and upgrade clients together. Roll back using
+   dedicated owner to schema 7 and upgrade clients together. Roll back using
    the prior binaries and verified pre-upgrade backup. Use distinct manager,
    reader and worker logins. Start a worker with at least 250 mCPU and 128 MiB.
 2. Use absolute paths to 0600 files in private directories. Generate a
@@ -270,7 +270,7 @@ It does not monitor upstream feeds or run live scanners.
 
 ### Prepare the watcher
 
-1. Stop old clients, verify a backup and rehearse restore. Apply schema 6
+1. Stop old clients, verify a backup and rehearse restore. Apply schema 7
    with the dedicated database owner and deploy matching clients together.
    Keep the evaluation quickstart separate. Use PostgreSQL 15 or later.
 2. Run at least one existing worker per tenant with 250 mCPU and 128 MiB

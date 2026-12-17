@@ -154,7 +154,14 @@ func loadWorkspaceContext(ctx context.Context, t tenant, state string) (*workspa
 	}
 	if results {
 		var b bytes.Buffer
-		if _, err := report.ImportResults(bytes.NewReader(raw), &b); err != nil {
+		var scope report.ResultScope
+		if src, ok := t.backend.(interface{ Scanners() []string }); ok && len(src.Scanners()) > 0 {
+			scope, err = report.SelectScanners(src.Scanners())
+			if err != nil {
+				return nil, errConfig
+			}
+		}
+		if _, err := scope.ImportResults(bytes.NewReader(raw), &b); err != nil {
 			return nil, errConfig
 		}
 		// Only validated, embedded report objects can be downloaded. Ignore

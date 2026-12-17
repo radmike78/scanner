@@ -109,6 +109,12 @@ func ImportResults(input io.Reader, output io.Writer) (int, error) {
 // ImportResults rejects out-of-scope reports instead of discarding evidence.
 // Missing and incomplete selected engines remain visible as coverage gaps.
 func (scope ResultScope) ImportResults(input io.Reader, output io.Writer) (int, error) {
+	return scope.ImportScheduled(input, output, nil)
+}
+
+// ImportScheduled allows a bounded platform worker to schedule the existing
+// independent decoders. The scheduler must join all parsers before returning.
+func (scope ResultScope) ImportScheduled(input io.Reader, output io.Writer, schedule func([]string, func(int) error) error) (int, error) {
 	raw, err := boundedRead(input, maxSnapshotBytes)
 	var doc resultDocument
 	if err != nil || checkComplexity(raw) != nil || json.Unmarshal(raw, &doc, json.RejectUnknownMembers(true)) != nil || doc.Schema != "krino.results/v1" || len(doc.Assets) == 0 || len(doc.Assets) > 1000 {
@@ -135,14 +141,34 @@ func (scope ResultScope) ImportResults(input io.Reader, output io.Writer) (int, 
 			return 0, fmt.Errorf("asset %d: %w", i, err)
 		}
 		gaps += len(w.Expected)
+		names := make([]string, len(a.Runs))
+		items := make([]run, len(a.Runs))
 		for j, r := range a.Runs {
-			if !slices.Contains(w.Expected, r.Engine) {
-				return 0, fmt.Errorf("asset %d run %d outside selected scanner scope", i, j)
+			if !slices.Contains(w.Expected, r.Engine) || slices.Contains(names[:j], r.Engine) {
+				return 0, fmt.Errorf("asset %d run %d outside selected scanner scope or repeated", i, j)
 			}
-			item, err := idx.normalize(a.ID, r, maxObservations-total)
+			names[j] = r.Engine
+		}
+		parse := func(j int) error {
+			item, err := idx.normalize(a.ID, a.Runs[j], maxObservations-total)
 			if err != nil {
-				return 0, fmt.Errorf("asset %d run %d: %w", i, j, err)
+				return fmt.Errorf("asset %d run %d: %w", i, j, err)
 			}
+			items[j] = item
+			return nil
+		}
+		if schedule != nil {
+			if err := schedule(names, parse); err != nil {
+				return 0, err
+			}
+		} else {
+			for j := range names {
+				if err := parse(j); err != nil {
+					return 0, err
+				}
+			}
+		}
+		for _, item := range items {
 			if item.Status == "complete" {
 				gaps--
 			}

@@ -39,6 +39,10 @@ func routes(manager, reviews *platform.Store) http.Handler {
 		w.WriteHeader(204)
 	})
 	mux.HandleFunc("GET /local/jobs", s.jobs)
+	mux.HandleFunc("GET /local/profiles", s.preferences)
+	mux.HandleFunc("POST /local/profiles", s.preferences)
+	mux.HandleFunc("GET /local/registries", s.registries)
+	mux.HandleFunc("GET /local/registries/{id}", s.registries)
 	mux.HandleFunc("GET /local/campaigns", s.campaigns)
 	mux.HandleFunc("POST /local/submit", s.enqueue)
 	mux.HandleFunc("POST /local/native", s.enqueue)
@@ -60,6 +64,7 @@ func send(w http.ResponseWriter, status int, v any) {
 }
 
 type entry struct {
+	Profile   string     `json:"profile_id,omitempty"`
 	Kinds     []string   `json:"kinds,omitempty"`
 	Revision  string     `json:"revision"`
 	Origin    string     `json:"origin"`
@@ -153,7 +158,18 @@ func (s *localService) enqueue(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "File too large", 413)
 		return
 	}
-	req, err := prepare(data, time.Now().UTC())
+	var ref struct {
+		ID string `json:"profile_id"`
+	}
+	var profiles []platform.Profile
+	if json.Unmarshal(data, &ref) == nil && ref.ID != "" {
+		profiles, err = s.db.Profiles(r.Context())
+		if err != nil {
+			http.Error(w, "Profiles unavailable", 503)
+			return
+		}
+	}
+	req, err := prepareWithProfiles(data, time.Now().UTC(), profiles)
 	if err != nil {
 		http.Error(w, "Cannot validate this export. Check the format, target, capture time and evaluation limits. For OCI archives verify the manifest, platform and expanded size. Nothing was queued.", 422)
 		return

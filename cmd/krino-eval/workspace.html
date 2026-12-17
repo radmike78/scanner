@@ -76,6 +76,55 @@
 </section>
 <section id="catalog" hidden>
 <h2>Integrations</h2>
+<div id="registryHub" hidden>
+<h3>Image registries</h3>
+<p id="connectionNote" role="status">Loading discovery history…</p>
+<div class="registryControls">
+<label>Registry<select id="registryChoice"></select></label>
+<label>Find repository<input type="search" id="repoQuery" placeholder="Filter by name"></label>
+</div>
+<div id="registryBody"></div>
+<p id="selectedScope" role="status"></p>
+<details><summary>Connect a registry or open an offline inventory</summary>
+<p>Administrators run <code>krino-platform registry-sync</code> from a trusted reader. This page has no registry credentials. For an isolated evaluation, open the sanitized JSON from <code>registry-list</code>. Local files remain unverified and disappear on reload.</p>
+<label>Open registry inventory (JSON)<input type="file" id="localCatalog" accept=".json"></label>
+</details>
+<h3>Assessment profiles</h3>
+<p>Choose which saved reports to expect. This evaluation does not launch live vulnerability scanners.</p>
+<div id="profileList"></div>
+<details id="newProfile"><summary>Create an assessment profile</summary>
+<form id="scannerForm">
+<label>Profile ID<input id="profileID" pattern="[a-z][a-z0-9_]{0,47}" required placeholder="payments_review"></label>
+<fieldset id="scanners"><legend>Expected reports</legend>
+<div class="registryControls">
+<label class="agree"><input type="checkbox" checked value="krino">Krino</label>
+<label class="agree"><input type="checkbox" checked value="trivy">Trivy</label>
+<label class="agree"><input type="checkbox" checked value="grype">Grype</label>
+<label class="agree"><input type="checkbox" checked value="clair">Clair</label>
+</div></fieldset>
+<div class="registryControls">
+<label>Processing mode<select id="processMode"><option value="adaptive">Adaptive</option><option value="sequential">Sequential</option><option value="concurrent">Concurrent</option></select></label>
+<label>Assignment<select id="assignment"><option value="organization">Organization</option><option value="registry">Registry</option><option value="repository">Repository</option><option value="cluster">Kubernetes cluster</option><option value="namespace">Namespace</option><option value="application">Application</option></select></label>
+<label>Target name<input id="profileTarget" required maxlength="120" value="local"></label>
+</div>
+<p>Application names and pinned manifests must match the report. Other assignments are planning labels. Saved profiles are immutable.</p>
+<label class="agree"><input id="pinScope" type="checkbox">Require exactly the selected image digests (1–32)</label>
+<details><summary>Processing limits</summary>
+<div class="registryControls">
+<label>CPU reservation (mCPU)<input id="policyCPU" type="number" min="250" max="750" value="500" required></label>
+<label>Memory reservation (MiB)<input id="policyMemory" type="number" min="128" max="384" value="256" required></label>
+<label>Parallel decoders<input id="policySlots" type="number" min="1" max="4" value="2" required></label>
+<label>Job deadline (seconds)<input id="policyTime" type="number" min="5" max="600" value="180" required></label>
+<label>Per report (seconds)<input id="policyEngine" type="number" min="1" max="600" value="30" required></label>
+</div>
+<p>One image at a time. Profiles reserve worker resources. Host limits remain in force. No persistent import cache.</p></details>
+<p id="profileSummary" role="status"></p>
+<button id="saveProfile">Save profile</button>
+</form></details>
+<p id="profileNote" role="status"></p>
+<a href="#import">Import saved reports →</a>
+</div>
+
 <p>Local assessments use authorized files or settings. Last capture comes from your assessment history.</p>
 <details id="compareCard">
 <summary>Compare Trivy, Grype and Clair</summary>
@@ -164,6 +213,7 @@
 <label class="quick" id="techLabel" hidden>Technology profile<select id="technology"><option value="">All technologies</option></select></label>
 <label id="policyLabel" hidden>Admission policy (operator attestation)<select id="admission"></select></label>
 <p id="guide"></p>
+<label id="reportScopeLabel" hidden>Expected scanner reports<select id="reportScope"><option value="">All four · default</option></select>Manage reusable profiles in Integrations.</label>
 <fieldset id="context" hidden disabled>
 <label>Application<input id="application" required maxlength="100"></label>
 <label><span id="assetPrompt">Asset or control target ID</span><input id="asset" required maxlength="200"></label>

@@ -103,11 +103,21 @@ def build(directory):
         name = item["name"]
         if name == "stdlib":
             location = build_evidence.command("go", "env", "GOROOT")
-        elif name in ("github.com/klauspost/compress", "github.com/lib/pq"):
+        elif name in ("github.com/klauspost/compress", "github.com/lib/pq",
+                      "github.com/docker/cli", "github.com/docker/docker-credential-helpers",
+                      "github.com/google/go-containerregistry", "github.com/opencontainers/go-digest",
+                      "github.com/sirupsen/logrus", "go.yaml.in/yaml/v2",
+                      "golang.org/x/sys", "sigs.k8s.io/yaml"):
             location = build_evidence.command("go", "list", "-mod=readonly", "-m", "-f", "{{.Dir}}", name)
         else:
             raise ValueError("review additional module license")
-        files["licenses/" + name + "/LICENSE"] = (Path(location) / "LICENSE").read_bytes()
+        notices = ["LICENSE"]
+        if name in ("github.com/docker/cli", "go.yaml.in/yaml/v2"):
+            notices.append("NOTICE")
+        if name == "go.yaml.in/yaml/v2":
+            notices.append("LICENSE.libyaml")
+        for notice in notices:
+            files[f"licenses/{name}/{notice}"] = (Path(location) / notice).read_bytes()
     archive, manifest, identity = make_image(files, revision)
     (directory / IMAGE).write_bytes(archive)
     (directory / PROOF).write_bytes(statement(directory, revision))

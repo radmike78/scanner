@@ -14,6 +14,8 @@ The [current release matrix](release-readiness.md#kubernetes-product-sequence) g
 
 ### Registry to workload
 
+The [implemented reader and import profiles](registry-profiles.md) use private administrator files, a tenant-bound manager and schema 7. Registry metadata goes to bounded RLS history. Profiled jobs carry a validated immutable header and original saved bytes. The worker schedules independent decoders through evidencebatch. Replay recomputes the snapshot under the same selected scope. Neither the browser nor the assessment worker receives connection credentials. The following table also describes future live assessment work.
+
 | Boundary | Reuse | Next implementation contract |
 |---|---|---|
 | Connection | [Registry credentials and scope](../pkg/registry/scope.go), pull-secret and private CA support | Store tenant, connection ID, canonical HTTPS authority, authorized repository prefixes, CA reference and rotating credential reference. Resolve scoped read/pull tokens at the worker. Deny redirects across credential boundaries. Support robot and service accounts, Kubernetes Secret references and provider workload identity where available. Keep publishing identities separate. |

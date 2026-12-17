@@ -6,6 +6,8 @@ evidence, computes portfolio risk, records workload identity and counts,
 and preserves gap status. No command in this process launches a scanner.
 Use the standalone CLI unchanged when a database is unavailable.
 
+Schema 7 adds [registry captures, profile assignments and scheduled report imports](registry-profiles.md). Only the trusted registry reader needs outbound registry access.
+
 ## Provisioning
 
 Use PostgreSQL 15 or newer in a dedicated database. Require encryption at
@@ -142,7 +144,7 @@ stored data. A review approval does not prove technical remediation.
 
 ## Scheduled signed evidence
 
-Migrate to schema 6 with the owner before updating all processes.
+Migrate to schema 7 with the owner before updating all processes.
 Schema 6 retains tenant-specific [fleet tasks and notices](software-assurance.md#monitor-a-fleet) in the same backup. Test restore with the same trusted reviewer pins.
 Schema 5 preserves existing signed streams and adds the optional
 [signed file review watcher](software-assurance.md#follow-an-independently-approved-review-in-postgresql).

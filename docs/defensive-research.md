@@ -4,6 +4,8 @@ The [release matrix](release-readiness.md#kubernetes-product-sequence) owns impl
 
 ## Evidence and ownership
 
+Registry research inputs now include time-stamped repository and tag observations, platform manifest and optional index identities, reported scope and selected scanner coverage. Treat labels, names, registry metadata and offline exports as untrusted. Require an independent workload-to-digest binding before inferring runtime use, service permissions, exposure or consequences. Missing coverage and mutable tags cannot support absence claims. Keep these records out of model requests. No model integration or new data transfer is enabled.
+
 Threat analysts should review vendor advisories, OSV, CWE, ATT&CK, ATLAS, CISA KEV and SSVC, EPSS, CVSS, VEX, Kubernetes, NIST and OWASP guidance on each feed or policy change. For AI trends, triage Google Threat Intelligence Group, Microsoft Digital Defense Report, Anthropic and OpenAI research, CISA, MITRE and independently corroborated incident reporting monthly and on material updates. The cadence is proposed. No monitoring job is active for these publications.
 
 Record publisher, canonical source, version or digest, rights, observed and verified dates, confidence, reviewer, expiry and superseding evidence. Label documented incidents, vendor observations, benchmark results and hypotheses separately. Track AI-assisted discovery, exploitation trends, orchestration and malware as intelligence signals. Evaluate defensive detection, investigation, recommendations and remediation research without executing exploit payloads or importing unreviewed tools.

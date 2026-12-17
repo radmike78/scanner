@@ -39,6 +39,28 @@ var corrupt = errors.New("assessment evidence failed verification")
 
 func (s *Store) Submit(ctx context.Context, r Request) (Receipt, error) {
 	var result Receipt
+	if r.Format == "profiled" {
+		p, raw, e := splitProfile(r.Source)
+		if e != nil {
+			return result, e
+		}
+		saved, e := s.Profiles(ctx)
+		if e != nil {
+			return result, e
+		}
+		for _, profile := range saved {
+			if profile.ID != p.ID {
+				continue
+			}
+			expected, e := profile.Bind(raw)
+			if e != nil || !bytes.Equal(expected.Source, r.Source) {
+				return result, invalid
+			}
+			e = s.db.QueryRowContext(ctx, "SELECT * FROM krino.submit_profile($1,$2,$3,$4,$5)", r.Source, SavedRevision(expected.Feed), p.CPU, p.Memory, p.Timeout).Scan(&result.Job, &result.Cached)
+			return result, e
+		}
+		return result, invalid
+	}
 	if len(r.Source) == 0 || len(r.Source) > 4<<20 || r.Format != "snapshot" && r.Format != "results" || len(r.Feed) != 64 {
 		return result, invalid
 	}
@@ -109,10 +131,33 @@ func (w *Worker) claim(ctx context.Context) (*lease, error) {
 }
 
 func normalize(format string, raw []byte) ([]byte, *report.Portfolio, error) {
+	return normalizeJob(nil, format, raw)
+}
+func normalizeJob(ctx context.Context, format string, raw []byte) ([]byte, *report.Portfolio, error) {
+	var policy Profile
+	var scope report.ResultScope
+	if format == "profiled" {
+		var e error
+		policy, raw, e = splitProfile(raw)
+		if e != nil {
+			return nil, nil, e
+		}
+		scope, e = report.SelectScanners(policy.Scanners)
+		if e != nil {
+			return nil, nil, e
+		}
+		format = "results"
+	}
 	output := raw
 	if format == "results" {
 		var buf bytes.Buffer
-		if _, err := report.ImportResults(bytes.NewReader(raw), &buf); err != nil {
+		var schedule func([]string, func(int) error) error
+		if ctx != nil && policy.ID != "" {
+			schedule = func(names []string, parse func(int) error) error {
+				return policy.dispatch(ctx, int64(len(raw)), names, parse)
+			}
+		}
+		if _, err := scope.ImportScheduled(bytes.NewReader(raw), &buf, schedule); err != nil {
 			return nil, nil, corrupt
 		}
 		output = buf.Bytes()
@@ -121,6 +166,9 @@ func normalize(format string, raw []byte) ([]byte, *report.Portfolio, error) {
 	}
 	p, err := report.ReadPortfolio(bytes.NewReader(output), false, "")
 	if err != nil {
+		return nil, nil, corrupt
+	}
+	if policy.ID != "" && !policy.Accepts(p) {
 		return nil, nil, corrupt
 	}
 	return output, p, nil
@@ -179,7 +227,7 @@ func (w *Worker) Process(ctx context.Context) (string, error) {
 	if !bytes.Equal(hash[:], l.digest) {
 		return "invalid", corrupt
 	}
-	data, p, err := normalize(l.format, l.raw)
+	data, p, err := normalizeJob(task, l.format, l.raw)
 	state := "complete"
 	if err != nil {
 		state = "failed"
@@ -220,6 +268,8 @@ func (s *Store) List(ctx context.Context, kind, id string, after int64) ([]byte,
 	var rows *sql.Rows
 	var err error
 	switch kind {
+	case "registries":
+		rows, err = s.db.QueryContext(ctx, "SELECT * FROM krino.registry_history($1)", id)
 	case "streams":
 		rows, err = s.db.QueryContext(ctx, "SELECT * FROM krino.stream_status()")
 	case "history":
