@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/radmike78/scanner/internal/console"
@@ -229,9 +230,20 @@ func reportCmd(w io.Writer, args []string) error {
 	return nil
 }
 
-// importResultsCmd has no engine, registry, credential or execution options.
+// importResultsCmd selects expected evidence only and never invokes a scanner.
 func importResultsCmd(w io.Writer, args []string) error {
 	fs := flag.NewFlagSet("import-results", flag.ContinueOnError)
+	var scope report.ResultScope
+	selected := false
+	fs.Func("scanners", "expected saved reports, comma-separated (default krino,trivy,grype,clair)", func(value string) error {
+		if selected || len(value) > 64 {
+			return errors.New("use one comma-separated scanner list")
+		}
+		selected = true
+		var err error
+		scope, err = report.SelectScanners(strings.Split(value, ","))
+		return err
+	})
 	destination := fs.String("output", "", "new private snapshot file (default stdout)")
 	path := fs.String("input", "", "local krino.results/v1 file to normalize to krino.snapshot/v1")
 	require := fs.Bool("require-complete", false, "return failure after export for incomplete coverage")
@@ -269,7 +281,7 @@ func importResultsCmd(w io.Writer, args []string) error {
 			return e
 		}
 		defer f.Close()
-		gaps, err = report.ImportResults(f, w)
+		gaps, err = scope.ImportResults(f, w)
 	} else {
 		when, e := time.Parse(time.RFC3339, *at)
 		if e != nil || when.After(time.Now()) || *app == "" || *manifest == "" || len(paths) == 0 {
@@ -289,7 +301,7 @@ func importResultsCmd(w io.Writer, args []string) error {
 			remaining -= int64(len(b))
 			files[format] = b
 		}
-		gaps, err = report.ImportFiles(*manifest, *app, when, files, w)
+		gaps, err = scope.ImportFiles(*manifest, *app, when, files, w)
 	}
 	if err != nil {
 		return err

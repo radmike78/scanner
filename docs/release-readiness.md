@@ -1,7 +1,7 @@
 # Consolidated requirements, traceability and release readiness
 
-2026-12-16 · **Hold for commercial and government use.** This is the sole
-delivery backlog for both assignments. Design documents provide detail.
+2026-12-17 · **Hold for commercial and government use.** This is the sole
+delivery backlog for Krino. Design documents provide detail.
 The priority of each parent requirement also applies to its extensions.
 Work on the core product precedes P1 and P2 expansion.
 
@@ -19,17 +19,41 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Kubernetes product sequence
+
+This sequence supersedes the prior broad expansion order. The detailed requirement IDs, historical decisions and [17 administrator gates](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates) remain binding. PR numbers follow GitHub allocation. The prior image-verification PR used #88. No work here enables source patch generation, customer publication or production rollout.
+
+**Core** covers Kubernetes, container applications, OCI registries and AI/ML workloads including GPU infrastructure. **Platform integrations** cover OpenShift, Tanzu, NKP, Rancher and managed Kubernetes. **Future** covers KubeVirt and containerized VMs. **Deferred** covers further standalone VM, Windows and physical server expansion. Preserve implemented capabilities, tests, pending EL9 qualification and constrained guest limits. Maintain standalone Podman evaluation, disconnected operation and the existing license.
+
+| Order and ownership | Current state and reuse | Evidence to advance |
+|---|---|---|
+| Foundation · product and engineering | Implemented CLI selection for saved evidence and per-source regression renewal at 5f031521b2d6b52cab948e4faedb82d4f68561bd. [Architecture and reuse](architecture.md#kubernetes-product-boundary). | Exercise 15 nonempty sets with full and missing runs, reject unexpected scope, retain partial status and historical defaults. Verify both archives, parent rollback guard and signed offline transfer. |
+| Registry and profiles · ENGINE, JOBS, FEEDS | Partial. Registry auth, inventory, PostgreSQL workers and adaptive batches exist. Saved profiles, profile assignments, multi-registry scheduling and live selected-image integration remain open. | Test simultaneous authorized registries, denied listing with manual scope, CA and credential rotation, rate limits and tenant separation. Test each subset in three modes, resource exhaustion, cancellation, recovery and stale feeds. Separately require independent four-engine affected/fixed trials under [S0](s0-acceptance.md). |
+| Hierarchical interface · UX, REPORT | Existing task UI and reports. Connected registry drill-down pending. | Browser tests for one, many, all and digest selections through remediation. Verify counts, unknown and partial coverage, search, paging, keyboard access, mobile widths, history and cross-tenant denial. |
+| Context and priority · INTEL, REPORT | Partial. Reuse threat, reach, prioritize, SSVC, VEX, portfolio and campaign logic. | Review sources per consequence, disagreement, exposure, privileges and verified controls. Test priority explanations, configurable SLAs, protective actions, investigation, monitoring, acceptance expiry and urgency without a fix. |
+| Optional AI intelligence · assistant and security reviewers | Research only beyond existing bounded assistant. [Research and governance](defensive-research.md). | Demonstrate deterministic parity with AI disabled, bounded authorized data access, grounded citations and denial of injection, secret leakage, privilege escalation, stale evidence and revoked jobs. |
+| Remediation and assurance · VERIFY | Controlled builds and application replay demonstrated. Customer repair, independent closure, signed candidate publication and retrieval pending. | Compare least-disruptive vendor, backport, dependency, base, upgrade, removal and reviewed repair options. Preserve original. Require independent security and functional checks, failure quarantine, recovery, signing and distinct human approval. |
+| AI workloads · AI and GPU lab | Partial evidence interfaces and CPU trial. Model and GPU acceptance open. | Verify software, provenance, model digest, tools, identities, storage and isolation separately from behavior. Test initialization, inference tolerance, latency, throughput and memory on named CPU/GPU, framework, CUDA and driver combinations. No automatic weight changes. |
+| Continuous defense · fleet and operations | Scheduled inventory review and notifications exist. Registry and environmental event integration incomplete. | Replay manual, scheduled, tag/digest, threat, KEV, workload, control, exception and patch events. Require one durable owner notification per policy change, reconsider mitigations, preserve history and test recovery. GitOps changes require independent authorization. |
+| Commercial qualification · independent reviewers | Blocked. Helm and evaluation profiles are subject to external validation. | Complete the [200-case target protocol](defensive-research.md#governance-and-comparison-protocol), measured scale tests and all external gates. Include disconnected restore, signed distribution, consent, legal review, independent security testing and supported upgrade/rollback. |
+
+### Foundation handoff
+
+- [Saved imports](unified-reporting.md#select-expected-scanners) remain unsigned. CLI scope changes no execution policy. Require independent package scope, installed version and explicit disposition through original report replay. A proposed fix or absent observation cannot establish a fixed candidate. See the [engineering handoff](s0-acceptance.md#engineering-handoff-for-selected-image-execution).
+- Public **regression only**. The refreshed Trivy layer expires 2026-12-18 13:12:33 UTC. Grype v6.1.10 remains pinned through its exclusive five-day cutoff 2026-12-21 06:19:50 UTC. On December 17 the active Anchore listing changed to v6.1.11 with a 241,821,287-byte archive above the 230,000,000-byte limit. Block that replacement pending separate compatibility, resource and private regression review. Recheck clocks at use. No active customer feeds were changed.
+- Foundation tests on 2026-12-17 passed lint, 58 Go packages, 41 Python tests and the two-pass Gosec gate with 13 existing dispositions and zero unresolved alerts. The signed transfer used a disposable test key. Hosted workflows and independent acceptance have different scopes.
+
 ## Image trial verification · 2026-12-17
 
 [PR #87](https://github.com/radmike78/scanner/pull/87) merged at d4d408d686e8225765865f41d4f556bde3c8008b. Main validation and local evaluation passed. The private worker check was skipped.
 
-[PR #88](https://github.com/radmike78/scanner/pull/88) continues this milestone. The source-patching milestone has not begun. [Operator guide](image-qualification.md#independently-check-the-oci-image-bytes).
+[PR #88](https://github.com/radmike78/scanner/pull/88) merged at 79d2762d1ecdc2d3c1d4a046f6b5bcb94049756b after 11 active checks passed. Two private workflows were skipped. The [final container run](https://github.com/radmike78/scanner/actions/runs/49991079967) checked eight OCI layouts across four trials in 20.50 seconds. Three application passes were held for security assessment and one regression quarantined. Original replay passed all four. No CVE closure. [Operator guide](image-qualification.md#independently-check-the-oci-image-bytes).
 
 | Scope | Evidence and remaining acceptance |
 |---|---|
 | Feed maintenance · tested | 4420743dcc54ae241375b4fda723f99981a37aef. Verified GHCR and mirror agreement, archive hashes, Trivy embedded clock and Anchore listing. Signed disposable offline handoff and readback succeeded. Trivy expires 2026-12-18 01:08 UTC. Scheduled review does not activate a replacement. |
 | OCI layout and inventory replay · demonstrated | [Run 49990494034](https://github.com/radmike78/scanner/actions/runs/49990494034) at 261d2006444fc9c188b07a57f2ac7a9e04bc20e6 checked compressed and expanded layers for four original/candidate pairs. Rejected seven altered, missing, linked or swapped inputs plus 17 existing invalid packets. Timings including signed review were 2.250, 1.073, 0.777 and 0.778 seconds for Debian, Ubuntu, Alpine and deliberate failure. |
-| Application integrity · implementation and regression coverage | Verify the signed probe pin and exact permitted profile in the last layer. Check the final PR run separately. Private advisory and worker isolation workflows require authorized private infrastructure. |
+| Application integrity · implementation and regression coverage | Verify the signed probe pin and exact permitted profile in the last layer. Final PR head 1d8b88bd674bf54233bf1f778e578e6ffce9eebd passed the hosted trial. Private advisory and worker isolation workflows require authorized private infrastructure. |
 | Qualification · open | Historical receipts cannot qualify without actual layers. No independently completed live scanner, release-signing, human approval or deployment acceptance. Retain all 17 gates and the remaining Linux requirements. |
 
 ## Container trials · PR #87 · 2026-12-16
@@ -171,6 +195,8 @@ available. Keep private trial receipts and scanner reports out of public CI.
 
 
 ## Integration roadmap
+
+Historical dependency mapping. Follow the [current product sequence](#kubernetes-product-sequence) for delivery order. S0 remains mandatory for live scanner acceptance and independent closure.
 
 2026-12-15 · [Package audit and gaps](assessment-gap-analysis.md) · [Architecture and proposed UI](governed-remediation.md) · Proposed decisions on [evidence and AI](adr/001-evidence-decisions.md), [assurance](adr/002-patch-assurance.md) and [lab authority](adr/003-lab-authority.md).
 

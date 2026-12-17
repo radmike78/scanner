@@ -1,7 +1,12 @@
-# Roadmap
+# Krino product roadmap
 
-Sequenced so that something is demoable at each stage and the risky part is not
-load-bearing until the boring part is proven.
+Use the [Kubernetes product sequence](release-readiness.md#kubernetes-product-sequence) for priorities, dependencies, evidence and remaining gates. The [architecture](architecture.md#kubernetes-product-boundary) and [defensive research register](defensive-research.md) describe the technical direction.
+
+Krino helps application teams decide which findings affect their workloads, what exposure could mean, how to reduce risk and how to verify a repair independently. Keep deterministic evidence and controls usable with AI disabled. Support Kubernetes through Helm and OCI standards, and standalone Podman evaluation. Preserve existing guest remediation and platform tests. Further standalone host expansion is deferred.
+
+## Historical planning notes
+
+The original estimates, scope and ordering below are retained for traceability. They no longer set priorities or establish acceptance.
 
 ## Done — the correlation spine
 

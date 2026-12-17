@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 )
@@ -69,10 +70,45 @@ func indexComponents(items []component) (componentIndex, error) {
 	return idx, nil
 }
 
+// ResultScope is supplied by the operator, never inferred from report contents.
+// Its zero value preserves the four-engine default. It has no authority over
+// signed coverage policies or independent qualification.
+type ResultScope struct{ engines []string }
+
+func (s ResultScope) expected() []string {
+	if len(s.engines) == 0 {
+		return []string{"krino", "trivy", "grype", "clair"}
+	}
+	return s.engines
+}
+
+// SelectScanners validates a nonempty set and orders it consistently across imports.
+func SelectScanners(names []string) (ResultScope, error) {
+	var scope ResultScope
+	all := scope.expected()
+	if len(names) > 0 && len(names) <= len(all) {
+		for _, engine := range all {
+			if slices.Contains(names, engine) {
+				scope.engines = append(scope.engines, engine)
+			}
+		}
+		if len(scope.engines) == len(names) {
+			return scope, nil
+		}
+	}
+	return ResultScope{}, errors.New("select one or more distinct scanners from krino,trivy,grype,clair")
+}
+
 // ImportResults converts bounded local saved reports to an unsigned snapshot.
 // Return the number of missing or incomplete runs. Do not emit a partial
 // document when a later run fails validation.
 func ImportResults(input io.Reader, output io.Writer) (int, error) {
+	return ResultScope{}.ImportResults(input, output)
+}
+
+// ImportResults rejects out-of-scope reports instead of discarding evidence.
+// Missing and incomplete selected engines remain visible as coverage gaps.
+func (scope ResultScope) ImportResults(input io.Reader, output io.Writer) (int, error) {
 	raw, err := boundedRead(input, maxSnapshotBytes)
 	var doc resultDocument
 	if err != nil || checkComplexity(raw) != nil || json.Unmarshal(raw, &doc, json.RejectUnknownMembers(true)) != nil || doc.Schema != "krino.results/v1" || len(doc.Assets) == 0 || len(doc.Assets) > 1000 {
@@ -84,14 +120,14 @@ func ImportResults(input io.Reader, output io.Writer) (int, error) {
 		if !strings.HasPrefix(a.ID, "sha256:") || !sourceHash.MatchString(a.ID[7:]) || a.ID[7:] == strings.Repeat("0", 64) || len(a.Documents) == 0 && (len(a.Components) == 0 || a.Runs == nil) || len(a.Documents) > 9 {
 			return 0, fmt.Errorf("invalid manifest, inventory or runs at asset %d", i)
 		}
-		w := workload{Requires: a.Requires, ID: a.ID, Kind: "container", App: a.App, Expected: []string{"krino", "trivy", "grype", "clair"}}
+		w := workload{Requires: a.Requires, ID: a.ID, Kind: "container", App: a.App, Expected: scope.expected()}
 		if err := a.expandFiles(&w, doc.Captured); err != nil {
 			return 0, fmt.Errorf("asset %d: %w", i, err)
 		}
 		if !a.InventoryAt.IsZero() && w.Kind != "software_artifact" {
 			return 0, invalidExternal
 		}
-		if len(a.Runs) > 4 {
+		if len(a.Runs) > len(w.Expected) {
 			return 0, errors.New("too many reports for one image")
 		}
 		idx, err := indexComponents(a.Components)
@@ -100,6 +136,9 @@ func ImportResults(input io.Reader, output io.Writer) (int, error) {
 		}
 		gaps += len(w.Expected)
 		for j, r := range a.Runs {
+			if !slices.Contains(w.Expected, r.Engine) {
+				return 0, fmt.Errorf("asset %d run %d outside selected scanner scope", i, j)
+			}
 			item, err := idx.normalize(a.ID, r, maxObservations-total)
 			if err != nil {
 				return 0, fmt.Errorf("asset %d run %d: %w", i, j, err)

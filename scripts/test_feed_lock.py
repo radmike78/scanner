@@ -54,6 +54,36 @@ class FeedReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             maintenance.candidate(self.pins, prior, when)
 
+    def test_only_due_archives_renew_both_still_verified(self):
+        with patch.object(lock, "propose_trivy", return_value=self.pins["trivy"]) as trivy, \
+             patch.object(lock, "propose_grype", return_value=self.pins["grype"]) as grype, \
+             patch.object(lock, "stage") as stage, patch.object(lock, "check_embedded") as check, \
+             patch.object(lock.dt, "datetime", wraps=dt.datetime) as clock:
+            clock.now.return_value = self.now
+            self.assertEqual(lock.propose(self.root, self.pins, {"trivy"}), self.pins)
+            grype.assert_not_called()
+            trivy.assert_called_once()
+            stage.assert_called_once_with(self.root, "grype", self.pins["grype"])
+            stage.reset_mock()
+            lock.propose(self.root, self.pins, {"grype"})
+            trivy.assert_called_once()
+            grype.assert_called_once()
+            check.assert_called_once_with(stage.return_value, self.pins["trivy"])
+            self.assertEqual(stage.call_count, 2)
+            stage.side_effect = ValueError
+            with self.assertRaises(ValueError):
+                lock.propose(self.root, self.pins, {"trivy"})
+            stage.reset_mock(side_effect=True)
+            clock.now.return_value = lock.timestamp(self.pins["trivy"]["expires"])
+            with self.assertRaises(ValueError):
+                lock.propose(self.root, self.pins, {"grype"})
+            stage.assert_not_called()
+
+    def test_unknown_grype_revision_requires_review(self):
+        with patch.object(lock, "metadata", return_value={"status": "active", "schemaVersion": "v6.1.11"}):
+            with self.assertRaises(ValueError):
+                lock.propose_grype()
+
     def test_embedded_expiry(self):
         path = self.root / "archive"
         raw = b'{"Version":2,"UpdatedAt":"2026-12-13T01:00:00Z","NextUpdate":"2026-12-14T01:00:00Z"}'

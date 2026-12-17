@@ -284,6 +284,11 @@ func (a *resultAsset) expandFiles(w *workload, at time.Time) error {
 
 // ImportFiles uses the same bounded result exchange as the local dashboard.
 func ImportFiles(manifest, app string, at time.Time, docs map[string][]byte, out io.Writer) (int, error) {
+	return ResultScope{}.ImportFiles(manifest, app, at, docs, out)
+}
+
+// ImportFiles enforces the same operator scope on separate local documents.
+func (scope ResultScope) ImportFiles(manifest, app string, at time.Time, docs map[string][]byte, out io.Writer) (int, error) {
 	if len(docs) == 0 || len(docs) > 9 {
 		return 0, invalidExternal
 	}
@@ -298,5 +303,5 @@ func ImportFiles(manifest, app string, at time.Time, docs map[string][]byte, out
 	if err != nil {
 		return 0, invalidExternal
 	}
-	return ImportResults(bytes.NewReader(raw), out)
+	return scope.ImportResults(bytes.NewReader(raw), out)
 }

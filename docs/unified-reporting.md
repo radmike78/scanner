@@ -271,6 +271,22 @@ instances have only one reporting source. Demo billing has three gaps
 (timeout, unavailable and missing). A single source cannot establish a false
 positive. The checkout filter by itself says nothing about billing coverage.
 
+### Select expected scanners
+
+For authorized saved inputs, the CLI accepts one explicit list for the
+entire import. For example, when only Trivy and Grype were commissioned, use
+`krino import-results --input pair.json --scanners trivy,grype --output new.json`.
+The same flag works with separate report files. Choose any of the 15 nonempty
+subsets of `krino,trivy,grype,clair`. Omission preserves the four-engine default.
+Use separate imports for different policies. Pass the intended scope before
+reviewing findings. Never remove a missing scanner to make a check green.
+
+Out-of-scope runs, duplicate names and unsupported names reject the import.
+Missing selected reports remain gaps. Separate vendor documents stay partial.
+`--require-complete` checks only the declared scope after export. A complete
+unsigned input cannot satisfy independent assurance. The flag neither invokes
+scanners nor changes dashboard defaults, signed policies or release gates.
+
 ### Combine separate reports for one image
 
 In the Linux evaluation, sign in with the analyst key. Select **Vulnerabilities →
@@ -363,7 +379,7 @@ or establish independent verification. For Debian and EL9 restrictions see
   defined in pkg/ingest, e.g. deb for Debian and golang with no leading v
   on the version. The triple (type, name, version) must identify one
   occurrence. Ambiguous repeated installations are unsupported in v1.
-- Declare at most one run per `engine`. All four engines below count toward
+- Declare at most one run per `engine`. All selected engines (default all four) count toward
   coverage, including omitted runs. A `complete` run needs `version`, `feed`
   (specific revision) and an embedded `report` object. Optional `lineage`
   identifies shared upstream intelligence. The importer checks embedded

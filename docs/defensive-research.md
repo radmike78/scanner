@@ -1,0 +1,38 @@
+# Defensive intelligence and AI research
+
+The [release matrix](release-readiness.md#kubernetes-product-sequence) owns implementation status. This research register defines review questions. No new service, external data sharing, benchmark score or dependency is approved here.
+
+## Evidence and ownership
+
+Threat analysts should review vendor advisories, OSV, CWE, ATT&CK, ATLAS, CISA KEV and SSVC, EPSS, CVSS, VEX, Kubernetes, NIST and OWASP guidance on each feed or policy change. For AI trends, triage Google Threat Intelligence Group, Microsoft Digital Defense Report, Anthropic and OpenAI research, CISA, MITRE and independently corroborated incident reporting monthly and on material updates. The cadence is proposed. No monitoring job is active for these publications.
+
+Record publisher, canonical source, version or digest, rights, observed and verified dates, confidence, reviewer, expiry and superseding evidence. Label documented incidents, vendor observations, benchmark results and hypotheses separately. Track AI-assisted discovery, exploitation trends, orchestration and malware as intelligence signals. Evaluate defensive detection, investigation, recommendations and remediation research without executing exploit payloads or importing unreviewed tools.
+
+For each affected component, join exact versions and advisory aliases to root cause, applicable configurations, known activity, public availability signals, exposure, runtime usage and controls. Model permissions, identities, data access, reachable dependencies and business criticality independently. Keep severity, likelihood, applicability, urgency, confidence, disruption and residual exposure separate. Absence from KEV establishes no safety claim.
+
+Each expandable consequence must identify the specific application, affected capability, supporting sources and unknowns. Label it supported, conditional, restricted by verified controls, unverified or non-applicable. Explain confidentiality, integrity and availability separately. Application access alone cannot establish host access. Require audited reasons and reassessment triggers for exclusions. Where no patch exists, compare network segmentation, access restriction, least privilege, disabling affected features, component removal, admission controls, credential protection, monitoring and vendor workarounds. Test Falco, NetworkPolicy, Kyverno and Gatekeeper compatibility before proposing integrations. Keep mitigations open.
+
+## Integration review register
+
+Initial review on 2026-12-17 checked the README and LICENSE of SAFE and VulnBump through GitHub. Other entries are leads supplied for evaluation. Unknown rights block reuse. Verify maintainers, pinned revisions, dependencies, terms, commercial distribution and security support with product security and counsel before adoption.
+
+| Project | Capability and maturity evidence | License or rights | Krino opportunity and required validation |
+|---|---|---|---|
+| [Open Secure AI Alliance](https://secureaialliance.org/) | Collaboration lead, participation terms unverified | Review membership and disclosure rules | Evaluate incident taxonomy. Require tenant consent and redaction before any sharing. |
+| [SAFE](https://github.com/OpenSecureAIAlliance/wg-safe) | Steering-approved working group per README, confidential incidents and near misses | CC BY 4.0, LICENSE blob da6ab6cc8f333d7e89a99812866df8f24374d47c. No assumed incident data rights. | Cross-reference control categories with attribution. Review confidentiality, obligations and withdrawal before membership. |
+| [VulnBump](https://github.com/snyk-labs/snyk-vulnbump) | Published repository benchmark for dependency updates with build and test checks | Apache-2.0, LICENSE blob 7a8cedb10c6058b9773ad8e54e177a904ea7e6e8. Review each fixture and upstream license separately. | Compare dependency qualification criteria. Reproduce allowed cases in isolated labs and check label leakage. |
+| [DARPA AIxCC](https://www.aicyberchallenge.com/) | Challenge research lead | Per-project and corpus rights unknown | Study independent regression evaluation. Verify reproducibility and relevance before adopting metrics. |
+| [Daybreak](https://openai.com/index/daybreak-securing-the-world/) | Vendor research lead | Access and usage terms unverified | Assess defensive review methods against held-out cases and privacy policy. |
+| [Project Glasswing](https://www.anthropic.com/project/glasswing) | Vendor research lead | Access and usage terms unverified | Review assurance claims and independently reproduce permitted comparisons. |
+| [OWASP GenAI](https://genai.owasp.org/) | Guidance lead | Verify each edition and attribution | Map prompt injection, tool misuse and supply-chain controls to negative tests. |
+| Agent Baseline | Candidate agent controls, project identity unresolved | Unknown | Confirm canonical publisher and version before mapping permissions and revocation. |
+| NVIDIA Model Risk Bench | Candidate evaluation suite, revision unverified | Dataset and model use unresolved | Confirm project, hardware, data rights and repeatability before comparing model risks. |
+| NIST AI Agent Standards Initiative | Standards research lead | Verify each publication and incorporated material | Track draft versus final guidance on identity, authorization and audit. No certification claim. |
+
+## Governance and comparison protocol
+
+Reuse the read-only assistant and bounded evidence context. Threat, vulnerability, risk, defense, remediation and assurance analysis are optional roles. Support administrator-selected OpenAI, Anthropic, Gemini, NVIDIA-compatible, approved open-weight, hosted or disconnected inference only after separate evaluation. Keep deterministic operation available with AI off. Require tenant and task authorization, separate identities, capability and data allowlists, budgets, sandboxing, default-deny egress, cancellation, revocation and redacted audit. Treat all document and model text as untrusted. Validate output against actual source references. Never send customer content externally without authorization. No model may change policy, run arbitrary commands, reach production, publish artifacts, deploy or certify closure.
+
+Proposed benchmark allocation sums to 200 distinct primary cases. Independently adjudicate 30 applicability, 30 scanner disagreement, 25 backport or false-positive, 25 Kubernetes exposure, 25 consequence, 20 mitigation, 25 repair and functionality, and 20 AI workload or agent cases. No validated count or performance result is claimed here.
+
+Freeze artifact, environment, scope, source and feed digests, test suite and reviewer decisions before comparison. Use identical blinded cases for deterministic and optional AI-assisted runs. Separate ambiguous cases and abstentions. Report denominators, TP, TN, FP, FN, precision, recall, false-positive and false-negative rates, erroneous suppression, unsupported claims, classification and priority agreement, fix effectiveness, preserved functionality and authorization violations. Record ingestion-to-action and time-to-verified-repair distributions, token and scanner costs, CPU, memory, storage, network and failures. Reject cross-tenant disclosure, unauthorized actions and unsupported closure. Independent reviewers must agree thresholds before trials. Synthetic regression evidence cannot enter the adjudicated count.

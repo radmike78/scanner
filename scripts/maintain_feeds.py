@@ -26,10 +26,11 @@ def main():
     args = parser.parse_args()
     prior = lock.decode(lock.LOCK.read_bytes())
     now = dt.datetime.now(dt.UTC)
-    if not due(prior, now):
+    renew = due(prior, now)
+    if not renew:
         lock.validate(prior, now)
         return
-    updated = lock.propose(args.directory, prior)
+    updated = lock.propose(args.directory, prior, renew)
     print(candidate(updated, prior, dt.datetime.now(dt.UTC)))
 
 

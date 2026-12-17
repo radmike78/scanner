@@ -4,9 +4,40 @@ The [container lab](image-qualification.md) isolates signed plan issuance, a loc
 
 See the [proposed assessment and governed remediation architecture](governed-remediation.md), [package audit](assessment-gap-analysis.md) and [integration roadmap](release-readiness.md#integration-roadmap). The release matrix distinguishes available behavior from design targets.
 
-Three engines share one shell. They have genuinely different shapes, and
-pretending otherwise is how tools in this space end up with a container-shaped
-schema that VMs never fit into.
+## Kubernetes product boundary
+
+The [current release matrix](release-readiness.md#kubernetes-product-sequence) governs scope and acceptance. The following design builds on the Go control plane. It describes target behavior wherever a component is still partial. The older collection and runtime sections below include deferred designs.
+
+- Package the platform with [Helm and standard Kubernetes resources](../deploy/platform/README.md). Use OCI artifacts, PostgreSQL and the existing tenant roles, queue, audit and recovery paths. Keep the standalone [Podman evaluation](evaluation.md) and disconnected CLI usable without Kubernetes, a cloud subscription, a GPU or an AI provider.
+- Target upstream Kubernetes, OpenShift, Tanzu, Nutanix Kubernetes Platform, Rancher, EKS, AKS and GKE. Test RBAC, network policies, restricted security contexts, arbitrary non-root UIDs, storage, restore, rotation and rollback separately on each claimed platform. KubeVirt remains a future extension. Preserve Linux guest trials, host and Windows evidence paths and their regression tests.
+- Keep tenants, registry readers, builders, independent assessors, signers and human approvers separate. The control plane gets no host runtime socket. No approval, recommendation, signature or CLI option in this milestone can publish or deploy an image.
+
+### Registry to workload
+
+| Boundary | Reuse | Next implementation contract |
+|---|---|---|
+| Connection | [Registry credentials and scope](../pkg/registry/scope.go), pull-secret and private CA support | Store tenant, connection ID, canonical HTTPS authority, authorized repository prefixes, CA reference and rotating credential reference. Resolve scoped read/pull tokens at the worker. Deny redirects across credential boundaries. Support robot and service accounts, Kubernetes Secret references and provider workload identity where available. Keep publishing identities separate. |
+| Discovery | [OCI collector](../pkg/collect/image.go), [bounded offline inputs](../pkg/collect/offline.go) | List only explicitly authorized repositories and tags with bounded pagination, per-connection concurrency, rate limits and backoff. If enumeration is denied, offer manual authorized paths. Distinguish no permission, no results and incomplete enumeration. Recheck scope on every page and at dispatch. |
+| Identity | [Kubernetes inventory](../pkg/kube), [operator](../pkg/operator), [fleet](../internal/platform/fleet.go) | Bind each alias and observation time to index digest, selected manifest digest and OS/architecture/variant. Link to cluster, namespace, workload UID, container and deployment revision. A moved tag creates history. Do not inherit runtime evidence across applications or platforms. |
+| Work and cache | [Evidence batch](../internal/evidencebatch), [PostgreSQL jobs](../internal/platform/jobs.go) | Reuse verified blobs within the authorized tenant and trust scope. Key results by manifest, platform, scanner/version, configuration, inventory, feed digest and validity. Share an SBOM only when the engine supports equivalent coverage. Preserve independent inventories and originals. Reject substituted, stale or revoked inputs on every reuse. |
+| Review | [Saved report import](unified-reporting.md#import-saved-scanner-results), [image review](image-qualification.md) | Separate imported, live, inventory-only and sample evidence. Preserve raw observations, lineage, disagreement and explicit coverage gaps. Require the independent coverage policy even when the assessment profile requests fewer engines. |
+
+Target OCI Distribution first for Quay, Artifactory, Nexus, Harbor, Docker Hub, GHCR, GitLab, ECR, Azure Container Registry, Google Artifact Registry, OpenShift integrated, self-hosted and disconnected registries. Add adapters only for identity, discovery or event differences. These are interoperability targets. No blanket compatibility claim. Exclude credentials from logs, reports, layers and inference inputs.
+
+### Scanner policy and scheduling
+
+A versioned tenant profile will select a nonempty subset of Krino, Trivy, Grype and Clair or explicitly resolve all available at scheduling time. Record requested, enabled, applicable and completed sets separately. Show disabled and unavailable engines before confirmation. Never silently shrink a requested set on failure. Snapshot the policy and scope with each job. Allow assignments to registry, cluster, namespace and application. Intersect administrator limits, reject ambiguous overrides and require explicit changes for future runs. Existing evidence remains bound to its original policy.
+
+Use one slot for sequential work, bounded reservations for concurrent work and Batch.RunAdaptive for adaptive work. Bound per-engine and whole-job timeouts, millicores, memory and scratch MiB, per-job scanner slots and simultaneous workload jobs independently. Enforce limits in isolated workers as well as admission. Include Clair and PostgreSQL in resource measurements. Schedule assessment and feed updates separately. Avoid idle engines. Test backpressure, cancellation, lease expiry, interruption, stale cache, duplicate dispatch and recovery. Resource denial is a visible gap.
+
+### Graphical workflow
+
+Reuse the [evaluation workspace](../cmd/krino-eval/workspace.js) and portfolio drill-down. Proposed breadcrumb path follows Registry → Repositories → Image and platform → Component → Vulnerability → Consequences → Remediation. Preserve selection and filters on back navigation. Use accessible sortable tables, bounded search, pagination, expandable evidence and responsive controls.
+
+1. Show connection health, authorized repository count, last assessment, outstanding coverage and priority. Select one, many or all authorized repositories and review tag or digest scope before starting.
+2. Show image counts, unique CVEs and affected instances separately. Show missing assessment as unknown and partial counts as observed only. Expose digest history, platform, KEV count, scanner status, freshness and prioritized actions.
+3. Show component identity, installed version, direct and transitive dependencies, vendor fixes and each scanner's source evidence. Explain aliases, disagreements, VEX authority and suppression review date.
+4. Expand each consequence with affected application, supporting facts, prerequisites, privilege boundaries, uncertainty and mitigation. Link to a shared remediation campaign, candidate tests and independent decision. Retain the baseline and require human approval before any future publication.
 
 ## 1. Vulnerability scanning (static)
 
