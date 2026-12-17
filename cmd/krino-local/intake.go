@@ -15,6 +15,7 @@ import (
 )
 
 type submission struct {
+	Profile     string    `json:"profile_id,omitempty"`
 	Admission   string    `json:"admission,omitempty"`
 	Scope       string    `json:"scope,omitempty"`
 	Technology  string    `json:"technology,omitempty"`
@@ -32,6 +33,9 @@ var invalid = errors.New("invalid assessment")
 const maxFile = 4 << 20
 
 func prepare(input []byte, now time.Time) (platform.Request, error) {
+	return prepareWithProfiles(input, now, nil)
+}
+func prepareWithProfiles(input []byte, now time.Time, profiles []platform.Profile) (platform.Request, error) {
 	var s submission
 	var req platform.Request
 	if json.Unmarshal(input, &s, json.RejectUnknownMembers(true)) != nil || len(s.Data) == 0 || len(s.Data) > maxFile {
@@ -45,6 +49,23 @@ func prepare(input []byte, now time.Time) (platform.Request, error) {
 	}
 	if s.Scope != "" && (s.Category != "" || s.Format == "results" || s.Format == "bundle" || s.Format == "snapshot") {
 		return req, invalid
+	}
+	var profile *platform.Profile
+	var selection report.ResultScope
+	if s.Profile != "" {
+		for i := range profiles {
+			if profiles[i].ID == s.Profile {
+				profile = &profiles[i]
+			}
+		}
+		if profile == nil || s.Format != "results" {
+			return req, invalid
+		}
+		var e error
+		selection, e = report.SelectScanners(profile.Scanners)
+		if e != nil {
+			return req, invalid
+		}
 	}
 	body := s.Data
 	format := "snapshot"
@@ -83,7 +104,7 @@ func prepare(input []byte, now time.Time) (platform.Request, error) {
 	normalized := body
 	if format == "results" {
 		var out bytes.Buffer
-		if _, err = report.ImportResults(bytes.NewReader(body), &out); err != nil {
+		if _, err = selection.ImportResults(bytes.NewReader(body), &out); err != nil {
 			return req, invalid
 		}
 		normalized = out.Bytes()
@@ -103,6 +124,12 @@ func prepare(input []byte, now time.Time) (platform.Request, error) {
 		if !applicable {
 			return req, invalid
 		}
+	}
+	if profile != nil {
+		if !profile.Accepts(p) {
+			return req, invalid
+		}
+		return profile.Bind(body)
 	}
 	feed := fmt.Sprintf("%x", sha256.Sum256(body))
 	if s.Format == "oci-archive" {

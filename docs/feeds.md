@@ -149,3 +149,16 @@ store and trusted checkout. Monitor free space and time synchronization.
 Private CI uses a temporary test key before the fixed metadata comparison.
 Production signer custody, Cosign integration, broader content distribution
 and live scanner acceptance remain open.
+
+## Review an oversized regression candidate
+
+The Dec 17 Anchore v6.1.11 archive matched the SHA-256 in its HTTPS listing. It occupied 241,821,287 bytes compressed and 3,210,462,720 bytes expanded. This exceeds the active compressed limit of 230,000,000 and leaves under 11 MiB below 3 GiB expanded. Keep the approved v6.1.10 pin until its exclusive expiry. Never override a cutoff or use a public fixture as customer intelligence.
+
+For offline review use a quota-limited private TMPDIR with room for a second compressed copy, GNU timeout, Linux and zstd. Supply a separately verified listing digest. The reader bounds the zstd window at 128 MiB, streams one regular database member and checks padding without extracting files. Budget additional process memory, page cache and a 90-second decode. A successful measurement does not validate database internals or authorize installation.
+
+```sh
+python3 -B scripts/review_grype.py "$ARCHIVE" "$REVIEWED_SHA256" --compressed 250000000 --expanded 3221225472
+python3 -B -m unittest discover -s scripts -p test_review_grype.py
+```
+
+These are hard review ceilings. Active ingestion limits are unchanged. Require separate schema/reader compatibility, integrity, concurrent disk and memory budgets including previous snapshot, rollback copy and import scratch, and private offline regression before proposing a change. The existing maintenance timer evaluates Trivy and Grype clocks separately within 12 hours of expiry. Require matching publisher and mirror identities and embedded metadata for Trivy. If unchanged, wait for the next verified publication and fail closed at expiry.

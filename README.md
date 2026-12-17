@@ -7,6 +7,10 @@ open release gates](docs/release-readiness.md#kubernetes-product-sequence)
 and [saved scanner selection](docs/unified-reporting.md#select-expected-scanners).
 Live four-engine scanning of arbitrary selected images remains open.
 
+[Browse registry inventory and save scanner profiles](docs/registry-profiles.md)
+under **Integrations**. Registry connections read metadata. Profiles control
+which saved reports are expected and how workers process them.
+
 ## Try Krino locally
 
 On a Linux workstation with **rootless Podman**, run the following in a

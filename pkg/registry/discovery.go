@@ -1,0 +1,352 @@
+package registry
+
+// Read-only Distribution metadata. Only an administrator's private policy can
+// select an origin. No ambient credentials, redirects, blob layers or writes.
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/radmike78/scanner/internal/privatefile"
+)
+
+type Connection struct {
+	ID           string   `json:"id"`
+	Tenant       string   `json:"tenant"`
+	Host         string   `json:"host"`
+	Repositories []string `json:"repositories"`
+	Catalog      bool     `json:"catalog"`
+	Credential   string   `json:"credential_file,omitempty"`
+	PullSecret   string   `json:"pull_secret,omitempty"`
+	CA           string   `json:"ca_file,omitempty"`
+	Rate         int      `json:"requests_per_second"`
+	Page         int      `json:"page_size"`
+	Interval     int      `json:"interval_seconds"`
+}
+type Image struct {
+	Tag      string `json:"tag"`
+	Digest   string `json:"digest"`
+	Platform string `json:"platform"`
+	Index    string `json:"index,omitempty"`
+}
+type Repository struct {
+	Name   string  `json:"name"`
+	State  string  `json:"state"`
+	Images []Image `json:"images"`
+}
+type Discovery struct {
+	ID           string       `json:"id"`
+	Host         string       `json:"host"`
+	State        string       `json:"state"`
+	Repositories []Repository `json:"repositories"`
+}
+type credential struct {
+	Host     string `json:"host"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Token    string `json:"token"`
+}
+type receiver struct {
+	policy    Connection
+	client    *http.Client
+	auth      credential
+	next      time.Time
+	remaining int
+}
+
+var (
+	slotID        = regexp.MustCompile("^[a-z][a-z0-9_-]{0,47}$")
+	tagID         = regexp.MustCompile("^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$")
+	platformID    = regexp.MustCompile("^[a-z0-9][a-z0-9_.-]{0,31}$")
+	shaID         = regexp.MustCompile("^sha256:[a-f0-9]{64}$")
+	badConnection = errors.New("invalid registry policy or credential")
+)
+
+func repoValid(host, repo string) bool {
+	r, e := name.NewRepository(host+"/"+repo, name.StrictValidation)
+	return e == nil && !strings.HasPrefix(repo, "/") && !strings.HasSuffix(repo, "/") && r.RepositoryStr() == repo && !strings.Contains(repo, "//") && !strings.Contains("/"+repo+"/", "/../") && !strings.Contains("/"+repo+"/", "/./")
+}
+func (c Connection) Valid() bool {
+	if !slotID.MatchString(c.ID) || !slotID.MatchString(c.Tenant) || c.Host != strings.ToLower(c.Host) || strings.ContainsAny(c.Host, "/?#@%\\") || len(c.Host) > 253 || c.Rate < 1 || c.Rate > 50 || c.Page < 1 || c.Page > 100 || c.Interval < 60 || c.Interval > 86400 || len(c.Repositories) == 0 || len(c.Repositories) > 100 || c.Credential != "" && c.PullSecret != "" {
+		return false
+	}
+	if _, err := credentialScope("https://" + c.Host); err != nil {
+		return false
+	}
+	for i, r := range c.Repositories {
+		if !repoValid(c.Host, r) || slices.Contains(c.Repositories[:i], r) {
+			return false
+		}
+	}
+	return true
+}
+func (c Connection) connect() (*receiver, error) {
+	if !c.Valid() {
+		return nil, badConnection
+	}
+	t := &tls.Config{MinVersion: tls.VersionTLS12}
+	if c.CA != "" {
+		b, e := privatefile.Read(c.CA, 256<<10)
+		t.RootCAs = x509.NewCertPool()
+		if e != nil || !t.RootCAs.AppendCertsFromPEM(b) {
+			return nil, badConnection
+		}
+	}
+	var a credential
+	if c.Credential != "" {
+		b, e := privatefile.Read(c.Credential, 16384)
+		if e != nil || json.Unmarshal(b, &a, json.RejectUnknownMembers(true)) != nil || a.Host != c.Host || strings.ContainsAny(a.Username, ":\r\n") || strings.ContainsAny(a.Token, " \r\n") || !(a.Token != "" && a.Username == "" && a.Password == "" || a.Token == "" && a.Username != "" && a.Password != "") {
+			return nil, badConnection
+		}
+	} else if c.PullSecret != "" {
+		entries, e := LoadPullSecret(c.PullSecret)
+		entry, ok := entries[Normalize(c.Host)]
+		if e != nil || !ok || entry.Username == "" || entry.Password == "" {
+			return nil, badConnection
+		}
+		a.Username, a.Password = entry.Username, entry.Password
+	}
+	tr := &http.Transport{TLSClientConfig: t, DisableCompression: true, MaxResponseHeaderBytes: 16384, MaxConnsPerHost: 1, IdleConnTimeout: 5 * time.Second}
+	return &receiver{policy: c, auth: a, remaining: 256, client: &http.Client{Transport: tr, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+}
+
+const incomplete = "incomplete"
+
+func (r *receiver) get(ctx context.Context, path string) ([]byte, http.Header, string) {
+	if r.remaining == 0 {
+		return nil, nil, incomplete
+	}
+	r.remaining--
+	if wait := time.Until(r.next); wait > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, nil, incomplete
+		case <-time.After(wait):
+		}
+	}
+	r.next = time.Now().Add(time.Second / time.Duration(r.policy.Rate))
+	req, e := http.NewRequestWithContext(ctx, "GET", "https://"+r.policy.Host+path, nil)
+	if e != nil {
+		return nil, nil, incomplete
+	}
+	req.Header.Set("Accept", "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/json, application/octet-stream")
+	if r.auth.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+r.auth.Token)
+	} else if r.auth.Username != "" {
+		req.SetBasicAuth(r.auth.Username, r.auth.Password)
+	}
+	resp, e := r.client.Do(req)
+	if e != nil {
+		return nil, nil, "unavailable"
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case 401:
+		return nil, nil, "authentication_failed"
+	case 403:
+		return nil, nil, "forbidden"
+	case 200:
+	default:
+		return nil, nil, incomplete
+	}
+	b, e := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	if e != nil || len(b) > 1<<20 {
+		return nil, nil, incomplete
+	}
+	return b, resp.Header, ""
+}
+func (r *receiver) list(ctx context.Context, repo string) ([]string, string) {
+	p := "/v2/_catalog"
+	if repo != "" {
+		p = "/v2/" + repo + "/tags/list"
+	}
+	var out []string
+	last := ""
+	for range 32 {
+		b, h, state := r.get(ctx, fmt.Sprintf("%s?n=%d&last=%s", p, r.policy.Page, url.QueryEscape(last)))
+		if state != "" {
+			return out, state
+		}
+		var page struct {
+			Name         string   `json:"name"`
+			Tags         []string `json:"tags"`
+			Repositories []string `json:"repositories"`
+		}
+		if json.Unmarshal(b, &page) != nil {
+			return out, incomplete
+		}
+		items := page.Repositories
+		if repo != "" {
+			if page.Name != repo {
+				return out, incomplete
+			}
+			items = page.Tags
+		}
+		if items == nil || len(items) > r.policy.Page {
+			return out, incomplete
+		}
+		for _, s := range items {
+			if s == "" || repo == "" && !repoValid(r.policy.Host, s) || repo != "" && !tagID.MatchString(s) || slices.Contains(out, s) || len(out) >= 256 {
+				return out, incomplete
+			}
+			out = append(out, s)
+			last = s
+		}
+		// Regenerate the continuation on our pinned origin. Never follow Link URLs.
+		if h.Get("Link") == "" && len(items) < r.policy.Page {
+			return out, ""
+		}
+		if len(items) == 0 {
+			return out, incomplete
+		}
+	}
+	return out, incomplete
+}
+
+type descriptor struct {
+	Digest   string        `json:"digest"`
+	Size     int64         `json:"size"`
+	Platform *platformInfo `json:"platform"`
+}
+type platformInfo struct {
+	OS      string `json:"os"`
+	Arch    string `json:"architecture"`
+	Variant string `json:"variant"`
+}
+
+func (r *receiver) resolve(ctx context.Context, repo, tag, index string, d descriptor) ([]Image, string) {
+	ref := tag
+	if index != "" {
+		if !shaID.MatchString(d.Digest) || d.Platform == nil {
+			return nil, incomplete
+		}
+		ref = d.Digest
+	}
+	base := "/v2/" + repo
+	b, h, state := r.get(ctx, base+"/manifests/"+ref)
+	if state != "" {
+		return nil, state
+	}
+	hash := fmt.Sprintf("sha256:%x", sha256.Sum256(b))
+	if reported := h.Get("Docker-Content-Digest"); reported != "" && reported != hash || index != "" && (hash != ref || int64(len(b)) != d.Size) {
+		return nil, incomplete
+	}
+	var m struct {
+		Schema   int          `json:"schemaVersion"`
+		Config   descriptor   `json:"config"`
+		Children []descriptor `json:"manifests"`
+		Layers   []descriptor `json:"layers"`
+	}
+	if json.Unmarshal(b, &m) != nil || m.Schema != 2 {
+		return nil, incomplete
+	}
+	if len(m.Children) > 0 {
+		if index != "" || len(m.Children) > 16 || m.Config.Digest != "" {
+			return nil, incomplete
+		}
+		var images []Image
+		for _, child := range m.Children {
+			sub, s := r.resolve(ctx, repo, tag, hash, child)
+			if s != "" {
+				return images, incomplete
+			}
+			images = append(images, sub...)
+		}
+		return images, ""
+	}
+	if !shaID.MatchString(m.Config.Digest) || m.Layers == nil {
+		return nil, incomplete
+	}
+	b, _, state = r.get(ctx, base+"/blobs/"+m.Config.Digest)
+	if state != "" {
+		return nil, state
+	}
+	var info platformInfo
+	if int64(len(b)) != m.Config.Size || fmt.Sprintf("sha256:%x", sha256.Sum256(b)) != m.Config.Digest || json.Unmarshal(b, &info) != nil || !platformID.MatchString(info.OS) || !platformID.MatchString(info.Arch) || info.OS == "unknown" || info.Arch == "unknown" {
+		return nil, incomplete
+	}
+	if d.Platform != nil {
+		x := d.Platform
+		if x.OS != info.OS || x.Arch != info.Arch || x.Variant != "" && info.Variant != "" && x.Variant != info.Variant {
+			return nil, incomplete
+		}
+		if x.Variant != "" {
+			info.Variant = x.Variant
+		}
+	}
+	platform := info.OS + "/" + info.Arch
+	if info.Variant != "" {
+		if !platformID.MatchString(info.Variant) {
+			return nil, incomplete
+		}
+		platform += "/" + info.Variant
+	}
+	return []Image{{Tag: tag, Digest: hash, Index: index, Platform: platform}}, ""
+}
+
+// Discover reads manifests and verifies small configuration blobs, never layers.
+func (c Connection) Discover(ctx context.Context) Discovery {
+	out := Discovery{ID: c.ID, Host: c.Host, State: "configuration_error", Repositories: []Repository{}}
+	r, e := c.connect()
+	if e != nil {
+		return out
+	}
+	defer r.client.CloseIdleConnections()
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	names := slices.Clone(c.Repositories)
+	out.State = "connected"
+	if c.Catalog {
+		list, state := r.list(ctx, "")
+		names = nil
+		for _, s := range list {
+			for _, p := range c.Repositories {
+				if s == p || strings.HasPrefix(s, p+"/") {
+					names = append(names, s)
+					break
+				}
+			}
+		}
+		if state != "" {
+			out.State = state
+		}
+	}
+	if len(names) == 0 && out.State == "connected" {
+		out.State = "empty"
+	}
+	for _, n := range names {
+		repo := Repository{Name: n, State: "connected", Images: []Image{}}
+		tags, status := r.list(ctx, n)
+		if status == "" {
+			for _, tag := range tags {
+				images, s := r.resolve(ctx, n, tag, "", descriptor{})
+				repo.Images = append(repo.Images, images...)
+				if s != "" {
+					status = s
+					break
+				}
+			}
+		}
+		if status != "" {
+			repo.State = status
+			out.State = incomplete
+			if len(names) == 1 && len(repo.Images) == 0 {
+				out.State = status
+			}
+		}
+		out.Repositories = append(out.Repositories, repo)
+	}
+	return out
+}

@@ -115,3 +115,27 @@ select,input {max-width:100%;min-width:0}
 #taskSearch label { margin:0; min-width:0; }
 #desk .actions { gap:16px; }
 @media (max-width:640px) { #taskSearch { grid-template-columns:1fr; } }
+.registryControls {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:4px 16px}
+#registryHub table {width:100%;text-align:left;border-collapse:collapse;margin:18px 0;table-layout:fixed}
+#registryHub th:first-child {width:64px}
+#registryHub th:nth-child(3) {width:66px}
+#registryHub th:last-child {width:95px}
+#registryHub td {padding:12px 0;border-top:1px solid #97aabd}
+#registryHub td button {max-width:100%;text-align:left;overflow-wrap:anywhere}
+#registryHub code {white-space:normal;overflow-wrap:anywhere}
+@media(max-width:520px) {
+ #registryHub table {font-size:13px}
+ #registryHub th:first-child {width:46px}
+ #registryHub th:nth-child(3) {width:50px}
+ #registryHub th:last-child {width:64px}
+ #registryHub td button {padding:4px}
+}
+#registryHub th {white-space:nowrap}
+@media(max-width:450px) {
+ #registryHub tr:first-child {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ #registryHub tr:not(:first-child) {display:grid;grid-template-columns:38px 1fr;align-items:center;border-top:1px solid #97aabd;padding:8px 0}
+ #registryHub td {padding:2px 0;border:0}
+ #registryHub td:nth-child(n+3) {grid-column:2}
+ #registryHub td:nth-child(3)::before {content:"Images · "}
+ #registryHub td:last-child::before {content:"CVEs · "}
+}

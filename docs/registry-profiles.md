@@ -1,0 +1,66 @@
+# Registry inventory and assessment profiles
+
+**Two operations have different evidence.** Registry sync performs authenticated HTTPS metadata reads. It records tag bindings, manifest digests and platforms. An assessment profile processes authorized **saved scanner reports**. Neither operation executes an image or discovers live vulnerabilities. Keep the [S0 handoff](s0-acceptance.md) open.
+
+## Install and connect
+
+Run the [platform provisioning and backup procedure](platform-storage.md) with PostgreSQL 15+ and schema 7. Stop old clients, rehearse restore, run `bin/krino-platform migrate --config "$OWNER"`, then upgrade clients together. Use the tenant manager for intake, a separate worker for decoding and a reader for export. The platform image includes the registry client and license notices. It has no system trust bundle by default. Supply a private CA file including the required roots.
+
+On a trusted, egress-restricted reader, create a private directory (0700) and owner-only regular files (0600) using absolute paths. One manager and connection policy per tenant. Grant only tag list and metadata pull access to the approved repositories. Add catalog access only for explicitly authorized enumeration. Keep push credentials elsewhere. Example `connections.json` for the billing tenant follows.
+
+```json
+[{"id":"east","tenant":"billing","host":"registry.example:5443",
+  "catalog":false,"repositories":["payments/api","payments/ui"],
+  "credential_file":"/run/private/east.json","ca_file":"/run/private/ca.pem",
+  "requests_per_second":5,"page_size":50,"interval_seconds":900}]
+```
+
+- Add entries for other registries. Use one ID per authority and a unique lower-case ID per connection. Up to 16 per tenant. The first recorded authority binds the ID. Connection policy and credential references stay on the reader. PostgreSQL retains the latest 32 dated captures per ID, including failures. A capture can include sensitive repository names.
+- Provision a credential file with the exact `host` and either `username` and `password` (including robot credentials), or `token` for an existing bearer token. Alternatively, replace `credential_file` with `pull_secret` pointing at a securely staged, host-scoped Docker config or Kubernetes pull secret. Stage a private regular file rather than following a projected symlink. Omit credentials only for authorized anonymous access. Rotate files atomically before the next poll. Revoke access at the issuer and disable the timer to stop polling.
+- With `catalog:false`, names are exact. With `catalog:true`, the server can return its whole readable catalog. Only exact names or descendants below the listed paths are retained and queried. Use manual mode for private catalogs. Restrict DNS and outbound connections at the reader. No proxy, redirects, token challenge exchange, cloud identity broker or credential helpers. No vendor certification is implied.
+- Use a TLS 1.2+ endpoint. Only SHA-256 manifest identities are supported. Krino checks the manifest, child descriptors and configuration digest/size, records index and platform separately and never downloads layers here. This provides metadata integrity within the registry trust boundary. It cannot establish publisher authenticity or application safety.
+
+```sh
+umask 077
+bin/krino-platform registry-sync --config "$MANAGER" --input "$PRIVATE/connections.json"
+bin/krino-platform registry-list --config "$READER" > "$PRIVATE/latest.json"
+bin/krino-platform registry-list --config "$READER" --registry east > "$PRIVATE/east-history.json"
+```
+
+Invoke sync from an administrator timer every minute. Each ID has a transactional lock and its own 60–86400 second minimum interval. Failures also advance the next poll. A crash before commit rolls back. Catalogs are processed serially per invocation. Keep aliases in history and compare each tag across completed captures. A changed digest needs new evidence. For a future signed registry event, verify issuer, replay ID and tenant, then request this same bounded reconciliation using the saved policy. Never consume event-supplied endpoints or credentials.
+
+**Troubleshooting.** `connected` means the requested metadata was read. `empty` means no matching catalog entries. For `authentication_failed` (401) check credential validity and token protocol. For `forbidden` (403) check list rights or use approved manual scope. `configuration_error` includes private file or CA issues. `unavailable` includes TLS and transport failures. Inspect individual repositories on `incomplete` and reduce scope for page, timeout or size limits. Sync exits nonzero on an incomplete or failed discovery. `not_due_or_busy` means no new health check was made. Review timestamps before relying on any historical result.
+
+## Select and review
+
+In the rootless evaluation, sign in as analyst and open **Integrations → Image registries**. Use the local tenant's saved captures where available or open an approved latest JSON export from the reader. Standalone quickstart does not mount registry secrets. Offline files are unverified, session-only and limited to 4 MiB. Select a registry, filter repositories, select individual rows or all matching pages, then open a name to inspect tags and choose digests. Selection persists through back navigation. Aliases count once per manifest. A change of registry resets selection. CVEs remain unassessed here.
+
+Open **Create an assessment profile**. Select any nonempty subset of Krino, Trivy, Grype and Clair. Pin up to 32 exact manifests if needed. Application assignments require an exact application name. Organization, registry, repository, cluster and namespace are planning labels pending authenticated workload bindings. A label cannot grant access. Save a new ID to revise a profile. Up to 64 immutable profiles per tenant.
+
+Choose **Import saved reports**, select saved results or combine individual documents, then choose the expected reports before submitting. The default expects all four. Missing selected reports remain gaps, unexpected reports are rejected and omitted engines do not count against coverage. Source files alone cannot establish independent closure. Review state, profile, missing coverage and downloads under **My assessments**.
+
+## Schedule external results
+
+Control the same profiles on the platform with this example private JSON.
+
+```json
+{"id":"payments","scanners":["trivy","grype"],"mode":"adaptive","scope":"application","target":"Payments","cpu":500,"memory":256,"slots":2,"timeout":180,"engine_seconds":30}
+```
+
+```sh
+bin/krino-platform profile-save --config "$MANAGER" --input "$PRIVATE/payments.json"
+bin/krino-platform profile-list --config "$READER"
+bin/krino-platform profile-poll --config "$MANAGER" --profile payments --interval 900 --input "$PRIVATE/results.json"
+bin/krino-platform worker --config "$WORKER" --cpu 750 --memory 384 --once
+bin/krino-platform history --config "$READER"
+```
+
+Run profile-poll on a timer against an atomically replaced [results file](unified-reporting.md#select-expected-scanners). Use one ordered export stream per profile. Each newer capture can queue once after the persisted interval (60–86400 seconds). A future, regressing or more than 24-hour-old capture is rejected. A UUID identifies the job. `not_due` and `unchanged` submit nothing. Failed or cancelled processing needs manual review and retry. The capture clock cannot authenticate scanner intelligence. Use the existing [signed renewal](platform-storage.md#scheduled-signed-evidence) and fleet review for supported approved updates. New tags or updated intelligence require fresh authorized evidence. There is no registry-to-live-scanner trigger.
+
+## Limits and recovery
+
+- Discovery permits 1–50 requests/s per connection, 1–100 items/page, 32 pages per list, 256 list entries, 256 requests total, 1 MiB per response, 16 index children, 10 seconds per request and 90 seconds per capture. PostgreSQL bounds each stored JSON capture to 256 KiB. Split larger scopes. Budget aggregate traffic across connections and tenants.
+- Profile processing reserves 250–750 mCPU and 128–384 MiB. Each parser reserves 125 mCPU and 64 MiB. Sequential uses one slot, concurrent uses up to 1–4 and Linux adaptive execution uses the existing batch sampler within those limits. Other systems fall back to serial adaptive processing. One asset at a time per worker, one login per concurrent worker. Enforce hard CPU, memory, scratch and database quotas externally. No disk extraction or historical cache reuse for these imports.
+- Job deadlines span 5–600 seconds including queue time. Each decoder has a cooperative timeout of 1 second up to the job limit. The existing 30-second lease can expire sooner. The worker fences cancelled, expired and stale publications. Active identical submissions coalesce. Header and original input together must fit 4 MiB. A new capture does not invalidate historical evidence.
+- Use [cancel, reap and restore procedures](platform-storage.md). Queued, running, partial, complete, cancelled, failed and timed-out states describe processing only. Outdated input and blocked registry access are intake/discovery conditions. No separate pending, outdated or blocked queue states yet.
+- Run `go test -race ./pkg/registry ./pkg/report ./internal/platform`, `scripts/test_platform.sh` and `scripts/test_evaluation.sh` on isolated test hosts. The last command uses a disposable rootless Podman evaluation and resets it. See [evaluation](evaluation.md) for prerequisites. Run independent registry tests with scoped read-only credentials, denied paths, rotation, multiple pages, moved tags and invalid TLS before claiming support.

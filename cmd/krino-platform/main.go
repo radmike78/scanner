@@ -14,8 +14,10 @@ import (
 	"syscall"
 	"time"
 
+	strict "encoding/json/v2"
 	"github.com/radmike78/scanner/internal/console"
 	"github.com/radmike78/scanner/internal/platform"
+	"github.com/radmike78/scanner/pkg/registry"
 )
 
 func main() {
@@ -84,6 +86,17 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		fs.IntVar(&need.Scratch, "scratch", 0, "scratch MiB")
 	}
 	switch op {
+	case "profile-poll":
+		fs.StringVar(&path, "input", "", "private saved results file")
+		fs.StringVar(&stream, "profile", "", "saved profile ID")
+		fs.IntVar(&interval, "interval", 900, "minimum seconds between submissions")
+	case "profile-save":
+		fs.StringVar(&path, "input", "", "private profile JSON")
+	case "profile-list":
+	case "registry-sync":
+		fs.StringVar(&path, "input", "", "private connection policy array")
+	case "registry-list":
+		fs.StringVar(&path, "registry", "", "connection ID for history (default latest per connection)")
 	case "stream-ready", "migrate", "history", "fleet", "reap", "streams":
 	case "track":
 		fs.IntVar(&interval, "interval", 3600, "maximum seconds between captures")
@@ -150,7 +163,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "audit":
 		fs.Int64Var(&after, "after", 0, "last sequence received")
 	default:
-		return failure("expected migrate, enroll, ready, software-fleet, software-fleet-report, software-notices, software-context, software-watch, software-status, track, renew, current, current-console, test-order, exercise-test, verify-test, stream-ready, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, audit-backup, verify-audit, recovery-manifest, verify-recovery, review-checkpoint, snapshot or report")
+		return failure("expected profile-save, profile-list, profile-poll, registry-sync, registry-list, migrate, enroll, ready, software-fleet, software-fleet-report, software-notices, software-context, software-watch, software-status, track, renew, current, current-console, test-order, exercise-test, verify-test, stream-ready, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, audit-backup, verify-audit, recovery-manifest, verify-recovery, review-checkpoint, snapshot or report")
 	}
 	if err := fs.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(os.Stderr)
@@ -184,6 +197,67 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return failure("schema version or membership")
 	}
 	switch op {
+	case "profile-save":
+		b, e := platform.Private(path, 4096)
+		var profile platform.Profile
+		if e != nil || strict.Unmarshal(b, &profile, strict.RejectUnknownMembers(true)) != nil {
+			return failure("profile configuration")
+		}
+		return s.SaveProfile(ctx, profile)
+	case "profile-list":
+		profiles, e := s.Profiles(ctx)
+		if e != nil {
+			return e
+		}
+		return json.NewEncoder(out).Encode(profiles)
+	case "profile-poll":
+		b, e := platform.Private(path, 4<<20)
+		if e != nil {
+			return failure("private report required")
+		}
+		state, e := s.PollProfile(ctx, stream, interval, b)
+		if e != nil {
+			return e
+		}
+		if state == "outdated" {
+			return failure("outdated report")
+		}
+		return json.NewEncoder(out).Encode(state)
+	case "registry-sync":
+		b, err := platform.Private(path, 65536)
+		var sources []registry.Connection
+		if err != nil || strict.Unmarshal(b, &sources, strict.RejectUnknownMembers(true)) != nil || len(sources) < 1 || len(sources) > 16 {
+			return failure("registry configuration")
+		}
+		tenant, kind, err := s.Ready(ctx)
+		seen := map[string]bool{}
+		for _, item := range sources {
+			if err != nil || kind != "manager" || tenant != item.Tenant || !item.Valid() || seen[item.ID] {
+				return failure("registry scope")
+			}
+			seen[item.ID] = true
+		}
+		states := map[string]string{}
+		failed := false
+		for _, item := range sources {
+			status, e := s.PollRegistry(ctx, item)
+			if e != nil {
+				status = "failed"
+			}
+			states[item.ID] = status
+			failed = failed || (status != "connected" && status != "empty" && status != "not_due_or_busy")
+		}
+		if json.NewEncoder(out).Encode(states) != nil || failed {
+			return failure("registry discovery incomplete")
+		}
+		return nil
+	case "registry-list":
+		b, e := s.List(ctx, "registries", path, 0)
+		if e != nil {
+			return e
+		}
+		_, e = out.Write(b)
+		return e
 	case "ready":
 		return nil
 	case "track", "renew", "current", "current-console", "stream-ready":

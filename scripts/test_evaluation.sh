@@ -89,11 +89,15 @@ def get(path):
     return json.loads(resp.read())
 jobs=get("jobs")["jobs"]
 assert len(jobs)==expected
+assert [p["id"] for p in get("profiles")]==(["pair_review"] if expected else [])
+if expected:
+    scoped, = [j for j in jobs if j.get("profile_id")=="pair_review"]
+    assert scoped["gaps"]==1 and scoped["state"]=="partial"
 desk=get("campaigns")
 assert desk["saved"]+desk["other"]==expected
 assert bool(desk["rows"]) == bool(expected)
 if expected:
-    assert sorted(j["origin"] for j in jobs)==["Imported evidence"]*9+["Native · OCI inventory","Native · entered settings","Native · running worker"]
+    assert sorted(j["origin"] for j in jobs)==["Imported evidence"]*10+["Native · OCI inventory","Native · entered settings","Native · running worker"]
     file, = [j for j in jobs if "software_artifact" in j.get("kinds",[])]
     assert file["gaps"] == 4 and file["state"] == "partial" and file["origin"] == "Imported evidence"
     inventory = get("report/"+file["id"]+"/assessment.json")["imported_evidence"][0]["file_inventory"]
@@ -122,17 +126,17 @@ conn.close()
 PY
 }
 
-workspace_state 8080 12
+workspace_state 8080 13
 ./quickstart.sh stop
 if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh --port 8181
 test "$first" = "$(job)"
-workspace_state 8181 12
+workspace_state 8181 13
 podman stop krino-eval-db >/dev/null
 if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh --port 8181
 test "$first" = "$(job)"
-workspace_state 8181 12
+workspace_state 8181 13
 if ./quickstart.sh reset 2>/dev/null; then exit 1; fi
 # Break only the synthetic job reference in this disposable test volume.
 podman exec krino-eval-db sh -ec 'echo invalid > "$PGDATA/$(sha256sum /opt/sample.json | cut -d" " -f1)"'

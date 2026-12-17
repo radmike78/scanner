@@ -52,6 +52,7 @@
     $('layoutLabel').hidden=$('layoutLabel').disabled=!layout;
     $('layout').value=$('blobs').value='';
     const combine=type==='combine';
+    $('reportScopeLabel').hidden=!(combine||type==='results');
     $('documents').hidden=$('documents').disabled=!combine;
     for(const field of $('documents').elements)field.value='';
     $('fileLabel').hidden=$('file').disabled=layout||combine;
@@ -82,6 +83,111 @@
     if (cls) node.className = cls;
     return node;
   };
+    let inventories=[], offline=false, activeRepo='', selected=new Set(), hubPage=0, loaded=false;
+  const selectedReports=()=>Array.from($('scanners').querySelectorAll(':checked'), item=>item.value);
+  function updatePolicy(){
+    const n=selectedReports().length, mode=$('processMode').value;
+    $('policySlots').disabled=mode==='sequential';
+    $('profileSummary').textContent=n+' scanners selected · '+mode+' report processing';
+    $('saveProfile').disabled=!n;
+  }
+  function displayProfiles(list){
+    const select=$('reportScope'), old=select.value;
+    select.replaceChildren(new Option('All four · default',''));
+    $('profileList').replaceChildren();
+    for(const p of list){
+      const text=p.id+' · '+p.scanners.join(', ')+' · '+p.mode;
+      select.add(new Option(text,p.id));
+      const details=el('details');
+      details.append(el('summary',text),el('p',p.scope+' · '+p.target+' · '+p.cpu+' mCPU · '+p.memory+' MiB · '+p.slots+' slots · '+p.timeout+' s per job · '+p.engine_seconds+' s per report'));
+      for(const digest of p.digests||[])details.append(el('code',digest));
+      $('profileList').append(details);
+    }
+    if(list.some(p=>p.id===old))select.value=old;
+  }
+  function showCounts(){
+    $('selectedScope').textContent=selected.size+' unique image digests selected · Vulnerabilities not assessed';
+  }
+  function redraw(){
+    const box=$('registryBody'), item=inventories[$('registryChoice').selectedIndex];
+    box.replaceChildren();showCounts();
+    if(!item)return;
+    const data=item.data,repos=data.repositories, expired=Date.parse(item.due)<=Date.now();
+    $('connectionNote').textContent=(offline?'Imported inventory · Unverified · ':'Last registry check · ')+data.state.replaceAll('_',' ')+' · '+new Date(item.at).toLocaleString()+(expired?' · Refresh due':'')+' · '+repos.length+' repositories';
+    const action=(label,handler)=>{
+      const b=el('button',label,'quiet');b.type='button';b.onclick=handler;return b;
+    };
+    const repo=repos.find(r=>r.name===activeRepo);
+    const pins=r=>r.images.map(i=>i.digest);
+    const toggle=(ids,value)=>{for(const id of ids)if(value)selected.add(id);else selected.delete(id);redraw();};
+    const bar=el('div','','actions');
+    if(repo){
+      bar.append(action('← Repositories',()=>{activeRepo='';redraw();}),el('strong',repo.name));
+      for(const img of repo.images){
+        const row=el('article');
+        const check=el('input');check.type='checkbox';check.checked=selected.has(img.digest);
+        check.onchange=()=>toggle([img.digest],check.checked);
+        const label=el('label','','agree');label.append(check,img.tag+' · '+img.platform);
+        row.append(label,el('code',img.digest));
+        if(img.index)row.append(el('p','Index '+img.index));
+        box.append(row);
+      }
+      box.prepend(bar);return;
+    }
+    const query=$('repoQuery').value.trim().toLowerCase();
+    const visible=repos.filter(r=>r.name.toLowerCase().includes(query));
+    bar.append(action('Select all listed',()=>toggle(visible.flatMap(pins),true)),action('Clear',()=>toggle([...selected],false)));
+    const table=el('table'),head=el('tr');
+    for(const text of ['Select','Repository','Images','CVEs'])head.append(el('th',text));
+    table.append(head);
+    for(const r of visible.slice(hubPage*10,hubPage*10+10)){
+      const tr=el('tr'),cell=el('td'),id=el('td'),check=el('input'),ids=[...new Set(pins(r))];
+      check.type='checkbox';check.disabled=!ids.length;check.checked=!!ids.length&&ids.every(i=>selected.has(i));
+      check.indeterminate=!check.checked&&ids.some(i=>selected.has(i));
+      check.setAttribute('aria-label','Select '+r.name);check.onchange=()=>toggle(ids,check.checked);
+      cell.append(check);
+      id.append(action(r.name,()=>{activeRepo=r.name;redraw();}));
+      if(r.state!=='connected')id.append(el('p',r.state));
+      tr.append(cell,id,el('td',String(ids.length)),el('td','Not assessed'));table.append(tr);
+    }
+    box.append(bar,table);
+    if(hubPage>0)box.append(action('Previous',()=>{hubPage--;redraw();}));
+    if((hubPage+1)*10<visible.length)box.append(action('Next',()=>{hubPage++;redraw();}));
+  }
+  function loadCatalog(rows,fromFile){
+    if(!Array.isArray(rows)||rows.length>16||rows.some(r=>!r?.data||typeof r.data.host!=='string'||typeof r.data.id!=='string'||typeof r.data.state!=='string'||!Number.isFinite(Date.parse(r.at))||!Number.isFinite(Date.parse(r.due))||!Array.isArray(r.data.repositories)||r.data.repositories.length>256||r.data.repositories.some(x=>typeof x?.name!=='string'||!Array.isArray(x.images)||x.images.length>256||x.images.some(i=>!/^sha256:[a-f0-9]{64}$/.test(i?.digest)||typeof i.tag!=='string'||typeof i.platform!=='string'))))throw Error('Expected a bounded registry-list export.');
+    inventories=rows;offline=fromFile;
+    $('registryChoice').replaceChildren(...rows.map((r,i)=>new Option(r.data.id+' · '+r.data.host,String(i))));
+    $('connectionNote').textContent='No registry inventories. Ask an administrator to sync a read-only connection or open a local export.';
+    $('registryChoice').onchange();
+  }
+  $('registryChoice').onchange=()=>{selected.clear();activeRepo='';hubPage=0;$('repoQuery').value='';redraw();};
+  $('repoQuery').oninput=()=>{activeRepo='';hubPage=0;redraw();};
+  $('localCatalog').onchange=async event=>{
+    const file=event.target.files[0];if(!file)return;
+    try{if(file.size>4194304)throw Error();loadCatalog(JSON.parse(await file.text()),true);}
+    catch{$('profileNote').textContent='Choose a valid registry-list JSON export under 4 MiB.';}
+    event.target.value='';
+  };
+  $('scannerForm').onchange=updatePolicy;
+  $('scannerForm').onsubmit=async event=>{
+    event.preventDefault();
+    const val=id=>$(id).value;
+    const body={id:val('profileID'),scanners:selectedReports(),mode:val('processMode'),scope:val('assignment'),target:val('profileTarget'),cpu:+val('policyCPU'),memory:+val('policyMemory'),slots:$('policySlots').disabled?1:+val('policySlots'),timeout:+val('policyTime'),engine_seconds:+val('policyEngine')};
+    if($('pinScope').checked){
+      if(!selected.size||selected.size>32){$('profileNote').textContent='Select 1–32 unique image digests first.';return;}
+      body.digests=[...selected].sort();
+    }
+    try{
+      displayProfiles(await api('profiles',body));$('newProfile').open=false;
+      $('profileNote').textContent='Saved '+body.id+'. Choose this profile when importing reports.';
+    }catch(e){$('profileNote').textContent=e.message;}
+  };
+  async function initializeHub(){
+    if(loaded)return;loaded=true;updatePolicy();
+    try{displayProfiles(await api('profiles'));loadCatalog(await api('registries'),false);}
+    catch(e){$('connectionNote').textContent='Registry workspace unavailable. '+e.message;loaded=false;}
+  }
   function outcome(job) {
     if (job.origin === 'Native · OCI inventory') return 'Inventory only · Vulnerabilities not assessed';
     if (job.origin.startsWith('Native')) return 'Posture only';
@@ -95,6 +201,7 @@
       el('span', job.state === 'complete' ? (job.gaps ? 'Incomplete coverage' : 'Processed') : job.state.replaceAll('_',' '),
         job.state === 'complete' && !job.gaps ? 'badge' : 'badge warn'));
     entry.append(header, el('div', job.origin, 'origin'), el('time', 'Submitted ' + new Date(job.created).toLocaleString()));
+    if(job.profile_id)entry.append(el('p','Saved report profile · '+job.profile_id));
     if (job.captured) {
       entry.append(el('p', 'Captured ' + new Date(job.captured).toLocaleString() +
         ' · ' + outcome(job) + ' · ' + job.gaps + ' incomplete runs'));
@@ -288,6 +395,7 @@
       }
     }
     if(!native()&&!$('source').disabled)pairs.push([$('prompt').textContent,$('source').value]);
+    if(['combine','results'].includes(method()))pairs.push(['Scanner profile',$('reportScope').selectedOptions[0].text]);
     if(method()==='worker') pairs.push(['Observation',$('samples').value+' samples']);
     if(method()==='configuration') pairs.push(['Asset kind',$('technology').value||'All supplied kinds']);
     if(!native()&&$('admission').value) pairs.push(['Policy',$('admission').selectedOptions[0].text]);
@@ -620,6 +728,8 @@
       $('role').textContent = analyst ? 'Analyst' : 'Reviewer';
       inventoryJobs=jobs.filter(j=>j.captured&&j.kinds?.includes('software_artifact'));
       $('software').hidden=!inventoryJobs.length;
+      $('registryHub').hidden=!analyst;
+      if(analyst)initializeHub();
       view(analyst,jobs);
       track(jobs,analyst);
       progress(sampling, analyst);
@@ -786,6 +896,7 @@
     if (!layout&&!combine&&(!file || file.size < 1 || file.size > 4194304)) return notice('Choose a non-empty file up to 4 MiB.');
     const ownerRoute=route;
     const values = { format: input.value };
+    if((combine||input.value==='results')&&$('reportScope').value)values.profile_id=$('reportScope').value;
     if(guided&&!['all','vulnerabilities'].includes($('focus').value))values.scope=$('focus').value;
     if ($('admission').value) values.admission = $('admission').value;
     if (input.value === 'configuration') Object.assign(values,{category:$('profile').value,technology:$('technology').value});

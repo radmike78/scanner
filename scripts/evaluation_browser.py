@@ -493,10 +493,51 @@ def workspace(browser, port, key, reviewer, capture=False):
     analyst.locator(".inventory-detail summary").click()
     analyst.get_by_label("Filter imported packages").fill("MIT")
     analyst.get_by_text("pkg:pypi/example@2",exact=True).wait_for()
+    scope_import(analyst,port)
+    assert approval.request.get(f"http://localhost:{port}/local/profiles").status==403
     assert not errors, errors
     analyst.close()
     approval.close()
 
+
+
+def scope_import(page,port):
+    """Persist an explicit scope, submit saved evidence and inspect the stored job."""
+    from pathlib import Path
+    import json
+
+    base=f"http://localhost:{port}/local/"
+    page.goto(base+"#integrations")
+    page.locator("#newProfile summary").first.click()
+    page.fill("#profileID","pair_review")
+    for engine in ("krino","clair"):
+        page.uncheck(f'#scanners input[value="{engine}"]')
+    page.select_option("#processMode","sequential")
+    page.click("#saveProfile")
+    page.locator("#profileNote").filter(has_text="Saved pair_review").wait_for()
+    page.reload()
+    page.locator("#profileList").get_by_text("pair_review · trivy, grype · sequential",exact=True).wait_for()
+    page.goto(base+"#import")
+    page.select_option("#format","results")
+    page.select_option("#reportScope","pair_review")
+    data=json.loads(Path("testdata/results.json").read_bytes())
+    data["assets"]=data["assets"][:1]
+    asset=data["assets"][0]
+    asset["runs"]=[r for r in asset["runs"] if r["engine"]=="trivy"]
+    page.set_input_files("#file",{"name":"selected.json","mimeType":"application/json","buffer":json.dumps(data).encode()})
+    page.check("#confirm")
+    with page.expect_response("**/local/submit") as response:
+        page.click("#enqueue")
+    assert response.value.status==202,response.value.status
+    job=response.value.json()["job"]
+    link=page.locator(f'a[href="/local/report/{job}/view"]')
+    link.wait_for()
+    card=page.locator("article").filter(has=link)
+    assert "pair_review" in card.inner_text() and "1 incomplete runs" in card.inner_text()
+    snapshot=page.request.get(base+f"report/{job}/snapshot.json").json()
+    assert set(snapshot["assets"][0]["expected"])=={"trivy","grype"}
+    link.click()
+    page.get_by_text("Local evidence",exact=False).first.wait_for()
 
 
 def combine_reports(analyst, port):

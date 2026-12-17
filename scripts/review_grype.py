@@ -1,0 +1,72 @@
+"""Bounded offline review of a proposed public regression archive. Never stage it."""
+import argparse
+import hashlib
+import json
+import os
+import stat
+import subprocess
+import tarfile
+import tempfile
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("archive review failed")
+
+
+def measure(stream, limit):
+    # Accept exactly one plain database, followed only by tar padding.
+    header = tarfile.TarInfo.frombuf(stream.read(512), "utf-8", "strict")
+    require(header.name == "vulnerability.db" and header.type == tarfile.REGTYPE
+            and not header.linkname and 0 < header.size <= limit - 1536)
+    left = header.size
+    while left:
+        block = stream.read(min(left, 1 << 20))
+        require(block)
+        left -= len(block)
+    total = header.size + 512
+    while True:
+        block = stream.read(min(65536, limit - total + 1))
+        if not block:
+            break
+        total += len(block)
+        require(total <= limit and not any(block))
+    require(total % 512 == 0 and total >= header.size + 1536)
+    return total
+
+
+def review(path, digest, compressed, expanded):
+    require(0 < compressed <= 250_000_000 and 0 < expanded <= 3 << 30)
+    # Decode a private copy of exactly the verified bytes. No expanded files.
+    with tempfile.TemporaryFile() as copy:
+        h = hashlib.sha256()
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
+            info = os.fstat(src.fileno())
+            require(stat.S_ISREG(info.st_mode) and 0 < info.st_size <= compressed)
+            while block := src.read(min(1 << 20, compressed - copy.tell() + 1)):
+                require(copy.tell() + len(block) <= compressed)
+                h.update(block)
+                copy.write(block)
+        require(copy.tell() == info.st_size and h.hexdigest() == digest)
+        copy.seek(0)
+        with subprocess.Popen(["timeout", "-k", "5", "90", "zstd", "-dc", "--memory=128MB"],
+                              stdin=copy, stdout=subprocess.PIPE) as proc:
+            try:
+                size = measure(proc.stdout, expanded)
+                require(proc.wait(timeout=5) == 0)
+            finally:
+                if proc.poll() is None:
+                    proc.stdout.close()
+                    proc.terminate()
+        return {"sha256": digest, "compressed_bytes": info.st_size, "expanded_bytes": size,
+                "review_only": True}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive")
+    parser.add_argument("sha256")
+    parser.add_argument("--compressed", type=int, default=230_000_000)
+    parser.add_argument("--expanded", type=int, required=True)
+    args = parser.parse_args()
+    print(json.dumps(review(args.archive, args.sha256, args.compressed, args.expanded)))

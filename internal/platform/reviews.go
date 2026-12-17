@@ -10,6 +10,7 @@ import (
 // Reviews is bound to one terminal job, digest and database session identity.
 // No request decides which tenant or job to open.
 type Reviews struct {
+	scanners            []string
 	store               *Store
 	job, tenant, format string
 	digest, raw         []byte
@@ -31,8 +32,16 @@ func (s *Store) Reviews(ctx context.Context, job string) (*Reviews, error) {
 	if err != nil || !bytes.Equal(h[:], r.digest) || p.Totals.Gaps != gaps || p.Totals.Instances != instances {
 		return nil, corrupt
 	}
+	if r.format == "profiled" {
+		p, raw, e := splitProfile(r.raw)
+		if e != nil {
+			return nil, e
+		}
+		r.raw, r.format, r.scanners = raw, "results", p.Scanners
+	}
 	return r, nil
 }
+func (r *Reviews) Scanners() []string { return append([]string(nil), r.scanners...) }
 func (r *Reviews) Source() (string, string, []byte, string) {
 	return r.tenant, r.format, bytes.Clone(r.raw), fmt.Sprintf("%x", r.digest)
 }

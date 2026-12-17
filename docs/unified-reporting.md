@@ -273,6 +273,8 @@ positive. The checkout filter by itself says nothing about billing coverage.
 
 ### Select expected scanners
 
+The [evaluation profile selector](registry-profiles.md#select-and-review) applies this policy to saved results and combined reports. The platform preserves the original selection during replay.
+
 For authorized saved inputs, the CLI accepts one explicit list for the
 entire import. For example, when only Trivy and Grype were commissioned, use
 `krino import-results --input pair.json --scanners trivy,grype --output new.json`.
