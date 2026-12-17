@@ -19,6 +19,19 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Image trial verification · 2026-12-17
+
+[PR #87](https://github.com/radmike78/scanner/pull/87) merged at d4d408d686e8225765865f41d4f556bde3c8008b. Main validation and local evaluation passed. The private worker check was skipped.
+
+[PR #88](https://github.com/radmike78/scanner/pull/88) continues this milestone. The source-patching milestone has not begun. [Operator guide](image-qualification.md#independently-check-the-oci-image-bytes).
+
+| Scope | Evidence and remaining acceptance |
+|---|---|
+| Feed maintenance · tested | 4420743dcc54ae241375b4fda723f99981a37aef. Verified GHCR and mirror agreement, archive hashes, Trivy embedded clock and Anchore listing. Signed disposable offline handoff and readback succeeded. Trivy expires 2026-12-18 01:08 UTC. Scheduled review does not activate a replacement. |
+| OCI layout and inventory replay · demonstrated | [Run 49990494034](https://github.com/radmike78/scanner/actions/runs/49990494034) at 261d2006444fc9c188b07a57f2ac7a9e04bc20e6 checked compressed and expanded layers for four original/candidate pairs. Rejected seven altered, missing, linked or swapped inputs plus 17 existing invalid packets. Timings including signed review were 2.250, 1.073, 0.777 and 0.778 seconds for Debian, Ubuntu, Alpine and deliberate failure. |
+| Application integrity · implementation and regression coverage | Verify the signed probe pin and exact permitted profile in the last layer. Check the final PR run separately. Private advisory and worker isolation workflows require authorized private infrastructure. |
+| Qualification · open | Historical receipts cannot qualify without actual layers. No independently completed live scanner, release-signing, human approval or deployment acceptance. Retain all 17 gates and the remaining Linux requirements. |
+
 ## Container trials · PR #87 · 2026-12-16
 
 [Operator instructions, exact inputs and acceptance handoff](image-qualification.md).
