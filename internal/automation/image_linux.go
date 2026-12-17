@@ -116,7 +116,7 @@ func (p imageProbe) passes(l map[string]int) bool {
 	return p.Release == "1.0" && p.Prediction == "high" && p.UID == 65532 && p.Transactions == 20 && p.Authorization == "401/403" && p.Storage == "ephemeral" && p.Ready > 0 && p.Ready <= l["ready_us"] && p.Latency >= 0 && p.Latency <= l["latency_us"] && p.Rate >= float64(l["min_requests_s"]) && p.Wall > 0 && p.Wall <= float64(l["wall_ms"])
 }
 
-func (d packet) checkImage(stage string, s imageStage, key []byte, pin, family string, images *os.Root) trialInventory {
+func (d packet) checkImage(stage string, s imageStage, key []byte, pin string, job imageJob, images *os.Root) trialInventory {
 	if !strings.HasPrefix(s.Manifest, "sha256:") || !hash.MatchString(s.ImageID) || s.Packages < 1 || s.Bytes < 1 || len(s.SBOMs) != 3 || len(s.Config) != 11 {
 		return nil
 	}
@@ -150,8 +150,16 @@ func (d packet) checkImage(stage string, s imageStage, key []byte, pin, family s
 				return nil
 			}
 			var c *trialConfig
-			inventory, c = doc.inventory(s, family, m, manifest)
-			if inventory == nil || images != nil && verifyTrialLayout(images, stage, s, m, manifest, c) != nil {
+			inventory, c = doc.inventory(s, job.Family, m, manifest)
+			probe := job.Inputs["probe"]
+			if inventory == nil || !doc.application(probe, c.RootFS.IDs[len(c.RootFS.IDs)-1]) {
+				return nil
+			}
+			app := applicationLayer{pin: probe, profile: "v1"}
+			if job.Negative && stage == "candidate" {
+				app.profile = "broken"
+			}
+			if images != nil && verifyTrialLayout(images, stage, s, m, manifest, c, app) != nil {
 				return nil
 			}
 		}
@@ -241,8 +249,8 @@ func ReviewImage(dir, layouts, tenant, authority, recorder, assessor, release, a
 		}
 		defer func() { err = errors.Join(err, images.Close()) }()
 	}
-	before := d.checkImage("original", r.Original, key, recorder, r.Family, images)
-	after := d.checkImage("candidate", r.Candidate, key, recorder, r.Family, images)
+	before := d.checkImage("original", r.Original, key, recorder, j, images)
+	after := d.checkImage("candidate", r.Candidate, key, recorder, j, images)
 	if !approvedDelta(before, after, j.Delta) {
 		return result, badTrial
 	}

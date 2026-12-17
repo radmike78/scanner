@@ -65,6 +65,28 @@ E="$LAB/public"
 
 A verified held packet writes a report and exits nonzero. Invalid packets fail before rendering. Default output is JSON. Expired build permits are historical only. Use a fresh controlled trial for qualification. The authenticated plan, chain of state records, recipe, logs, config hashes, manifests, inventory hashes, original signature and two CycloneDX attestations must agree. Detached Cosign sign-blob and attest-blob bundles use pinned P-256 SPKI SHA-256 and Sigstore v0.3, with no online lookup. This profile does not establish a public transparency timestamp or sign registry tags.
 
+### Independently check the OCI image bytes
+
+The offline reviewer recomputes the allowed package and license changes from the two native Syft inventories. It checks the embedded platform manifests and configurations, distribution stream, execution settings and probe digest against the plan. A report-only replay leaves `image_layers_verified` false. Never infer the presence of the images from their manifests.
+
+To test the complete layer path, preserve both original/image and candidate/image from the job. Transfer each OCI layout to a private, single-tenant assessor account on trusted media. Make separate copies of reused layers. The assessor requires private regular files with one link, owned by that account. Do not use symlinks or a writable shared worker directory. For the disposable lab only, stage copies from the trusted, stopped runner as follows. Use the actual job directory and a fresh output path.
+
+```sh
+umask 077
+IMAGES="$(mktemp -d)"
+for stage in original candidate; do
+  mkdir "$IMAGES/$stage"
+  cp -R --no-preserve=mode,ownership "$JOB/$stage/image/." "$IMAGES/$stage/"
+done
+"$RUNNER_TEMP/krino" image-review --tenant evaluation --evidence "$E/debian" \
+  --authority-sha256 "$(cat "$E/authority.pin")" --recorder-sha256 "$(cat "$E/recorder.pin")" \
+  --images "$IMAGES" --format dashboard > checked.html
+```
+
+Check both OCI 1.0.0 layouts against the single selected manifest per directory. Only the supported gzip profile is accepted. Each side allows at most 64 layers, 512 MiB total compressed and 512 MiB total expanded. The reader verifies the stored digest and the expanded diff ID while streaming. It also checks the last layer's executable, owner, mode and authorized preprocessing profile. It neither extracts files nor starts a workload. A bad layout stops rendering. Verified layers alone still return a held report. Include --images on independently assessed, signed or approved review requests. No command here grants production authority.
+
+For integration testing, pass "$LAB/evaluation" as the last argument of replay.py after the executable. This uses private copies, exercises both real OCI layouts per workload and performs seven destructive-input tests only against temporary copies. Only public sample records leave the disposable CI worker. Preserve the original layouts separately in the authorized lab. The downloadable sample receipts omit image blobs.
+
 ### Independent evidence and human decisions
 
 - Keep assessor, scanner, recorder, build authority, release and approval credentials outside one another's execution environments. Only trusted operators supply expected pins. Private keys are never supplied to image-review.

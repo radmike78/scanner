@@ -34,7 +34,52 @@ type trialConfig struct {
 		IDs  []string `json:"diff_ids"`
 	} `json:"rootfs"`
 }
+type trialFile struct {
+	Location struct {
+		Path  string `json:"path"`
+		Layer string `json:"layerID"`
+	} `json:"location"`
+	Metadata struct {
+		Mode int    `json:"mode"`
+		Type string `json:"type"`
+		Size int64  `json:"size"`
+	} `json:"metadata"`
+	Digests []struct {
+		Algorithm string `json:"algorithm"`
+		Value     string `json:"value"`
+	} `json:"digests"`
+}
+
+func (s *trialSyft) application(pin, layer string) bool {
+	if !hash.MatchString(pin) {
+		return false
+	}
+	found := false
+	for _, file := range s.Files {
+		if file.Location.Path != "/opt/krino/probe" {
+			continue
+		}
+		if found || file.Location.Layer != layer || file.Metadata.Mode != 555 || file.Metadata.Type != "RegularFile" || file.Metadata.Size < 1 || file.Metadata.Size > 32<<20 {
+			return false
+		}
+		for _, value := range file.Digests {
+			if value.Algorithm != "sha256" {
+				continue
+			}
+			if found || value.Value != pin {
+				return false
+			}
+			found = true
+		}
+		if !found {
+			return false
+		}
+	}
+	return found
+}
+
 type trialSyft struct {
+	Files      []trialFile `json:"files"`
 	Descriptor struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`

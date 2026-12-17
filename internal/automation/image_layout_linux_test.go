@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"maps"
@@ -26,7 +27,7 @@ func TestLayerVerification(t *testing.T) {
 	check := func(name string, payload []byte, pin, id string, size, limit int64, ok bool) {
 		t.Helper()
 		left := limit
-		err := hashLayer(bytes.NewReader(payload), trialDescriptor{Digest: pin, Size: size}, id, &left)
+		err := hashLayer(bytes.NewReader(payload), trialDescriptor{Digest: pin, Size: size}, id, &left, nil)
 		if (err == nil) != ok || ok && left != 0 || !ok && left != limit {
 			t.Errorf("%s: unexpected error or budget, %v %d", name, err, left)
 		}
@@ -56,14 +57,14 @@ func TestLayerVerification(t *testing.T) {
 	}
 	layer := trialDescriptor{Digest: good, Size: n}
 	left := 2*budget - 1
-	if verifyLayer(root, layer, diff, &left) != nil || verifyLayer(root, layer, diff, &left) == nil {
+	if verifyLayer(root, layer, diff, &left, nil) != nil || verifyLayer(root, layer, diff, &left, nil) == nil {
 		t.Fatal("aggregate expansion budget")
 	}
 	if err := os.Link(name, name+".link"); err != nil {
 		t.Fatal(err)
 	}
 	left = budget
-	if verifyLayer(root, layer, diff, &left) == nil {
+	if verifyLayer(root, layer, diff, &left, nil) == nil {
 		t.Fatal("hard link")
 	}
 }
@@ -104,5 +105,56 @@ func TestRejectInvalidManifest(t *testing.T) {
 		if m.matches(s) {
 			t.Fatal("invalid descriptor")
 		}
+	}
+}
+
+func TestAuthorizedApplicationLayer(t *testing.T) {
+	app := applicationLayer{pin: digest([]byte("authorized")), profile: "v1"}
+	for _, variant := range []string{"valid", "substituted", "bad profile", "duplicate", "writable", "link", "traversal", "hidden data", "missing"} {
+		t.Run(variant, func(t *testing.T) {
+			var in bytes.Buffer
+			tw := tar.NewWriter(&in)
+			add := func(name, value string, mode int64, kind byte) {
+				h := tar.Header{Name: name, Size: int64(len(value)), Mode: mode, Typeflag: kind}
+				if err := tw.WriteHeader(&h); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := tw.Write([]byte(value)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const probe = "opt/krino/probe"
+			switch variant {
+			case "substituted":
+				add(probe, "altered", 0555, tar.TypeReg)
+			case "writable":
+				add(probe, "authorized", 0777, tar.TypeReg)
+			case "link":
+				add(probe, "", 0555, tar.TypeSymlink)
+			case "missing":
+			default:
+				add(probe, "authorized", 0555, tar.TypeReg)
+			}
+			if variant == "traversal" {
+				add("else/../other", "extra", 0444, tar.TypeReg)
+			}
+			if variant == "duplicate" {
+				add("./"+probe, "authorized", 0555, tar.TypeReg)
+			}
+			profile := "v1"
+			if variant == "bad profile" {
+				profile = "broken"
+			}
+			add("opt/krino/profile", profile, 0444, tar.TypeReg)
+			if err := tw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if variant == "hidden data" {
+				in.WriteByte(2)
+			}
+			if (app.verify(&in) == nil) != (variant == "valid") {
+				t.Fatal("incorrect application verdict")
+			}
+		})
 	}
 }

@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"archive/tar"
 	"bufio"
 	"bytes"
 	"compress/gzip"
@@ -10,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path"
 	"strings"
 
 	"github.com/radmike78/scanner/internal/fileguard"
@@ -19,7 +21,7 @@ import (
 // interpret paths from descriptors, or select another manifest by tag.
 const maxTrialExpanded int64 = 512 << 20
 
-func verifyTrialLayout(parent *os.Root, stage string, s imageStage, manifest []byte, m trialManifest, c *trialConfig) (err error) {
+func verifyTrialLayout(parent *os.Root, stage string, s imageStage, manifest []byte, m trialManifest, c *trialConfig, app applicationLayer) (err error) {
 	layout, err := fileguard.Child(parent, stage)
 	if err != nil {
 		return badTrial
@@ -55,14 +57,18 @@ func verifyTrialLayout(parent *os.Root, stage string, s imageStage, manifest []b
 	}
 	remaining := maxTrialExpanded
 	for i, layer := range m.Layers {
-		if verifyLayer(root, layer, c.RootFS.IDs[i], &remaining) != nil {
+		var expected *applicationLayer
+		if i == len(m.Layers)-1 {
+			expected = &app
+		}
+		if verifyLayer(root, layer, c.RootFS.IDs[i], &remaining, expected) != nil {
 			return badTrial
 		}
 	}
 	return nil
 }
 
-func verifyLayer(root *os.Root, layer trialDescriptor, diffID string, left *int64) (err error) {
+func verifyLayer(root *os.Root, layer trialDescriptor, diffID string, left *int64, app *applicationLayer) (err error) {
 	if *left <= 0 || *left > maxTrialExpanded || !artifactID.MatchString(layer.Digest) || !artifactID.MatchString(diffID) {
 		return badTrial
 	}
@@ -75,13 +81,13 @@ func verifyLayer(root *os.Root, layer trialDescriptor, diffID string, left *int6
 	if n != layer.Size {
 		return badTrial
 	}
-	return hashLayer(f, layer, diffID, left)
+	return hashLayer(f, layer, diffID, left, app)
 }
 
 // Verify compressed descriptor and uncompressed diff ID in a single pass.
 // A bounded reader on each side prevents a growing file or gzip bomb from
 // overrunning the worker. A second member or trailing data is ambiguous.
-func hashLayer(r io.Reader, layer trialDescriptor, diffID string, left *int64) error {
+func hashLayer(r io.Reader, layer trialDescriptor, diffID string, left *int64, app *applicationLayer) error {
 	compressed, expanded := sha256.New(), sha256.New()
 	limited := io.LimitedReader{R: r, N: layer.Size + 1}
 	input := bufio.NewReader(io.TeeReader(&limited, compressed))
@@ -90,7 +96,15 @@ func hashLayer(r io.Reader, layer trialDescriptor, diffID string, left *int64) e
 		return badTrial
 	}
 	stream.Multistream(false)
-	size, readErr := io.Copy(expanded, io.LimitReader(stream, *left+1))
+	bounded := io.LimitedReader{R: stream, N: *left + 1}
+	decoded := io.TeeReader(&bounded, expanded)
+	var readErr error
+	if app == nil {
+		_, readErr = io.Copy(io.Discard, decoded)
+	} else {
+		readErr = app.verify(decoded)
+	}
+	size := *left + 1 - bounded.N
 	if errors.Join(readErr, stream.Close()) != nil || size <= 0 || size > *left {
 		return badTrial
 	}
@@ -98,5 +112,64 @@ func hashLayer(r io.Reader, layer trialDescriptor, diffID string, left *int64) e
 		return badTrial
 	}
 	*left -= size
+	return nil
+}
+
+// The reviewed Containerfile writes the executable and profile in the last
+// layer. The only permitted negative case deliberately changes preprocessing.
+// Read regular-file bytes in place. Never follow links or extract the archive.
+type applicationLayer struct{ pin, profile string }
+
+func (a applicationLayer) verify(src io.Reader) error {
+	tr := tar.NewReader(src)
+	seen := map[string]bool{}
+	for count := 0; ; count++ {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil || count >= 65536 || len(h.Name) > 4096 || path.IsAbs(h.Name) || strings.Contains("/"+h.Name+"/", "/../") {
+			return badTrial
+		}
+		name := path.Clean(h.Name)
+		switch name {
+		case "opt", "opt/krino":
+			if h.Typeflag != tar.TypeDir || h.Mode&0022 != 0 {
+				return badTrial
+			}
+		case "opt/krino/probe", "opt/krino/profile":
+			if h.Typeflag != tar.TypeReg || h.Linkname != "" || h.Size <= 0 || h.Size > 32<<20 || h.Uid != 0 || h.Gid != 0 {
+				return badTrial
+			}
+			expected := a.pin
+			mode := int64(0555)
+			if name == "opt/krino/profile" {
+				expected = digest([]byte(a.profile))
+				mode = 0444
+			}
+			sum := sha256.New()
+			n, err := io.Copy(sum, io.LimitReader(tr, h.Size+1))
+			if err != nil || n != h.Size || h.Mode != mode || hex.EncodeToString(sum.Sum(nil)) != expected {
+				return badTrial
+			}
+		default:
+			if name == ".wh.opt" || name == "opt/.wh.krino" || strings.HasPrefix(name, "opt/krino/") {
+				return badTrial
+			}
+			continue
+		}
+		if seen[name] {
+			return badTrial
+		}
+		seen[name] = true
+	}
+	if !seen["opt/krino/probe"] || !seen["opt/krino/profile"] {
+		return badTrial
+	}
+	// tar.Reader consumes the logical end markers. Permit block padding only.
+	tail, err := io.ReadAll(io.LimitReader(src, 65537))
+	if err != nil || len(tail) > 65536 || len(bytes.Trim(tail, "\x00")) != 0 {
+		return badTrial
+	}
 	return nil
 }
