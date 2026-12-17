@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -65,19 +66,21 @@ type imageReceipt struct {
 	Production *bool                 `json:"production_authorized"`
 }
 type ImageReview struct {
-	Qualified        bool         `json:"independently_qualified"`
-	Signed           bool         `json:"signed"`
-	Approved         bool         `json:"approved_for_evaluation_only"`
-	RecordDigest     string       `json:"record_sha256"`
-	AssessmentDigest string       `json:"assessment_sha256,omitempty"`
-	Assessed         time.Time    `json:"assessed_at,omitzero"`
-	ValidUntil       time.Time    `json:"valid_until,omitzero"`
-	Findings         []conclusion `json:"findings,omitempty"`
-	Record           imageReceipt `json:"record"`
-	Application      bool         `json:"application"`
-	Recovery         bool         `json:"recovery"`
-	PermitExpired    bool         `json:"permit_expired"`
-	Holds            []string     `json:"holds"`
+	VerifiedImages    bool         `json:"image_layers_verified"`
+	ReplayedInventory bool         `json:"inventory_replayed"`
+	Qualified         bool         `json:"independently_qualified"`
+	Signed            bool         `json:"signed"`
+	Approved          bool         `json:"approved_for_evaluation_only"`
+	RecordDigest      string       `json:"record_sha256"`
+	AssessmentDigest  string       `json:"assessment_sha256,omitempty"`
+	Assessed          time.Time    `json:"assessed_at,omitzero"`
+	ValidUntil        time.Time    `json:"valid_until,omitzero"`
+	Findings          []conclusion `json:"findings,omitempty"`
+	Record            imageReceipt `json:"record"`
+	Application       bool         `json:"application"`
+	Recovery          bool         `json:"recovery"`
+	PermitExpired     bool         `json:"permit_expired"`
+	Holds             []string     `json:"holds"`
 }
 type imageJob struct {
 	Family      string              `json:"family"`
@@ -113,57 +116,52 @@ func (p imageProbe) passes(l map[string]int) bool {
 	return p.Release == "1.0" && p.Prediction == "high" && p.UID == 65532 && p.Transactions == 20 && p.Authorization == "401/403" && p.Storage == "ephemeral" && p.Ready > 0 && p.Ready <= l["ready_us"] && p.Latency >= 0 && p.Latency <= l["latency_us"] && p.Rate >= float64(l["min_requests_s"]) && p.Wall > 0 && p.Wall <= float64(l["wall_ms"])
 }
 
-func (d packet) checkImage(stage string, s imageStage, key []byte, pin string) bool {
+func (d packet) checkImage(stage string, s imageStage, key []byte, pin, family string, images *os.Root) trialInventory {
 	if !strings.HasPrefix(s.Manifest, "sha256:") || !hash.MatchString(s.ImageID) || s.Packages < 1 || s.Bytes < 1 || len(s.SBOMs) != 3 || len(s.Config) != 11 {
-		return false
+		return nil
 	}
 	for _, field := range []string{"Entrypoint", "Cmd", "Env", "User", "Labels", "WorkingDir", "Healthcheck", "ExposedPorts", "Volumes", "StopSignal", "Shell"} {
 		if !hash.MatchString(s.Config[field]) {
-			return false
+			return nil
 		}
 	}
 	if d.bound(stage+".Containerfile", 65536, s.Recipe) == nil || d.bound(stage+".build.log", 2<<20, s.Log) == nil {
-		return false
+		return nil
 	}
 	m := d.bound(stage+".manifest.json", 65536, strings.TrimPrefix(s.Manifest, "sha256:"))
-	var manifest struct {
-		Config struct {
-			Digest string `json:"digest"`
-		} `json:"config"`
-		Layers []struct {
-			Size int64 `json:"size"`
-		} `json:"layers"`
+	var manifest trialManifest
+	if json.Unmarshal(m, &manifest) != nil || !manifest.matches(s) {
+		return nil
 	}
-	if json.Unmarshal(m, &manifest) != nil || manifest.Config.Digest != "sha256:"+s.ImageID || len(manifest.Layers) > 64 {
-		return false
-	}
-	var total int64
-	for _, l := range manifest.Layers {
-		if l.Size <= 0 || l.Size > 512<<20 {
-			return false
-		}
-		total += l.Size
-	}
-	if total != s.Bytes {
-		return false
-	}
+	var inventory trialInventory
 	if stage == "original" {
 		if _, err := blobproof.VerifyPrivate(m, key, d.get("original.bundle", 4096), nil, nil, pin); err != nil {
-			return false
+			return nil
 		}
 	}
 	for _, fmt := range []string{"syft-json", "spdx-json", "cyclonedx-json"} {
 		raw := d.bound(stage+"."+fmt, 32<<20, s.SBOMs[fmt])
 		if raw == nil {
-			return false
+			return nil
+		}
+		if fmt == "syft-json" {
+			var doc trialSyft
+			if json.Unmarshal(raw, &doc) != nil {
+				return nil
+			}
+			var c *trialConfig
+			inventory, c = doc.inventory(s, family, m, manifest)
+			if inventory == nil || images != nil && verifyTrialLayout(images, stage, s, m, manifest, c) != nil {
+				return nil
+			}
 		}
 		if fmt == "cyclonedx-json" {
 			if _, err := blobproof.VerifyImageSBOM(m, key, d.get(stage+".att", 4<<20), raw, pin); err != nil {
-				return false
+				return nil
 			}
 		}
 	}
-	return true
+	return inventory
 }
 
 func (d packet) history(raw []byte, quarantine bool) bool {
@@ -192,7 +190,7 @@ func (d packet) history(raw []byte, quarantine bool) bool {
 
 // ReviewImage replays a lab record. Expired permits allow historical review only.
 // No authentication path here creates a release signature or approval.
-func ReviewImage(dir, tenant, authority, recorder, assessor, release, approver string, now time.Time) (result ImageReview, err error) {
+func ReviewImage(dir, layouts, tenant, authority, recorder, assessor, release, approver string, now time.Time) (result ImageReview, err error) {
 	root, err := fileguard.LocalRoot(dir, true)
 	if err != nil {
 		return result, badTrial
@@ -235,7 +233,17 @@ func ReviewImage(dir, tenant, authority, recorder, assessor, release, approver s
 			return result, badTrial
 		}
 	}
-	if !d.checkImage("original", r.Original, key, recorder) || !d.checkImage("candidate", r.Candidate, key, recorder) {
+	var images *os.Root
+	if layouts != "" {
+		images, err = fileguard.LocalRoot(layouts, true)
+		if err != nil {
+			return result, badTrial
+		}
+		defer func() { err = errors.Join(err, images.Close()) }()
+	}
+	before := d.checkImage("original", r.Original, key, recorder, r.Family, images)
+	after := d.checkImage("candidate", r.Candidate, key, recorder, r.Family, images)
+	if !approvedDelta(before, after, j.Delta) {
 		return result, badTrial
 	}
 	for _, k := range []string{"ready_us", "latency_us", "min_requests_s", "wall_ms"} {
@@ -257,7 +265,7 @@ func ReviewImage(dir, tenant, authority, recorder, assessor, release, approver s
 	if (r.State == "validation pending") != (passed && restored && !j.Negative) {
 		return result, badTrial
 	}
-	result = ImageReview{RecordDigest: digest(raw), Record: r, Application: passed, Recovery: restored, PermitExpired: now.Unix() >= p.Expires, Holds: []string{"Independent vulnerability comparison and control review required.", "Release signature and human approval absent."}}
+	result = ImageReview{VerifiedImages: images != nil, ReplayedInventory: true, RecordDigest: digest(raw), Record: r, Application: passed, Recovery: restored, PermitExpired: now.Unix() >= p.Expires, Holds: []string{"Independent vulnerability comparison and control review required.", "Release signature and human approval absent."}}
 	if result.PermitExpired {
 		result.Holds = append(result.Holds, "Build authorization expired. Historical observations only.")
 	}
@@ -268,6 +276,9 @@ func ReviewImage(dir, tenant, authority, recorder, assessor, release, approver s
 		if assessor == recorder || d.checkAssessment(&result, raw, assessor, digest(block.Bytes), p.Thresholds, now) != nil {
 			return ImageReview{}, badTrial
 		}
+	}
+	if images == nil {
+		result.Holds = append(result.Holds, "Original and candidate OCI layers have not been verified.")
 	}
 	if d.decision(&result, recorder, assessor, release, approver, now) != nil {
 		return ImageReview{}, badTrial

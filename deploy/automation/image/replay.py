@@ -1,5 +1,7 @@
 """Verify the closed public examples and reject corrupted copies. No customer packets."""
 import json
+import stat
+import time
 import os
 from pathlib import Path
 import subprocess
@@ -30,9 +32,58 @@ def verify(folder,valid,tenant="evaluation",recorder=pin,extra=()):
         return row
 
 
+def verify_layouts(label,record):
+    source=Path(sys.argv[3])/(record["trial"]+"-"+record["job"])
+    with tempfile.TemporaryDirectory() as tmp:
+        # Independent copies break the worker's permitted within-batch hard
+        # links. Do not publish layers or accept untrusted layouts here.
+        root=Path(tmp)
+        for stage in ("original","candidate"):
+            shutil.copytree(source/stage/"image",root/stage,symlinks=True)
+        for path in root.rglob("*"):
+            mode=path.lstat().st_mode
+            if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+                raise ValueError("unexpected object")
+            path.chmod(0o700 if stat.S_ISDIR(mode) else 0o600)
+        args=("--images",str(root))
+        start=time.monotonic()
+        result=verify(base/label,True,extra=args)
+        if not result["image_layers_verified"] or not result["inventory_replayed"] or result["independently_qualified"]:
+            raise ValueError("incorrect image verification scope")
+        print(label,"verified both OCI layouts and inventories in",round(time.monotonic()-start,3),"seconds")
+        if label!="debian":
+            return
+        for stage in ("original","candidate"):
+            manifest=json.loads((base/label/(stage+".manifest.json")).read_bytes())
+            layer=root/stage/"blobs/sha256"/manifest["layers"][-1]["digest"].removeprefix("sha256:")
+            with layer.open("r+b") as stream:
+                first=stream.read(1)
+                stream.seek(0)
+                stream.write(bytes([first[0]^1]))
+            verify(base/label,False,extra=args)
+            with layer.open("r+b") as stream:
+                stream.write(first)
+            saved=root/"saved"
+            layer.rename(saved)
+            verify(base/label,False,extra=args)
+            layer.symlink_to(saved)
+            verify(base/label,False,extra=args)
+            layer.unlink()
+            saved.rename(layer)
+        (root/"candidate").rename(root/"other")
+        (root/"original").rename(root/"candidate")
+        (root/"other").rename(root/"original")
+        verify(base/label,False,extra=args)
+        print("Rejected modified, missing and symlinked layers on each side and swapped OCI layouts")
+
+
 originals=[]
 for label in ("debian","ubuntu","alpine","negative"):
     row=verify(base/label,True)
+    if not row["inventory_replayed"] or row["image_layers_verified"] or row["independently_qualified"]:
+        raise ValueError("packet alone cannot verify actual layers")
+    if len(sys.argv)==4:
+        verify_layouts(label,row["record"])
     if row["application"]!=(label!="negative"):
         raise ValueError("incorrect application verdict")
     if label in ("alpine","negative"):

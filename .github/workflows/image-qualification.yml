@@ -30,10 +30,10 @@ jobs:
           KRINO_LAB_RUNNER="$RUNNER_TEMP/runner" bash deploy/automation/image/smoke.sh
       - name: Record public fixture receipts with an ephemeral lab key
         run: bash deploy/automation/image/record.sh
-      - name: Replay both signed SBOMs and reject tampering and cross-tenant access
+      - name: Replay signed SBOMs and verify the actual original and candidate OCI layers
         run: |
           go build -o "$RUNNER_TEMP/krino-review" ./cmd/krino
-          python3 -IB deploy/automation/image/replay.py "$RUNNER_TEMP/image-lab/public" "$RUNNER_TEMP/krino-review"
+          python3 -IB deploy/automation/image/replay.py "$RUNNER_TEMP/image-lab/public" "$RUNNER_TEMP/krino-review" "$RUNNER_TEMP/image-lab/evaluation"
       - name: Retain only public sample manifests, SBOMs and test receipts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:

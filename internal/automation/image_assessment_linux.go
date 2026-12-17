@@ -60,7 +60,7 @@ func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, au
 	}
 	v := a.Vendor
 	delta := r.Changes[v.Scope.Ecosystem+":"+v.Component]
-	if len(delta) != 2 || delta[0] != v.Installed || delta[1] != v.Candidate || v.Installed == v.Candidate || v.CVE == "" || v.Reference == "" || v.Scope.Distribution != r.Family || v.Scope.Platform != r.Platform || v.Scope.Stream != map[string]string{"debian": "13", "ubuntu": "24.04", "alpine": "3.24"}[r.Family] || v.Issued.IsZero() || v.Issued.After(a.Issued) || !now.Before(v.Expires) {
+	if len(delta) != 2 || delta[0] != v.Installed || delta[1] != v.Candidate || v.Installed == v.Candidate || v.CVE == "" || v.Reference == "" || v.Scope.Distribution != r.Family || v.Scope.Platform != r.Platform || v.Scope.Stream != trialStream(r.Family) || v.Issued.IsZero() || v.Issued.After(a.Issued) || !now.Before(v.Expires) {
 		return badTrial
 	}
 	result.AssessmentDigest = digest(evidence)
@@ -160,6 +160,6 @@ func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, au
 	}
 	result.Holds = append(result.Holds, q.Holds...)
 	result.Recovery = result.Recovery && q.Recovery
-	result.Qualified = len(result.Holds) == 0 && result.Recovery && result.Application && q.Classification == "remediated" && now.Before(result.ValidUntil)
+	result.Qualified = result.VerifiedImages && result.ReplayedInventory && len(result.Holds) == 0 && result.Recovery && result.Application && q.Classification == "remediated" && now.Before(result.ValidUntil)
 	return nil
 }

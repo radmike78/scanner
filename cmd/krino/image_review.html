@@ -20,10 +20,10 @@ details{margin:12px 0}summary{cursor:pointer}summary:focus-visible{outline:3px s
 <p>Production deployment is disabled. {{range .Holds}}{{.}} {{end}}</p></aside>
 <section>
 <article><h2>Application checks</h2>{{if .Application}}<strong>Passed</strong><p>Release 1.0 passed on first run and restart.</p>{{else}}<strong class="bad">Failed</strong><p>Review predictions and performance against the baseline.</p>{{end}}</article>
-<article><h2>Software changes</h2><strong>{{len $r.Changes}} approved change{{if ne (len $r.Changes) 1}}s{{end}}</strong><p>Image settings match. Review the package versions below.</p></article>
+<article><h2>Software changes</h2><strong>{{len $r.Changes}} approved change{{if ne (len $r.Changes) 1}}s{{end}}</strong><p>Recomputed from Syft. Runtime settings and license declarations match.</p></article>
 <article><h2>Image recovery</h2>{{if .Recovery}}<strong>Passed</strong>{{else}}<strong class="bad">Failed</strong>{{end}}<p>Original application replay only. Persistent data and services are outside this trial.</p></article>
 <article><h2>Vulnerability status</h2>{{if .Findings}}<strong class="warn">Review findings</strong><p>See scanner observations below.</p>{{else}}<strong class="warn">Unverified</strong><p>Missing independent evidence. Fixed, remaining and new CVEs are unknown.</p>{{end}}</article>
-<article><h2>Evidence integrity</h2><strong>Verified</strong><p>Plan, test record, manifests and SBOMs match the supplied keys.</p></article>
+<article><h2>Evidence integrity</h2><strong>Verified</strong><p>Plan, test record and SBOM signatures checked. {{if .VerifiedImages}}Both images match, including every expanded layer.{{else}}Image layers were not supplied.{{end}}</p></article>
 <article><h2>Ready for approval?</h2>{{if .Approved}}<strong>Evaluation only</strong>{{else}}<strong class="warn">On hold</strong>{{end}}<p>{{if .Signed}}Detached candidate signature verified.{{else}}No candidate release signature.{{end}}</p></article>
 </section>
 {{if .Findings}}<details><summary>Independent observations</summary>{{range .Findings}}<div class="row">{{.Advisory}} · {{.Component}} · {{.State}}<p>{{.Why}}</p>{{range $n,$claims:=.Claims}}<p>{{$n}} · {{range $claims}}{{.}} {{end}}</p>{{end}}</div>{{end}}</details>{{end}}
