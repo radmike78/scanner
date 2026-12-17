@@ -1,7 +1,11 @@
 # Krino
 
 Krino brings workload findings together, explains what to fix first and
-shows the evidence behind each recommendation.
+shows the evidence behind each recommendation. Development focuses on
+Kubernetes, OCI containers and AI workloads. See the [current scope and
+open release gates](docs/release-readiness.md#kubernetes-product-sequence)
+and [saved scanner selection](docs/unified-reporting.md#select-expected-scanners).
+Live four-engine scanning of arbitrary selected images remains open.
 
 ## Try Krino locally
 

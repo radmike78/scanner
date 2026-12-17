@@ -240,9 +240,11 @@ approval. There is no registry publication or production deployment.
 ## Regression feed review
 
 The scheduled workflow checks both expiry clocks every three hours from
-main. Within 12 hours of expiry it checks public upstream agreement for
-Trivy, embedded dates and archive identities, and Anchore metadata and
-archive integrity for Grype. An insufficiently fresh or invalid replacement
+main. Within 12 hours of expiry it renews only the due sources. Trivy
+requires origin and mirror agreement plus embedded metadata. Grype requires
+the active Anchore listing with the reviewed schema. Both archives must
+pass byte limits, checksums and freshness before a proposal. A retained
+archive cannot gain time. Manual `feed_lock.py propose` checks both upstreams. An insufficiently fresh or invalid replacement
 fails the check. Only allowlisted public metadata can pass to a separate
 draft job. The existing private database regression stays private.
 

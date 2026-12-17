@@ -6,6 +6,11 @@ Keep the [17 external gates](administrator-acceptance.md#one-administrator-hando
 
 ## Engineering handoff for selected-image execution
 
+The [current registry and profile contract](architecture.md#registry-to-workload) distinguishes operator scope from the four-engine acceptance lab. [CLI scanner selection](unified-reporting.md#select-expected-scanners) applies only to saved input. Keep the existing four-engine acceptance policy, private evidence requirements and authorization checks intact.
+
+Before claiming independent closure, compare `pkg/report/import_vendor.go` with `imageClaims` in `internal/automation/image_assessment_linux.go`. Imported observations can lack the required package scope and explicit disposition. A fixed version offered by a vendor is a proposal. Do not synthesize an installed fix from it. Require independent, replayable affected, fixed and restored observations, per-engine inventories and complete application and control evidence on the exact platform. Validate disagreements, missing scope, stale databases and a failing candidate with an independent reviewer.
+
+
 **S0 remains open.** This environment permits defensive report processing.
 General-purpose vulnerability discovery on user-selected real workloads is
 outside the work performed here. The limitation does not establish a defect
