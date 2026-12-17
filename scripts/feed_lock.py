@@ -153,7 +153,7 @@ def stage(root, key, pin):
     return path
 
 
-def propose(root, prior):
+def propose_trivy(root):
     token = metadata("https://ghcr.io/token?service=ghcr.io&scope=repository:aquasecurity/trivy-db:pull")["token"]
     headers = {"Accept": MANIFEST}
     origin = metadata("https://ghcr.io/v2/aquasecurity/trivy-db/manifests/2",
@@ -162,13 +162,32 @@ def propose(root, prior):
     require((digest, size) == layer(metadata(MIRROR + "manifests/2", headers)))
     t = {"archive": digest, "bytes": size}
     t.update(inspect_trivy(stage(root, "trivy", t)))
+    return t
+
+
+def propose_grype():
     listing = metadata(ANCHORE + "latest.json")
     require(listing["status"] == "active" and listing["schemaVersion"] == "v6.1.10")
     require(listing["checksum"].startswith("sha256:"))
-    g = {"archive": listing["checksum"][7:], "file": listing["path"], "updated": listing["built"]}
-    pins = {"trivy": t, "grype": g}
+    return {"archive": listing["checksum"][7:], "file": listing["path"], "updated": listing["built"]}
+
+
+def propose(root, prior, renew=None):
+    # Full manual review by default. A scheduled review renews only due pins.
+    # Retained archives must pass the same byte and freshness checks.
+    if renew is None:
+        renew = set(LIMITS)
+    require(renew and renew <= set(LIMITS))
+    pins = dict(prior)
+    if "trivy" in renew:
+        pins["trivy"] = propose_trivy(root)
+    if "grype" in renew:
+        pins["grype"] = propose_grype()
     validate(pins, dt.datetime.now(dt.UTC), prior)
-    stage(root, "grype", g)
+    if "trivy" not in renew:
+        check_embedded(stage(root, "trivy", pins["trivy"]), pins["trivy"])
+    stage(root, "grype", pins["grype"])
+    validate(pins, dt.datetime.now(dt.UTC), prior)
     return pins
 
 

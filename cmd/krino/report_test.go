@@ -35,3 +35,23 @@ func TestCatalogCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestImportScannerScope(t *testing.T) {
+	for _, test := range []struct {
+		value string
+		valid bool
+	}{
+		{"clair,trivy,grype,krino", true}, {"grype", false}, {"", false}, {"krino,trivy,grype,clair,clair", false},
+	} {
+		var out strings.Builder
+		args := []string{"--input", "../../testdata/results.json", "--scanners", test.value}
+		err := importResultsCmd(&out, args)
+		if (err == nil) != test.valid || (out.Len() > 0) != test.valid {
+			t.Fatal(test, err)
+		}
+	}
+	var out strings.Builder
+	if importResultsCmd(&out, []string{"--input", "../../testdata/results.json", "--scanners", "krino", "--scanners", "trivy"}) == nil || out.Len() != 0 {
+		t.Fatal("duplicate flag accepted")
+	}
+}

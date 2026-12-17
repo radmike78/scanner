@@ -181,7 +181,7 @@ func writeUsage(w io.Writer) {
   krino engine-check [--tools-dir ABSOLUTE_PATH] [--parallel N] [--progress]  (local version diagnostics only)
   krino poam --snapshot FILE --plan FILE --output NEW_FILE
   krino attach-evidence --snapshot FILE --input FILE --output NEW_FILE [--packages EXPORT] [--format xccdf|oval|ckl|oscal|poam --asset ID]
-  krino import-results --input FILE [--output NEW_FILE] [--require-complete]
+  krino import-results --input FILE [--scanners LIST] [--output NEW_FILE] [--require-complete]
   krino report    (--snapshot FILE | --bundle FILE) [--previous FILE] [--application NAME] [--format json|html|csv|xlsx|sarif|dashboard] [--require-complete]
   krino verify-model --snapshot FILE --asset ID --model NAME --artifact FILE --envelope FILE --key FILE --builder ID --output NEW_FILE
   krino tasks     [QUERY | --all]
