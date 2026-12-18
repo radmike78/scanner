@@ -188,6 +188,8 @@
         seen.set(img.digest,img.platform);
       }
     }
+    $('inventoryError').hidden=true;
+    $('inventoryError').textContent='';
     inventories=rows;offline=fromFile;
     $('registryChoice').replaceChildren(...rows.map((r,i)=>new Option(r.data.id+' · '+r.data.host,String(i))));
     $('connectionNote').textContent='No registry inventories. Ask an administrator to sync a read-only connection or open a local export.';
@@ -198,7 +200,10 @@
   $('localCatalog').onchange=async event=>{
     const file=event.target.files[0];if(!file)return;
     try{if(file.size>4194304)throw Error();loadCatalog(JSON.parse(await file.text()),true);}
-    catch{$('profileNote').textContent='Choose a valid registry-list JSON export under 4 MiB.';}
+    catch{
+      $('inventoryError').textContent='No changes made. Choose a valid registry-list JSON export under 4 MiB.';
+      $('inventoryError').hidden=false;
+    }
     event.target.value='';
   };
   $('scannerForm').onchange=updatePolicy;

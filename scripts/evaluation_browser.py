@@ -559,10 +559,11 @@ def registry_journey(page,port):
     conflict=json.loads(json.dumps(demo))
     conflict[0]["data"]["repositories"][0]["images"][1]["platform"]="linux/arm64"
     page.set_input_files("#localCatalog",{"name":"ambiguous.json","mimeType":"application/json","buffer":json.dumps(conflict).encode()})
-    page.locator("#profileNote").filter(has_text="valid registry-list").wait_for(state="attached")
+    page.locator("#inventoryError").filter(has_text="valid registry-list").wait_for()
     page.set_input_files("#localCatalog",{"name":"fixture.json","mimeType":"application/json","buffer":json.dumps(demo).encode()})
     hub=page.locator("#registryBody")
     page.locator("#connectionNote").filter(has_text="Unverified").wait_for()
+    page.locator("#inventoryError").wait_for(state="hidden")
     hub.get_by_text("Not assessed",exact=True).first.wait_for()
     page.fill("#repoQuery","team/")
     hub.get_by_role("button",name="Select all listed").click()
@@ -576,6 +577,9 @@ def registry_journey(page,port):
     hub.get_by_role("button",name="Inspect stable").click()
     hub.get_by_text("Partial",exact=True).first.wait_for()
     hub.locator("article").filter(has_text="pair_review").get_by_role("button",name="Demo checkout",exact=True).click()
+    # Several historical captures can carry the same warning. Wait for
+    # the chosen report to finish loading before checking its own label.
+    hub.get_by_role("heading",name="Software components",exact=True).wait_for()
     hub.get_by_text("Synthetic evidence",exact=True).wait_for()
     hub.get_by_label("Find a component or vulnerability").fill("90001")
     hub.get_by_role("button",name="os/demo-lib 1.0").click()
@@ -588,7 +592,14 @@ def registry_journey(page,port):
     report=popup.value
     assert report.url.endswith(task.get_attribute("href"))
     report.locator("dialog").filter(has_text="CVE-2099-90001").wait_for()
+    report.get_by_label("Next step").select_option("request")
+    report.get_by_label("Reason").fill("Synthetic registry journey")
+    with report.expect_response("**/decision") as decision:
+        report.get_by_role("button",name="Record decision").click()
+    assert decision.value.status==200
     report.close()
+    hub.get_by_role("button",name="Refresh decision").click()
+    hub.get_by_text("Review requested",exact=False).first.wait_for()
     hub.get_by_role("button",name="Demo checkout").click()
     assert hub.get_by_label("Find a component or vulnerability").input_value()=="90001"
     hub.get_by_role("button",name="Repositories",exact=True).click()
