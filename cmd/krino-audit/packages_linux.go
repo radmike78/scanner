@@ -88,7 +88,7 @@ func (a subject) execute(ctx context.Context, root, name string, f approval) ([]
 		if e != nil || hash(meta) != f.Metadata || json.Unmarshal(meta, &db) != nil || !db.UpdatedAt.Equal(f.Issued) || f.Expires.After(db.NextUpdate) || !pinned("/approved/trivy-bin", "ced1c210b96d6c27142c6d08b2abcd5a818cc3248c9d98deb23e8f93ed39ac37", 200000000) || !pinned(filepath.Join(root, "trivy/db/trivy.db"), f.Digest, 1<<30) {
 			return nil, invalid
 		}
-		cmd = exec.CommandContext(child, "/approved/trivy-bin", "image", "--input", "image.tar", "--cache-dir", "/approved/trivy", "--cache-backend", "memory", "--scanners", "vuln", "--list-all-pkgs", "--skip-db-update", "--skip-java-db-update", "--offline-scan", "--disable-telemetry", "--skip-version-check", "--format", "json")
+		cmd = exec.CommandContext(child, "/approved/trivy-bin", "image", "--input", "image.tar", "--cache-dir", filepath.Join(root, "trivy"), "--cache-backend", "memory", "--scanners", "vuln", "--list-all-pkgs", "--skip-db-update", "--skip-java-db-update", "--offline-scan", "--disable-telemetry", "--skip-version-check", "--format", "json")
 	case "grype":
 		if !pinned("/approved/grype-bin", "322a7839c1c9f6c1b6ac0aa6b61a7d94139b7f24780b82a05b63caab56d4286b", 200000000) || !pinned(filepath.Join(root, "grype/6/vulnerability.db"), f.Digest, 2<<30) {
 			return nil, invalid
@@ -98,7 +98,7 @@ func (a subject) execute(ctx context.Context, root, name string, f approval) ([]
 		return nil, invalid
 	}
 	cmd.Dir = filepath.Dir(a.file)
-	cmd.Env = []string{"HOME=/tmp", "GOMAXPROCS=1", "GRYPE_DB_CACHE_DIR=/approved/grype", "GRYPE_DB_AUTO_UPDATE=false", "GRYPE_CHECK_FOR_APP_UPDATE=false", "GRYPE_EXTERNAL_SOURCES_ENABLE=false"}
+	cmd.Env = []string{"HOME=/tmp", "GOMAXPROCS=1", "GRYPE_DB_CACHE_DIR=" + filepath.Join(root, "grype"), "GRYPE_DB_AUTO_UPDATE=false", "GRYPE_CHECK_FOR_APP_UPDATE=false", "GRYPE_EXTERNAL_SOURCES_ENABLE=false"}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
