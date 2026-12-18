@@ -494,6 +494,8 @@ def workspace(browser, port, key, reviewer, capture=False):
     analyst.get_by_label("Filter imported packages").fill("MIT")
     analyst.get_by_text("pkg:pypi/example@2",exact=True).wait_for()
     scope_import(analyst,port)
+    registry_journey(analyst,port)
+    assert approval.request.get(f"http://localhost:{port}/local/image-history").status==403
     assert approval.request.get(f"http://localhost:{port}/local/profiles").status==403
     assert not errors, errors
     analyst.close()
@@ -538,6 +540,66 @@ def scope_import(page,port):
     assert set(snapshot["assets"][0]["expected"])=={"trivy","grype"}
     link.click()
     page.get_by_text("Local evidence",exact=False).first.wait_for()
+
+
+
+def registry_journey(page,port):
+    """Match one existing saved fixture, never the near-match or an index."""
+    import json
+    base=f"http://localhost:{port}/local/"
+    page.goto(base+"#integrations")
+    digest="sha256:"+"a"*64
+    image={"tag":"release","platform":"linux/amd64","digest":digest}
+    miss={**image,"digest":"sha256:"+"d"*64,"index":digest}
+    demo=[{"data":{"id":"lab","host":"test.invalid","state":"connected","repositories":[
+        {"name":"team/api","state":"connected","images":[image,{**image,"tag":"stable"}]},
+        {"name":"team/unmatched","state":"connected","images":[miss]}]},
+        "at":"2026-12-10T12:01:00Z","due":"2026-12-10T13:01:00Z"}]
+    page.locator("#registryHub").wait_for()
+    conflict=json.loads(json.dumps(demo))
+    conflict[0]["data"]["repositories"][0]["images"][1]["platform"]="linux/arm64"
+    page.set_input_files("#localCatalog",{"name":"ambiguous.json","mimeType":"application/json","buffer":json.dumps(conflict).encode()})
+    page.locator("#profileNote").filter(has_text="valid registry-list").wait_for(state="attached")
+    page.set_input_files("#localCatalog",{"name":"fixture.json","mimeType":"application/json","buffer":json.dumps(demo).encode()})
+    hub=page.locator("#registryBody")
+    page.locator("#connectionNote").filter(has_text="Unverified").wait_for()
+    hub.get_by_text("Not assessed",exact=True).first.wait_for()
+    page.fill("#repoQuery","team/")
+    hub.get_by_role("button",name="Select all listed").click()
+    assert "2 unique" in page.inner_text("#selectedScope")
+    page.select_option("#repoSort","cves")
+    hub.get_by_role("button",name="team/unmatched").click()
+    hub.get_by_role("button",name="Inspect release").click()
+    hub.get_by_text("No usable assessment",exact=False).wait_for()
+    hub.get_by_role("button",name="Repositories",exact=True).click()
+    hub.get_by_role("button",name="team/api").click()
+    hub.get_by_role("button",name="Inspect stable").click()
+    hub.get_by_text("Partial",exact=True).first.wait_for()
+    hub.locator("article").filter(has_text="pair_review").get_by_role("button",name="Demo checkout",exact=True).click()
+    hub.get_by_text("Synthetic evidence",exact=True).wait_for()
+    hub.get_by_label("Find a component or vulnerability").fill("90001")
+    hub.get_by_role("button",name="os/demo-lib 1.0").click()
+    hub.get_by_role("button",name="CVE-2099-90001").click()
+    hub.get_by_text("Potential consequences and conditions",exact=True).click()
+    task=hub.get_by_role("link",name="Review task →")
+    task.wait_for()
+    with page.expect_popup() as popup:
+        task.click()
+    report=popup.value
+    assert report.url.endswith(task.get_attribute("href"))
+    report.locator("dialog").filter(has_text="CVE-2099-90001").wait_for()
+    report.close()
+    hub.get_by_role("button",name="Demo checkout").click()
+    assert hub.get_by_label("Find a component or vulnerability").input_value()=="90001"
+    hub.get_by_role("button",name="Repositories",exact=True).click()
+    assert page.input_value("#repoQuery")=="team/" and "2 unique" in page.inner_text("#selectedScope")
+    hub.get_by_role("button",name="team/api").click()
+    hub.get_by_role("button",name="Inspect stable").click()
+    hub.get_by_role("button",name="Import reports for this digest").click()
+    page.locator("#asset").wait_for()
+    assert page.input_value("#asset")==digest and page.input_value("#format")=="combine"
+    assert not page.is_checked("#confirm")
+    print("Saved registry evidence, aliases, unmatched index, CVE and remediation navigation passed")
 
 
 def combine_reports(analyst, port):

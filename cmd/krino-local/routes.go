@@ -42,6 +42,7 @@ func routes(manager, reviews *platform.Store) http.Handler {
 	mux.HandleFunc("GET /local/profiles", s.preferences)
 	mux.HandleFunc("POST /local/profiles", s.preferences)
 	mux.HandleFunc("GET /local/registries", s.registries)
+	mux.HandleFunc("GET /local/image-history", s.imageHistory)
 	mux.HandleFunc("GET /local/registries/{id}", s.registries)
 	mux.HandleFunc("GET /local/campaigns", s.campaigns)
 	mux.HandleFunc("POST /local/submit", s.enqueue)

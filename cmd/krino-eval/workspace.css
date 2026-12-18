@@ -139,3 +139,25 @@ select,input {max-width:100%;min-width:0}
  #registryHub td:nth-child(3)::before {content:"Images · "}
  #registryHub td:last-child::before {content:"CVEs · "}
 }
+#registryHub .imageMetrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin:18px 0}
+.imageMetrics div {border-radius:10px;background:#edf5f5;padding:14px}
+.imageMetrics dt,.repoRisk,#registryBasis {font-size:13px;line-height:1.5}
+.imageMetrics dd {margin:4px 0 0;font-weight:650;font-size:19px;line-height:1.2}
+.repoRisk {margin-top:4px;font-weight:600}
+#registryHub button {max-width:100%;overflow-wrap:anywhere}
+#registryHub .actions>* {min-width:0}
+#registryHub .actions[role=navigation] {gap:6px;margin:12px 0 24px}
+#registryHub .actions[role=navigation]>*+*::before {content:'› ';color:inherit}
+#registryHub .imageReview>h3 {margin:18px 0 12px}
+#registryHub .imageReview .actions {margin-block:10px}
+#registryHub .imageReview .actions p {margin:0}
+#registryHub .imageReview .actions a {padding-block:6px}
+#registryHub .imageReview summary {font-weight:600}
+[data-theme=dark] .imageMetrics div {background:#203649}
+[data-theme=dark] #registryHub .badge {color:#07584c}
+[data-theme=dark] #registryHub .warn {color:#8d4703}
+@media(max-width:480px){
+ #registryHub .imageMetrics {grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .imageMetrics div {padding:9px}
+ .imageMetrics dd {font-size:16px}
+}

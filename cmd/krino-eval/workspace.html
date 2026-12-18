@@ -77,13 +77,15 @@
 <section id="catalog" hidden>
 <h2>Integrations</h2>
 <div id="registryHub" hidden>
-<h3>Image registries</h3>
+<div class="row"><h3>Image registries</h3><button class="quiet" id="refreshImages">Refresh assessments</button></div>
 <p id="connectionNote" role="status">Loading discovery history…</p>
 <div class="registryControls">
 <label>Registry<select id="registryChoice"></select></label>
-<label>Find repository<input type="search" id="repoQuery" placeholder="Filter by name"></label>
+<label>Find repository<input type="search" id="repoQuery" maxlength="120" placeholder="Filter by name"></label>
+<label>Sort repositories<select id="repoSort"><option value="name">Name</option><option value="cves">Most reported CVEs</option><option value="count">Most images</option><option value="last">Latest capture</option></select></label>
 </div>
 <div id="registryBody"></div>
+<p id="registryBasis">Latest saved report per application and manifest. Counts include disputed claims and exclude tag aliases. Coverage and freshness require review.</p>
 <p id="selectedScope" role="status"></p>
 <details><summary>Connect a registry or open an offline inventory</summary>
 <p>Administrators run <code>krino-platform registry-sync</code> from a trusted reader. This page has no registry credentials. For an isolated evaluation, open the sanitized JSON from <code>registry-list</code>. Local files remain unverified and disappear on reload.</p>
