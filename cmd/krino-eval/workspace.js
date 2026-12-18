@@ -896,7 +896,7 @@
     $('wizard').hidden=!guided;
     $('auditPanel').hidden=tab!=='scan';
     if(tab==='scan'){auditCatalog();watchQueue();}
-    else{requested=[];generation++;clearTimeout(queueTimer);}
+    else{requested=[];queueGeneration++;clearTimeout(queueTimer);}
     $('intake').hidden=!['import','native'].includes(tab);
     $('nativeForm').hidden=tab!=='native';
     $('submit').hidden=tab!=='import';
