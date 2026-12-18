@@ -8,6 +8,12 @@ Use the standalone CLI unchanged when a database is unavailable.
 
 Schema 7 adds [registry captures, profile assignments and scheduled report imports](registry-profiles.md). Only the trusted registry reader needs outbound registry access.
 
+## Research migration
+
+Version 9 adds tenant-scoped, forced-RLS public research history and source revision floors. Follow the stop, backup, owner migration and restore procedure below, including for schema 8 installations. Each accepted bundle records actor, signer, retrieval and expiry, bundle digest and source stamps. The bounds are 1 MiB of stamps per release and 100,000 source keys per tenant. Monitor growth and reject over-budget revisions. Keep the original signed archive separately. The reader cannot promote a revision. A tenant lock serializes acceptance with writes from the research fleet. Older retrieval times, regressed source dates and conflicting equal-date checksums fail closed. Publisher comparisons normalize object key order, string escaping and whitespace while preserving array order and number tokens. NVD comparisons exclude changing response timestamps by using the CVE object. The signed archive still includes the exact response.
+
+A database restore can rewind this ledger. Reconcile its latest digest against independent operator records before enabling reads or scheduling. Removing a pin disables ingestion on that mount. Coordinate revocation across replicas and replace compromised keys before resuming. Permanent distributed revocation and independent recovery remain open.
+
 ## Registry review migration
 
 Schema 8 adds a bounded, forced-RLS association table, a foreign key to inventory, catalog retirement and profile admission checks. Existing jobs and historical migrations are unchanged. The migration grants the new review functions to existing managers. Newly enrolled roles pass the same runtime role checks. An analyst in the local evaluation uses the existing tenant manager service. A reader, reviewer or worker cannot create or list mappings.
@@ -154,7 +160,7 @@ stored data. A review approval does not prove technical remediation.
 
 ## Scheduled signed evidence
 
-Migrate to schema 8 with the owner before updating all processes.
+Migrate to schema 9 with the owner before updating all processes.
 Schema 6 retains tenant-specific [fleet tasks and notices](software-assurance.md#monitor-a-fleet) in the same backup. Test restore with the same trusted reviewer pins.
 Schema 5 preserves existing signed streams and adds the optional
 [signed file review watcher](software-assurance.md#follow-an-independently-approved-review-in-postgresql).

@@ -50,6 +50,12 @@ func TestPostgres(t *testing.T) {
 	if _, _, err := a.Ready(ctx); err == nil {
 		t.Fatal("old schema marked ready")
 	}
+	if err := owner.migrate(ctx, 8); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.Ready(ctx); err == nil {
+		t.Fatal("schema 8 accepted without research migration")
+	}
 	for range 2 {
 		if err := owner.Migrate(ctx); err != nil {
 			t.Fatal(err)

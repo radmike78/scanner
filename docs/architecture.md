@@ -14,7 +14,7 @@ The [current release matrix](release-readiness.md#kubernetes-product-sequence) g
 
 ### Registry to workload
 
-The [implemented reader and import profiles](registry-profiles.md) use private administrator files, a tenant-bound manager and schema 8. Registry metadata goes to bounded RLS history. Profiled jobs carry a validated immutable header and original saved bytes. The worker schedules independent decoders through evidencebatch. Replay recomputes the snapshot under the same selected scope. Neither the browser nor the assessment worker receives connection credentials. The following table also describes future live assessment work.
+The [implemented reader and import profiles](registry-profiles.md) use private administrator files, a tenant-bound manager and schema 9. Registry metadata goes to bounded RLS history. Profiled jobs carry a validated immutable header and original saved bytes. The worker schedules independent decoders through evidencebatch. Replay recomputes the snapshot under the same selected scope. Neither the browser nor the assessment worker receives connection credentials. The following table also describes future live assessment work.
 
 | Boundary | Reuse | Next implementation contract |
 |---|---|---|

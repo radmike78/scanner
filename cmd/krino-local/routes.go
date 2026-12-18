@@ -21,7 +21,7 @@ var jobID = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}
 const maxJobs = 48
 
 type localService struct {
-	research    researchCache
+	research    platform.ResearchCache
 	contextRoot string
 	sampling    sampler
 	db, reviews *platform.Store

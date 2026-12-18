@@ -13,7 +13,7 @@ which saved reports are expected and how workers process them.
 Open a repository and choose **Inspect** beside a tag to
 [follow a saved assessment to its remediation task](docs/registry-profiles.md#follow-a-finding).
 You can review coverage and disagreements before recording a decision.
-Review [plain-language consequences and approved intelligence](docs/intelligence-explanations.md) without an AI service.
+Review [plain-language consequences and approved intelligence](docs/intelligence-explanations.md) without an AI service. [Compare Debian, Maven and PyPI advisory versions and replay signed fleet evidence](docs/intelligence-explanations.md#compare-advisory-versions-and-watch-renewals) with PostgreSQL schema 9.
 
 ## Try Krino locally
 

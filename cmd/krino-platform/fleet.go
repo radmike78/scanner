@@ -126,7 +126,7 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet(op, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	config := fs.String("config", "", "private database login")
-	var planPath, inbox, pubPath, pin string
+	var planPath, inbox, pubPath, pin, researchDir string
 	var after int64
 	var interval int
 	var dashboard bool
@@ -134,6 +134,7 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 	if op == "software-notices" {
 		fs.Int64Var(&after, "after", 0, "last processed notification batch sequence")
 	} else {
+		fs.StringVar(&researchDir, "research-dir", "", "read-only signed public research directory")
 		fs.StringVar(&planPath, "plan", "", "private fleet policy JSON")
 		fs.StringVar(&pubPath, "key", "", "trusted reviewer public key")
 		fs.StringVar(&pin, "key-sha256", "", "independent reviewer SPKI SHA-256")
@@ -205,15 +206,20 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 	}
 	key := platform.SoftwareAuthority{Public: pub, Pin: pin}
 	for {
-		result, err := db.SoftwareFleet(ctx, plan, key, inbox)
+		var result platform.FleetSummary
+		if researchDir == "" {
+			result, err = db.SoftwareFleet(ctx, plan, key, inbox)
+		} else {
+			result, err = db.ResearchFleet(ctx, plan, key, inbox, researchDir)
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
 		if err != nil {
 			if interval == 0 {
-				return failure("check fleet policy, capacity, permissions and database")
+				return failure("check approved research revision, fleet policy, capacity, permissions and database")
 			}
-			slog.Warn("fleet cycle failed, check policy, capacity, permissions and database")
+			slog.Warn("fleet cycle failed, check research revision, policy, capacity, permissions and database")
 		} else {
 			if dashboard {
 				return renderQualification(out, result, reviewed, validation)

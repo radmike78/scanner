@@ -124,6 +124,7 @@ func verifyFleet(t *testing.T, s, reader, other *Store, root string, key Softwar
 	if r, err := s.SoftwareFleet(ctx, plan, key, inbox); err != nil || r.NewAlerts != 0 || r.Queued != 0 {
 		t.Fatal("replay", r, err)
 	}
+	verifyContinuousFleet(t, s, reader, other, plan, key, inbox)
 	plan.Targets = append(plan.Targets, plan.Targets[0])
 	if _, err := s.SoftwareFleet(ctx, plan, key, inbox); err == nil {
 		t.Fatal("duplicate root")

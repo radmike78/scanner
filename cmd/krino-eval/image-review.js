@@ -401,6 +401,14 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       note('Confirm exposure and reduce unnecessary access while a fix is evaluated. Verify residual risk again if the control or deployment changes.'),
       reportLink(s.record,'source.json','Review original observations')));
     if(terms.length)panel.append(details('Other security terms',note('Reference only. These are not findings for this workload.'),...terms.filter(t=>t!==scenario).map(describe)));
+    const match=response?.package_match;
+    if(record?.sources?.length){
+      panel.append(details('Package advisory comparison',
+        note(match?[match.package,match.version,match.state].join(' · '):'No exact supported source match. Confirm the source name, release and installed version.'),
+        note(match?.fixed_boundary?'First fixed boundary for this advisory · '+match.fixed_boundary+'. Check current vendor support and later advisories before selecting a target.':'A supported correction requires separate review.'),
+        note('A version comparison cannot establish closure. OSV and the upstream advisory may share the same source.'),
+        ...record.sources.map(v=>note([v.id,stamp(v.modified),v.total_ranges?v.supported_ranges+' of '+v.total_ranges+' supported package entries':'Reviewed advisory reference',v.sha256].join(' · ')))));
+    }
     if(review)panel.append(details('Applicability evidence',note(review.rationale),note(review.evidence_ref),note('Scope '+[review.package_scope.ecosystem,review.package_scope.distribution,review.package_scope.platform,review.package_scope.stream].join(' · ')),
       note('Original assessment · '+q.applicability+' · '+q.confidence),
       note('The signature authenticates the reviewer. Vendor provenance and independent closure require separate checks.'),

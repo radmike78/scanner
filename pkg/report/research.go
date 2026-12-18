@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -21,6 +22,9 @@ type researchFile struct {
 	Retrieved time.Time       `json:"retrieved"`
 	Expires   time.Time       `json:"expires"`
 	Entries   []struct {
+		Debian []byte   `json:"debian_osv,omitempty"`
+		GitHub []byte   `json:"github,omitempty"`
+		OSV    [][]byte `json:"github_osv,omitempty"`
 		Listed bool     `json:"kev_listed,omitempty"`
 		Score  *float64 `json:"epss,omitempty"`
 		Source string   `json:"source"`
@@ -30,6 +34,8 @@ type researchFile struct {
 }
 
 type Research struct {
+	packages  map[string][]advisoryHit
+	count     int
 	KEV       *SignalRevision   `json:"kev,omitempty"`
 	EPSS      *SignalRevision   `json:"epss,omitempty"`
 	Digest    string            `json:"sha256"`
@@ -39,17 +45,21 @@ type Research struct {
 	Records   map[string]Record `json:"records"`
 }
 type Record struct {
-	Listed    bool      `json:"kev_listed,omitempty"`
-	Score     *float64  `json:"epss,omitempty"`
-	Source    string    `json:"source"`
-	Revision  string    `json:"sha256"`
-	Published time.Time `json:"published"`
-	Updated   time.Time `json:"updated"`
-	NVD       string    `json:"nvd_sha256,omitempty"`
-	Modified  time.Time `json:"nvd_modified,omitzero"`
-	CWEs      []string  `json:"weaknesses,omitempty"`
-	Vectors   []string  `json:"vectors,omitempty"`
-	Active    time.Time `json:"cisa_active,omitzero"`
+	CVERevision string           `json:"-"`
+	NVDRevision string           `json:"-"`
+	Sources     []AdvisorySource `json:"sources,omitempty"`
+	vendor      *vendorIndex
+	Listed      bool      `json:"kev_listed,omitempty"`
+	Score       *float64  `json:"epss,omitempty"`
+	Source      string    `json:"source"`
+	Revision    string    `json:"sha256"`
+	Published   time.Time `json:"published"`
+	Updated     time.Time `json:"updated"`
+	NVD         string    `json:"nvd_sha256,omitempty"`
+	Modified    time.Time `json:"nvd_modified,omitzero"`
+	CWEs        []string  `json:"weaknesses,omitempty"`
+	Vectors     []string  `json:"vectors,omitempty"`
+	Active      time.Time `json:"cisa_active,omitzero"`
 }
 
 var researchID = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,12}$`)
@@ -87,7 +97,10 @@ func VerifyResearch(doc, sig, key io.Reader, pin string, now time.Time) (*Resear
 		if entry.Listed && d.KEV == nil || entry.Score != nil && (d.EPSS == nil || *entry.Score < 0 || *entry.Score > 1) {
 			return nil, errResearch
 		}
-		r := Record{Score: entry.Score, Listed: entry.Listed, Source: entry.Source, Revision: contextHash(entry.Record), Published: m.Published, Updated: m.Updated}
+		r := Record{CVERevision: publisherRevision(entry.Record), Score: entry.Score, Listed: entry.Listed, Source: entry.Source, Revision: contextHash(entry.Record), Published: m.Published, Updated: m.Updated}
+		if r.CVERevision == "" {
+			return nil, errResearch
+		}
 		for _, c := range parsed.CWEs {
 			r.add(c, "")
 		}
@@ -99,9 +112,26 @@ func VerifyResearch(doc, sig, key io.Reader, pin string, now time.Time) (*Resear
 		if entry.NVD != nil && !r.addNVD(entry.NVD, m.ID, d.Retrieved) {
 			return nil, errResearch
 		}
+		if !r.addPackages(m.ID, entry.Debian, entry.GitHub, entry.OSV, d.Retrieved) {
+			return nil, errResearch
+		}
+		if !index.indexPackages(m.ID, r) {
+			return nil, errResearch
+		}
 		index.Records[m.ID] = r
 	}
 	return index, nil
+}
+
+// Normalize only serialization differences in the publisher floor. The
+// signed bytes and displayed SHA-256 are always exact. Keep number tokens
+// and array order so distinct high precision claims cannot compare equal.
+func publisherRevision(raw []byte) string {
+	data := jsontext.Value(slices.Clone(raw))
+	if data.Format(jsontext.ReorderRawObjects(true)) != nil {
+		return ""
+	}
+	return contextHash(data)
 }
 
 func (r *Record) add(c, v string) {
@@ -145,6 +175,20 @@ func (r *Record) addNVD(raw []byte, id string, at time.Time) bool {
 	if err != nil || updated.After(at) || c.ID != id || c.Status == "" || c.Status == "Rejected" {
 		return false
 	}
+	// The NVD wrapper has a request timestamp. Pin the whole response for
+	// audit, but compare the actual CVE object at a given publisher date.
+	var content struct {
+		Items []struct {
+			CVE jsontext.Value `json:"cve"`
+		} `json:"vulnerabilities"`
+	}
+	if json.Unmarshal(raw, &content) != nil || len(content.Items) != 1 {
+		return false
+	}
+	r.NVDRevision = publisherRevision(content.Items[0].CVE)
+	if r.NVDRevision == "" {
+		return false
+	}
 	r.NVD = contextHash(raw)
 	r.Modified = updated
 	for _, w := range c.Weaknesses {
@@ -165,6 +209,7 @@ func (p *Portfolio) AttachResearch(index *Research, now time.Time) {
 		return
 	}
 	subset := *index
+	subset.packages = nil
 	subset.Records = map[string]Record{}
 	for i := range p.Findings {
 		f := &p.Findings[i]

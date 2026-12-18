@@ -4,7 +4,7 @@
 
 ## Install and connect
 
-Run the [platform provisioning and backup procedure](platform-storage.md) with PostgreSQL 15+ and schema 8. Stop old clients, rehearse restore, run `bin/krino-platform migrate --config "$OWNER"`, then upgrade clients together. Use the tenant manager for intake, a separate worker for decoding and a reader for export. The platform image includes the registry client and license notices. It has no system trust bundle by default. Supply a private CA file including the required roots.
+Run the [platform provisioning and backup procedure](platform-storage.md) with PostgreSQL 15+ and schema 9. Stop old clients, rehearse restore, run `bin/krino-platform migrate --config "$OWNER"`, then upgrade clients together. Use the tenant manager for intake, a separate worker for decoding and a reader for export. The platform image includes the registry client and license notices. It has no system trust bundle by default. Supply a private CA file including the required roots.
 
 On a trusted, egress-restricted reader, create a private directory (0700) and owner-only regular files (0600) using absolute paths. One manager and connection policy per tenant. Grant only tag list and metadata pull access to the approved repositories. Add catalog access only for explicitly authorized enumeration. Keep push credentials elsewhere. Example `connections.json` for the billing tenant follows.
 
