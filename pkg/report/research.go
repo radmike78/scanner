@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -21,6 +22,9 @@ type researchFile struct {
 	Retrieved time.Time       `json:"retrieved"`
 	Expires   time.Time       `json:"expires"`
 	Entries   []struct {
+		Debian []byte   `json:"debian_osv,omitempty"`
+		GitHub []byte   `json:"github,omitempty"`
+		OSV    [][]byte `json:"github_osv,omitempty"`
 		Listed bool     `json:"kev_listed,omitempty"`
 		Score  *float64 `json:"epss,omitempty"`
 		Source string   `json:"source"`
@@ -30,6 +34,8 @@ type researchFile struct {
 }
 
 type Research struct {
+	packages  map[string][]advisoryHit
+	count     int
 	KEV       *SignalRevision   `json:"kev,omitempty"`
 	EPSS      *SignalRevision   `json:"epss,omitempty"`
 	Digest    string            `json:"sha256"`
@@ -39,17 +45,20 @@ type Research struct {
 	Records   map[string]Record `json:"records"`
 }
 type Record struct {
-	Listed    bool      `json:"kev_listed,omitempty"`
-	Score     *float64  `json:"epss,omitempty"`
-	Source    string    `json:"source"`
-	Revision  string    `json:"sha256"`
-	Published time.Time `json:"published"`
-	Updated   time.Time `json:"updated"`
-	NVD       string    `json:"nvd_sha256,omitempty"`
-	Modified  time.Time `json:"nvd_modified,omitzero"`
-	CWEs      []string  `json:"weaknesses,omitempty"`
-	Vectors   []string  `json:"vectors,omitempty"`
-	Active    time.Time `json:"cisa_active,omitzero"`
+	NVDRevision string           `json:"-"`
+	Sources     []AdvisorySource `json:"sources,omitempty"`
+	vendor      *vendorIndex
+	Listed      bool      `json:"kev_listed,omitempty"`
+	Score       *float64  `json:"epss,omitempty"`
+	Source      string    `json:"source"`
+	Revision    string    `json:"sha256"`
+	Published   time.Time `json:"published"`
+	Updated     time.Time `json:"updated"`
+	NVD         string    `json:"nvd_sha256,omitempty"`
+	Modified    time.Time `json:"nvd_modified,omitzero"`
+	CWEs        []string  `json:"weaknesses,omitempty"`
+	Vectors     []string  `json:"vectors,omitempty"`
+	Active      time.Time `json:"cisa_active,omitzero"`
 }
 
 var researchID = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,12}$`)
@@ -99,6 +108,12 @@ func VerifyResearch(doc, sig, key io.Reader, pin string, now time.Time) (*Resear
 		if entry.NVD != nil && !r.addNVD(entry.NVD, m.ID, d.Retrieved) {
 			return nil, errResearch
 		}
+		if !r.addPackages(m.ID, entry.Debian, entry.GitHub, entry.OSV, d.Retrieved) {
+			return nil, errResearch
+		}
+		if !index.indexPackages(m.ID, r) {
+			return nil, errResearch
+		}
 		index.Records[m.ID] = r
 	}
 	return index, nil
@@ -145,6 +160,17 @@ func (r *Record) addNVD(raw []byte, id string, at time.Time) bool {
 	if err != nil || updated.After(at) || c.ID != id || c.Status == "" || c.Status == "Rejected" {
 		return false
 	}
+	// The NVD wrapper has a request timestamp. Pin the whole response for
+	// audit, but compare the actual CVE object at a given publisher date.
+	var content struct {
+		Items []struct {
+			CVE jsontext.Value `json:"cve"`
+		} `json:"vulnerabilities"`
+	}
+	if json.Unmarshal(raw, &content) != nil || len(content.Items) != 1 || content.Items[0].CVE.Canonicalize() != nil {
+		return false
+	}
+	r.NVDRevision = contextHash(content.Items[0].CVE)
 	r.NVD = contextHash(raw)
 	r.Modified = updated
 	for _, w := range c.Weaknesses {
@@ -165,6 +191,7 @@ func (p *Portfolio) AttachResearch(index *Research, now time.Time) {
 		return
 	}
 	subset := *index
+	subset.packages = nil
 	subset.Records = map[string]Record{}
 	for i := range p.Findings {
 		f := &p.Findings[i]

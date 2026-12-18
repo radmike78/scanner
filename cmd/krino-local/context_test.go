@@ -128,7 +128,7 @@ func TestCurrentContextPins(t *testing.T) {
 
 func TestPublicRevisionReplay(t *testing.T) {
 	dir := t.TempDir()
-	var c researchCache
+	var c platform.ResearchCache
 	now := time.Now().UTC()
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -159,7 +159,9 @@ func TestPublicRevisionReplay(t *testing.T) {
 	check := func(at time.Time, want string) {
 		t.Helper()
 		var p report.Portfolio
-		c.attach(dir, &p, at)
+		index, notice := c.Load(t.Context(), nil, dir, at, false)
+		p.ResearchNotice = notice
+		p.AttachResearch(index, at)
 		if want == "" {
 			if p.Research != nil || p.ResearchNotice == "" {
 				t.Fatal("unexpected active research")

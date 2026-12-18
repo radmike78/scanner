@@ -42,7 +42,7 @@ sha256sum reviewed.json
 ```
 
 3. Stage the file as `<sha256>.json` and signature as `<sha256>.sig`. Atomically replace `research.current` last with the approved 64 lowercase hexadecimal digits and a newline. Only the trusted pin administrator can change this volume. Remove the pin for revocation. Key rotation requires fresh approval.
-4. Reopen an assessment to recompute affected findings and campaigns. The processor checks the pin, key, signature identity and time on reads, reusing a verified index in memory. Only matched records enter the authorized view. It rejects retrieval rollback and older publisher dates across consecutive loaded revisions. Across restarts or omitted IDs the administrator must maintain the rollback ledger. Previously opened pages and exported results are snapshots. No database schema change, model, network access from the processor or automatic deployment is required.
+4. Reopen an assessment to recompute affected findings and campaigns. The processor checks the pin, key, signature identity and time on reads, reusing a verified index in memory. Only matched records enter the authorized view. The [schema 9 ledger](platform-storage.md#research-migration) preserves retrieval and publisher revision checks across restarts and omitted IDs. Previously opened pages and exported results are snapshots. Keep the operator archive for independent recovery checks.
 
 ## Repeatable checks
 
@@ -54,3 +54,36 @@ KRINO_PUBLIC_RESEARCH_TEST="$PWD/corpus.json" go test -count=1 -v ./pkg/report -
 ```
 
 Move staging files outside the checkout. The opt-in test uses an ephemeral key. It checks ingestion, citation, response bounds and lack of unsupported repair authority. Independent assessment of wording, effectiveness and applicability remains open. Run the existing rootless evaluation browser suite and PostgreSQL tests on disposable hosts. See [release readiness](release-readiness.md) for operational gaps.
+
+## Compare advisory versions and watch renewals
+
+On a separate connected staging host, use approved public IDs. The two repeatable options request specific public supplements. Debian uses distribution data through OSV. The GitHub option joins reviewed GHSA records to their OSV representations by exact GHSA ID and CVE alias. These representations can have the same upstream publisher. They add no independent votes. Check the original vendor bulletin and license before relying on or transferring the material.
+
+```sh
+umask 077
+mkdir -m 700 "$PWD/pending"
+python3 -B scripts/prepare_intelligence.py CVE-2021-44228 CVE-2024-6387 CVE-2024-39689 \
+  --github CVE-2021-44228 --debian CVE-2024-6387 --github CVE-2024-39689 \
+  --nvd --stage-dir "$PWD/pending"
+```
+
+The printed SHA-256 identifies a private `<digest>.pending` file. Schedule the Python command with the site's existing timer, for example every 12 hours with a 15-minute timeout. Monitor failures and quota, archive completed reviews and alert before the 24-hour maximum expires. Allow HTTPS only to the existing public sources, api.osv.dev and api.github.com from staging. No customer queries go to these services. A failed request, ambiguous identity or oversized result stops staging. No unattended signing, key distribution or activation. Verify the pending bytes and follow **Approve, transfer and replay** above, computing the final digest again after any signal enrichment. Send only approved signed bytes and separately verified public trust material to disconnected sites.
+
+Use the three-ID example before promotion for an optional compatibility test. It signs in memory with a disposable test key and never changes active trust.
+
+```sh
+KRINO_PACKAGE_RESEARCH_TEST="$PWD/pending/$DIGEST.pending" \
+  go test -count=1 -v ./pkg/report -run 'PackageResearch|NVDRevision'
+```
+
+In **Package advisory comparison**, check the version, package scope, dates, source hashes and supported range count.
+
+- A signed workload reviewer must link the exact installed component and package scope to a source name and version. For `deb`, supply the Debian source version including the epoch and use a distribution such as `debian-12`. Only an OSV ecosystem interval from zero to a fixed boundary in that release is compared with Debian ordering. For [DSA-5724-1](https://www.debian.org/security/2024/dsa-5724), Debian 12 OpenSSH reaches the boundary at `1:9.2p1-2+deb12u3`. Matching or exceeding that version alone cannot establish a vendor backport on this binary.
+- For `pypi` and `maven`, the reviewed package name (including Maven group), installed version and source version must identify an explicitly enumerated OSV version. Support is limited to simple numeric release intervals. The GitHub range and first patched version must agree before displaying a boundary. For [Log4j](https://github.com/advisories/GHSA-jfh8-c2jp-5v3q), 2.12.1 and 2.14.1 have different historical boundaries. Neither boundary is a recommendation for a safe current release. Review later advisories, compatibility and support before choosing a target.
+- Unsupported ranges, other streams, missing context and unlisted versions cannot establish safety. Disagreements trigger investigation. Verify the package origin and signed vendor statement separately. A publisher revision may change after the example was captured. Investigate a failing comparison before updating expectations.
+
+### Fleet replay
+
+Add `--research-dir /absolute/read-only/research` to both [fleet commands](software-assurance.md#monitor-a-fleet). Give the manager and reader the same signed archive and current pin. Use a separate reviewer key for the file inventory. The existing manager timer checks the pin each cycle. A reader can only use a manager-accepted revision. Review the emitted notices with `software-notices`. A failed cycle requires investigation. Previously enrolled targets read without the directory expose historical tasks with research required.
+
+The manager indexes up to 50,000 exact package versions per approved bundle. Signed file inventories can yield new Maven and PyPI leads from unqualified exact versioned package URLs and corroborating name and version. The dashboard keeps these leads on hold with no scanner credit or trial authority. Existing findings can rise in priority and shorten deadlines. Missing matches remain historical, with no automatic closure. Refresh the separately signed file assessment to update the underlying workload evidence. Registry findings refresh on authorized replay. The archive has no authority to change the signed inventory, suppress a scanner or deploy a fix.

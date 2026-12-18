@@ -1,0 +1,284 @@
+package report
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/radmike78/scanner/pkg/match"
+)
+
+// Keep upstream data out of account-specific projections. Only structured
+// identifiers and exact version assertions are usable. Never render prose.
+type AdvisorySource struct {
+	ID        string    `json:"id"`
+	Modified  time.Time `json:"modified"`
+	Digest    string    `json:"sha256"`
+	Supported int       `json:"supported_ranges"`
+	Total     int       `json:"total_ranges"`
+}
+type PackageAssessment struct {
+	Source   string `json:"source"`
+	Name     string `json:"package"`
+	Version  string `json:"version"`
+	State    string `json:"state"`
+	Boundary string `json:"fixed_boundary,omitempty"`
+}
+type vendorIndex struct {
+	deb      map[[2]string]PackageAssessment
+	upstream map[coordinate]PackageAssessment
+}
+type osvDocument struct {
+	ID        string    `json:"id"`
+	Modified  time.Time `json:"modified"`
+	Published time.Time `json:"published"`
+	Withdrawn time.Time `json:"withdrawn"`
+	Aliases   []string  `json:"aliases"`
+	Affected  []struct {
+		Package struct {
+			Name      string `json:"name"`
+			Ecosystem string `json:"ecosystem"`
+			PURL      string `json:"purl"`
+		} `json:"package"`
+		Versions []string `json:"versions"`
+		Ranges   []struct {
+			Type   string              `json:"type"`
+			Events []map[string]string `json:"events"`
+		} `json:"ranges"`
+	} `json:"affected"`
+}
+type githubBulletin struct {
+	ID        string     `json:"ghsa_id"`
+	CVE       string     `json:"cve_id"`
+	Type      string     `json:"type"`
+	Updated   time.Time  `json:"updated_at"`
+	Withdrawn *time.Time `json:"withdrawn_at"`
+	Entries   []struct {
+		Package struct {
+			Name      string `json:"name"`
+			Ecosystem string `json:"ecosystem"`
+		} `json:"package"`
+		Range string `json:"vulnerable_version_range"`
+		Fixed string `json:"first_patched_version"`
+	} `json:"vulnerabilities"`
+}
+
+var ghsaID = regexp.MustCompile(`^GHSA-([a-z0-9]{4}-){2}[a-z0-9]{4}$`)
+var debSource = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{1,100}$`)
+var debRelease = regexp.MustCompile(`^Debian:[1-9][0-9]?$`)
+var sourceRelease = regexp.MustCompile(`^([0-9]{1,8}:)?[0-9][A-Za-z0-9.+~]*(-[A-Za-z0-9.+~]+)*$`)
+var numericRelease = regexp.MustCompile(`^[0-9]{1,9}(\.[0-9]{1,9}){0,5}$`)
+var libraryName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+(:[a-zA-Z0-9_.-]+)?$`)
+
+func (r *Record) addPackages(id string, deb, github []byte, osv [][]byte, at time.Time) bool {
+	if deb == nil && github == nil && osv == nil {
+		return true
+	}
+	r.vendor = &vendorIndex{map[[2]string]PackageAssessment{}, map[coordinate]PackageAssessment{}}
+	if deb != nil && !r.addOSV(deb, id, nil, at) {
+		return false
+	}
+	if github == nil && osv == nil {
+		return true
+	}
+	var entries []jsontext.Value
+	if len(github) > 1<<20 || checkComplexity(github) != nil || json.Unmarshal(github, &entries) != nil || len(entries) == 0 || len(entries) > 8 || len(entries) != len(osv) {
+		return false
+	}
+	seen := map[string]bool{}
+	for i, data := range entries {
+		var a githubBulletin
+		if json.Unmarshal(data, &a) != nil {
+			return false
+		}
+		if !ghsaID.MatchString(a.ID) || seen[a.ID] || a.CVE != id || a.Type != "reviewed" || a.Withdrawn != nil || a.Updated.IsZero() || a.Updated.After(at) || len(a.Entries) == 0 || len(a.Entries) > 128 {
+			return false
+		}
+		seen[a.ID] = true
+		if !r.addOSV(osv[i], id, &a, at) {
+			return false
+		}
+		r.Sources = append(r.Sources, AdvisorySource{ID: a.ID, Modified: a.Updated, Digest: contextHash(data)})
+	}
+	return true
+}
+
+func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time) bool {
+	var doc osvDocument
+	if len(raw) > 1<<20 || checkComplexity(raw) != nil || json.Unmarshal(raw, &doc) != nil || !doc.Withdrawn.IsZero() || doc.Published.IsZero() || doc.Modified.Before(doc.Published) || doc.Modified.After(at) || len(doc.Affected) == 0 || len(doc.Affected) > 128 {
+		return false
+	}
+	if gh == nil {
+		if doc.ID != "DEBIAN-"+id {
+			return false
+		}
+	} else if doc.ID != gh.ID || !slices.Contains(doc.Aliases, id) {
+		return false
+	}
+	src := AdvisorySource{ID: "OSV/" + doc.ID, Modified: doc.Modified, Digest: contextHash(raw), Total: len(doc.Affected)}
+	for _, a := range doc.Affected {
+		p := a.Package
+		if len(p.Name) > 128 || len(a.Ranges) != 1 || a.Ranges[0].Type != "ECOSYSTEM" {
+			continue
+		}
+		events := a.Ranges[0].Events
+		if len(events) != 2 || len(events[0]) != 1 || len(events[1]) != 1 {
+			continue
+		}
+		lo, fix := events[0]["introduced"], events[1]["fixed"]
+		if lo == "" || !vendorVersion.MatchString(fix) {
+			continue
+		}
+		note := PackageAssessment{Source: src.ID, Name: p.Name, Boundary: fix, State: "listed affected"}
+		if gh == nil {
+			if lo != "0" || !debSource.MatchString(p.Name) || !sourceRelease.MatchString(fix) || !debRelease.MatchString(p.Ecosystem) {
+				continue
+			}
+			if p.PURL != "" {
+				dist := map[string]string{"Debian:11": "bullseye", "Debian:12": "bookworm", "Debian:13": "trixie", "Debian:14": "forky"}[p.Ecosystem]
+				if dist == "" || p.PURL != "pkg:deb/debian/"+p.Name+"?arch=source&distro="+dist {
+					return false
+				}
+			}
+			k := [2]string{"debian-" + strings.TrimPrefix(p.Ecosystem, "Debian:"), p.Name}
+			if _, ok := r.vendor.deb[k]; ok {
+				return false
+			}
+			r.vendor.deb[k] = note
+			src.Supported++
+			continue
+		}
+		family := map[string]string{"PyPI": "pip", "Maven": "maven"}[p.Ecosystem]
+		if family == "" || !libraryName.MatchString(p.Name) || (family == "maven") != strings.Contains(p.Name, ":") || len(a.Versions) == 0 || !numericRelease.MatchString(fix) || (!numericRelease.MatchString(lo) && lo != "0") {
+			continue
+		}
+		if p.PURL != "" && p.PURL != "pkg:"+strings.ToLower(p.Ecosystem)+"/"+strings.Replace(p.Name, ":", "/", 1) {
+			return false
+		}
+		expected := ">= " + lo + ", < " + fix
+		if lo == "0" {
+			expected = "< " + fix
+		}
+		agreed := false
+		for _, v := range gh.Entries {
+			if v.Package.Name == p.Name && v.Package.Ecosystem == family && v.Range == expected && v.Fixed == fix {
+				agreed = true
+			}
+		}
+		if agreed {
+			src.Supported++
+		} else {
+			note.State = "unconfirmed range"
+			note.Boundary = ""
+		}
+		for _, version := range a.Versions {
+			if !numericRelease.MatchString(version) {
+				continue
+			}
+			if len(r.vendor.upstream) >= 4096 {
+				return false
+			}
+			key := coordinate{strings.ToLower(p.Ecosystem), p.Name, version}
+			n := note
+			n.Version = version
+			if prior, ok := r.vendor.upstream[key]; ok && prior != n || match.Compare(family, version, lo) < 0 || match.Compare(family, version, fix) >= 0 {
+				n.State = "unconfirmed range"
+				n.Boundary = ""
+			}
+			r.vendor.upstream[key] = n
+		}
+	}
+	r.Sources = append(r.Sources, src)
+	return true
+}
+
+// Debian publishes source-package boundaries. Never compare an upstream or
+// binary version against one. A boundary match alone cannot close a finding.
+func (r Record) assess(scope *PackageScope, review *FindingReview) *PackageAssessment {
+	if r.vendor == nil || review == nil || scope == nil || *scope != review.Package || review.Source == "" {
+		return nil
+	}
+	if scope.Ecosystem == "deb" {
+		v, ok := r.vendor.deb[[2]string{scope.Distribution, review.Source}]
+		if !ok || len(review.SourceVersion) > 128 || !sourceRelease.MatchString(review.SourceVersion) {
+			return nil
+		}
+		v.Version = review.SourceVersion
+		switch match.Compare("deb", v.Version, v.Boundary) {
+		case 0:
+			v.State = "matches Debian fixed boundary"
+		case 1:
+			v.State = "later build requires verification"
+		}
+		return &v
+	}
+	if review.Installed != review.SourceVersion {
+		return nil
+	}
+	v, ok := r.vendor.upstream[coordinate{scope.Ecosystem, review.Source, review.SourceVersion}]
+	if !ok {
+		return nil
+	}
+	return &v
+}
+
+// InventoryMatch is an investigation lead on a saved file. It is never
+// added to a scanner run, a coverage count or the signed reviewer input.
+type InventoryMatch struct {
+	Identity
+	Priority   string
+	Assessment PackageAssessment
+}
+
+type advisoryHit struct {
+	id   string
+	note PackageAssessment
+}
+
+func (r *Research) indexPackages(id string, rec Record) bool {
+	if rec.vendor == nil {
+		return true
+	}
+	if r.packages == nil {
+		r.packages = map[string][]advisoryHit{}
+	}
+	for k, v := range rec.vendor.upstream {
+		name := k.name
+		if k.kind == "maven" {
+			name = strings.Replace(name, ":", "/", 1)
+		}
+		purl := "pkg:" + k.kind + "/" + name + "@" + k.version
+		r.count++
+		if r.count > 50000 {
+			return false
+		}
+		r.packages[purl] = append(r.packages[purl], advisoryHit{id, v})
+	}
+	return true
+}
+
+func (r *Research) InventoryMatches(p *Portfolio, now time.Time) ([]InventoryMatch, error) {
+	if p.Software == nil || !now.Before(p.Software.Expires) || now.Before(r.Retrieved) || !now.Before(r.Expires) || len(p.Imports) != 1 || p.Imports[0].File == nil || len(p.Coverage) == 0 || p.Coverage[0].Asset != p.Imports[0].Manifest {
+		return nil, errResearch
+	}
+	a := p.Coverage[0]
+	var out []InventoryMatch
+	for _, pkg := range p.Imports[0].File.Packages {
+		for _, hit := range r.packages[pkg.PURL] {
+			if pkg.Version != hit.note.Version || pkg.Name != hit.note.Name && !strings.HasSuffix(hit.note.Name, ":"+pkg.Name) {
+				continue
+			}
+			if len(out) >= 4096 {
+				return nil, errResearch
+			}
+			f := Instance{Identity: Identity{App: a.App, Asset: a.Asset, Kind: a.Kind, Advisory: hit.id, Component: pkg.ID, Installed: pkg.Version}, Risk: Priority{Level: "Review"}}
+			tmp := Portfolio{Research: r}
+			tmp.researchFor(&f, now)
+			out = append(out, InventoryMatch{f.Identity, f.Risk.Level, hit.note})
+		}
+	}
+	return out, nil
+}

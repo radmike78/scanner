@@ -37,6 +37,14 @@ This sequence supersedes the prior broad expansion order. The detailed requireme
 | Continuous defense · fleet and operations | Scheduled inventory review and notifications exist. Registry and environmental event integration incomplete. | Replay manual, scheduled, tag/digest, threat, KEV, workload, control, exception and patch events. Require one durable owner notification per policy change, reconsider mitigations, preserve history and test recovery. GitOps changes require independent authorization. |
 | Commercial qualification · independent reviewers | Blocked. Helm and evaluation profiles are subject to external validation. | Complete the [200-case target protocol](defensive-research.md#governance-and-comparison-protocol), measured scale tests and all external gates. Include disconnected restore, signed distribution, consent, legal review, independent security testing and supported upgrade/rollback. |
 
+### Continuous public research and package review · 2026-12-18
+
+- PR #93 merged at `87969e797ec867a48ff6cd0956c3ba73bb6bbd29`. Eight active post-merge jobs passed. Worker isolation and offline advisory regression skipped.
+- [Signed supplements and fleet replay](intelligence-explanations.md#compare-advisory-versions-and-watch-renewals) extend the existing review and watcher. [Schema 9](platform-storage.md#research-migration) adds durable rollback checks. Assessment readers receive only relevant public records. The processor remains offline. Operator approval is required.
+- Controlled tests exercised five release comparisons across Debian OpenSSH, Maven Log4j and PyPI certifi using retrieved public records, authenticated browser navigation using synthetic workload evidence, PostgreSQL rights, fleet escalation, duplicate prevention, restart replay rejection and omitted records. These results establish interoperability for those records. They do not validate an actual installed backport or an independently reviewed disposition.
+- Next verify vendor origin, binary-to-source provenance, alternate names, complex version constraints, VEX conflicts, superseded fixes and signed revocation with independent fixtures. Measure renewal at enterprise scale and adjudicate the 200-case corpus. Registry replay is on read. The scheduled watcher covers signed file inventories. Other distributions, continuous registry refresh and automatic global source coverage remain open.
+- Preserve the live S0 handoff, independent closure and recovery, private worker isolation, EL9 acceptance, offline transfer and all 17 external gates. Trivy and Grype approval procedures and the oversized Grype hold remain unchanged. No publication or deployment authority.
+
 ### Vulnerability explanations handoff · 2026-12-18
 
 - PR #92 merged at `5940f3fe7f2df1ff0863643d0ffec4087011313f`. Eight active post-merge checks passed. Worker isolation and offline advisory regression were skipped.

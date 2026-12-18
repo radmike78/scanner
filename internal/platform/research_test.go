@@ -1,0 +1,115 @@
+package platform
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+)
+
+// Exercise actual SQL roles, a fresh cache each cycle and the existing
+// signed Syft file review. No new scanner run or disposition is synthesized.
+func verifyContinuousFleet(t *testing.T, s, reader, other *Store, plan FleetPlan, key SoftwareAuthority, inbox string) {
+	t.Helper()
+	ctx := t.Context()
+	dir := t.TempDir()
+	now := time.Now().UTC().Truncate(time.Second)
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(n string, b []byte) {
+		if err := os.WriteFile(dir+"/"+n, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("research.pem", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+	activate := func(pin string) { write("research.current", []byte(pin+"\n")) }
+	stage := func(minute int, id string, revision int, listed bool) string {
+		raw := []byte(fmt.Sprintf(`{"cveMetadata":{"cveId":%q,"state":"PUBLISHED","datePublished":"2025-01-01T00:00:00Z","dateUpdated":"2025-01-%02dT00:00:00Z"},"containers":{"cna":{}}}`, id, revision))
+		record := map[string]any{"record": raw, "source": "cveawg.mitre.org"}
+		if id == "CVE-2099-90001" {
+			gh := []byte(`[{"ghsa_id":"GHSA-2222-3333-4444","cve_id":"CVE-2099-90001","type":"reviewed","updated_at":"2025-01-01T00:00:00Z","vulnerabilities":[{"package":{"name":"demo","ecosystem":"pip"},"vulnerable_version_range":"< 3","first_patched_version":"3"}]}]`)
+			osv := []byte(`{"id":"GHSA-2222-3333-4444","modified":"2025-01-01T00:00:00Z","published":"2025-01-01T00:00:00Z","aliases":["CVE-2099-90001"],"affected":[{"package":{"ecosystem":"PyPI","name":"demo"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"3"}]}],"versions":["2"]}]}`)
+			record["github"], record["github_osv"] = gh, [][]byte{osv}
+		}
+		d := map[string]any{"schema": "krino.research/v1", "retrieved": now.Add(time.Duration(minute) * time.Minute), "expires": now.Add(time.Hour), "entries": []any{record}}
+		if listed {
+			d["kev"] = map[string]any{"sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "published": now.Add(-time.Hour)}
+			record["kev_listed"] = true
+		}
+		doc, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest := fmt.Sprintf("%x", sha256.Sum256(doc))
+		write(digest+".json", doc)
+		write(digest+".sig", ed25519.Sign(priv, doc))
+		activate(digest)
+		return digest
+	}
+	id := "CVE-2099-90001"
+	a := stage(-8, id, 2, false)
+	if _, err = reader.ResearchFleet(ctx, plan, key, "", dir); err == nil {
+		t.Fatal("reader activated revision")
+	}
+	run := func(n int) FleetTask {
+		t.Helper()
+		result, err := s.ResearchFleet(ctx, plan, key, inbox, dir)
+		if err != nil || result.NewAlerts != n || result.Partial != 1 || len(result.Entries[0].Tasks) != 2 {
+			t.Fatal(err, result)
+		}
+		for _, v := range result.Entries[0].Tasks {
+			if v.Advisory == id {
+				return v
+			}
+		}
+		t.Fatal("no match")
+		return FleetTask{}
+	}
+	first := run(1)
+	if first.Research != a || !first.Held || first.State != "inventory lead" || first.Match == nil || first.Match.Boundary != "3" {
+		t.Fatal(first)
+	}
+	run(0)
+	b := stage(-7, id, 2, true)
+	elevated := run(1)
+	if elevated.Research != b || elevated.Priority != "Urgent" || !elevated.Due.Before(first.Due) {
+		t.Fatal(elevated)
+	}
+	run(0)
+	if summary, err := reader.ResearchFleet(ctx, plan, key, "", dir); err != nil || summary.Urgent != 2 {
+		t.Fatal(summary, err)
+	}
+	if result, err := s.SoftwareFleet(ctx, plan, key, inbox); err != nil || result.Historical != 2 || result.NewAlerts != 0 {
+		t.Fatal("silent fallback", result, err)
+	}
+	if _, err := other.ResearchFleet(ctx, plan, key, inbox, dir); err == nil {
+		t.Fatal("wrong tenant")
+	}
+	if _, err := other.db.ExecContext(ctx, "SELECT * FROM krino.research_history"); err == nil {
+		t.Fatal("table grant")
+	}
+	activate(a)
+	if _, err = s.ResearchFleet(ctx, plan, key, inbox, dir); err == nil {
+		t.Fatal("accepted replay after cache reset")
+	}
+	stage(-6, "CVE-2099-90002", 2, false)
+	if result, err := s.ResearchFleet(ctx, plan, key, inbox, dir); err != nil || result.Historical != 1 {
+		t.Fatal("omitted lead not retained", result, err)
+	}
+	stage(-5, id, 1, false)
+	if _, err = s.ResearchFleet(ctx, plan, key, inbox, dir); err == nil {
+		t.Fatal("omission reset source floor")
+	}
+	t.Log("Signed fleet renewal, new exact inventory lead, escalation, deduplication, historical retention, cross-tenant rejection and restart rollback protection passed")
+}

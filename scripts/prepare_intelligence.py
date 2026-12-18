@@ -2,9 +2,13 @@
 import argparse
 import base64
 import datetime
+import hashlib
 import http.client
 import json
+import os
+import pathlib
 import re
+import tempfile
 import time
 import urllib.request
 
@@ -51,7 +55,36 @@ def retrieve(cve, nvd=False):
     return entry
 
 
-def prepare(ids, nvd=False):
+def supplement(entry, cve, debian, github):
+    """Only approved public identifiers can leave this staging host."""
+    if debian:
+        name = "DEBIAN-" + cve
+        data = get("api.osv.dev", "/v1/vulns/" + name)
+        if json.loads(data)["id"] != name:
+            raise SystemExit("Wrong Debian source identity")
+        entry["debian_osv"] = base64.b64encode(data).decode()
+    if github:
+        data = get("api.github.com", "/advisories?cve_id=" + cve)
+        items = json.loads(data)
+        if not isinstance(items, list) or not 1 <= len(items) <= 8:
+            raise SystemExit("Missing or ambiguous GitHub coverage for " + cve)
+        entry["github"] = base64.b64encode(data).decode()
+        entry["github_osv"] = []
+        for item in items:
+            name = item["ghsa_id"]
+            if (not re.fullmatch(r"GHSA-(?:[a-z0-9]{4}-){2}[a-z0-9]{4}", name)
+                    or item["cve_id"] != cve or item.get("withdrawn_at") or item["type"] != "reviewed"):
+                raise SystemExit("Unapproved GitHub advisory")
+            data = get("api.osv.dev", "/v1/vulns/" + name)
+            doc = json.loads(data)
+            if doc["id"] != name or cve not in doc["aliases"] or doc.get("withdrawn"):
+                raise SystemExit("Inconsistent OSV alias")
+            entry["github_osv"].append(base64.b64encode(data).decode())
+
+
+def prepare(ids, nvd=False, debian=(), github=()):
+    if not set(debian).union(github).issubset(ids):
+        raise SystemExit("Supplemental records must belong to the approved public list")
     if not 1 <= len(ids) <= 256 or any(not ID.fullmatch(x) for x in ids):
         raise SystemExit("Supply 1 to 256 approved public CVE IDs")
     at = datetime.datetime.now(datetime.timezone.utc)
@@ -59,6 +92,7 @@ def prepare(ids, nvd=False):
     size = 0
     for cve in sorted(set(ids)):
         record = retrieve(cve, nvd)
+        supplement(record, cve, cve in debian, cve in github)
         size += len(json.dumps(record))
         if size > 15 << 20:
             raise SystemExit("Reduce the approved set")
@@ -67,9 +101,31 @@ def prepare(ids, nvd=False):
             "expires": (at + datetime.timedelta(hours=24)).isoformat(), "entries": entries}
 
 
+def stage(directory, result):
+    """Publish one complete pending file without overwriting prior review material."""
+    root = pathlib.Path(directory)
+    if not root.is_absolute() or root.is_symlink() or root.stat().st_mode & 0o077 or root.stat().st_uid != os.geteuid():
+        raise SystemExit("Use an absolute private staging directory owned by this account")
+    data = (json.dumps(result) + "\n").encode()
+    digest = hashlib.sha256(data).hexdigest()
+    with tempfile.NamedTemporaryFile(dir=root) as tmp:
+        tmp.write(data)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        os.link(tmp.name, root / (digest + ".pending"))
+    return digest
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("public_ids", nargs="+")
     parser.add_argument("--nvd", action="store_true")
+    parser.add_argument("--debian", action="append", default=[], metavar="CVE")
+    parser.add_argument("--github", action="append", default=[], metavar="CVE")
+    parser.add_argument("--stage-dir", help="write a private pending file for independent review")
     args = parser.parse_args()
-    print(json.dumps(prepare(args.public_ids, args.nvd)))
+    try:
+        result = prepare(args.public_ids, args.nvd, args.debian, args.github)
+        print(stage(args.stage_dir, result) if args.stage_dir else json.dumps(result))
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        raise SystemExit("Staging failed. Check public source availability, formats and staging directory.") from None

@@ -23,10 +23,11 @@ var rootID = regexp.MustCompile("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 var priorities = []string{"Urgent", "High", "Review", "Routine", "Reviewed"}
 
 type FleetPlan struct {
-	Tenant  string            `json:"tenant"`
-	Hours   map[string]int    `json:"sla_hours"`
-	Owners  map[string]string `json:"owners"`
-	Targets []FleetTarget     `json:"targets"`
+	research *report.Research
+	Tenant   string            `json:"tenant"`
+	Hours    map[string]int    `json:"sla_hours"`
+	Owners   map[string]string `json:"owners"`
+	Targets  []FleetTarget     `json:"targets"`
 }
 type FleetTarget struct {
 	Root     string `json:"baseline"`
@@ -60,6 +61,8 @@ func (p FleetPlan) valid(tenant string) bool {
 }
 
 type FleetTask struct {
+	Match    *report.PackageAssessment `json:"package_match,omitempty"`
+	Research string                    `json:"research_sha256,omitempty"`
 	report.Identity
 	Job      string    `json:"job"`
 	Campaign string    `json:"campaign"`
@@ -75,6 +78,7 @@ type FleetTask struct {
 	Missing  bool      `json:"missing_from_latest"`
 }
 type fleetRecord struct {
+	Revision string `json:"research_sha256,omitempty"`
 	FleetTarget
 	Job   string      `json:"job"`
 	Tasks []FleetTask `json:"tasks"`
@@ -165,7 +169,7 @@ func nextDay(v string) (time.Time, error) {
 }
 
 func project(plan FleetPlan, t FleetTarget, prev fleetRecord, p *report.Portfolio, events []progressEvent, now time.Time) (fleetRecord, []FleetAlert, error) {
-	r := fleetRecord{FleetTarget: t, Job: prev.Job}
+	r := fleetRecord{FleetTarget: t, Job: prev.Job, Revision: prev.Revision}
 	old := map[report.Identity]FleetTask{}
 	tasks := map[report.Identity]FleetTask{}
 	for _, f := range prev.Tasks {
@@ -181,6 +185,16 @@ func project(plan FleetPlan, t FleetTarget, prev fleetRecord, p *report.Portfoli
 	}
 	if p != nil {
 		r.Job = p.Software.Job
+		if plan.research != nil {
+			if now.Before(plan.research.Retrieved) || !now.Before(plan.research.Expires) {
+				return r, nil, errResearchRequired
+			}
+			if r.Revision == "" {
+				r.Revision = plan.research.Digest
+			}
+			p.AttachResearch(plan.research, now)
+			p.ExplainAt(now)
+		}
 		for _, c := range p.Campaigns {
 			for _, i := range c.Findings {
 				f := p.Findings[i]
@@ -199,6 +213,19 @@ func project(plan FleetPlan, t FleetTarget, prev fleetRecord, p *report.Portfoli
 				v.Due = v.First.Add(time.Hour * time.Duration(plan.Hours[level]))
 				if found && prior.Due.Before(v.Due) {
 					v.Due = prior.Due
+				}
+				if plan.research != nil {
+					if _, ok := p.Research.Records[v.Advisory]; ok {
+						r.Revision = plan.research.Digest
+						v.Research = r.Revision
+						if found && prior.Job == v.Job && slices.Index(priorities, v.Priority) < slices.Index(priorities, prior.Priority) {
+							notify(v, "research_priority_changed", v.Research)
+						}
+					}
+					if found && prior.Job == v.Job && slices.Index(priorities, prior.Priority) < slices.Index(priorities, v.Priority) {
+						v.Priority = prior.Priority
+						v.Held = true
+					}
 				}
 				tasks[v.Identity] = v
 			}
@@ -235,6 +262,39 @@ func project(plan FleetPlan, t FleetTarget, prev fleetRecord, p *report.Portfoli
 				return r, nil, corrupt
 			}
 			tasks[id] = v
+		}
+		if plan.research != nil {
+			hits, err := plan.research.InventoryMatches(p, now)
+			if err != nil {
+				return r, nil, err
+			}
+			for _, hit := range hits {
+				prior, known := old[hit.Identity]
+				v, ok := tasks[hit.Identity]
+				if !ok || v.Missing {
+					first := now.UTC()
+					if known {
+						first = prior.First
+					}
+					v = FleetTask{Identity: hit.Identity, Priority: hit.Priority, Action: "Check advisory applicability on the current artifact", Owner: plan.Owners[t.App], First: first, Job: r.Job, State: "inventory lead", Held: true}
+					if known && slices.Index(priorities, prior.Priority) < slices.Index(priorities, v.Priority) {
+						v.Priority = prior.Priority
+					}
+					v.Due = first.Add(time.Hour * time.Duration(plan.Hours[v.Priority]))
+					if known && prior.Due.Before(v.Due) {
+						v.Due = prior.Due
+					}
+				}
+				v.Match = &hit.Assessment
+				r.Revision = plan.research.Digest
+				v.Research = r.Revision
+				if prior.Match == nil || prior.Missing || *prior.Match != hit.Assessment {
+					notify(v, "advisory_match", r.Revision)
+				} else if prior.Priority != v.Priority && v.State == "inventory lead" {
+					notify(v, "research_priority_changed", r.Revision)
+				}
+				tasks[hit.Identity] = v
+			}
 		}
 		if r.Job != prev.Job {
 			for _, n := range p.Software.Notices {
@@ -290,20 +350,22 @@ type FleetEntry struct {
 	Tasks   []FleetTask `json:"tasks,omitempty"`
 }
 type FleetSummary struct {
-	Tenant      string       `json:"tenant"`
-	At          time.Time    `json:"started"`
-	Queued      int          `json:"queued"`
-	Pending     int          `json:"pending"`
-	Partial     int          `json:"partial"`
-	Unavailable int          `json:"unavailable"`
-	NewAlerts   int          `json:"new_notices"`
-	Outstanding int          `json:"outstanding"`
-	Overdue     int          `json:"overdue"`
-	Urgent      int          `json:"urgent"`
-	High        int          `json:"high"`
-	HumanClosed int          `json:"human_closed"`
-	Historical  int          `json:"historical_only"`
-	Entries     []FleetEntry `json:"inventories"`
+	Research        string       `json:"research_sha256,omitempty"`
+	ResearchExpires *time.Time   `json:"research_expires,omitempty"`
+	Tenant          string       `json:"tenant"`
+	At              time.Time    `json:"started"`
+	Queued          int          `json:"queued"`
+	Pending         int          `json:"pending"`
+	Partial         int          `json:"partial"`
+	Unavailable     int          `json:"unavailable"`
+	NewAlerts       int          `json:"new_notices"`
+	Outstanding     int          `json:"outstanding"`
+	Overdue         int          `json:"overdue"`
+	Urgent          int          `json:"urgent"`
+	High            int          `json:"high"`
+	HumanClosed     int          `json:"human_closed"`
+	Historical      int          `json:"historical_only"`
+	Entries         []FleetEntry `json:"inventories"`
 }
 
 func (s *Store) reconcile(ctx context.Context, plan FleetPlan, t FleetTarget, key SoftwareAuthority, write bool) (FleetEntry, int, error) {
@@ -319,6 +381,14 @@ func (s *Store) reconcile(ctx context.Context, plan FleetPlan, t FleetTarget, ke
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return entry, 0, err
 	}
+	if prev.Revision != "" && plan.research == nil {
+		entry.Status = "research required"
+		entry.Tasks = prev.Tasks
+		return entry, 0, nil
+	}
+	if plan.research != nil && !time.Now().Before(plan.research.Expires) {
+		return entry, 0, invalid
+	}
 	var events []progressEvent
 	p, err := s.CurrentSoftware(ctx, t.Root, key)
 	if err == nil {
@@ -332,6 +402,9 @@ func (s *Store) reconcile(ctx context.Context, plan FleetPlan, t FleetTarget, ke
 		entry.Status = "partial"
 		entry.Job = p.Software.Job
 		entry.Expires = &p.Software.Expires
+		if plan.research != nil && plan.research.Expires.Before(*entry.Expires) {
+			entry.Expires = &plan.research.Expires
+		}
 	} else {
 		h, e := s.softwareHead(ctx, t.Root)
 		if e != nil && !errors.Is(e, sql.ErrNoRows) {
@@ -377,7 +450,11 @@ func (s *Store) reconcile(ctx context.Context, plan FleetPlan, t FleetTarget, ke
 		}
 	}
 	var ok bool
-	err = s.db.QueryRowContext(ctx, "SELECT krino.fleet_record($1,$2,$3,$4,$5)", t.Root, seq, record.Job, data, notices).Scan(&ok)
+	if plan.research != nil {
+		err = s.db.QueryRowContext(ctx, "SELECT krino.researched_fleet_record($1,$2,$3,$4,$5,$6,$7)", t.Root, seq, record.Job, data, notices, plan.research.Digest, plan.research.Signer).Scan(&ok)
+	} else {
+		err = s.db.QueryRowContext(ctx, "SELECT krino.fleet_record($1,$2,$3,$4,$5)", t.Root, seq, record.Job, data, notices).Scan(&ok)
+	}
 	if err != nil || !ok {
 		return entry, 0, invalid
 	}
@@ -401,6 +478,24 @@ func (s *Store) checkInbox(ctx context.Context, t FleetTarget, key SoftwareAutho
 	return s.ApplySoftware(ctx, t.Root, key, body, sig)
 }
 
+// ResearchFleet rechecks the operator pin each cycle, before any target can
+// enter the software watcher. A reader can replay only a manager-accepted head.
+func (s *Store) ResearchFleet(ctx context.Context, plan FleetPlan, key SoftwareAuthority, inbox, dir string) (FleetSummary, error) {
+	tenant, role, err := s.Ready(ctx)
+	if err != nil || !plan.valid(tenant) || !filepath.IsAbs(dir) || role != "manager" && (role != "reader" || inbox != "") || inbox != "" && !filepath.IsAbs(inbox) {
+		return FleetSummary{}, invalid
+	}
+	var cache ResearchCache
+	index, _ := cache.Load(ctx, nil, dir, time.Now(), false)
+	if index == nil || key.Pin == index.Signer || !s.acceptResearch(ctx, index, inbox != "") {
+		return FleetSummary{}, errResearchRequired
+	}
+	plan.research = index
+	return s.SoftwareFleet(ctx, plan, key, inbox)
+}
+
+var errResearchRequired = errors.New("approved fleet research unavailable, outdated or superseded")
+
 // SoftwareFleet uses the same signed, bounded queue as software-watch. A
 // missing inbox selects a read-only report. A failed target cannot suppress
 // another target, and even an empty signed review remains partial.
@@ -414,6 +509,10 @@ func (s *Store) SoftwareFleet(ctx context.Context, plan FleetPlan, key SoftwareA
 		return FleetSummary{}, invalid
 	}
 	sum := FleetSummary{Tenant: tenant, At: time.Now().UTC()}
+	if plan.research != nil {
+		sum.Research = plan.research.Digest
+		sum.ResearchExpires = &plan.research.Expires
+	}
 	count := 0
 	for _, t := range plan.Targets {
 		if ctx.Err() != nil {

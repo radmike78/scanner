@@ -14,15 +14,16 @@ import (
 // Response is a read-time interpretation. It cannot write a disposition,
 // change scanner evidence, or authorize a campaign.
 type Response struct {
-	Explanation   Explanation    `json:"explanation"`
-	Direction     string         `json:"direction"`
-	Applicability string         `json:"applicability"`
-	Review        *FindingReview `json:"review,omitempty"`
-	Effects       []string       `json:"effects,omitempty"`
-	Defenses      []string       `json:"recommendations"`
-	Action        string         `json:"action"`
-	Hold          string         `json:"hold,omitempty"`
-	Freshness     string         `json:"freshness"`
+	PackageMatch  *PackageAssessment `json:"package_match,omitempty"`
+	Explanation   Explanation        `json:"explanation"`
+	Direction     string             `json:"direction"`
+	Applicability string             `json:"applicability"`
+	Review        *FindingReview     `json:"review,omitempty"`
+	Effects       []string           `json:"effects,omitempty"`
+	Defenses      []string           `json:"recommendations"`
+	Action        string             `json:"action"`
+	Hold          string             `json:"hold,omitempty"`
+	Freshness     string             `json:"freshness"`
 }
 
 // ExplainAt is for a newly replayed report without an authorized workload.
@@ -76,11 +77,29 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 		uncertain = true
 		out.Applicability = "Disputed"
 	}
+	out.PackageMatch = rec.assess(f.Package, r)
+	packageHold := ""
+	if m := out.PackageMatch; m != nil {
+		switch {
+		case m.State == "unconfirmed range":
+			packageHold = "The published package ranges do not agree. Check the affected release branch."
+		case m.State == "listed affected" && (r.Status == "fixed" || r.Status == "not_affected") || m.State != "listed affected" && r.Status == "affected":
+			packageHold = "The signed applicability review and package boundary need reconciliation."
+		case m.State == "later build requires verification":
+			packageHold = "A later source version alone cannot verify this build."
+		}
+		if packageHold != "" {
+			out.Applicability = "Disputed"
+			uncertain = true
+		}
+	}
 	conflict := differentVectors(f, rec)
 	uncertain = uncertain || conflict
 	switch {
 	case q.Incident:
 		out.Hold = "Coordinate incident response before any change."
+	case packageHold != "":
+		out.Hold = packageHold
 	case conflict:
 		out.Hold = "Published and reported conditions vary. Confirm which advisory applies to this build."
 	case uncertain:
