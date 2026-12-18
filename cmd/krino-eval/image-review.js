@@ -55,7 +55,7 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       l.authority===x.authority&&l.latest===x.capture&&Date.parse(l.due)>Date.now()&&
       l.image.digest===img.digest&&l.image.platform===img.platform&&l.image.tag===img.tag&&l.image.index===img.index);
   }
-  const aged=r=>Date.now()-Date.parse(r.captured)>=86400000||Date.parse(r.captured)>Date.now();
+  const aged=r=>r.approval_expires&&!(Date.parse(r.approval_expires)>Date.now())||Date.now()-Date.parse(r.captured)>=86400000||Date.parse(r.captured)>Date.now();
   // Count only the newest authorized observation for an app and repository
   // manifest. Count identical captures once across authorized aliases.
   function totals(images){
@@ -101,6 +101,7 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     const div=el('div');
     div.append(metrics([['Images',t.count],['Reported CVEs',cveLabel(t)],
       ['Finding instances',t.instances||'—'],['KEV listed',t.kev||'—'],['Report priority',t.priority||'—']]));
+    if(t.stale||t.partial)div.append(note('Earlier findings remain in image history. Missing or partial observations cannot establish remediation.'));
     if(t.observed)div.append(details('Observed scope and disagreements',
       note(t.unique+' distinct advisories · '+t.affected+' affected repository images · '+t.observations+
         ' observations · '+t.disputes+' disputes · '+t.urgent+' urgent instances'),
@@ -204,8 +205,8 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     if(s.record)panel.append(badge(s.record.example?'Synthetic evidence':s.record.origin,s.record.example));
     if(s.record){
       const l=s.record.link;
-      if(l)panel.append(details('Analyst mapping · unsigned',note(l.authority+'/'+l.repository+' · capture '+l.capture+' · '+stamp(l.at)+' · '+l.actor),
-        note(l.reason),note('Profile '+l.profile+' · '+l.revision),note('Source SHA-256 '+l.source),note('Snapshot SHA-256 '+l.snapshot)));
+      if(l)panel.append(details(l.profile?'Analyst mapping · unsigned':'Offline worker mapping · unsigned',note(l.authority+'/'+l.repository+' · capture '+l.capture+' · '+stamp(l.at)+' · '+l.actor),
+        note(l.reason),note((l.profile?'Profile '+l.profile:'Request SHA-256')+' · '+l.revision),note('Source SHA-256 '+l.source),note('Snapshot SHA-256 '+l.snapshot)));
       else panel.append(badge('Unbound claim · no registry authority',true));
       if(aged(s.record))panel.append(badge('Historical observations only',true));
       const w=s.p.workload_context;
@@ -257,13 +258,14 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
           note(r.origin+' · '+stamp(r.captured)+' · '+(r.platform||'Platform unverified')+(r.profile?' · '+r.profile:'')),
           note(r.complete+' of '+r.engines.length+' complete · '+r.engines.join(', ')+' · '+(r.instances?r.instances+' finding instances':'No findings established')+
             (r.disputes?' · '+r.disputes+(r.disputes===1?' disagreement':' disagreements'):'')));
-        if(r.link)entry.prepend(badge('Analyst mapping · unsigned'));
+        if(r.approval_expires)entry.append(note('Worker evidence expires '+stamp(r.approval_expires)));
+        if(r.link)entry.prepend(badge(r.profile?'Analyst mapping · unsigned':'Offline worker mapping · unsigned'));
         else{
           entry.prepend(badge('Unbound claim',true));
           if(r.profile&&eligible(img)&&!r.inventory_only)entry.append(linkForm(s,r));
           else if(!r.profile)entry.append(note('Import with a saved profile to associate this observation.'));
         }
-        if(aged(r))entry.append(note('Historical · outside the 24 hour observation window.'));
+        if(aged(r))entry.append(note('Historical · approval expired or observation outside the 24 hour window.'));
         if(r.example)entry.prepend(badge('Synthetic evidence',true));
         if(r.link)panel.append(entry);
         else claims.append(entry);
@@ -360,13 +362,14 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       group(el('strong',response?.direction||q.next_step),badge(active?'Exploitation reported':'Exploitation unknown',!!active)),
       note(x?.summary||q.consequence));
     if(scenario)panel.append(describe(scenario));
-    if(x)panel.append(note(x.application));
+    if(x)panel.append(note(x.application),el('strong','Recommended response'),note(x.next));
+    if(response?.recommendations?.length)panel.append(note('While testing · '+response.recommendations[0]));
     panel.append(note([response?.freshness,placement?.exposure&&'Exposure '+placement.exposure,placement?.business_impact&&'Business impact '+placement.business_impact].filter(Boolean).join(' · ')),
       details('Why this priority',note(x?.reason||q.next_step),
         note(x?'Investigation · '+x.investigation+' · Repair · '+x.repair:rank.level),
         ...rank.reasons.map(note),
         note(placement?.public_epss_threshold?'Public EPSS threshold '+(placement.public_epss_threshold*100)+'%':'The report priority is a floor. Missing data cannot establish low risk.')));
-    if(x)panel.append(details('What to do and when',note(x.next),el('strong','If you wait'),note(x.delay),
+    if(x)panel.append(details('What to do and when',el('strong','If you wait'),note(x.delay),
       note('Check dependency and interface changes. If a restart interrupts requests, plan a window and test restoration of the original artifact.'),
       note('If a supported targeted update is unavailable, compare a maintained base image, removal of an unused dependency or a supported application upgrade.')));
     const technical=details('Sources, confidence and metric definitions',

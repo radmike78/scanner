@@ -38,7 +38,7 @@ func routesAt(manager, reviews *platform.Store, root string) http.Handler {
 	return routesWithAudit(manager, reviews, root, imageaudit.Socket)
 }
 func routesWithAudit(manager, reviews *platform.Store, root, socket string) http.Handler {
-	s := localService{audit: auditSession{socket: socket}, contextRoot: root, db: manager, reviews: reviews, submit: make(chan struct{}, 1), pages: make(chan struct{}, 2)}
+	s := localService{audit: auditSession{socket: socket, status: manager.Scans}, contextRoot: root, db: manager, reviews: reviews, submit: make(chan struct{}, 1), pages: make(chan struct{}, 2)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /local/health", func(w http.ResponseWriter, r *http.Request) {
 		tenant, role, err := manager.Ready(r.Context())
@@ -49,6 +49,8 @@ func routesWithAudit(manager, reviews *platform.Store, root, socket string) http
 		w.WriteHeader(204)
 	})
 	mux.HandleFunc("GET /local/jobs", s.jobs)
+	mux.HandleFunc("GET /local/scan-queue", s.auditRoute)
+	mux.HandleFunc("POST /local/scan-queue", s.auditRoute)
 	mux.HandleFunc("GET /local/image-audit", s.auditRoute)
 	mux.HandleFunc("POST /local/image-audit", s.auditRoute)
 	mux.HandleFunc("GET /local/image-audit/{id}", s.auditRoute)
@@ -163,7 +165,8 @@ func (s *localService) enqueue(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Storage unavailable", 503)
 		return
 	}
-	if len(jobs) >= maxJobs {
+	pending, e := s.db.PendingScans(r.Context())
+	if e != nil || len(jobs)+pending >= maxJobs {
 		http.Error(w, "Evaluation capacity reached. Export reports before resetting the evaluation.", 409)
 		return
 	}
@@ -300,6 +303,9 @@ func (s *localService) show(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			label := origin(j.Revision)
+			if j.Revision == platform.SavedRevision(policy("offline-packages")) {
+				report.UseOfflineCoverage()
+			}
 			if label != "Imported evidence" && report.Practices != nil {
 				for i := range report.Practices.Results {
 					result := &report.Practices.Results[i]

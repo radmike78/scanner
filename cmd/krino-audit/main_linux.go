@@ -172,7 +172,17 @@ func (w *worker) run(ctx context.Context, s audit.Selection, emit func(audit.Eve
 		slots = len(tasks)
 	}
 	var batch evidencebatch.Batch
-	outcomes, e := batch.Run(ctx, evidencebatch.Budget{CPU: 2000, Memory: 3072, Scratch: 512}, slots, tasks)
+	maximum := evidencebatch.Budget{CPU: 2000, Memory: 3072, Scratch: 512}
+	var outcomes []evidencebatch.Result
+	if s.Mode == "adaptive" {
+		st, err := os.Stat(a.file)
+		if err != nil {
+			return nil, err
+		}
+		outcomes, _, e = batch.RunAdaptive(ctx, maximum, len(tasks), st.Size(), tasks)
+	} else {
+		outcomes, e = batch.Run(ctx, maximum, slots, tasks)
+	}
 	if (e != nil && !errors.Is(e, evidencebatch.ErrIncomplete)) || ctx.Err() != nil {
 		return nil, invalid
 	}

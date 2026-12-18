@@ -11,7 +11,7 @@ func TestSelections(t *testing.T) {
 	pin := strings.Repeat("1", 64)
 	img := Image{"lab", "sha256:" + pin, "linux/amd64"}
 	now := time.Now()
-	for _, mode := range []string{"sequential", "concurrent"} {
+	for _, mode := range []string{"sequential", "concurrent", "adaptive"} {
 		for mask := 0; mask < 16; mask++ {
 			s := Selection{Image: img, Policy: pin, Mode: mode}
 			r := Result{Started: now, Finished: now, Expires: now.Add(time.Hour), Inventory: pin}
@@ -28,6 +28,10 @@ func TestSelections(t *testing.T) {
 			}
 			if mask == 0 {
 				continue
+			}
+			r.Runs[0].Status = "insufficient_resources"
+			if _, err = r.Snapshot(s, now, now); err != nil || r.Runs[0].Status != "insufficient_resources" {
+				t.Fatal("resource gap")
 			}
 			bad := r
 			bad.Expires = now

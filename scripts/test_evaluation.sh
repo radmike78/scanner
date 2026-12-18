@@ -147,7 +147,7 @@ if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh reset --yes
 test "$first" != "$(job)"
 workspace_state 8080 0
-KRINO_DISPOSABLE_EVAL=1 python3 -IB scripts/audit_smoke.py
+KRINO_DISPOSABLE_EVAL=1 "${BROWSER_PYTHON:-python3}" -IB scripts/audit_smoke.py
 ./quickstart.sh uninstall --yes
 if podman volume exists krino-eval-data; then exit 1; fi
 echo 'Rootless lifecycle passed'

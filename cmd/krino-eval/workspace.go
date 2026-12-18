@@ -61,6 +61,9 @@ func forward(w http.ResponseWriter, r *http.Request, transport *http.Transport, 
 			return
 		}
 		limit := int64(4096)
+		if path == "/local/scan-queue" {
+			limit = 128 << 10
+		}
 		if path == "/local/submit" {
 			limit = 6 << 20
 		}

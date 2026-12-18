@@ -959,7 +959,7 @@
       if(q.incident_review)answer.append(note('Incident response required',q.next_step));
       const x=f.response?.explanation;
       if(role==='Executive' && x){
-        answer.append(kv('Why this matters',x.summary),kv('Application',x.application),kv('Response',f.response.direction),kv('If deferred',x.delay));
+        answer.append(kv('Why this matters',x.summary),kv('Application',x.application),kv('Why this priority',x.reason),kv('Response',f.response.direction),kv('Recommended action',x.next),kv('If deferred',x.delay));
       } else if(role==='Executive'){
         answer.append(kv('Applicability',q.applicability),kv('Possible impact',q.consequence),
           kv('If deferred',q.incident_review?'The incident may continue. Escalate now.':f.signed_decision?'Review the disposition again at expiry.':'Exposure remains unresolved until the evidence or affected build changes.'),

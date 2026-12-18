@@ -100,7 +100,7 @@ func (s *Store) MapReport(ctx context.Context, l ImageLink) (string, error) {
 }
 
 func (s *Store) ImageLinks(ctx context.Context) (map[string][]ImageLink, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT * FROM krino.image_links_for_review()")
+	rows, err := s.db.QueryContext(ctx, "SELECT * FROM krino.image_links_for_review() UNION ALL SELECT * FROM krino.scan_links()")
 	if err != nil {
 		return nil, err
 	}

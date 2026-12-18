@@ -231,7 +231,7 @@ func Rank(f Instance) Priority {
 		p.Level = "High"
 	}
 	if len(reasons) > 0 {
-		p.Reasons = append(p.Reasons, p.Level+" priority follows from "+strings.Join(slices.Sorted(maps.Keys(reasons)), ", ")+".")
+		p.Reasons = append(p.Reasons, "Signals for early review include "+strings.Join(slices.Sorted(maps.Keys(reasons)), ", ")+". Confirm local exposure and impact before committing to a repair window.")
 	}
 	return p
 }

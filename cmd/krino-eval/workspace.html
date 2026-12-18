@@ -75,25 +75,29 @@
 </div>
 </section>
 <section id="auditPanel" hidden aria-labelledby="auditTitle">
-<h2 id="auditTitle">Scan an approved image</h2>
+<h2 id="auditTitle">Scan approved images</h2>
 <p>Compare an offline image with package advisories. The application stays stopped.</p>
 <p id="auditMessage" role="status"></p>
 <form id="auditForm" hidden>
 <fieldset id="auditInputs">
 <label>Approved image<select id="auditImage"></select></label>
 <code id="auditDigest"></code>
+<details id="additional"><summary>Add other approved images</summary><div id="extraImages"></div></details>
+<p id="auditLinks"></p>
 <fieldset><legend>Scanners</legend>
 <div class="registryControls" id="auditChecks"></div></fieldset>
-<label>Execution<select id="auditMode"><option value="concurrent">Run together</option><option value="sequential">Run one at a time</option></select></label>
+<label>Execution<select id="auditMode"><option value="concurrent">Run together</option><option value="sequential">Run one at a time</option><option value="adaptive">Adapt to worker capacity</option></select></label>
+<label>Start delay in minutes<input id="auditDelay" type="number" value="0" min="0" max="1440" step="1" required></label>
 <p id="auditScope"></p>
 <button id="auditStart" type="submit">Start image scan</button>
 </fieldset>
 </form>
 <div id="auditProgress" aria-live="polite"></div>
-<div class="actions"><button id="auditCancel" hidden type="button" class="quiet">Cancel scan</button>
+<div class="actions">
 <a id="auditResult" hidden>Review assessment →</a>
 <button id="auditRefresh" class="quiet" type="button">Refresh approved images</button>
 <a href="#import">Import saved reports</a></div>
+<h3>Scan queue and history</h3><p id="queueMessage" role="status"></p><div id="scanHistory"></div>
 </section>
 <section id="catalog" hidden>
 <h2>Integrations</h2>
@@ -109,6 +113,7 @@
 <div id="registryBody"></div>
 <p id="registryBasis">Only explicitly linked observations count. Latest capture per application and repository digest. Aliases count once. Disputed claims remain visible. Feed currency and runtime exposure are unverified.</p>
 <p id="selectedScope" role="status"></p>
+<button id="scanSelected" type="button" hidden>Scan selected images</button>
 <details id="reviewSelection" hidden><summary>Review selected scope</summary><ol id="selectionPage"></ol></details>
 <details><summary>Connect a registry or open an offline inventory</summary>
 <p>Administrators run <code>krino-platform registry-sync</code> from a trusted reader. This page has no registry credentials. For an isolated evaluation, open the sanitized JSON from <code>registry-list</code>. Local files remain unverified and disappear on reload.</p>

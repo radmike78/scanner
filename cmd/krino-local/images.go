@@ -27,6 +27,7 @@ type imageRecord struct {
 	Snapshot     string               `json:"snapshot"`
 	Origin       string               `json:"origin"`
 	Profile      string               `json:"profile,omitempty"`
+	Expires      *time.Time           `json:"approval_expires,omitempty"`
 	Captured     time.Time            `json:"captured"`
 	Application  string               `json:"application"`
 	Manifest     string               `json:"manifest"`
@@ -84,6 +85,12 @@ func imageRecords(j entry, p *report.Portfolio) []*imageRecord {
 			platformName, _, ok := strings.Cut(c.Lineage, " ")
 			if ok {
 				row.bindPlatform(platformName)
+				_, expires, _ := strings.Cut(c.Lineage, " expires=")
+				until, err := time.Parse(time.RFC3339, expires)
+				if err != nil || row.Expires != nil && !row.Expires.Equal(until) {
+					row.Conflict = true
+				}
+				row.Expires = &until
 			}
 		}
 		if c.Image != nil {
@@ -166,6 +173,8 @@ func (s *localService) imageHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := []*imageRecord{}
 	size := 2
+	now := time.Now().UTC()
+	index, _ := s.research.Load(ctx, s.db, s.contextRoot, now, true)
 	for _, j := range jobs {
 		if j.Captured == nil {
 			continue
@@ -174,6 +183,13 @@ func (s *localService) imageHistory(w http.ResponseWriter, r *http.Request) {
 		if e != nil || ctx.Err() != nil {
 			http.Error(w, "Image evidence could not be verified. Open History to check individual jobs.", 409)
 			return
+		}
+		if j.Revision == platform.SavedRevision(policy("offline-packages")) {
+			p.UseOfflineCoverage()
+		}
+		if index != nil {
+			p.AttachResearch(index, now)
+			p.ExplainAt(now)
 		}
 		for _, row := range imageRecords(j, p) {
 			for _, l := range links[j.ID] {

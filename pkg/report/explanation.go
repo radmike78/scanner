@@ -58,9 +58,9 @@ func explainResponse(f *Instance, w *WorkloadEvidence, rec Record, current, stal
 	out, q := f.Response, f.Intelligence
 	r := out.Review
 	x := Explanation{Investigation: f.Risk.Level, Repair: "Hold for applicability review",
-		Application: "Match this image to a current workload and confirm which features it uses before estimating local damage.",
+		Application: "No current workload review establishes whether this application uses the affected feature. Keep access limited to required users while validating the build.",
 		Delay:       "Waiting leaves the reported risk unresolved. Check exposure and assign a review date before the next change window.",
-		Next:        "Confirm the exact package and supported release with its vendor. Prefer a supported repair on that release to limit changes to other software."}
+		Next:        "Prefer a supported update on the current release to limit changes to other software. Test the rebuilt artifact and retain the original for recovery."}
 	if researchID.MatchString(f.Advisory) {
 		x.Source = "https://www.cve.org/CVERecord?id=" + f.Advisory
 	}
@@ -192,7 +192,25 @@ func explainResponse(f *Instance, w *WorkloadEvidence, rec Record, current, stal
 	case w != nil && w.Exposure == asset.ExposureInternet:
 		x.Reason = "The service accepts external traffic. Determine whether the affected feature processes that traffic before scheduling a change."
 	case f.Risk.Level == "Urgent" || f.Risk.Level == "High":
-		x.Reason = "The reported impact or likelihood warrants early review. Confirm the vulnerable path before deciding on an emergency change."
+		x.Reason = "Early review gives the team time to limit exposure and test recovery if this build is affected. Local exploitability remains unconfirmed."
+		if c != nil {
+			var harm []string
+			if c.Confidentiality == "high" {
+				harm = append(harm, "disclose protected information")
+			}
+			if c.Integrity == "high" {
+				harm = append(harm, "change trusted data")
+			}
+			if c.Availability == "high" {
+				harm = append(harm, "interrupt essential operations")
+			}
+			if len(harm) > 0 {
+				x.Reason = "Prioritize the exposure check because the published conditions could allow someone to " + strings.Join(harm, " or ") + "."
+				if c.AttackVector == "network" && c.PrivilegesRequired == "none" {
+					x.Reason += " The assessment assumes a network path without prior permissions. It does not establish public access here."
+				}
+			}
+		}
 	default:
 		x.Reason = "The evidence does not establish immediate danger here. Check the affected version and conditions before scheduling work."
 	}
@@ -232,6 +250,27 @@ func explainResponse(f *Instance, w *WorkloadEvidence, rec Record, current, stal
 	}
 	if exploited && !q.Incident && x.Repair != out.Direction && !strings.Contains(x.Reason, "wild") {
 		x.Reason += " Exploitation has also been reported elsewhere."
+	}
+	if !q.Incident && !stale && r == nil {
+		if m := out.PackageMatch; m != nil && m.State == "listed affected" && m.Boundary != "" && !f.Conflict && !conflict && (f.Proposal == "" || m.Boundary == f.Proposal) {
+			x.Next = "The reviewed upstream advisory lists " + m.Name + " " + m.Version + " as affected. Its first fixed boundary is " + m.Boundary + ". Test a supported release covering this and later advisories. Preserve the application version if compatible. Independent reassessment is still required."
+			x.Reason += " The advisory matches the observed package and version. Runtime use remains unverified."
+		}
+		if f.Advisory == "CVE-2024-39689" {
+			if !exploited && out.PackageMatch != nil && out.PackageMatch.Name == "certifi" && out.Applicability != "Disputed" {
+				x.Reason = "The installed certifi release appears in the affected list. If this application uses that list for secure connections, it could trust the wrong destination. Prioritize clients that send credentials or sensitive data. The active trust list remains unconfirmed."
+			}
+			x.Delay = "If a client uses this trust list, it could continue accepting an untrustworthy connection and send private data to the wrong destination."
+			out.Defenses = append([]string{"Keep certificate checks enabled. Limit outgoing connections to required destinations and test trusted and rejected certificates after rebuilding."}, out.Defenses...)
+		}
+	}
+	if x.Term != "" && scenario.Condition == "" {
+		for _, term := range brief.Glossary() {
+			if term.Term == x.Term {
+				problem = "If the reported weakness applies, this is one potential consequence. " + term.Meaning
+				break
+			}
+		}
 	}
 	x.Summary = problem + " " + response
 	return x

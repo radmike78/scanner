@@ -14,6 +14,7 @@ import (
 const counting = "Vulnerability observations only. An instance is one reported advisory on one installed component of one asset, including disputed or suppressed claims. Proposals are estimates. Agreement does not establish correctness. Absence does not establish remediation."
 
 type Portfolio struct {
+	workerUntil    *time.Time
 	Glossary       []brief.Consequence     `json:"glossary,omitempty"`
 	Research       *Research               `json:"public_research,omitempty"`
 	ResearchNotice string                  `json:"research_notice,omitempty"`

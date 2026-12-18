@@ -5,7 +5,7 @@ shows the evidence behind each recommendation. Development focuses on
 Kubernetes, OCI containers and AI workloads. See the [current scope and
 open release gates](docs/release-readiness.md#kubernetes-product-sequence)
 and [saved scanner selection](docs/unified-reporting.md#select-expected-scanners).
-[Scan an approved offline image](docs/approved-images.md) from the local analyst console. Select one or more engines, then run together or one at a time. Saved report import remains available without the optional worker.
+[Scan an approved offline image](docs/approved-images.md) from the local analyst console. Select staged images or matching registry rows. Queue a batch now or later, then run selected engines together, sequentially or with adaptive scheduling. Saved report import remains available without the optional worker.
 Live four-engine scanning of arbitrary selected images remains open.
 
 [Browse registry inventory and save scanner profiles](docs/registry-profiles.md)
@@ -14,7 +14,7 @@ which saved reports are expected and how workers process them.
 Open a repository and choose **Inspect** beside a tag to
 [follow a saved assessment to its remediation task](docs/registry-profiles.md#follow-a-finding).
 You can review coverage and disagreements before recording a decision.
-Review [plain-language consequences and approved intelligence](docs/intelligence-explanations.md) without an AI service. [Compare Debian, Maven and PyPI advisory versions and replay signed fleet evidence](docs/intelligence-explanations.md#compare-advisory-versions-and-watch-renewals) with PostgreSQL schema 9.
+Review [plain-language consequences and approved intelligence](docs/intelligence-explanations.md) without an AI service. [Compare Debian and upstream package advisories and replay signed fleet evidence](docs/intelligence-explanations.md#compare-advisory-versions-and-watch-renewals) with PostgreSQL schema 9.
 
 ## Try Krino locally
 

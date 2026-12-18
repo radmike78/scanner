@@ -56,6 +56,12 @@ func TestPostgres(t *testing.T) {
 	if _, _, err := a.Ready(ctx); err == nil {
 		t.Fatal("schema 8 accepted without research migration")
 	}
+	if err := owner.migrate(ctx, 9); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.Ready(ctx); err == nil {
+		t.Fatal("schema 9 accepted without queue migration")
+	}
 	for range 2 {
 		if err := owner.Migrate(ctx); err != nil {
 			t.Fatal(err)
@@ -75,6 +81,7 @@ func TestPostgres(t *testing.T) {
 	verifyJobs(t, a)
 	t.Run("profiles", func(t *testing.T) { verifyProfiles(t, a) })
 	t.Run("mapping", func(t *testing.T) { verifyLinks(t, a) })
+	t.Run("scan-queue", func(t *testing.T) { verifyScanQueue(t, a) })
 	// Roll back a deliberately altered checksum after confirming the migration gate.
 	if _, err := owner.db.ExecContext(ctx, "UPDATE krino.migrations SET checksum=decode('00','hex') WHERE v=2"); err != nil {
 		t.Fatal(err)

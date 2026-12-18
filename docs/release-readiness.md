@@ -14,7 +14,7 @@ govern the private evaluation. No production release is authorized.
 **Partial implementation, acceptance open.** [Console and operator procedure](approved-images.md).
 The optional local worker verifies an administrator-staged OCI archive against a
 platform manifest. Analysts can select any nonempty subset of Krino, Trivy,
-Grype and Clair and request sequential or concurrent processing. The existing
+Grype and Clair and request sequential, concurrent or adaptive processing. The existing
 batch scheduler dispatches only selected providers. Imports remain independent.
 The local PostgreSQL history retains partial observations and source hashes.
 
@@ -23,7 +23,11 @@ inert archives built from genuine certifi wheels. With only the approved
 GHSA-248v-346w-9cwc record, Krino reported CVE-2024-39689 on 2024.6.2 and
 no match on 2026.11.20. The other three providers were unavailable. Checked
 the saved finding, mobile layout and existing import flow. Selection tests
-cover all 15 subsets in both modes.
+cover all 15 subsets in three modes at the protocol boundary.
+
+**Schema 10 evaluation, 2026-12-18.** A private Chromium run with PostgreSQL 17, two authenticated loopback registries and the optional local processor and worker selected eight tag rows across four repositories. They resolved to two separately staged certifi archives. Both delayed requests were cancelled before execution. Both adaptive requests finished after a page reload. The affected release linked to CVE-2024-39689, an exact GitHub and OSV boundary of 2024.7.4 from lab-signed records, and an open campaign under a planning hold. The other release had no match for that one advisory. No workload identity or independent closure was established. No live registry pull was attempted.
+
+The PostgreSQL test upgraded through schema 9, rejected stale and other-tenant claims, reclaimed a dropped worker lease and bounded transport retries. It tests claim loss with a second database session. Power-loss qualification remains open. npm and Go range support has controlled parser tests only. Automatic enrichment is limited to approved records. Independent adjudication of 200 cases, EL9 remediation, private isolation, original scanner retention on this path, and the real four-engine accuracy trial remain open. All 17 external gates remain open. Automatic production deployment and publication remain disabled.
 
 [Rootless CI](https://github.com/radmike78/scanner/actions/runs/50306056575/job/155171983709)
 ran the analyst API through the optional worker on the inert minimist pair.

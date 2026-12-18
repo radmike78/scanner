@@ -8,6 +8,12 @@ Use the standalone CLI unchanged when a database is unavailable.
 
 Schema 7 adds [registry captures, profile assignments and scheduled report imports](registry-profiles.md). Only the trusted registry reader needs outbound registry access.
 
+## Approved scan queue migration
+
+Schema 10 adds the tenant-scoped scan queue and a trigger for partial results from queued requests. Stop old clients, take a verified backup and run `bin/krino-platform migrate --config "$OWNER"` before restarting the processor and workers. The processor requires the current schema. Rehearse rollback by restoring the original backup and matching binaries in isolation. Reconcile outstanding requests before resuming, including after a restore. Do not run a restored queue alongside its original.
+
+Queue access requires the existing tenant manager. Local analyst requests are further scoped by the key fingerprint. Rotating the analyst key removes access to the prior key’s queue controls. Authorized saved reports remain in History. Queued and running requests reserve slots in the 48-assessment evaluation budget. The request table holds at most 256 rows. New admissions discard unsuccessful terminal requests older than one day. Submission history and audit events remain separate. A delayed request does not reserve capacity on the scanner worker.
+
 ## Research migration
 
 Version 9 adds tenant-scoped, forced-RLS public research history and source revision floors. Follow the stop, backup, owner migration and restore procedure below, including for schema 8 installations. Each accepted bundle records actor, signer, retrieval and expiry, bundle digest and source stamps. The bounds are 1 MiB of stamps per release and 100,000 source keys per tenant. Monitor growth and reject over-budget revisions. Keep the original signed archive separately. The reader cannot promote a revision. A tenant lock serializes acceptance with writes from the research fleet. Older retrieval times, regressed source dates and conflicting equal-date checksums fail closed. Publisher comparisons normalize object key order, string escaping and whitespace while preserving array order and number tokens. NVD comparisons exclude changing response timestamps by using the CVE object. The signed archive still includes the exact response.
@@ -160,7 +166,7 @@ stored data. A review approval does not prove technical remediation.
 
 ## Scheduled signed evidence
 
-Migrate to schema 9 with the owner before updating all processes.
+Migrate to schema 10 with the owner before updating all processes.
 Schema 6 retains tenant-specific [fleet tasks and notices](software-assurance.md#monitor-a-fleet) in the same backup. Test restore with the same trusted reviewer pins.
 Schema 5 preserves existing signed streams and adds the optional
 [signed file review watcher](software-assurance.md#follow-an-independently-approved-review-in-postgresql).

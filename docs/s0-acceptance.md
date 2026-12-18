@@ -8,6 +8,8 @@ Keep the [17 external gates](administrator-acceptance.md#one-administrator-hando
 
 Start with the [approved local archive worker](approved-images.md). It implements console dispatch for a bounded offline subset. The registry remains a metadata reader. Live registry acquisition, complete engine inventories and signed full coverage are separate outstanding work.
 
+Schema 10 also associates successful partial worker snapshots with explicitly requested registry rows. Verify the registry authority, capture, repository, tag, index, manifest, platform, job and snapshot. Exercise the 30-second lease timeout, wrong tenant, lost credentials, cancellation and replay rejection. An interrupted attempt cannot submit after reassignment. Recheck independent scope after restart or key rotation. The analyst-facing request journal is separate from the saved assessment. A link records the exact request and snapshot hashes. It carries no producer signature.
+
 The [registry association](registry-profiles.md#follow-a-finding) is a post-processing decision on an imported report. It confers no scanner authorization. Retain it as historical context only. The private lab must independently bind its own subject, platform, feed and inventory evidence. A working review link cannot satisfy any scanner accuracy or remediation closure criterion.
 
 The [registry reader](registry-profiles.md) resolves metadata. The new job profile schedules saved report decoders. A live worker must independently verify tenancy, current pull authorization, platform, layers, engine/feed identities and signed coverage before any live claim. Never promote a metadata capture or profiled import to an S0 result.
