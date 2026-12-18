@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAdvisoryGrounding(t *testing.T) {
@@ -76,5 +77,32 @@ func TestCampaignCorrelation(t *testing.T) {
 	}
 	if readSample(t, bytes.Replace(data, []byte("6.4"), []byte("6.5"), 1), "").Campaigns[0].ID != id {
 		t.Fatal("lost reference")
+	}
+}
+
+func TestSavedClaimConsequences(t *testing.T) {
+	facts := &AdvisoryFacts{Reference: "review-1", Observed: time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC), CWE: "CWE-79", Fix: "mitigation", Vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N"}
+	affected := Evidence{Disposition: "affected", Context: &RiskContext{Advisory: facts, Reachability: "reachable"}}
+	unaffected := Evidence{Disposition: "not_affected", Rationale: "Vendor build excluded", Context: &RiskContext{Advisory: facts}}
+	for _, tc := range []struct {
+		name         string
+		observations []Evidence
+		expect       string
+		conditions   bool
+	}{
+		{"documented condition", []Evidence{affected}, "affected with reported exposure evidence", true},
+		{"no deployment proof", []Evidence{{}}, "potential", false},
+		{"disputed", []Evidence{affected, unaffected}, "disputed", true},
+		{"vendor claim", []Evidence{unaffected}, "reported fixed or unaffected", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := investigate(Instance{Evidence: tc.observations})
+			if q.Applicability != tc.expect || q.Incident || q.Wild || q.Function || (q.Conditions != nil) != tc.conditions || q.Confidence == "signed disposition" {
+				t.Fatal(q)
+			}
+			if tc.conditions && (!strings.Contains(q.Mechanism, "CWE-79") || q.Conditions.UserInteraction != "required" || !strings.Contains(q.Consequence, "If the reported conditions hold") || len(q.Options) != 1 || q.Options[0] != "mitigation") {
+				t.Fatal(q)
+			}
+		})
 	}
 }

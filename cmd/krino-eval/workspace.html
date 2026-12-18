@@ -77,18 +77,22 @@
 <section id="catalog" hidden>
 <h2>Integrations</h2>
 <div id="registryHub" hidden>
-<h3>Image registries</h3>
+<div class="row"><h3>Image registries</h3><button class="quiet" id="refreshImages">Refresh assessments</button></div>
 <p id="connectionNote" role="status">Loading discovery history…</p>
 <div class="registryControls">
 <label>Registry<select id="registryChoice"></select></label>
-<label>Find repository<input type="search" id="repoQuery" placeholder="Filter by name"></label>
+<label>Find repository<input type="search" id="repoQuery" maxlength="120" placeholder="Filter by name"></label>
+<label>Sort repositories<select id="repoSort"><option value="name">Name</option><option value="cves">Most reported CVEs</option><option value="count">Most images</option><option value="last">Latest capture</option></select></label>
 </div>
 <div id="registryBody"></div>
+<p id="registryBasis">Only explicitly linked observations count. Latest capture per application and repository digest. Aliases count once. Disputed claims remain visible. Feed currency and runtime exposure are unverified.</p>
 <p id="selectedScope" role="status"></p>
+<details id="reviewSelection" hidden><summary>Review selected scope</summary><ol id="selectionPage"></ol></details>
 <details><summary>Connect a registry or open an offline inventory</summary>
 <p>Administrators run <code>krino-platform registry-sync</code> from a trusted reader. This page has no registry credentials. For an isolated evaluation, open the sanitized JSON from <code>registry-list</code>. Local files remain unverified and disappear on reload.</p>
 <label>Open registry inventory (JSON)<input type="file" id="localCatalog" accept=".json"></label>
 </details>
+<p id="inventoryError" role="alert" hidden></p>
 <h3>Assessment profiles</h3>
 <p>Choose which saved reports to expect. This evaluation does not launch live vulnerability scanners.</p>
 <div id="profileList"></div>
@@ -105,9 +109,10 @@
 <div class="registryControls">
 <label>Processing mode<select id="processMode"><option value="adaptive">Adaptive</option><option value="sequential">Sequential</option><option value="concurrent">Concurrent</option></select></label>
 <label>Assignment<select id="assignment"><option value="organization">Organization</option><option value="registry">Registry</option><option value="repository">Repository</option><option value="cluster">Kubernetes cluster</option><option value="namespace">Namespace</option><option value="application">Application</option></select></label>
+<p>For registry links, use organization target local, a registry ID, or registry ID/repository. Cluster, namespace and application preferences grant no registry scope.</p>
 <label>Target name<input id="profileTarget" required maxlength="120" value="local"></label>
 </div>
-<p>Application names and pinned manifests must match the report. Other assignments are planning labels. Saved profiles are immutable.</p>
+<p>Application names and pinned manifests must match the report. Saved profiles are immutable. An association requires separate confirmation.</p>
 <label class="agree"><input id="pinScope" type="checkbox">Require exactly the selected image digests (1–32)</label>
 <details><summary>Processing limits</summary>
 <div class="registryControls">

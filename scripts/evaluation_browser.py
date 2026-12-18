@@ -494,6 +494,8 @@ def workspace(browser, port, key, reviewer, capture=False):
     analyst.get_by_label("Filter imported packages").fill("MIT")
     analyst.get_by_text("pkg:pypi/example@2",exact=True).wait_for()
     scope_import(analyst,port)
+    registry_journey(analyst,port)
+    assert approval.request.get(f"http://localhost:{port}/local/image-history").status==403
     assert approval.request.get(f"http://localhost:{port}/local/profiles").status==403
     assert not errors, errors
     analyst.close()
@@ -538,6 +540,101 @@ def scope_import(page,port):
     assert set(snapshot["assets"][0]["expected"])=={"trivy","grype"}
     link.click()
     page.get_by_text("Local evidence",exact=False).first.wait_for()
+
+
+
+def registry_journey(page,port):
+    """Match one existing saved fixture, never the near-match or an index."""
+    import json
+    base=f"http://localhost:{port}/local/"
+    page.goto(base+"#integrations")
+    digest="sha256:"+"a"*64
+    image={"tag":"release","platform":"linux/amd64","digest":digest}
+    miss={**image,"digest":"sha256:"+"d"*64,"index":digest}
+    demo=[{"data":{"id":"lab","host":"test.invalid","state":"connected","repositories":[
+        {"name":"team/api","state":"connected","images":[image,{**image,"tag":"stable"}]},
+        {"name":"team/unmatched","state":"connected","images":[miss]}]},
+        "at":"2026-12-10T12:01:00Z","due":"2026-12-10T13:01:00Z"}]
+    page.locator("#registryHub").wait_for()
+    # Cross-page selection, literal untrusted strings and repository aliases.
+    large=json.loads(json.dumps(demo))
+    rows=large[0]["data"]["repositories"]
+    rows.append({"name":"team/alias","state":"connected","images":[image]})
+    rows.extend({"name":f"other/app{i:02d}","state":"connected","images":[
+        {**image,"digest":"sha256:"+format(i+1,"064x")}]} for i in range(32))
+    rows.append({"name":"<img src=x onerror=alert(1)>","state":"connected","images":[]})
+    hub=page.locator("#registryBody")
+    page.set_input_files("#localCatalog",{"name":"pages.json","mimeType":"application/json","buffer":json.dumps(large).encode()})
+    hub.get_by_text("<img src=x onerror=alert(1)>",exact=True).wait_for()
+    assert not hub.locator("img").count()
+    hub.get_by_role("button",name="Select entire export").click()
+    assert "34 unique" in page.inner_text("#selectedScope") and "Limit exceeded" in page.inner_text("#selectedScope")
+    hub.get_by_role("button",name="Next",exact=True).click()
+    assert hub.locator('input:checked').count()==10
+    page.fill("#repoQuery","team/")
+    hub.get_by_label("Select team/api").uncheck()
+    assert hub.get_by_label("Select team/alias").is_checked()
+    assert "34 unique" in page.inner_text("#selectedScope")
+    hub.get_by_role("button",name="Clear",exact=True).click()
+    assert "0 unique" in page.inner_text("#selectedScope")
+    conflict=json.loads(json.dumps(demo))
+    conflict[0]["data"]["repositories"][0]["images"][1]["platform"]="linux/arm64"
+    page.set_input_files("#localCatalog",{"name":"ambiguous.json","mimeType":"application/json","buffer":json.dumps(conflict).encode()})
+    page.locator("#inventoryError").filter(has_text="valid registry-list").wait_for()
+    page.set_input_files("#localCatalog",{"name":"fixture.json","mimeType":"application/json","buffer":json.dumps(demo).encode()})
+    hub=page.locator("#registryBody")
+    page.locator("#connectionNote").filter(has_text="Unverified").wait_for()
+    page.locator("#inventoryError").wait_for(state="hidden")
+    hub.get_by_role("button",name="team/unmatched").wait_for()
+    hub.get_by_text("Not assessed",exact=True).first.wait_for()
+    page.fill("#repoQuery","team/")
+    hub.get_by_role("button",name="Select all listed").click()
+    assert "2 unique" in page.inner_text("#selectedScope")
+    page.select_option("#repoSort","cves")
+    hub.get_by_role("button",name="team/unmatched").click()
+    hub.get_by_role("button",name="Inspect release").click()
+    hub.get_by_text("No usable assessment",exact=False).wait_for()
+    hub.get_by_role("button",name="Repositories",exact=True).click()
+    hub.get_by_role("button",name="team/api").click()
+    hub.get_by_role("button",name="Inspect stable").click()
+    hub.get_by_text("Partial",exact=True).first.wait_for()
+    assert not hub.get_by_text("Associate this report",exact=True).count()
+    assert hub.get_by_text("Unbound claim",exact=True).count()>0
+    hub.locator("article").filter(has_text="pair_review").get_by_role("button",name="Demo checkout",exact=True).click()
+    # Several historical captures can carry the same warning. Wait for
+    # the chosen report to finish loading before checking its own label.
+    hub.get_by_role("heading",name="Software components",exact=True).wait_for()
+    hub.get_by_text("Synthetic evidence",exact=True).wait_for()
+    hub.get_by_label("Find a component or vulnerability").fill("90001")
+    hub.get_by_role("button",name="os/demo-lib 1.0").click()
+    hub.get_by_role("button",name="CVE-2099-90001").click()
+    hub.get_by_text("Potential consequences and conditions",exact=True).click()
+    task=hub.get_by_role("link",name="Review task →")
+    task.wait_for()
+    with page.expect_popup() as popup:
+        task.click()
+    report=popup.value
+    assert report.url.endswith(task.get_attribute("href"))
+    report.locator("dialog").filter(has_text="CVE-2099-90001").wait_for()
+    report.get_by_label("Next step").select_option("request")
+    report.get_by_label("Reason").fill("Synthetic registry journey")
+    with report.expect_response("**/decision") as decision:
+        report.get_by_role("button",name="Record decision").click()
+    assert decision.value.status==200
+    report.close()
+    hub.get_by_role("button",name="Refresh decision").click()
+    hub.get_by_text("Review requested",exact=False).first.wait_for()
+    hub.get_by_role("button",name="Demo checkout").click()
+    assert hub.get_by_label("Find a component or vulnerability").input_value()=="90001"
+    hub.get_by_role("button",name="Repositories",exact=True).click()
+    assert page.input_value("#repoQuery")=="team/" and "2 unique" in page.inner_text("#selectedScope")
+    hub.get_by_role("button",name="team/api").click()
+    hub.get_by_role("button",name="Inspect stable").click()
+    hub.get_by_role("button",name="Import reports for this digest").click()
+    page.locator("#asset").wait_for()
+    assert page.input_value("#asset")==digest and page.input_value("#format")=="combine"
+    assert not page.is_checked("#confirm")
+    print("Saved registry evidence, aliases, unmatched index, CVE and remediation navigation passed")
 
 
 def combine_reports(analyst, port):

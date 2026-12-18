@@ -2,6 +2,12 @@
 
 Default to an executive summary with progressive drill-down: portfolio > workload/application > corrective action > finding > scanner evidence. All views derive from the same immutable assessment snapshots.
 
+## Registry observations
+
+The [image review](registry-profiles.md#follow-a-finding) distinguishes the catalog poll deadline, the report capture time and the feed label. A declared timestamp cannot establish database freshness. The display excludes captures outside 24 hours from its latest counts and marks them historical. Stale, unsupported or incomplete selected runs retain their individual statuses and evidence. A zero-observation complete scope means none reported in that input only.
+
+Each explicitly associated repository and platform manifest contributes its newest report per application, preferring non-example observations. Equal timestamps retain job history ordering. The summary counts distinct advisory identifiers, distinct CVEs, repository images with findings, normalized finding instances and contributing observations separately. Exact duplicate snapshots contribute once. No scanner is borrowed from an earlier profile. Aggregate counts describe saved claims across reports with different coverage and dates. They do not establish a common feed, deployment identity, independent acceptance or absence of vulnerabilities. See the selected capture for the denominator, source and original evidence.
+
 ## Scope and aggregation
 Allow any combination of containers, Kubernetes, VMs/hosts and AI workloads; filter by application, environment, owner, asset, cluster, scan time and scanner. Support saved scopes. Deduplicate using canonical asset identity, component identity/location and advisory aliases; preserve distinct affected instances and original observations. Never sum scanner totals as unique findings. Distinguish unique CVEs, affected instances and raw observations. Record snapshot timestamps, coverage, stale data and failed/unsupported scans. Do not interpret absent observations as remediation.
 

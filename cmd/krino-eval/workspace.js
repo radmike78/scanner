@@ -83,7 +83,34 @@
     if (cls) node.className = cls;
     return node;
   };
-    let inventories=[], offline=false, activeRepo='', selected=new Set(), hubPage=0, loaded=false;
+  let importDigest='', imagePage=0, expiry;
+  // Keys refer to individual display occurrences. The digest set is only
+  // derived when showing a count or freezing decoder preferences.
+  const subjects=new WeakMap();
+  const scope=img=>subjects.get(img);
+  const uniquePins=()=>new Set([...selected].map(img=>img.digest));
+  const images=imageReview({el,api,taskCard,box:$('registryBody'),redraw,scope,
+    back:()=>{activeRepo='';redraw();},
+    combine:digest=>{importDigest=digest;location.hash='import/manifest';}});
+  $('refreshImages').onclick=async()=>{
+    if(!offline){
+      const id=inventories[$('registryChoice').selectedIndex]?.data.id;
+      try{
+        const rows=await api('registries');
+        if(offline)return;
+        loadCatalog(rows,false);
+        const pos=rows.findIndex(x=>x.data.id===id);
+        if(pos>=0)$('registryChoice').selectedIndex=pos;
+      }catch{
+        loadCatalog([],false);
+        $('connectionNote').textContent='Refresh failed. Registry access unavailable.';
+        return;
+      }
+    }
+    await images.sync();
+  };
+  $('repoSort').onchange=()=>{images.reset();activeRepo='';hubPage=0;redraw();};
+  let inventories=[], offline=false, activeRepo='', selected=new Set(), hubPage=0, loaded=false;
   const selectedReports=()=>Array.from($('scanners').querySelectorAll(':checked'), item=>item.value);
   function updatePolicy(){
     const n=selectedReports().length, mode=$('processMode').value;
@@ -106,7 +133,18 @@
     if(list.some(p=>p.id===old))select.value=old;
   }
   function showCounts(){
-    $('selectedScope').textContent=selected.size+' unique image digests selected · Vulnerabilities not assessed';
+    const n=uniquePins().size;
+    $('selectedScope').textContent=n+' unique image digests selected · '+selected.size+' tag and platform rows'+
+      (n>32?' · Limit exceeded. Choose up to 32 digests for a pinned profile.':'');
+    const review=$('reviewSelection');
+    review.hidden=!n;
+    const page=$('selectionPage');
+    page.replaceChildren();
+    for(const img of [...selected].slice(0,32)){
+      const row=el('li',scope(img).repository+' · '+img.tag+' · '+img.platform+' ');
+      row.append(el('code',img.digest));page.append(row);
+    }
+    if(selected.size>32)page.append(el('li','First 32 rows shown. Narrow the selection to review every alias.'));
   }
   function redraw(){
     const box=$('registryBody'), item=inventories[$('registryChoice').selectedIndex];
@@ -114,29 +152,43 @@
     if(!item)return;
     const data=item.data,repos=data.repositories, expired=Date.parse(item.due)<=Date.now();
     $('connectionNote').textContent=(offline?'Imported inventory · Unverified · ':'Last registry check · ')+data.state.replaceAll('_',' ')+' · '+new Date(item.at).toLocaleString()+(expired?' · Refresh due':'')+' · '+repos.length+' repositories';
+    if(images.draw())return;
     const action=(label,handler)=>{
       const b=el('button',label,'quiet');b.type='button';b.onclick=handler;return b;
     };
     const repo=repos.find(r=>r.name===activeRepo);
-    const pins=r=>r.images.map(i=>i.digest);
+    const pins=r=>r.images;
     const toggle=(ids,value)=>{for(const id of ids)if(value)selected.add(id);else selected.delete(id);redraw();};
     const bar=el('div','','actions');
     if(repo){
       bar.append(action('← Repositories',()=>{activeRepo='';redraw();}),el('strong',repo.name));
-      for(const img of repo.images){
+      box.append(images.summary(repo.images));
+      if(!repo.images.length)box.append(el('p',repo.state==='connected'?'No tags returned.':'Discovery incomplete · '+repo.state));
+      for(const img of repo.images.slice(imagePage*10,imagePage*10+10)){
         const row=el('article');
-        const check=el('input');check.type='checkbox';check.checked=selected.has(img.digest);
-        check.onchange=()=>toggle([img.digest],check.checked);
+        const check=el('input');check.type='checkbox';check.checked=selected.has(img);
+        check.onchange=()=>toggle([img],check.checked);
         const label=el('label','','agree');label.append(check,img.tag+' · '+img.platform);
-        row.append(label,el('code',img.digest));
+        const view=action('Inspect '+img.tag,()=>images.open(repo.name,img));
+        const t=images.totals([img]);
+        const line=el('div','','row');
+        line.append(label,view);
+        row.append(line,el('code',img.digest),el('p','Reported CVEs · '+images.cveLabel(t)+(t.priority?' · '+t.priority:'')+(t.partial?' · Partial coverage':'')+(t.example?' · Synthetic':'')));
         if(img.index)row.append(el('p','Index '+img.index));
         box.append(row);
       }
+      if(imagePage>0)box.append(action('Previous tags',()=>{imagePage--;redraw();}));
+      if((imagePage+1)*10<repo.images.length)box.append(action('Next tags',()=>{imagePage++;redraw();}));
       box.prepend(bar);return;
     }
     const query=$('repoQuery').value.trim().toLowerCase();
     const visible=repos.filter(r=>r.name.toLowerCase().includes(query));
-    bar.append(action('Select all listed',()=>toggle(visible.flatMap(pins),true)),action('Clear',()=>toggle([...selected],false)));
+    const stats=new Map(visible.map(r=>[r,images.totals(r.images)]));
+    const sort=$('repoSort').value;
+    visible.sort((a,b)=>(sort==='name'?0:stats.get(b)[sort]-stats.get(a)[sort])||a.name.localeCompare(b.name));
+    box.append(images.summary(visible.flatMap(r=>r.images)));
+    if(!visible.length)box.append(el('p','No repositories match this view.'));
+    bar.append(action('Select all listed',()=>toggle(visible.flatMap(pins),true)),action(offline?'Select entire export':'Select all discovered',()=>toggle(repos.flatMap(pins),true)),action('Clear',()=>toggle([...selected],false)));
     const table=el('table'),head=el('tr');
     for(const text of ['Select','Repository','Images','CVEs'])head.append(el('th',text));
     table.append(head);
@@ -146,27 +198,57 @@
       check.indeterminate=!check.checked&&ids.some(i=>selected.has(i));
       check.setAttribute('aria-label','Select '+r.name);check.onchange=()=>toggle(ids,check.checked);
       cell.append(check);
-      id.append(action(r.name,()=>{activeRepo=r.name;redraw();}));
+      id.append(action(r.name,()=>{activeRepo=r.name;imagePage=0;redraw();}));
       if(r.state!=='connected')id.append(el('p',r.state));
-      tr.append(cell,id,el('td',String(ids.length)),el('td','Not assessed'));table.append(tr);
+      const total=stats.get(r);
+      const meta=[total.example?'Synthetic':null,total.priority,total.partial?'Partial':null,total.missing?'Gaps':null,total.last?'Captured '+new Date(total.last).toLocaleDateString():null].filter(Boolean).join(' · ');
+      if(meta)id.append(el('div',meta,'repoRisk'));
+      tr.append(cell,id,el('td',String(total.count)),el('td',images.cveLabel(total)));table.append(tr);
     }
     box.append(bar,table);
     if(hubPage>0)box.append(action('Previous',()=>{hubPage--;redraw();}));
     if((hubPage+1)*10<visible.length)box.append(action('Next',()=>{hubPage++;redraw();}));
   }
   function loadCatalog(rows,fromFile){
-    if(!Array.isArray(rows)||rows.length>16||rows.some(r=>!r?.data||typeof r.data.host!=='string'||typeof r.data.id!=='string'||typeof r.data.state!=='string'||!Number.isFinite(Date.parse(r.at))||!Number.isFinite(Date.parse(r.due))||!Array.isArray(r.data.repositories)||r.data.repositories.length>256||r.data.repositories.some(x=>typeof x?.name!=='string'||!Array.isArray(x.images)||x.images.length>256||x.images.some(i=>!/^sha256:[a-f0-9]{64}$/.test(i?.digest)||typeof i.tag!=='string'||typeof i.platform!=='string'))))throw Error('Expected a bounded registry-list export.');
+    if(!Array.isArray(rows)||rows.length>16||rows.some(r=>!r?.data||typeof r.data.host!=='string'||typeof r.data.id!=='string'||typeof r.data.state!=='string'||!Number.isFinite(Date.parse(r.at))||!Number.isFinite(Date.parse(r.due))||!Array.isArray(r.data.repositories)||r.data.repositories.length>256||r.data.repositories.some(x=>typeof x?.name!=='string'||!x.name||x.name.length>255||typeof x.state!=='string'||x.state.length>48||!Array.isArray(x.images)||x.images.length>256||x.images.some(i=>!/^sha256:[a-f0-9]{64}$/.test(i?.digest)||typeof i.tag!=='string'||i.tag.length>128||typeof i.platform!=='string'||i.platform.length>100||i.index!==undefined&&!/^sha256:[a-f0-9]{64}$/.test(i.index)))))throw Error('Expected a bounded registry-list export.');
+    for(const r of rows){
+      if(!r.data.host||r.data.host.length>253||!r.data.id||r.data.id.length>48||r.data.state.length>48||
+          new Set(r.data.repositories.map(x=>x.name)).size!==r.data.repositories.length)throw Error('Invalid registry.');
+      const seen=new Map();
+      for(const repo of r.data.repositories)for(const img of repo.images){
+        if(!img.platform||!img.tag||seen.has(img.digest)&&seen.get(img.digest)!==img.platform)throw Error('Ambiguous manifest.');
+        seen.set(img.digest,img.platform);
+      }
+    }
+    $('inventoryError').hidden=true;
+    $('inventoryError').textContent='';
     inventories=rows;offline=fromFile;
+    clearTimeout(expiry);
+    for(const item of rows)for(const repo of item.data.repositories)for(const img of repo.images){
+      subjects.set(img,{repository:repo.name,registry:item.data.id,authority:item.data.host,capture:String(item.seq),
+        due:item.due,offline:fromFile,connected:item.data.state==='connected'&&repo.state==='connected'});
+    }
+    const invalidate=()=>{
+      const now=Date.now();
+      const future=rows.map(x=>Date.parse(x.due)).filter(t=>t>now);
+      if(future.length)expiry=setTimeout(()=>{
+        images.reset();redraw();invalidate();
+      },Math.min(86400000,Math.min(...future)-now+1));
+    };
+    if(!offline)invalidate();
     $('registryChoice').replaceChildren(...rows.map((r,i)=>new Option(r.data.id+' · '+r.data.host,String(i))));
     $('connectionNote').textContent='No registry inventories. Ask an administrator to sync a read-only connection or open a local export.';
     $('registryChoice').onchange();
   }
-  $('registryChoice').onchange=()=>{selected.clear();activeRepo='';hubPage=0;$('repoQuery').value='';redraw();};
-  $('repoQuery').oninput=()=>{activeRepo='';hubPage=0;redraw();};
+  $('registryChoice').onchange=()=>{images.reset();selected.clear();activeRepo='';hubPage=0;$('repoQuery').value='';redraw();};
+  $('repoQuery').oninput=()=>{images.reset();activeRepo='';hubPage=0;redraw();};
   $('localCatalog').onchange=async event=>{
     const file=event.target.files[0];if(!file)return;
     try{if(file.size>4194304)throw Error();loadCatalog(JSON.parse(await file.text()),true);}
-    catch{$('profileNote').textContent='Choose a valid registry-list JSON export under 4 MiB.';}
+    catch{
+      $('inventoryError').textContent='No changes made. Choose a valid registry-list JSON export under 4 MiB.';
+      $('inventoryError').hidden=false;
+    }
     event.target.value='';
   };
   $('scannerForm').onchange=updatePolicy;
@@ -175,8 +257,9 @@
     const val=id=>$(id).value;
     const body={id:val('profileID'),scanners:selectedReports(),mode:val('processMode'),scope:val('assignment'),target:val('profileTarget'),cpu:+val('policyCPU'),memory:+val('policyMemory'),slots:$('policySlots').disabled?1:+val('policySlots'),timeout:+val('policyTime'),engine_seconds:+val('policyEngine')};
     if($('pinScope').checked){
-      if(!selected.size||selected.size>32){$('profileNote').textContent='Select 1–32 unique image digests first.';return;}
-      body.digests=[...selected].sort();
+      const digests=uniquePins();
+      if(!digests.size||digests.size>32){$('profileNote').textContent='Select 1–32 unique image digests first.';return;}
+      body.digests=[...digests].sort();
     }
     try{
       displayProfiles(await api('profiles',body));$('newProfile').open=false;
@@ -660,7 +743,15 @@
       initial=Object.hasOwn(scopes,scope)?scope:'all';
       technologyChoices(initial,technology);
       showStep(1);
-    }else if(tab==='integrations')catalog(jobs,analyst);
+    }else if(tab==='integrations'){
+      catalog(jobs,analyst);
+      if(analyst)images.sync();
+    }else if(tab==='import'&&scope==='manifest'&&importDigest){
+      input.value='combine';pick();
+      $('asset').value=importDigest;importDigest='';
+      $('application').value='';$('captured').value='';
+      notice('Check the prefilled platform digest against the trusted original before submitting.');
+    }
     else if(tab==='import'&&scope==='comparison'){
       input.value='snapshot';
       pick();

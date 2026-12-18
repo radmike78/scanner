@@ -42,6 +42,10 @@ func routes(manager, reviews *platform.Store) http.Handler {
 	mux.HandleFunc("GET /local/profiles", s.preferences)
 	mux.HandleFunc("POST /local/profiles", s.preferences)
 	mux.HandleFunc("GET /local/registries", s.registries)
+	mux.HandleFunc("GET /local/image-history", s.imageHistory)
+	mux.HandleFunc("POST /local/image-history", s.bindImage)
+	mux.HandleFunc("GET /local/linked/{link}/{job}/{file}", s.linked(s.show))
+	mux.HandleFunc("POST /local/linked/{link}/{job}/decision", s.linked(s.decision))
 	mux.HandleFunc("GET /local/registries/{id}", s.registries)
 	mux.HandleFunc("GET /local/campaigns", s.campaigns)
 	mux.HandleFunc("POST /local/submit", s.enqueue)
@@ -339,6 +343,10 @@ func (s *localService) show(w http.ResponseWriter, r *http.Request) {
 				session.ReportRoot = "/local/compare/" + previous + "/" + id
 			}
 			session.DecisionURL = "/local/report/" + id + "/decision"
+			if link := r.PathValue("link"); link != "" {
+				session.ReportRoot = "/local/linked/" + link + "/" + id
+				session.DecisionURL = session.ReportRoot + "/decision"
+			}
 			err = console.Render(&out, p, session)
 		}
 	case "snapshot.json":

@@ -44,6 +44,9 @@ func TestPostgres(t *testing.T) {
 		t.Fatal("rebound existing identity")
 	}
 	a := database(t, "app_a")
+	if err := owner.migrate(ctx, 7); err != nil {
+		t.Fatal("schema 7", err)
+	}
 	if _, _, err := a.Ready(ctx); err == nil {
 		t.Fatal("old schema marked ready")
 	}
@@ -64,7 +67,8 @@ func TestPostgres(t *testing.T) {
 	verifyRenewals(t, a)
 	verifySoftware(t, a)
 	verifyJobs(t, a)
-	verifyProfiles(t, a)
+	t.Run("profiles", func(t *testing.T) { verifyProfiles(t, a) })
+	t.Run("mapping", func(t *testing.T) { verifyLinks(t, a) })
 	// Roll back a deliberately altered checksum after confirming the migration gate.
 	if _, err := owner.db.ExecContext(ctx, "UPDATE krino.migrations SET checksum=decode('00','hex') WHERE v=2"); err != nil {
 		t.Fatal(err)

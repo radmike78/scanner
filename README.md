@@ -10,6 +10,9 @@ Live four-engine scanning of arbitrary selected images remains open.
 [Browse registry inventory and save scanner profiles](docs/registry-profiles.md)
 under **Integrations**. Registry connections read metadata. Profiles control
 which saved reports are expected and how workers process them.
+Open a repository and choose **Inspect** beside a tag to
+[follow a saved assessment to its remediation task](docs/registry-profiles.md#follow-a-finding).
+You can review coverage and disagreements before recording a decision.
 
 ## Try Krino locally
 
