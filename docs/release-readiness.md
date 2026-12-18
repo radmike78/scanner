@@ -23,8 +23,15 @@ inert archives built from genuine certifi wheels. With only the approved
 GHSA-248v-346w-9cwc record, Krino reported CVE-2024-39689 on 2024.6.2 and
 no match on 2026.11.20. The other three providers were unavailable. Checked
 the saved finding, mobile layout and existing import flow. Selection tests
-cover all 15 subsets in both modes. This does not demonstrate simultaneous
-scanner execution or independent accuracy.
+cover all 15 subsets in both modes.
+
+[Rootless CI](https://github.com/radmike78/scanner/actions/runs/50306056575/job/155171983709)
+ran the analyst API through the optional worker on the inert minimist pair.
+[Dispatch regression](https://github.com/radmike78/scanner/actions/runs/50306514454/job/155173563006)
+exercised each real engine alone and the four-engine concurrent and sequential
+modes in the new worker. That separate test used only the fixed synthetic
+advisory and bypassed the browser. It establishes adapter compatibility on
+those fixtures only. The four-engine real-feed console trial remains open.
 
 Before accepting S0, run all four individually and concurrently with approved
 current databases, authenticated Clair and PostgreSQL, record actual overlap

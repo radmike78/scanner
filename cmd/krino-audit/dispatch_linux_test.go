@@ -51,9 +51,6 @@ func TestComparisonDispatch(t *testing.T) {
 	if json.Unmarshal(meta, &times) != nil || times.NextUpdate.Sub(times.UpdatedAt) != time.Hour {
 		t.Fatal("bad fixture timestamps")
 	}
-	if err := os.MkdirAll(filepath.Join(root, "trivy/db"), 0700); err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithTimeout(t.Context(), 80*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/grype", "db", "import", "/lab.tar.gz")
@@ -77,7 +74,7 @@ func TestComparisonDispatch(t *testing.T) {
 	put("clair.token", ticket)
 	receipt := encode(map[string]any{"issued": times.UpdatedAt, "manifests": manifests, "version": versions["clair"]})
 	p.Feeds["clair"] = approval{Issued: times.UpdatedAt, Expires: p.Expires, Digest: put("clair-state.json", receipt)}
-	p.Feeds["trivy"] = approval{Issued: times.UpdatedAt, Expires: p.Expires, Metadata: put("trivy/db/metadata.json", meta), Digest: put("trivy/db/trivy.db", get("/test-trivy/db/trivy.db"))}
+	p.Feeds["trivy"] = approval{Issued: times.UpdatedAt, Expires: p.Expires, Metadata: hash(meta), Digest: hash(get("/test-trivy/db/trivy.db"))}
 	p.Feeds["grype"] = approval{Issued: times.UpdatedAt, Expires: p.Expires, Digest: hash(get(filepath.Join(root, "grype/6/vulnerability.db")))}
 	p.Feeds["krino"] = approval{Issued: times.UpdatedAt, Expires: p.Expires, Ecosystem: "PyPI", Digest: put("PyPI.zip", get("/test-native/PyPI.zip"))}
 	pin := put("policy.json", encode(p))
