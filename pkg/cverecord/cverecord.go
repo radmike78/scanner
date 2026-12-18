@@ -46,6 +46,7 @@ const MaxFetch = 3000
 
 // Record is the part of a CVE record the plan uses.
 type Record struct {
+	CISAOrg     string                  `json:"cisa_org,omitempty"`
 	ID          string                  `json:"id"`
 	CWEs        []string                `json:"cwes,omitempty"`
 	CVSS31      string                  `json:"cvss31,omitempty"`
@@ -249,6 +250,7 @@ func fetch(ctx context.Context, c *http.Client, id string, now time.Time) (Recor
 type container struct {
 	ProviderMetadata struct {
 		ShortName string `json:"shortName"`
+		OrgID     string `json:"orgId"`
 	} `json:"providerMetadata"`
 	ProblemTypes []struct {
 		Descriptions []struct {
@@ -296,7 +298,7 @@ func Parse(raw []byte) (Record, error) {
 	}
 	r := Record{ID: doc.CVEMetadata.CVEID}
 	all := append([]container{doc.Containers.CNA}, doc.Containers.ADP...)
-	for _, c := range all {
+	for i, c := range all {
 		for _, pt := range c.ProblemTypes {
 			for _, d := range pt.Descriptions {
 				if id := strings.ToUpper(strings.TrimSpace(d.CWEID)); strings.HasPrefix(id, "CWE-") {
@@ -311,7 +313,8 @@ func Parse(raw []byte) (Record, error) {
 			if m.CVSSV40 != nil && r.CVSS40 == "" {
 				r.CVSS40 = m.CVSSV40.VectorString
 			}
-			if m.Other != nil && strings.EqualFold(m.Other.Type, "ssvc") && r.CISA == nil {
+			if i > 0 && c.ProviderMetadata.ShortName == "CISA-ADP" && m.Other != nil && strings.EqualFold(m.Other.Type, "ssvc") && r.CISA == nil {
+				r.CISAOrg = c.ProviderMetadata.OrgID
 				a := &finding.SSVCAssessment{
 					Assessor:   orDefault(c.ProviderMetadata.ShortName, "unknown"),
 					AssessedAt: m.Other.Content.Timestamp,

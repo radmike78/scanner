@@ -957,17 +957,22 @@
       [...choices.children].forEach(b=>b.setAttribute('aria-pressed', String(b.textContent===role)));
       answer.replaceChildren();
       if(q.incident_review)answer.append(note('Incident response required',q.next_step));
-      if(role==='Executive'){
+      const x=f.response?.explanation;
+      if(role==='Executive' && x){
+        answer.append(kv('Why this matters',x.summary),kv('Application',x.application),kv('Response',f.response.direction),kv('If deferred',x.delay));
+      } else if(role==='Executive'){
         answer.append(kv('Applicability',q.applicability),kv('Possible impact',q.consequence),
           kv('If deferred',q.incident_review?'The incident may continue. Escalate now.':f.signed_decision?'Review the disposition again at expiry.':'Exposure remains unresolved until the evidence or affected build changes.'),
           kv('Next step',q.next_step));
       } else if(role==='Administrator'){
+        if(x)answer.append(kv('Review',x.reason),kv('Next step',x.next),kv('Protections to consider',f.response.recommendations.join(' ')));
         const m=p.maintenance?.[f.asset];
         answer.append(kv('Candidate',f.proposal||'No agreed change'),kv('Reported options',q.reported_options?.join(', ').replaceAll('_',' ')||'Check vendor patch, supported backport and upgrade options.'),
           kv('Planning',m?m.owner+' · '+m.window_start+' to '+m.window_end+' · '+m.restart:'Assign an owner, reserve a window and confirm restart requirements.'),
           kv('Recovery',m?.rollback_ref||'Preserve the baseline and test restoration before a change.'),
           kv('Verification',q.verification));
       } else {
+        if(x)answer.append(kv('Public research',[x.source,x.limit,p.research_notice,p.public_research?.records?.[f.advisory]?.sha256].filter(Boolean).join(' · ')||'No matched source'));
         const c=q.conditions;
         answer.append(kv('Mechanism',q.mechanism),kv('Evidence',q.confidence),
           kv('Function use',q.function_use_reported?'Reported':'Unconfirmed'),

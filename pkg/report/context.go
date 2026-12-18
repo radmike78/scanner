@@ -38,6 +38,10 @@ type WorkloadBundle struct {
 }
 
 type WorkloadReview struct {
+	Purpose     string          `json:"business_function,omitempty"`
+	Reads       string          `json:"read_scope,omitempty"`
+	Writes      string          `json:"write_scope,omitempty"`
+	Credentials bool            `json:"credential_access_observed,omitempty"`
 	Schema      string          `json:"schema"`
 	Scope       ContextScope    `json:"scope"`
 	Inventory   string          `json:"inventory_sha256"`
@@ -64,6 +68,7 @@ type WorkloadReview struct {
 // A reviewer authenticates the scoped conclusion and evidence reference.
 // No inference from upstream version ordering or untrusted OpenVEX text.
 type FindingReview struct {
+	Target        string       `json:"reviewed_vendor_version,omitempty"`
 	Advisory      string       `json:"advisory"`
 	Component     string       `json:"component"`
 	Installed     string       `json:"installed"`
@@ -122,7 +127,7 @@ func (p *Portfolio) ApplyWorkload(scope ContextScope, current string, input, key
 	if err != nil || json.Unmarshal(doc, &d, json.RejectUnknownMembers(true)) != nil || d.Schema != "krino.workload-review/v1" ||
 		d.Scope != scope || d.Inventory != current || d.Policy != contextHash(b.Policy) || !label(d.Reference) || !label(d.Reviewer) ||
 		!engineName.MatchString(d.Pod) || !engineName.MatchString(d.Container) || !label(d.Revision) || !optionalLabel(d.Data) ||
-		!optionalLabel(d.Service) || !optionalLabel(d.Account) || (len(d.Permissions) > 0 && d.Account == "") ||
+		!optionalLabel(d.Purpose) || !optionalLabel(d.Reads) || !optionalLabel(d.Writes) || !optionalLabel(d.Service) || !optionalLabel(d.Account) || (len(d.Permissions) > 0 && d.Account == "") ||
 		!slices.Contains([]asset.Exposure{"", asset.ExposureInternet, asset.ExposureCluster, asset.ExposureLocal, asset.ExposureNone}, d.Exposure) ||
 		!(RiskContext{Privileges: d.Privileges, Business: d.Business}).valid() || d.Observed.Before(p.Captured) || d.Observed.After(now) ||
 		!now.Before(d.Expires) || d.Expires.After(d.Observed.Add(24*time.Hour)) || d.FastEPSS != nil && (*d.FastEPSS <= 0 || *d.FastEPSS > 0.5) || len(d.Findings) > 128 {
@@ -203,7 +208,7 @@ func (p *Portfolio) ApplyWorkload(scope ContextScope, current string, input, key
 }
 
 func (p *Portfolio) acceptReview(f Instance, r *FindingReview, now time.Time) bool {
-	if f.Package == nil || !r.Package.valid() || *f.Package != r.Package || !label(r.Reference) || !label(r.Rationale) ||
+	if r.Target != "" && (r.Status != "affected" || r.Basis != "vendor_advisory" || r.Target == r.Installed || !vendorVersion.MatchString(r.Target)) || f.Package == nil || !r.Package.valid() || *f.Package != r.Package || !label(r.Reference) || !label(r.Rationale) ||
 		!optionalLabel(r.Source) || !optionalLabel(r.SourceVersion) || (r.Source == "") != (r.SourceVersion == "") ||
 		!optionalLabel(r.Test) || !optionalLabel(r.Control) || (r.Test == "") != (r.Control == "") ||
 		!slices.Contains([]string{"", "direct", "transitive"}, r.Dependency) ||

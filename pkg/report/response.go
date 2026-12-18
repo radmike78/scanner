@@ -14,6 +14,7 @@ import (
 // Response is a read-time interpretation. It cannot write a disposition,
 // change scanner evidence, or authorize a campaign.
 type Response struct {
+	Explanation   Explanation    `json:"explanation"`
 	Direction     string         `json:"direction"`
 	Applicability string         `json:"applicability"`
 	Review        *FindingReview `json:"review,omitempty"`
@@ -38,6 +39,10 @@ func (p *Portfolio) ExplainAt(now time.Time) {
 
 func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 	f := &p.Findings[i]
+	if p.Glossary == nil {
+		p.Glossary = brief.Glossary()
+	}
+	rec, current := p.researchFor(f, now)
 	q := f.Intelligence
 	w := p.Workload
 	out := &Response{Review: r, Applicability: q.Applicability, Freshness: "Feed currency unverified", Action: q.Next}
@@ -71,9 +76,13 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 		uncertain = true
 		out.Applicability = "Disputed"
 	}
+	conflict := differentVectors(f, rec)
+	uncertain = uncertain || conflict
 	switch {
 	case q.Incident:
 		out.Hold = "Coordinate incident response before any change."
+	case conflict:
+		out.Hold = "Published and reported conditions vary. Confirm which advisory applies to this build."
 	case uncertain:
 		out.Hold = "Refresh or reconcile the evidence before selecting a repair."
 	case r != nil && r.Status != "affected":
@@ -90,13 +99,17 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 		out.Direction = "Monitor and reassess"
 	case f.Risk.Level == "Urgent":
 		out.Direction = "Urgent investigation"
-		if r != nil && r.Status == "affected" && out.Hold == "" {
+		if r != nil && r.Status == "affected" && out.Hold == "" && (q.Wild || rec.Listed || !rec.Active.IsZero() || r.Function == "observed" && w != nil && w.Exposure == asset.ExposureInternet) {
 			out.Direction = "Urgent remediation"
 		}
 	case uncertain || r != nil && (r.Status == "disputed" || r.Status == "unknown"):
 		out.Direction = "Investigate applicability"
 	case r != nil && r.Status == "mitigated" || f.Risk.Level == "Reviewed":
 		out.Direction = "Monitor and reassess"
+	case f.Risk.Level == "High" && r != nil && r.Status == "affected" && out.Hold == "":
+		out.Direction = "Accelerated remediation"
+	case f.Risk.Level == "High":
+		out.Direction = "Investigate applicability"
 	case f.Proposal != "":
 		out.Direction = "Scheduled remediation review"
 	default:
@@ -107,7 +120,7 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 		case out.Hold != "":
 			out.Action = out.Hold
 		case f.Proposal != "":
-			out.Action = strings.TrimSuffix(f.Proposal, ".") + ". Confirm vendor support. Prefer a supported security backport that preserves the application release. Check dependency and API compatibility."
+			out.Action = "Confirm vendor support for the reported proposal. Prefer a supported security backport that preserves the application release. Check dependency and API compatibility."
 		}
 	}
 	if access {
@@ -158,10 +171,19 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 	if r != nil && r.Dependency != "" {
 		out.Defenses = append(out.Defenses, "Trace the "+r.Dependency+" dependency through its consumers. Test removing it only if unused.")
 	}
-	if f.Proposal == "" || q.Wild {
+	if f.Proposal == "" || q.Wild || rec.Listed || !rec.Active.IsZero() {
 		out.Defenses = append(out.Defenses, "Check vendor-approved workarounds or feature restrictions. Test affected transactions and rehearse reversal.")
 	}
 	out.Defenses = append(out.Defenses, "Monitor relevant errors and access denials. Retest residual exposure when the release, workload or controls change.")
+	out.Explanation = explainResponse(f, w, rec, current, stale, conflict)
+	if out.Explanation.Term != "" {
+		for _, effect := range p.Glossary {
+			if effect.Term == out.Explanation.Term {
+				out.Defenses = append([]string{effect.Protection}, out.Defenses...)
+				break
+			}
+		}
+	}
 }
 
 var defenseCatalog = catalog()
