@@ -109,3 +109,16 @@ func TestNVDRevisionIgnoresEnvelopeTime(t *testing.T) {
 		t.Fatal("unstable publisher identity")
 	}
 }
+
+func TestPublisherRevision(t *testing.T) {
+	a := []byte(`{"a":9007199254740992,"b":[1,2]}`)
+	b := []byte(`{ "b": [1,2], "a":9007199254740992 }`)
+	if publisherRevision(a) == "" || publisherRevision(a) != publisherRevision(b) || contextHash(a) == contextHash(b) {
+		t.Fatal("object order changed revision")
+	}
+	for _, v := range []string{`{"a":9007199254740993,"b":[1,2]}`, `{"a":9007199254740992,"b":[2,1]}`, `{"a":1,"a":2}`} {
+		if publisherRevision(a) == publisherRevision([]byte(v)) {
+			t.Fatal("revision collision")
+		}
+	}
+}

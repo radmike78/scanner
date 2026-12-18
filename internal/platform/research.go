@@ -117,12 +117,12 @@ func (s *Store) acceptResearch(ctx context.Context, r *report.Research, write bo
 		}
 	}
 	for id, v := range r.Records {
-		stamps["cve/"+id] = report.SignalRevision{Digest: v.Revision, Published: v.Updated}
+		stamps["cve/"+id] = report.SignalRevision{Digest: v.CVERevision, Published: v.Updated}
 		if v.NVD != "" {
 			stamps["nvd/"+id] = report.SignalRevision{Digest: v.NVDRevision, Published: v.Modified}
 		}
 		for _, a := range v.Sources {
-			stamps[id+"/"+a.ID] = report.SignalRevision{Digest: a.Digest, Published: a.Modified}
+			stamps[id+"/"+a.ID] = report.SignalRevision{Digest: a.Revision, Published: a.Modified}
 		}
 	}
 	raw, err := json.Marshal(stamps)

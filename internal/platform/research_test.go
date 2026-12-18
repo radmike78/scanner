@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/x509"
@@ -34,13 +35,14 @@ func verifyContinuousFleet(t *testing.T, s, reader, other *Store, plan FleetPlan
 	}
 	write("research.pem", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
 	activate := func(pin string) { write("research.current", []byte(pin+"\n")) }
+	edit := func(b []byte) []byte { return b }
 	stage := func(minute int, id string, revision int, listed bool) string {
 		raw := []byte(fmt.Sprintf(`{"cveMetadata":{"cveId":%q,"state":"PUBLISHED","datePublished":"2025-01-01T00:00:00Z","dateUpdated":"2025-01-%02dT00:00:00Z"},"containers":{"cna":{}}}`, id, revision))
 		record := map[string]any{"record": raw, "source": "cveawg.mitre.org"}
 		if id == "CVE-2099-90001" {
 			gh := []byte(`[{"ghsa_id":"GHSA-2222-3333-4444","cve_id":"CVE-2099-90001","type":"reviewed","updated_at":"2025-01-01T00:00:00Z","vulnerabilities":[{"package":{"name":"demo","ecosystem":"pip"},"vulnerable_version_range":"< 3","first_patched_version":"3"}]}]`)
 			osv := []byte(`{"id":"GHSA-2222-3333-4444","modified":"2025-01-01T00:00:00Z","published":"2025-01-01T00:00:00Z","aliases":["CVE-2099-90001"],"affected":[{"package":{"ecosystem":"PyPI","name":"demo"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"3"}]}],"versions":["2"]}]}`)
-			record["github"], record["github_osv"] = gh, [][]byte{osv}
+			record["github"], record["github_osv"] = gh, [][]byte{edit(osv)}
 		}
 		d := map[string]any{"schema": "krino.research/v1", "retrieved": now.Add(time.Duration(minute) * time.Minute), "expires": now.Add(time.Hour), "entries": []any{record}}
 		if listed {
@@ -81,6 +83,10 @@ func verifyContinuousFleet(t *testing.T, s, reader, other *Store, plan FleetPlan
 		t.Fatal(first)
 	}
 	run(0)
+	// A second OSV retrieval can reorder keys without revising the advisory.
+	edit = func(b []byte) []byte {
+		return bytes.Replace(b, []byte(`"ecosystem":"PyPI","name":"demo"`), []byte(`"name":"demo","ecosystem":"PyPI"`), 1)
+	}
 	b := stage(-7, id, 2, true)
 	elevated := run(1)
 	if elevated.Research != b || elevated.Priority != "Urgent" || !elevated.Due.Before(first.Due) {
@@ -103,6 +109,14 @@ func verifyContinuousFleet(t *testing.T, s, reader, other *Store, plan FleetPlan
 	if _, err = s.ResearchFleet(ctx, plan, key, inbox, dir); err == nil {
 		t.Fatal("accepted replay after cache reset")
 	}
+	edit = func(b []byte) []byte { return bytes.Replace(b, []byte(`"fixed":"3"`), []byte(`"fixed":"4"`), 1) }
+	stage(-6, id, 2, false)
+	if _, err = s.ResearchFleet(ctx, plan, key, inbox, dir); err == nil {
+		t.Fatal("conflicting OSV release accepted at same publisher date")
+	}
+	activate(b)
+	run(0)
+	edit = func(b []byte) []byte { return b }
 	stage(-6, "CVE-2099-90002", 2, false)
 	if result, err := s.ResearchFleet(ctx, plan, key, inbox, dir); err != nil || result.Historical != 1 {
 		t.Fatal("omitted lead not retained", result, err)

@@ -14,6 +14,7 @@ import (
 // Keep upstream data out of account-specific projections. Only structured
 // identifiers and exact version assertions are usable. Never render prose.
 type AdvisorySource struct {
+	Revision  string    `json:"-"`
 	ID        string    `json:"id"`
 	Modified  time.Time `json:"modified"`
 	Digest    string    `json:"sha256"`
@@ -101,7 +102,11 @@ func (r *Record) addPackages(id string, deb, github []byte, osv [][]byte, at tim
 		if !r.addOSV(osv[i], id, &a, at) {
 			return false
 		}
-		r.Sources = append(r.Sources, AdvisorySource{ID: a.ID, Modified: a.Updated, Digest: contextHash(data)})
+		revision := publisherRevision(data)
+		if revision == "" {
+			return false
+		}
+		r.Sources = append(r.Sources, AdvisorySource{Revision: revision, ID: a.ID, Modified: a.Updated, Digest: contextHash(data)})
 	}
 	return true
 }
@@ -118,7 +123,10 @@ func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time)
 	} else if doc.ID != gh.ID || !slices.Contains(doc.Aliases, id) {
 		return false
 	}
-	src := AdvisorySource{ID: "OSV/" + doc.ID, Modified: doc.Modified, Digest: contextHash(raw), Total: len(doc.Affected)}
+	src := AdvisorySource{Revision: publisherRevision(raw), ID: "OSV/" + doc.ID, Modified: doc.Modified, Digest: contextHash(raw), Total: len(doc.Affected)}
+	if src.Revision == "" {
+		return false
+	}
 	for _, a := range doc.Affected {
 		p := a.Package
 		if len(p.Name) > 128 || len(a.Ranges) != 1 || a.Ranges[0].Type != "ECOSYSTEM" {

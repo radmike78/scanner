@@ -45,6 +45,7 @@ type Research struct {
 	Records   map[string]Record `json:"records"`
 }
 type Record struct {
+	CVERevision string           `json:"-"`
 	NVDRevision string           `json:"-"`
 	Sources     []AdvisorySource `json:"sources,omitempty"`
 	vendor      *vendorIndex
@@ -96,7 +97,10 @@ func VerifyResearch(doc, sig, key io.Reader, pin string, now time.Time) (*Resear
 		if entry.Listed && d.KEV == nil || entry.Score != nil && (d.EPSS == nil || *entry.Score < 0 || *entry.Score > 1) {
 			return nil, errResearch
 		}
-		r := Record{Score: entry.Score, Listed: entry.Listed, Source: entry.Source, Revision: contextHash(entry.Record), Published: m.Published, Updated: m.Updated}
+		r := Record{CVERevision: publisherRevision(entry.Record), Score: entry.Score, Listed: entry.Listed, Source: entry.Source, Revision: contextHash(entry.Record), Published: m.Published, Updated: m.Updated}
+		if r.CVERevision == "" {
+			return nil, errResearch
+		}
 		for _, c := range parsed.CWEs {
 			r.add(c, "")
 		}
@@ -117,6 +121,17 @@ func VerifyResearch(doc, sig, key io.Reader, pin string, now time.Time) (*Resear
 		index.Records[m.ID] = r
 	}
 	return index, nil
+}
+
+// Normalize only serialization differences in the publisher floor. The
+// signed bytes and displayed SHA-256 are always exact. Keep number tokens
+// and array order so distinct high precision claims cannot compare equal.
+func publisherRevision(raw []byte) string {
+	data := jsontext.Value(slices.Clone(raw))
+	if data.Format(jsontext.ReorderRawObjects(true)) != nil {
+		return ""
+	}
+	return contextHash(data)
 }
 
 func (r *Record) add(c, v string) {
@@ -167,10 +182,13 @@ func (r *Record) addNVD(raw []byte, id string, at time.Time) bool {
 			CVE jsontext.Value `json:"cve"`
 		} `json:"vulnerabilities"`
 	}
-	if json.Unmarshal(raw, &content) != nil || len(content.Items) != 1 || content.Items[0].CVE.Canonicalize() != nil {
+	if json.Unmarshal(raw, &content) != nil || len(content.Items) != 1 {
 		return false
 	}
-	r.NVDRevision = contextHash(content.Items[0].CVE)
+	r.NVDRevision = publisherRevision(content.Items[0].CVE)
+	if r.NVDRevision == "" {
+		return false
+	}
 	r.NVD = contextHash(raw)
 	r.Modified = updated
 	for _, w := range c.Weaknesses {
