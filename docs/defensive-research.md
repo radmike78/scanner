@@ -49,3 +49,17 @@ These two candidate records reuse the [disposable certifi trial](../deploy/autom
 | CERT-02 | Functionality and recovery | [CVE-2026-144304](https://github.com/advisories/GHSA-6q48-6c7w-9gw2) | Does the candidate remove the affected anchor, preserve required trust paths and recover the original lab state? |
 
 Freeze these [wheel hashes](../deploy/automation/lab/build.sh) and the independent reviewer’s advisory snapshot before judging either case. Baseline 2024.6.2 has SHA-256 `ddc6c8ce995e6987e7faf5e3f1b02b302836a0e5d98ece18392cb1a36c72ad56`. Candidate 2026.11.20 has SHA-256 `7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f`. Retain separately measured certificate fingerprints, active trust configuration, service results and recovery under authorized custody. Require independent reviewer identity, source rights, dates, signed decision and rationale before admission. Exclude the synthetic placement suite and deliberately induced health failure from empirical accuracy counts.
+
+## Public explanation candidates
+
+Use the [public intake test](intelligence-explanations.md#repeatable-checks) to capture record revisions. The following are candidates for blind review in the 200-case protocol. No case has an independent label from this exercise. Count the existing certifi case only once.
+
+| Public CVE records | Independent question |
+|---|---|
+| 2021-44228, 2022-22965, 2024-3400 | Are logging, packaging or gateway prerequisites explained accurately without assuming local exploitation? |
+| 2021-4034, 2024-27198, 2023-22515, 2025-29927 | Does the explanation distinguish local permissions, identity verification and access checks? |
+| 2014-0160, 2023-44487, 2024-21626 | Does the reasoning distinguish memory disclosure, service interruption and runtime isolation? |
+| 2024-3094, 2024-39689 | Are source archive provenance and trust-store selection independently established? |
+| 2024-6387 | Does the assessment distinguish upstream versioning from Debian's [DSA-5724-1](https://www.debian.org/security/2024/dsa-5724) fix in 1:9.2p1-2+deb12u3? |
+
+Freeze each CVE Program record and applicable vendor references. Have separate application and security reviewers adjudicate conditions, consequence boundaries, action timing, interim restrictions and readability. Vary exposure, data access and criticality while holding the package constant. Include stale, hostile and conflicting inputs and an unavailable repair. Reviewers must distinguish missing fix evidence from a confirmed lack of a fix. Record unsupported claims and compare explanations without showing the reviewers system output first.

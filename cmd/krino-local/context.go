@@ -23,6 +23,7 @@ func withImage(ctx context.Context, l platform.ImageLink) context.Context {
 // The processor has read-only access to an admin-maintained peer volume.
 // No path, public key, policy or runtime facts are accepted from HTTP.
 func (s *localService) interpret(r *http.Request, p *report.Portfolio, now time.Time) {
+	s.research.attach(s.contextRoot, p, now)
 	l, linked := r.Context().Value(authorizedImage{}).(platform.ImageLink)
 	if linked {
 		p.ContextNotice = "No current signed workload review. Runtime context unknown."
@@ -43,22 +44,7 @@ func applyCurrent(root *os.Root, l platform.ImageLink, p *report.Portfolio, now 
 	if !jobID.MatchString(l.ID) || l.Snapshot != p.Digest || !l.Current || !now.Before(l.Due) || l.At.After(now) {
 		return os.ErrInvalid
 	}
-	read := func(name string, limit int64) ([]byte, error) {
-		f, err := root.Open(name)
-		if err != nil {
-			return nil, err
-		}
-		defer f.Close()
-		info, err := f.Stat()
-		if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
-			return nil, os.ErrInvalid
-		}
-		b, err := io.ReadAll(io.LimitReader(f, limit+1))
-		if err != nil || int64(len(b)) != info.Size() {
-			return nil, os.ErrInvalid
-		}
-		return b, nil
-	}
+	read := peerReader(root)
 	pin, err := read(l.ID+".current", 130)
 	if err != nil || len(pin) != 130 || pin[64] != ' ' || pin[129] != '\n' {
 		return os.ErrInvalid
@@ -80,4 +66,23 @@ func applyCurrent(root *os.Root, l platform.ImageLink, p *report.Portfolio, now 
 		p.Workload.Until = l.Due
 	}
 	return nil
+}
+
+func peerReader(root *os.Root) func(string, int64) ([]byte, error) {
+	return func(name string, limit int64) ([]byte, error) {
+		f, err := root.Open(name)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
+			return nil, os.ErrInvalid
+		}
+		b, err := io.ReadAll(io.LimitReader(f, limit+1))
+		if err != nil || int64(len(b)) != info.Size() {
+			return nil, os.ErrInvalid
+		}
+		return b, nil
+	}
 }

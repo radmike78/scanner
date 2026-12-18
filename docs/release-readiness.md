@@ -37,6 +37,15 @@ This sequence supersedes the prior broad expansion order. The detailed requireme
 | Continuous defense · fleet and operations | Scheduled inventory review and notifications exist. Registry and environmental event integration incomplete. | Replay manual, scheduled, tag/digest, threat, KEV, workload, control, exception and patch events. Require one durable owner notification per policy change, reconsider mitigations, preserve history and test recovery. GitOps changes require independent authorization. |
 | Commercial qualification · independent reviewers | Blocked. Helm and evaluation profiles are subject to external validation. | Complete the [200-case target protocol](defensive-research.md#governance-and-comparison-protocol), measured scale tests and all external gates. Include disconnected restore, signed distribution, consent, legal review, independent security testing and supported upgrade/rollback. |
 
+### Vulnerability explanations handoff · 2026-12-18
+
+- PR #92 merged at `5940f3fe7f2df1ff0863643d0ffec4087011313f`. Eight active post-merge checks passed. Worker isolation and offline advisory regression were skipped.
+- [Public evidence and explanations](intelligence-explanations.md) extend the existing rank, signed placement, assessment views and campaign replay. Bounded public CVE staging, optional NVD and pinned KEV/EPSS projections, signed offline intake, a shared index, conditional resource effects and twelve expandable terms are evaluation features. The existing PostgreSQL assessment and decision records remain authoritative. Public revisions live in an administrator-controlled archive.
+- Controlled tests use real public records and simulated application evidence. The Debian regression uses a documented vendor version with an ephemeral reviewer. No genuine affected workload, publisher trust chain, independently adjudicated benchmark score or verified repair is established by these tests.
+- Next engineering work covers durable cross-restart anti-rollback and revocation, explicit fleet replay on renewal, versioned explanation history, independently validated vendor, distribution, OSV and GHSA synchronization, VEX and package alias reconciliation, and testing at enterprise inventory scale. The staging command requires scheduled operator invocation and approval. No automatic external research from tenant findings. Retest provider licensing, air-gap transfer, disclosure controls and readability with independent reviewers.
+- Keep S0 live selected-image scanning, independent closure and recovery, private worker isolation, EL9 and all 17 production gates open. The existing Trivy and Grype renewal process and Grype v6.1.11 hold are unchanged. Production publication and deployment remain disabled.
+
+
 ### Contextual review handoff · 2026-12-18
 
 - PR #91 merged at `bae298f5255569cb0b739215763ef8697f0927fe`. Eight active post-merge jobs passed. Worker isolation and offline advisory regression were skipped. Schema 8 and prior operator obligations remain in effect.

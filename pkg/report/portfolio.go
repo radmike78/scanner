@@ -7,11 +7,16 @@ import (
 	"maps"
 	"slices"
 	"time"
+
+	"github.com/radmike78/scanner/pkg/brief"
 )
 
 const counting = "Vulnerability observations only. An instance is one reported advisory on one installed component of one asset, including disputed or suppressed claims. Proposals are estimates. Agreement does not establish correctness. Absence does not establish remediation."
 
 type Portfolio struct {
+	Glossary       []brief.Consequence     `json:"glossary,omitempty"`
+	Research       *Research               `json:"public_research,omitempty"`
+	ResearchNotice string                  `json:"research_notice,omitempty"`
 	Workload       *WorkloadEvidence       `json:"workload_context,omitempty"`
 	ContextNotice  string                  `json:"context_notice,omitempty"`
 	Software       *SoftwareProof          `json:"software_review,omitempty"`

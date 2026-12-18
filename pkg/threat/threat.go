@@ -475,3 +475,13 @@ func (in *Intel) wanted(name string) bool {
 	}
 	return false
 }
+
+// PinnedSource returns publication identity only for successful, dated,
+// integrity-checked imports. Consumers must recheck expiry at use time.
+func (in *Intel) PinnedSource(id string) (string, time.Time) {
+	m := in.sources[id]
+	if m == nil || m.expired || !strings.HasSuffix(m.method, " + matching pin") || id == "cisa-kev" && len(in.KEV) == 0 || id == "epss" && len(in.EPSS) == 0 {
+		return "", time.Time{}
+	}
+	return m.digest, m.issued
+}

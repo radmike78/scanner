@@ -125,3 +125,60 @@ func TestCurrentContextPins(t *testing.T) {
 	now = l.Due
 	check(false)
 }
+
+func TestPublicRevisionReplay(t *testing.T) {
+	dir := t.TempDir()
+	var c researchCache
+	now := time.Now().UTC()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string, b []byte) {
+		if err := os.WriteFile(dir+"/"+name, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("research.pem", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+	stage := func(at time.Time) string {
+		record := []byte(`{"cveMetadata":{"state":"PUBLISHED","cveId":"CVE-2014-0160","datePublished":"2014-04-07T00:00:00Z","dateUpdated":"2025-10-22T00:05:38Z"}}`)
+		doc, err := json.Marshal(map[string]any{"schema": "krino.research/v1", "retrieved": at, "expires": at.Add(time.Hour), "entries": []any{map[string]any{"source": "cveawg.mitre.org", "record": record}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash := fmt.Sprintf("%x", sha256.Sum256(doc))
+		write(hash+".json", doc)
+		write(hash+".sig", ed25519.Sign(priv, doc))
+		write("research.current", []byte(hash+"\n"))
+		return hash
+	}
+	check := func(at time.Time, want string) {
+		t.Helper()
+		var p report.Portfolio
+		c.attach(dir, &p, at)
+		if want == "" {
+			if p.Research != nil || p.ResearchNotice == "" {
+				t.Fatal("unexpected active research")
+			}
+			return
+		}
+		if p.Research == nil || len(p.Research.Records) > 0 || p.Research.Digest != want {
+			t.Fatal("revision mismatch or leaked unused records")
+		}
+	}
+	a := stage(now.Add(-time.Minute))
+	check(now, a)
+	b := stage(now)
+	check(now, b)
+	check(now.Add(time.Hour), "")
+	write("research.current", []byte(a+"\n"))
+	check(now, "")
+	write("research.current", []byte(b+"\n"))
+	check(now, b)
+	write("research.pem", []byte("revoked"))
+	check(now, "")
+}

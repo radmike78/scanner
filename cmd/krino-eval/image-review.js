@@ -350,24 +350,57 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     const disputes=o.disagreements||[], response=f.response, review=response?.review;
     const placement=s.p.workload_context;
     const basis=review?'Signed review · '+review.basis.replaceAll('_',' '):q.confidence==='conflicting'?'Conflicting evidence':q.confidence+' confidence';
-    panel.append(group(el('h2',f.advisory),badge(rank.level+' priority',rank.level==='Urgent'),badge(rank.severity+' severity')),
+    const x=response?.explanation, index=s.p.public_research, record=index?.records?.[f.advisory];
+    const terms=s.p.glossary||[];
+    const describe=t=>details(t.term,note(t.meaning),note(t.damage),note(t.protection));
+    const scenario=terms.find(t=>t.term===x?.term);
+    const active=record?.kev_listed||record?.cisa_active||q.exploitation_reported;
+    panel.append(group(el('h2',f.advisory),badge(rank.level+' review',rank.level==='Urgent'),badge(rank.severity+' reported severity')),
       note(s.record.application+' · '+f.component+' '+f.installed+' · '+(response?.applicability||q.applicability)+' · '+basis),
-      el('strong',response?.direction||q.next_step),note(response?.action||q.next_step),
-      note([q.exploitation_reported?'Exploitation reported':'Exploitation unknown',response?.freshness,placement?.exposure&&'Exposure '+placement.exposure,placement?.business_impact&&'Business impact '+placement.business_impact].filter(Boolean).join(' · ')),
-      note(q.consequence),
-      details('Why this priority',...rank.reasons.map(note),
-        note(placement?.public_epss_threshold?'Public EPSS threshold '+(placement.public_epss_threshold*100)+'%':'The report priority is a floor. Missing data cannot establish low risk.')),
+      group(el('strong',response?.direction||q.next_step),badge(active?'Exploitation reported':'Exploitation unknown',!!active)),
+      note(x?.summary||q.consequence));
+    if(scenario)panel.append(describe(scenario));
+    if(x)panel.append(note(x.application));
+    panel.append(note([response?.freshness,placement?.exposure&&'Exposure '+placement.exposure,placement?.business_impact&&'Business impact '+placement.business_impact].filter(Boolean).join(' · ')),
+      details('Why this priority',note(x?.reason||q.next_step),
+        note(x?'Investigation · '+x.investigation+' · Repair · '+x.repair:rank.level),
+        ...rank.reasons.map(note),
+        note(placement?.public_epss_threshold?'Public EPSS threshold '+(placement.public_epss_threshold*100)+'%':'The report priority is a floor. Missing data cannot establish low risk.')));
+    if(x)panel.append(details('What to do and when',note(x.next),el('strong','If you wait'),note(x.delay),
+      note('Check dependency and interface changes. If a restart interrupts requests, plan a window and test restoration of the original artifact.'),
+      note('If a supported targeted update is unavailable, compare a maintained base image, removal of an unused dependency or a supported application upgrade.')));
+    const technical=details('Sources, confidence and metric definitions',
+      note([x?.source,x?.limit,s.p.research_notice].filter(Boolean).join(' · ')||'Public record matched by exact identifier.'),
+      note('Historical examples describe the public issue. Only scoped evidence can establish applicability to this build.'));
+    if(record)technical.append(
+      note('CVE Program · '+record.source+' · published '+stamp(record.published)+' · updated '+stamp(record.updated)+' · SHA-256 '+record.sha256),
+      note('Signed research · retrieved '+stamp(index.retrieved)+' · expires '+stamp(index.expires)+' · revision '+index.sha256),
+      note('Signer '+index.signer_sha256),
+      note(record.nvd_sha256?'NVD · '+stamp(record.nvd_modified)+' · SHA-256 '+record.nvd_sha256:'No supplementary NVD record'),
+      note(index.kev?'KEV · '+(record.kev_listed?'Listed':'No match in snapshot')+' · '+stamp(index.kev.published)+' · '+index.kev.sha256:'Check KEV currency separately.'),
+      note(index.epss?'EPSS · '+(record.epss!=null?(record.epss*100).toFixed(2)+'%':'Score unavailable')+' · '+stamp(index.epss.published)+' · '+index.epss.sha256:'Check EPSS currency separately.'),
+      note(record.cisa_active?'CISA reported active exploitation on '+stamp(record.cisa_active)+'. This is independent of a local incident determination.':'No active CISA assessment established from this record.'),
+      note([...(record.weaknesses||[]),...(record.vectors||[])].join(' · ')||'No supported public weakness or severity vector.'));
+    technical.append(
+      note('CVSS describes technical harm under stated conditions. Network access may be internal. Required privileges and user interaction are separate prerequisites.'),
+      note('EPSS estimates the chance that exploitation will be observed globally over 30 days. It cannot predict a compromise here.'),
+      note('A CISA KEV listing means exploitation has been documented. Confirm local exposure promptly.'),
+      note('Reachability describes whether a path to affected code was established. Loading a package alone cannot show the affected function ran.'),
+      note('VEX records a publisher’s claim about one product. Check identity, version, justification and authority before relying on it.'),
       note('Complete sources reporting this finding · '+o.complete_reporting_engines+' · Coverage '+o.complete_engines+' of '+o.expected_engines+
         (disputes.length?' · Disagreement on '+disputes.join(', '):'')),
       note('Agreement is supporting evidence. Silence cannot prove absence.'));
-    const c=q.conditions;
+    panel.append(technical);
+    const c=x?x.conditions:q.conditions;
     panel.append(details('Potential consequences and conditions',note(q.mechanism),
-      note(c?'Vector '+c.attack_vector+' · privileges required '+c.privileges_required+' · user interaction '+c.user_interaction+' · confidentiality '+c.confidentiality+' · integrity '+c.integrity+' · availability '+c.availability:'Exploitation prerequisites are unverified.'),
+      note(c?'The severity assessment assumes '+c.attack_vector+' access. '+(c.privileges_required==='none'?'No prior account permissions are assumed.':'It requires '+c.privileges_required+' privileges.')+' '+(c.user_interaction==='none'?'It does not require a user to take action.':'A user must interact with the affected feature.'):'Exploitation prerequisites are unverified.'),
+      note(c?'Potential for information loss · '+c.confidentiality+' · unauthorized changes · '+c.integrity+' · service disruption · '+c.availability:'Resolve missing or conflicting conditions before relying on impact estimates.'),
       note([q.exploitation_reported?'Exploitation reported':'Exploitation unknown',q.reachability_reported?'Reachability reported':'Reachability unknown',q.incident_review?'Incident review required':'No incident determination'].join(' · ')),
       ...(response?.effects||[]).map(note),
       note('Effects are conditional. A reported severity or a service permission does not establish compromise, effective data access or node control.'),
       note('Confirm exposure and reduce unnecessary access while a fix is evaluated. Verify residual risk again if the control or deployment changes.'),
       reportLink(s.record,'source.json','Review original observations')));
+    if(terms.length)panel.append(details('Other security terms',note('Reference only. These are not findings for this workload.'),...terms.filter(t=>t!==scenario).map(describe)));
     if(review)panel.append(details('Applicability evidence',note(review.rationale),note(review.evidence_ref),note('Scope '+[review.package_scope.ecosystem,review.package_scope.distribution,review.package_scope.platform,review.package_scope.stream].join(' · ')),
       note('Original assessment · '+q.applicability+' · '+q.confidence),
       note('The signature authenticates the reviewer. Vendor provenance and independent closure require separate checks.'),
@@ -378,14 +411,16 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       note('Recommendations only. Confirm applicability with the workload owner.'),
       ...response.recommendations.map(note),
       note('Temporary protection leaves residual risk. Reassess after configuration changes and before evidence expires.')));
+    const observations=details('Scanner observations · '+f.evidence.length,note('These sources reported the same advisory and component · '+f.reporting_engines.join(', ')+'. Check shared sources and differing claims before relying on a repair.'));
+    panel.append(observations);
     for(const e of f.evidence){
       const a=e.context?.advisory_evidence;
-      panel.append(details(e.engine+' · '+(e.disposition||'Observation')+' · '+(e.severity||'Severity unknown'),
+      observations.append(details(e.engine+' · '+(e.disposition||'Observation')+' · '+(e.severity||'Severity unknown'),
         note(['Observation '+e.ordinal,stamp(s.record.captured),e.source_advisory,e.run_status,e.impact,e.rationale,e.proposal].filter(Boolean).join(' · ')),
-        note([e.context?.kev&&'KEV '+e.context.kev,e.context?.exposure,e.context?.privileges,e.context?.blast_radius,e.epss!=null?'EPSS '+e.epss:'',a?.evidence_ref,a?.observed_at,a?.cwe,a?.cvss_vector,a?.maturity,a?.fix_path,a?.control].filter(Boolean).join(' · ')||'No additional context supplied.')));
+        note([e.context?.kev&&'KEV '+e.context.kev,e.context?.exposure,e.context?.privileges,e.context?.blast_radius,e.epss!=null?'EPSS '+(e.epss*100).toFixed(2)+'%':'',a?.evidence_ref,a?.observed_at,a?.cwe,a?.cvss_vector,a?.maturity,a?.fix_path,a?.control].filter(Boolean).join(' · ')||'No additional context supplied.')));
     }
     for(const v of s.imported?.statements||[]){
-      if(v.advisory===f.advisory)panel.append(note('Unverified VEX · '+v.status+' · '+v.author+' · '+v.at+' · No automatic suppression.'));
+      if(v.advisory===f.advisory)observations.append(note('Unverified VEX · '+v.status+' · '+v.author+' · '+v.at+' · No automatic suppression.'));
     }
     const plan=s.p.campaigns?.find(x=>x.finding_indices.includes(i));
     panel.append(el('h3','Remediation'),note(f.conflicting_proposals?'Conflicting repairs. Resolve applicability before testing.':response?.hold||f.proposal||q.next_step));

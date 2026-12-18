@@ -92,6 +92,19 @@ func run(args []string) error {
 		return poamCmd(args[1:])
 	case "attach-evidence":
 		return attachCmd(args[1:])
+	case "research-signals":
+		fs := flag.NewFlagSet("research-signals", flag.ContinueOnError)
+		kev := fs.String("kev", "", "approved local KEV file")
+		epss := fs.String("epss", "", "approved local EPSS file")
+		k := fs.String("kev-sha256", "", "approved KEV digest")
+		e := fs.String("epss-sha256", "", "approved EPSS digest")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 0 {
+			return errors.New("expected research JSON on stdin")
+		}
+		return report.StageSignals(context.Background(), os.Stdin, os.Stdout, *kev, *k, *epss, *e)
 	case "import-results":
 		return importResultsCmd(os.Stdout, args[1:])
 	case "report":
@@ -181,6 +194,7 @@ func writeUsage(w io.Writer) {
   krino engine-check [--tools-dir ABSOLUTE_PATH] [--parallel N] [--progress]  (local version diagnostics only)
   krino poam --snapshot FILE --plan FILE --output NEW_FILE
   krino attach-evidence --snapshot FILE --input FILE --output NEW_FILE [--packages EXPORT] [--format xccdf|oval|ckl|oscal|poam --asset ID]
+  krino research-signals [--kev FILE --kev-sha256 HEX] [--epss FILE --epss-sha256 HEX] < STAGED_JSON
   krino import-results --input FILE [--scanners LIST] [--output NEW_FILE] [--require-complete]
   krino report    (--snapshot FILE | --bundle FILE) [--previous FILE] [--application NAME] [--format json|html|csv|xlsx|sarif|dashboard] [--require-complete]
   krino verify-model --snapshot FILE --asset ID --model NAME --artifact FILE --envelope FILE --key FILE --builder ID --output NEW_FILE
