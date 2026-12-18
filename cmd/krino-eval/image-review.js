@@ -41,7 +41,7 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     return a;
   };
   let index=new Map(), issue='Checking saved assessments…', generation=0;
-  let state=null, opened=0;
+  let state=null, opened=0, expiry;
   const matches=(img,r)=>!r.platform_conflict&&(!r.platform||r.platform===img.platform);
   function records(img){return (index.get(img.digest)||[]).filter(r=>matches(img,r));}
   function eligible(img){
@@ -100,11 +100,11 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     const t=totals(images);
     const div=el('div');
     div.append(metrics([['Images',t.count],['Reported CVEs',cveLabel(t)],
-      ['Finding instances',t.instances||'—'],['KEV listed',t.kev||'—'],['Highest priority',t.priority||'—']]));
+      ['Finding instances',t.instances||'—'],['KEV listed',t.kev||'—'],['Report priority',t.priority||'—']]));
     if(t.observed)div.append(details('Observed scope and disagreements',
       note(t.unique+' distinct advisories · '+t.affected+' affected repository images · '+t.observations+
         ' observations · '+t.disputes+' disputes · '+t.urgent+' urgent instances'),
-      note('These are saved claims across captures. Feed validity, signatures and deployment are unverified.')));
+      note('Saved observations only. Open a finding for placement priority. A smaller count does not establish remediation.')));
     if(t.stale)div.append(badge('Older than 24 hours · reassessment needed',true));
     if(t.example)div.append(badge('Includes synthetic evidence',true));
     div.append(note(issue||[
@@ -135,7 +135,7 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     }
     redraw();
   }
-  function reset(){state=null;opened++;}
+  function reset(){clearTimeout(expiry);state=null;opened++;}
   function open(repo,img){
     state={repo,img,record:null,filter:'',offset:0,component:null,finding:null};
     draw(true);
@@ -194,6 +194,7 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
   }
   function draw(focus=false){
     if(!state)return false;
+    clearTimeout(expiry);
     const s=state, img=s.img;
     const panel=el('div','','imageReview');
     box.replaceChildren(crumbs(),panel);
@@ -207,7 +208,30 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
         note(l.reason),note('Profile '+l.profile+' · '+l.revision),note('Source SHA-256 '+l.source),note('Snapshot SHA-256 '+l.snapshot)));
       else panel.append(badge('Unbound claim · no registry authority',true));
       if(aged(s.record))panel.append(badge('Historical observations only',true));
-      panel.append(note('Runtime identity, verified exposure and independent acceptance unknown.'));
+      const w=s.p.workload_context;
+      if(w){
+        const grants=w.permissions?.join(', ')||'Unknown';
+        panel.append(details('Signed workload context · '+w.cluster+' / '+w.namespace,
+          note(w.application+' · service '+(w.service||'unknown')+' · '+w.scope.platform),
+          note('Pod '+w.pod_uid+' · '+w.container+' · revision '+w.revision),
+          note('Exposure '+(w.exposure||'unknown')+' · business impact '+(w.business_impact||'unknown')+' · data '+(w.data_classification||'unknown')),
+          note('Service account '+(w.service_account||'unknown')+' · grants '+grants),
+          note('Pod host access '+(w.pod_host_access?'observed':'not reported')+' · container privileges '+(w.privileges||'unknown')),
+          note('Dependent services · '+(w.dependent_services?.join(', ')||'unknown')),
+          note('Pod inventory '+stamp(w.pod_observed_at)+' · '+w.inventory_sha256),
+          note('Operator '+w.operator_sha256+' · policy '+w.policy_sha256),
+          note('Reviewer '+w.reviewer+' · '+w.evidence_ref+' · '+stamp(w.observed_at)),
+          note('Key '+w.reviewer_sha256+' · review '+w.document_sha256),
+          note('Checked '+stamp(w.checked_at)+' · expires '+stamp(w.valid_until)+'. Scanner coverage remains independently unverified.')));
+        const delay=Date.parse(w.valid_until)-Date.now();
+        const expire=()=>{
+          if(state!==s||!panel.isConnected)return;
+          panel.replaceChildren(badge('Workload review expired. Reload to reassess.',true),
+            button('Return to image',()=>open(s.repo,img)));
+        };
+        if(delay<=0){expire();return true;}
+        expiry=setTimeout(expire,Math.min(delay,86400000));
+      }else panel.append(note(s.p.context_notice||'Runtime identity and exposure unknown.'));
     }
     if(focus)title.focus();
     if(s.finding)finding(panel,s);
@@ -323,20 +347,36 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
   }
   function finding(panel,s){
     const {f,i}=s.finding, q=f.intelligence, rank=f.review_priority, o=f.overlap;
-    const disputes=o.disagreements||[];
+    const disputes=o.disagreements||[], response=f.response, review=response?.review;
+    const placement=s.p.workload_context;
+    const basis=review?'Signed reviewer assessment · '+review.basis.replaceAll('_',' '):q.confidence==='conflicting'?'Conflicting evidence':q.confidence+' confidence';
     panel.append(group(el('h2',f.advisory),badge(rank.level+' priority',rank.level==='Urgent'),badge(rank.severity+' severity')),
-      note(s.record.application+' · '+f.component+' '+f.installed+' · '+q.applicability+' · '+q.confidence+' confidence'),
-      el('strong','Why this priority'),note(rank.reasons.join(' ')),
+      note(s.record.application+' · '+f.component+' '+f.installed+' · '+(response?.applicability||q.applicability)+' · '+basis),
+      el('strong',response?.direction||q.next_step),note(response?.action||q.next_step),
+      note([q.exploitation_reported?'Exploitation reported':'Exploitation unknown',response?.freshness,placement?.exposure&&'Exposure '+placement.exposure,placement?.business_impact&&'Business impact '+placement.business_impact].filter(Boolean).join(' · ')),
+      note(q.consequence),
+      details('Why this priority',...rank.reasons.map(note),
+        note(placement?.public_epss_threshold?'Public EPSS threshold '+(placement.public_epss_threshold*100)+'%':'The report priority is a floor. Missing data cannot establish low risk.')),
       note(o.complete_reporting_engines+' complete sources reporting · '+o.complete_engines+' of '+o.expected_engines+' complete'+
         (disputes.length?' · Disagreement on '+disputes.join(', '):'')),
       note('Agreement is supporting evidence. Silence cannot prove absence.'));
     const c=q.conditions;
-    panel.append(details('Potential consequences and conditions',note(q.mechanism),note(q.consequence),
+    panel.append(details('Potential consequences and conditions',note(q.mechanism),
       note(c?'Vector '+c.attack_vector+' · privileges required '+c.privileges_required+' · user interaction '+c.user_interaction+' · confidentiality '+c.confidentiality+' · integrity '+c.integrity+' · availability '+c.availability:'Exploitation prerequisites are unverified.'),
       note([q.exploitation_reported?'Exploitation reported':'Exploitation unknown',q.reachability_reported?'Reachability reported':'Reachability unknown',q.incident_review?'Incident review required':'No incident determination'].join(' · ')),
-      note('Application privileges, data access and downstream impact require workload evidence. No verified controls or workload identity established by this association.'),
+      ...(response?.effects||[]).map(note),
+      note('Effects are conditional. A reported severity or a service permission does not establish compromise, effective data access or node control.'),
       note('Confirm exposure and reduce unnecessary access while a fix is evaluated. Verify residual risk again if the control or deployment changes.'),
       reportLink(s.record,'source.json','Review original observations')));
+    if(review)panel.append(details('Applicability evidence',note(review.rationale),note(review.evidence_ref),note('Scope '+[review.package_scope.ecosystem,review.package_scope.distribution,review.package_scope.platform,review.package_scope.stream].join(' · ')),
+      note('Original assessment · '+q.applicability+' · '+q.confidence),
+      note('Binary '+review.component+' '+review.installed+' · source '+(review.source_package?review.source_package+' '+review.source_version:'unknown')),
+      note('Dependency '+(review.dependency||'unknown')+' · function use '+(review.function_use||'unknown')),
+      note(review.test_ref?'Reviewer-tested control · '+review.tested_control+' · '+review.test_ref:'Control effectiveness unknown')));
+    if(response)panel.append(details('Defensive measures to evaluate',
+      note('Recommendations only. Confirm applicability with the workload owner.'),
+      ...response.recommendations.map(note),
+      note('Temporary protection leaves residual risk. Reassess after configuration changes and before evidence expires.')));
     for(const e of f.evidence){
       const a=e.context?.advisory_evidence;
       panel.append(details(e.engine+' · '+(e.disposition||'Observation')+' · '+(e.severity||'Severity unknown'),
@@ -347,7 +387,7 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       if(v.advisory===f.advisory)panel.append(note('Unverified VEX · '+v.status+' · '+v.author+' · '+v.at+' · No automatic suppression.'));
     }
     const plan=s.p.campaigns?.find(x=>x.finding_indices.includes(i));
-    panel.append(el('h3','Remediation'),note(f.conflicting_proposals?'Conflicting repairs. Resolve applicability before testing.':f.proposal||q.next_step));
+    panel.append(el('h3','Remediation'),note(f.conflicting_proposals?'Conflicting repairs. Resolve applicability before testing.':response?.hold||f.proposal||q.next_step));
     if(plan)panel.append(note([plan.action,plan.change_risk+' change risk',plan.workloads.length+(plan.workloads.length===1?' workload':' workloads'),...(plan.holds||[])].join(' · ')));
     if(plan)panel.append(details('Campaign and change constraints',
       note([plan.id,'Wave '+plan.wave,plan.security_priority,...(plan.change_reasons||[])].filter(Boolean).join(' · ')),
@@ -357,22 +397,22 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     panel.append(note('Trial, qualification and recovery evidence unconfirmed. A proposed fix is not installed evidence. Temporary controls leave residual risk.'));
     const task=el('div');
     panel.append(task,group(reportLink(s.record,'view','Full evidence ↗'),reportLink(s.record,'assessment.json','Export assessment')));
-    async function review(){
+    async function refreshDecision(){
       task.replaceChildren(note('Checking the assessment decision ledger…'));
       try{
         const data=await api('campaigns');
         if(s.record.link)await api(route(s.record)+'history.json');
         const row=(data.rows||[]).find(t=>t.job===s.record.job&&t.index===i);
         if(!row||!['asset','application','component','installed','advisory','kind'].every(k=>row[k]===f[k]))throw Error('No matching campaign task. Open the assessment for evidence.');
-        const card=taskCard(row);
+        const card=taskCard({...row,priority:rank.level,held:row.held||!!plan?.holds?.length});
         for(const link of card.querySelectorAll('a')){if(s.record.link&&link.getAttribute('href')==='/local/report/'+s.record.job+'/view#task-'+i)
             link.href='/local/'+route(s.record)+'view#task-'+i;
           else if(s.record.link){link.remove();continue;}
           link.target='_blank';link.rel='noopener';}
-        task.replaceChildren(card,button('Refresh decision',review));
-      }catch(e){task.replaceChildren(note('Decision unavailable. '+e.message),button('Retry decision',review));}
+        task.replaceChildren(card,button('Refresh decision',refreshDecision));
+      }catch(e){task.replaceChildren(note('Decision unavailable. '+e.message),button('Retry decision',refreshDecision));}
     }
-    review();
+    refreshDecision();
   }
   return {sync,reset,draw,open,summary,totals,cveLabel,records};
 }

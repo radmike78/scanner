@@ -12,6 +12,8 @@ import (
 const counting = "Vulnerability observations only. An instance is one reported advisory on one installed component of one asset, including disputed or suppressed claims. Proposals are estimates. Agreement does not establish correctness. Absence does not establish remediation."
 
 type Portfolio struct {
+	Workload       *WorkloadEvidence       `json:"workload_context,omitempty"`
+	ContextNotice  string                  `json:"context_notice,omitempty"`
 	Software       *SoftwareProof          `json:"software_review,omitempty"`
 	Imports        []ImportedEvidence      `json:"imported_evidence,omitempty"`
 	Campaigns      []Campaign              `json:"campaigns,omitempty"`
@@ -89,6 +91,7 @@ type Identity struct {
 }
 
 type Instance struct {
+	Response        *Response     `json:"response,omitempty"`
 	Package         *PackageScope `json:"package_scope,omitempty"`
 	Intelligence    Intelligence  `json:"intelligence"`
 	WorkloadSignals []string      `json:"workload_signals,omitempty"`
