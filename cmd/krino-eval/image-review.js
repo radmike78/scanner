@@ -349,7 +349,7 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     const {f,i}=s.finding, q=f.intelligence, rank=f.review_priority, o=f.overlap;
     const disputes=o.disagreements||[], response=f.response, review=response?.review;
     const placement=s.p.workload_context;
-    const basis=review?'Signed reviewer assessment · '+review.basis.replaceAll('_',' '):q.confidence==='conflicting'?'Conflicting evidence':q.confidence+' confidence';
+    const basis=review?'Signed review · '+review.basis.replaceAll('_',' '):q.confidence==='conflicting'?'Conflicting evidence':q.confidence+' confidence';
     panel.append(group(el('h2',f.advisory),badge(rank.level+' priority',rank.level==='Urgent'),badge(rank.severity+' severity')),
       note(s.record.application+' · '+f.component+' '+f.installed+' · '+(response?.applicability||q.applicability)+' · '+basis),
       el('strong',response?.direction||q.next_step),note(response?.action||q.next_step),
@@ -357,7 +357,7 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       note(q.consequence),
       details('Why this priority',...rank.reasons.map(note),
         note(placement?.public_epss_threshold?'Public EPSS threshold '+(placement.public_epss_threshold*100)+'%':'The report priority is a floor. Missing data cannot establish low risk.')),
-      note(o.complete_reporting_engines+' complete sources reporting · '+o.complete_engines+' of '+o.expected_engines+' complete'+
+      note('Complete sources reporting this finding · '+o.complete_reporting_engines+' · Coverage '+o.complete_engines+' of '+o.expected_engines+
         (disputes.length?' · Disagreement on '+disputes.join(', '):'')),
       note('Agreement is supporting evidence. Silence cannot prove absence.'));
     const c=q.conditions;
@@ -370,6 +370,7 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       reportLink(s.record,'source.json','Review original observations')));
     if(review)panel.append(details('Applicability evidence',note(review.rationale),note(review.evidence_ref),note('Scope '+[review.package_scope.ecosystem,review.package_scope.distribution,review.package_scope.platform,review.package_scope.stream].join(' · ')),
       note('Original assessment · '+q.applicability+' · '+q.confidence),
+      note('The signature authenticates the reviewer. Vendor provenance and independent closure require separate checks.'),
       note('Binary '+review.component+' '+review.installed+' · source '+(review.source_package?review.source_package+' '+review.source_version:'unknown')),
       note('Dependency '+(review.dependency||'unknown')+' · function use '+(review.function_use||'unknown')),
       note(review.test_ref?'Reviewer-tested control · '+review.tested_control+' · '+review.test_ref:'Control effectiveness unknown')));

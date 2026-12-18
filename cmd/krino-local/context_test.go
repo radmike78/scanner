@@ -1,8 +1,15 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,4 +40,88 @@ func TestContextRequiresAuthorizedLink(t *testing.T) {
 	if p.ContextNotice != "Workload evidence missing, expired or inconsistent. Refresh and revalidate." || p.Workload != nil {
 		t.Fatal(p.ContextNotice)
 	}
+}
+
+// Verify both pins with real, independent disposable keys. Even another
+// encoding of the same signed documents needs administrator reapproval.
+func TestCurrentContextPins(t *testing.T) {
+	dir := t.TempDir() + "/context"
+	l := platform.ImageLink{ID: "01000000-0000-0000-0000-000000000001", Registry: "east", Authority: "registry.example", Repository: "payments/api", Snapshot: strings.Repeat("b", 64), Current: true}
+	l.Image.Digest = "sha256:" + strings.Repeat("a", 64)
+	l.Image.Platform = "linux/amd64"
+	key := func() ([]byte, ed25519.PrivateKey, string) {
+		pub, k, e := ed25519.GenerateKey(nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		der, e := x509.MarshalPKIXPublicKey(pub)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), k, fmt.Sprintf("%x", sha256.Sum256(der))
+	}
+	marshal := func(a any) []byte {
+		b, e := json.Marshal(a)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return b
+	}
+	hash := func(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
+	operator, k, pin := key()
+	review, r, _ := key()
+	now := time.Now().UTC()
+	l.Due = now.Add(time.Minute)
+	policy := marshal(report.PodPolicy{Schema: "krino.pod-policy/v1", Cluster: "controlled-lab", Namespace: "payments", UID: "demo", Generation: 1, App: "Lab checkout", Producer: pin, From: now.Add(-time.Hour), Expires: now.Add(time.Hour), MaxAge: 600})
+	pods, e := report.PodSnapshot(policy, now, []report.PodRecord{{UID: "pod-1", Containers: 1, Images: []string{l.Image.Digest[7:]}}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	scope := report.ContextScope{Tenant: "local", Link: l.ID, Authority: l.Authority, Repository: l.Repository, Registry: l.Registry, Manifest: l.Image.Digest, Platform: l.Image.Platform, Snapshot: l.Snapshot}
+	threshold := 0.01
+	doc := marshal(report.WorkloadReview{Schema: "krino.workload-review/v1", Scope: scope, Policy: hash(policy), Inventory: hash(pods), Reviewer: "Synthetic lab reviewer", Observed: now, Expires: now.Add(time.Hour), Reference: "Synthetic permissions test", Pod: "pod-1", Revision: "r7", Container: "checkout", Service: "payments", Account: "checkout", Permissions: []string{"read checkout records"}, Business: "critical", Data: "synthetic records", Exposure: "internet", Dependents: []string{"lab-orders"}, FastEPSS: &threshold})
+	body := marshal(report.WorkloadBundle{Document: doc, Signature: ed25519.Sign(r, doc), OperatorKey: operator, Inventory: pods, InventorySignature: ed25519.Sign(k, pods), Policy: policy})
+	if e := os.Mkdir(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	write := func(name string, b []byte) {
+		if e := os.WriteFile(dir+"/"+name, b, 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	write("reviewer.pem", review)
+	write(l.ID+".json", body)
+	write(l.ID+".current", []byte(hash(body)+" "+hash(pods)+"\n"))
+
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	check := func(want bool) {
+		t.Helper()
+		p := report.Portfolio{Digest: l.Snapshot, Captured: now, Totals: report.Counts{Assets: 1}, Coverage: []report.RunCoverage{{Asset: l.Image.Digest}}}
+		err := applyCurrent(root, l, &p, now)
+		if (err == nil) != want || (p.Workload != nil) != want {
+			t.Fatalf("want accepted=%t, error %v", want, err)
+		}
+		if want && !p.Workload.Until.Equal(l.Due) {
+			t.Fatal("registry expiry ignored")
+		}
+	}
+	check(true)
+	write(l.ID+".json", append(body, ' '))
+	check(false)
+	write(l.ID+".json", body)
+	write(l.ID+".current", []byte(hash(body)+" "+hash(policy)+"\n"))
+	check(false)
+	write(l.ID+".current", []byte(hash(body)+" "+hash(pods)+"\n"))
+	write("reviewer.pem", operator)
+	check(false)
+	write("reviewer.pem", review)
+	l.Current = false
+	check(false)
+	l.Current = true
+	now = l.Due
+	check(false)
 }

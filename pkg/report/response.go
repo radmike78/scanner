@@ -64,7 +64,7 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 		out.Freshness = "Historical evidence · refresh before acting"
 	}
 	if r != nil {
-		out.Applicability = map[string]string{"affected": "Verified applicable", "fixed": "Reviewed fixed build", "not_affected": "Independently reviewed non-applicability", "mitigated": "Mitigated · residual risk", "disputed": "Disputed", "unknown": "Unknown"}[r.Status]
+		out.Applicability = map[string]string{"affected": "Reviewer verified applicability", "fixed": "Reviewed fixed build", "not_affected": "Independently reviewed non-applicability", "mitigated": "Mitigated · residual risk", "disputed": "Disputed", "unknown": "Unknown"}[r.Status]
 	}
 	uncertain := stale || f.Overlap.Expected == 0 || f.Overlap.Complete < f.Overlap.Expected || q.Confidence == "conflicting" || f.Conflict || q.Applicability == "disputed"
 	if r != nil && r.Status == "affected" && slices.ContainsFunc(f.Evidence, func(e Evidence) bool { return e.Disposition == "fixed" || e.Disposition == "not_affected" }) {
@@ -107,7 +107,7 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 		case out.Hold != "":
 			out.Action = out.Hold
 		case f.Proposal != "":
-			out.Action = "Evaluate " + f.Proposal + ". Prefer a supported security backport that preserves the application release. Check dependency and API compatibility."
+			out.Action = strings.TrimSuffix(f.Proposal, ".") + ". Confirm vendor support. Prefer a supported security backport that preserves the application release. Check dependency and API compatibility."
 		}
 	}
 	if access {
