@@ -83,11 +83,32 @@
     if (cls) node.className = cls;
     return node;
   };
-  let importDigest='', imagePage=0;
-  const images=imageReview({el,api,taskCard,box:$('registryBody'),redraw,
+  let importDigest='', imagePage=0, expiry;
+  // Keys refer to individual display occurrences. The digest set is only
+  // derived when showing a count or freezing decoder preferences.
+  const subjects=new WeakMap();
+  const scope=img=>subjects.get(img);
+  const uniquePins=()=>new Set([...selected].map(img=>img.digest));
+  const images=imageReview({el,api,taskCard,box:$('registryBody'),redraw,scope,
     back:()=>{activeRepo='';redraw();},
     combine:digest=>{importDigest=digest;location.hash='import/manifest';}});
-  $('refreshImages').onclick=()=>{images.reset();images.sync();};
+  $('refreshImages').onclick=async()=>{
+    if(!offline){
+      const id=inventories[$('registryChoice').selectedIndex]?.data.id;
+      try{
+        const rows=await api('registries');
+        if(offline)return;
+        loadCatalog(rows,false);
+        const pos=rows.findIndex(x=>x.data.id===id);
+        if(pos>=0)$('registryChoice').selectedIndex=pos;
+      }catch{
+        loadCatalog([],false);
+        $('connectionNote').textContent='Refresh failed. Registry access unavailable.';
+        return;
+      }
+    }
+    await images.sync();
+  };
   $('repoSort').onchange=()=>{images.reset();activeRepo='';hubPage=0;redraw();};
   let inventories=[], offline=false, activeRepo='', selected=new Set(), hubPage=0, loaded=false;
   const selectedReports=()=>Array.from($('scanners').querySelectorAll(':checked'), item=>item.value);
@@ -112,7 +133,18 @@
     if(list.some(p=>p.id===old))select.value=old;
   }
   function showCounts(){
-    $('selectedScope').textContent=selected.size+' unique image digests selected';
+    const n=uniquePins().size;
+    $('selectedScope').textContent=n+' unique image digests selected · '+selected.size+' tag and platform rows'+
+      (n>32?' · Limit exceeded. Choose up to 32 digests for a pinned profile.':'');
+    const review=$('reviewSelection');
+    review.hidden=!n;
+    const page=$('selectionPage');
+    page.replaceChildren();
+    for(const img of [...selected].slice(0,32)){
+      const row=el('li',scope(img).repository+' · '+img.tag+' · '+img.platform+' ');
+      row.append(el('code',img.digest));page.append(row);
+    }
+    if(selected.size>32)page.append(el('li','First 32 rows shown. Narrow the selection to review every alias.'));
   }
   function redraw(){
     const box=$('registryBody'), item=inventories[$('registryChoice').selectedIndex];
@@ -125,7 +157,7 @@
       const b=el('button',label,'quiet');b.type='button';b.onclick=handler;return b;
     };
     const repo=repos.find(r=>r.name===activeRepo);
-    const pins=r=>r.images.map(i=>i.digest);
+    const pins=r=>r.images;
     const toggle=(ids,value)=>{for(const id of ids)if(value)selected.add(id);else selected.delete(id);redraw();};
     const bar=el('div','','actions');
     if(repo){
@@ -134,8 +166,8 @@
       if(!repo.images.length)box.append(el('p',repo.state==='connected'?'No tags returned.':'Discovery incomplete · '+repo.state));
       for(const img of repo.images.slice(imagePage*10,imagePage*10+10)){
         const row=el('article');
-        const check=el('input');check.type='checkbox';check.checked=selected.has(img.digest);
-        check.onchange=()=>toggle([img.digest],check.checked);
+        const check=el('input');check.type='checkbox';check.checked=selected.has(img);
+        check.onchange=()=>toggle([img],check.checked);
         const label=el('label','','agree');label.append(check,img.tag+' · '+img.platform);
         const view=action('Inspect '+img.tag,()=>images.open(repo.name,img));
         const t=images.totals([img]);
@@ -156,7 +188,7 @@
     visible.sort((a,b)=>(sort==='name'?0:stats.get(b)[sort]-stats.get(a)[sort])||a.name.localeCompare(b.name));
     box.append(images.summary(visible.flatMap(r=>r.images)));
     if(!visible.length)box.append(el('p','No repositories match this view.'));
-    bar.append(action('Select all listed',()=>toggle(visible.flatMap(pins),true)),action('Clear',()=>toggle([...selected],false)));
+    bar.append(action('Select all listed',()=>toggle(visible.flatMap(pins),true)),action(offline?'Select entire export':'Select all discovered',()=>toggle(repos.flatMap(pins),true)),action('Clear',()=>toggle([...selected],false)));
     const table=el('table'),head=el('tr');
     for(const text of ['Select','Repository','Images','CVEs'])head.append(el('th',text));
     table.append(head);
@@ -169,9 +201,9 @@
       id.append(action(r.name,()=>{activeRepo=r.name;imagePage=0;redraw();}));
       if(r.state!=='connected')id.append(el('p',r.state));
       const total=stats.get(r);
-      const meta=[total.example?'Synthetic':null,total.priority,total.partial?'Partial':null,total.missing?'Gaps':null].filter(Boolean).join(' · ');
+      const meta=[total.example?'Synthetic':null,total.priority,total.partial?'Partial':null,total.missing?'Gaps':null,total.last?'Captured '+new Date(total.last).toLocaleDateString():null].filter(Boolean).join(' · ');
       if(meta)id.append(el('div',meta,'repoRisk'));
-      tr.append(cell,id,el('td',String(ids.length)),el('td',images.cveLabel(total)));table.append(tr);
+      tr.append(cell,id,el('td',String(total.count)),el('td',images.cveLabel(total)));table.append(tr);
     }
     box.append(bar,table);
     if(hubPage>0)box.append(action('Previous',()=>{hubPage--;redraw();}));
@@ -191,6 +223,19 @@
     $('inventoryError').hidden=true;
     $('inventoryError').textContent='';
     inventories=rows;offline=fromFile;
+    clearTimeout(expiry);
+    for(const item of rows)for(const repo of item.data.repositories)for(const img of repo.images){
+      subjects.set(img,{repository:repo.name,registry:item.data.id,authority:item.data.host,capture:String(item.seq),
+        due:item.due,offline:fromFile,connected:item.data.state==='connected'&&repo.state==='connected'});
+    }
+    const invalidate=()=>{
+      const now=Date.now();
+      const future=rows.map(x=>Date.parse(x.due)).filter(t=>t>now);
+      if(future.length)expiry=setTimeout(()=>{
+        images.reset();redraw();invalidate();
+      },Math.min(86400000,Math.min(...future)-now+1));
+    };
+    if(!offline)invalidate();
     $('registryChoice').replaceChildren(...rows.map((r,i)=>new Option(r.data.id+' · '+r.data.host,String(i))));
     $('connectionNote').textContent='No registry inventories. Ask an administrator to sync a read-only connection or open a local export.';
     $('registryChoice').onchange();
@@ -212,8 +257,9 @@
     const val=id=>$(id).value;
     const body={id:val('profileID'),scanners:selectedReports(),mode:val('processMode'),scope:val('assignment'),target:val('profileTarget'),cpu:+val('policyCPU'),memory:+val('policyMemory'),slots:$('policySlots').disabled?1:+val('policySlots'),timeout:+val('policyTime'),engine_seconds:+val('policyEngine')};
     if($('pinScope').checked){
-      if(!selected.size||selected.size>32){$('profileNote').textContent='Select 1–32 unique image digests first.';return;}
-      body.digests=[...selected].sort();
+      const digests=uniquePins();
+      if(!digests.size||digests.size>32){$('profileNote').textContent='Select 1–32 unique image digests first.';return;}
+      body.digests=[...digests].sort();
     }
     try{
       displayProfiles(await api('profiles',body));$('newProfile').open=false;

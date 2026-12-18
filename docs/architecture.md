@@ -14,7 +14,7 @@ The [current release matrix](release-readiness.md#kubernetes-product-sequence) g
 
 ### Registry to workload
 
-The [implemented reader and import profiles](registry-profiles.md) use private administrator files, a tenant-bound manager and schema 7. Registry metadata goes to bounded RLS history. Profiled jobs carry a validated immutable header and original saved bytes. The worker schedules independent decoders through evidencebatch. Replay recomputes the snapshot under the same selected scope. Neither the browser nor the assessment worker receives connection credentials. The following table also describes future live assessment work.
+The [implemented reader and import profiles](registry-profiles.md) use private administrator files, a tenant-bound manager and schema 8. Registry metadata goes to bounded RLS history. Profiled jobs carry a validated immutable header and original saved bytes. The worker schedules independent decoders through evidencebatch. Replay recomputes the snapshot under the same selected scope. Neither the browser nor the assessment worker receives connection credentials. The following table also describes future live assessment work.
 
 | Boundary | Reuse | Next implementation contract |
 |---|---|---|
@@ -36,7 +36,7 @@ Use one slot for sequential work, bounded reservations for concurrent work and B
 
 The [evaluation workspace](../cmd/krino-eval/image-review.js) links registry → repository → platform manifest → saved assessment → component → vulnerability → consequences → remediation. The [analyst history handler](../cmd/krino-local/images.go) reuses tenant-scoped evidence replay, the workspace concurrency gate and bounded history. It returns no more than 4,096 rows and 4 MiB within a 12-second context. A replay failure invalidates the summary. Registry exports stay in the browser and grant no access. No new database or credential path is required.
 
-Only exact container manifest IDs link to captures. An explicit platform conflict prevents a match. The browser checks the stored snapshot digest, scope and finding count on opening a report, then checks the campaign job, index and finding identity before offering review. Existing decision routes enforce authorization. Saved claims may lack platform, dependency or vendor evidence. Live discovery, independent validation and workload correlation remain separate requirements.
+An exact container manifest identifies possible claims. Only an explicit analyst decision on a current server capture contributes to registry summaries. [Schema 8](platform-storage.md#registry-review-migration) reuses saved jobs and stores the single selected descriptor after successful decoding. The tenant manager is trusted to record registry metadata. No job, queue retry, tag or uploaded catalog can grant that connection. This is an operator assertion with an audit record. Publisher and workload identity require additional independent evidence. An explicit platform conflict prevents a match. The browser checks the stored snapshot digest, scope and finding count on opening a report, then checks the campaign job, index and finding identity before offering review. Existing decision routes enforce authorization. Saved claims may lack platform, dependency or vendor evidence. Live discovery, independent validation and workload correlation remain separate requirements.
 
 Target coverage across the evaluation and future workload views follows below.
 

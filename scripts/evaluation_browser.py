@@ -556,6 +556,27 @@ def registry_journey(page,port):
         {"name":"team/unmatched","state":"connected","images":[miss]}]},
         "at":"2026-12-10T12:01:00Z","due":"2026-12-10T13:01:00Z"}]
     page.locator("#registryHub").wait_for()
+    # Cross-page selection, literal untrusted strings and repository aliases.
+    large=json.loads(json.dumps(demo))
+    rows=large[0]["data"]["repositories"]
+    rows.append({"name":"team/alias","state":"connected","images":[image]})
+    rows.extend({"name":f"other/app{i:02d}","state":"connected","images":[
+        {**image,"digest":"sha256:"+format(i+1,"064x")}]} for i in range(32))
+    rows.append({"name":"<img src=x onerror=alert(1)>","state":"connected","images":[]})
+    hub=page.locator("#registryBody")
+    page.set_input_files("#localCatalog",{"name":"pages.json","mimeType":"application/json","buffer":json.dumps(large).encode()})
+    hub.get_by_text("<img src=x onerror=alert(1)>",exact=True).wait_for()
+    assert not hub.locator("img").count()
+    hub.get_by_role("button",name="Select entire export").click()
+    assert "34 unique" in page.inner_text("#selectedScope") and "Limit exceeded" in page.inner_text("#selectedScope")
+    hub.get_by_role("button",name="Next",exact=True).click()
+    assert hub.locator('input:checked').count()==10
+    page.fill("#repoQuery","team/")
+    hub.get_by_label("Select team/api").uncheck()
+    assert hub.get_by_label("Select team/alias").is_checked()
+    assert "34 unique" in page.inner_text("#selectedScope")
+    hub.get_by_role("button",name="Clear",exact=True).click()
+    assert "0 unique" in page.inner_text("#selectedScope")
     conflict=json.loads(json.dumps(demo))
     conflict[0]["data"]["repositories"][0]["images"][1]["platform"]="linux/arm64"
     page.set_input_files("#localCatalog",{"name":"ambiguous.json","mimeType":"application/json","buffer":json.dumps(conflict).encode()})
@@ -564,6 +585,7 @@ def registry_journey(page,port):
     hub=page.locator("#registryBody")
     page.locator("#connectionNote").filter(has_text="Unverified").wait_for()
     page.locator("#inventoryError").wait_for(state="hidden")
+    hub.get_by_role("button",name="team/unmatched").wait_for()
     hub.get_by_text("Not assessed",exact=True).first.wait_for()
     page.fill("#repoQuery","team/")
     hub.get_by_role("button",name="Select all listed").click()
@@ -576,6 +598,8 @@ def registry_journey(page,port):
     hub.get_by_role("button",name="team/api").click()
     hub.get_by_role("button",name="Inspect stable").click()
     hub.get_by_text("Partial",exact=True).first.wait_for()
+    assert not hub.get_by_text("Associate this report",exact=True).count()
+    assert hub.get_by_text("Unbound claim",exact=True).count()>0
     hub.locator("article").filter(has_text="pair_review").get_by_role("button",name="Demo checkout",exact=True).click()
     # Several historical captures can carry the same warning. Wait for
     # the chosen report to finish loading before checking its own label.

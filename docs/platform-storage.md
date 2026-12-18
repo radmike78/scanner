@@ -8,6 +8,16 @@ Use the standalone CLI unchanged when a database is unavailable.
 
 Schema 7 adds [registry captures, profile assignments and scheduled report imports](registry-profiles.md). Only the trusted registry reader needs outbound registry access.
 
+## Registry review migration
+
+Schema 8 adds a bounded, forced-RLS association table, a foreign key to inventory, catalog retirement and profile admission checks. Existing jobs and historical migrations are unchanged. The migration grants the new review functions to existing managers. Newly enrolled roles pass the same runtime role checks. An analyst in the local evaluation uses the existing tenant manager service. A reader, reviewer or worker cannot create or list mappings.
+
+Stop timers and workers, take and verify a complete protected backup with the original binaries, then run `bin/krino-platform migrate --config "$OWNER"` before restarting clients together. Verify the readiness check and restore one report and its link before resuming timers. A backup from schema 7 must first be verified by the matching software. For rollback stop writes and restore that backup in isolation with the matching release. Reconcile later decisions before any cutover. Never edit past checksums or drop the link table in place.
+
+A completed job is a tenant-owned saved assessment with its own access rules. A version 1 link is a subsequent analyst decision. The existing registry poll and association writer serialize on the same tenant lock. A link copies one descriptor with its original sequence and pins the profile, source and snapshot hashes. At most 4,096 links per tenant including retired links are accepted. Pruning old catalog rows does not break this record. There is no automatic deletion of decisions. Budget for protected retention before reaching the limit.
+
+Use READ COMMITTED. A new failed or scope-reduced capture retires links to removed repositories. A moved tag leaves its old mapping historical while that repository remains permitted. A due capture blocks access until the next successful sync. A manager retiring a connection must stop its timer and allow its current authorization interval to expire or sync a reduced scope. Changes outside the platform take effect at the next recorded poll or expiry. Already delivered bytes cannot be recalled. Current access is checked per request, including linked downloads. The mapping adds no rights to read or modify a tenant report. Independent tenant report access and review remain available through their original routes.
+
 ## Provisioning
 
 Use PostgreSQL 15 or newer in a dedicated database. Require encryption at
@@ -144,7 +154,7 @@ stored data. A review approval does not prove technical remediation.
 
 ## Scheduled signed evidence
 
-Migrate to schema 7 with the owner before updating all processes.
+Migrate to schema 8 with the owner before updating all processes.
 Schema 6 retains tenant-specific [fleet tasks and notices](software-assurance.md#monitor-a-fleet) in the same backup. Test restore with the same trusted reviewer pins.
 Schema 5 preserves existing signed streams and adds the optional
 [signed file review watcher](software-assurance.md#follow-an-independently-approved-review-in-postgresql).

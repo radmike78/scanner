@@ -171,3 +171,122 @@ func TestProfileSelections(t *testing.T) {
 		}
 	}
 }
+
+func verifyLinks(t *testing.T, s *Store) {
+	ctx := t.Context()
+	other := database(t, "app_b")
+	reader := database(t, "read_a")
+	raw, err := os.ReadFile("../../testdata/results.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d struct {
+		Schema   string           `json:"schema"`
+		Captured string           `json:"captured_at"`
+		Assets   []map[string]any `json:"assets"`
+	}
+	if err = json.Unmarshal(raw, &d); err != nil {
+		t.Fatal(err)
+	}
+	d.Assets = d.Assets[:1]
+	raw, err = json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := d.Assets[0]["id"].(string)
+	p := trialProfile("sequential")
+	p.ID = "links"
+	p.Scope = "repository"
+	p.Target = "controlled/team/api"
+	p.Digests = []string{digest}
+	if err = s.SaveProfile(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	req, err := p.Bind(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := s.Submit(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range [][4]int{{500, 256, 61, 0}, {500, 257, 60, 0}, {499, 256, 60, 0}, {500, 256, 60, 1}} {
+		rev := SavedRevision(req.Feed)
+		if tc[3] != 0 {
+			rev = strings.Repeat("a", 64)
+		}
+		for _, q := range []string{"SELECT * FROM krino.submit_profile($1,$2,$3,$4,$5)", "SELECT * FROM krino.submit($1,'profiled',$2,$3,$4,0,$5,3,0)"} {
+			if _, e := s.db.ExecContext(ctx, q, req.Source, rev, tc[0], tc[1], tc[2]); e == nil {
+				t.Fatal("budget or revision bypass", tc)
+			}
+		}
+	}
+	worker, e := database(t, "work_a").Register(ctx, Budget{CPU: 750, Memory: 384})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if state, e := worker.Process(ctx); e != nil || state != "complete" {
+		t.Fatal(state, e)
+	}
+	if err = worker.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, report, err := s.Evidence(ctx, receipt.Job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := registry.Image{Platform: "linux/amd64", Tag: "latest", Digest: digest}
+	c := registry.Discovery{ID: "controlled", Host: "example.invalid", State: "connected"}
+	for _, repo := range []string{"team/api", "team/other"} {
+		c.Repositories = append(c.Repositories, registry.Repository{Name: repo, State: "connected", Images: []registry.Image{img}})
+	}
+	body, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.ExecContext(ctx, "select krino.record_registry('controlled',600,$1)", string(body)); err != nil {
+		t.Fatal(err)
+	}
+	var capture string
+	if err = s.db.QueryRowContext(ctx, "SELECT v->>'seq' FROM krino.registry_history('controlled') v").Scan(&capture); err != nil {
+		t.Fatal(err)
+	}
+	l := ImageLink{Version: 1, Registry: c.ID, Authority: c.Host, Capture: capture, Repository: "team/api", Image: img, Profile: p.ID, Job: receipt.Job, Snapshot: report.Digest, Reason: "controlled scope check"}
+	for _, change := range []func(*ImageLink){
+		func(x *ImageLink) { x.Capture = "0" }, func(x *ImageLink) { x.Image.Platform = "linux/arm64" }, func(x *ImageLink) { x.Repository = "team/other" }, func(x *ImageLink) { x.Authority = "other" }, func(x *ImageLink) { x.Registry = "east" }, func(x *ImageLink) { x.Profile = "other" }, func(x *ImageLink) { x.Image.Index = digest }, func(x *ImageLink) { x.Image.Tag = "wrong" }, func(x *ImageLink) { x.Snapshot = "changed" }, func(x *ImageLink) { x.Image.Digest = "sha256:" + strings.Repeat("d", 64) },
+	} {
+		bad := l
+		change(&bad)
+		if _, e = s.MapReport(ctx, bad); e == nil {
+			t.Fatal("substitution accepted", bad)
+		}
+	}
+	if _, e = reader.MapReport(ctx, l); e == nil {
+		t.Fatal("reader mapped")
+	}
+	if _, e = other.MapReport(ctx, l); e == nil {
+		t.Fatal("foreign link")
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { _, err := s.MapReport(ctx, l); results <- err }()
+	}
+	a, b := <-results, <-results
+	if (a == nil) == (b == nil) {
+		t.Fatal("expected exactly one mapping", a, b)
+	}
+	links, e := database(t, "app_a").ImageLinks(ctx)
+	if e != nil || len(links[l.Job]) != 1 || !links[l.Job][0].Current || links[l.Job][0].Actor != "app_a" {
+		t.Fatal(links, e)
+	}
+	if links, e = other.ImageLinks(ctx); e != nil || len(links) != 0 {
+		t.Fatal("tenant link exposure", e)
+	}
+	if _, e = reader.ImageLinks(ctx); e == nil {
+		t.Fatal("reader link exposure")
+	}
+	if _, e = s.db.ExecContext(ctx, "UPDATE krino.image_links SET repository='other'"); e == nil {
+		t.Fatal("mutable mapping")
+	}
+	t.Log("Schema 7 upgrade, profiled SQL admission, competing links, substitution rejection and tenant isolation passed")
+}

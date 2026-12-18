@@ -1,7 +1,7 @@
 'use strict';
 // Uses only authenticated local report endpoints. Registry exports stay in
 // this page. No registry string is ever used as a URL or an authorization.
-function imageReview({el, api, taskCard, box, redraw, back, combine}) {
+function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
   const stamp = value => new Date(value).toLocaleString();
   const levels = ['','Reviewed','Routine','Review','High','Urgent'];
   const short = digest => digest.slice(0,19)+'…';
@@ -32,9 +32,10 @@ function imageReview({el, api, taskCard, box, redraw, back, combine}) {
     }
     return list;
   };
+  const route=r=>r.link?'linked/'+r.link.id+'/'+r.job+'/':'report/'+r.job+'/';
   const reportLink=(record,file,label)=>{
     const a=el('a',label);
-    a.href='/local/report/'+record.job+'/'+file;
+    a.href='/local/'+route(record)+file;
     a.target='_blank';
     a.rel='noopener';
     return a;
@@ -43,38 +44,56 @@ function imageReview({el, api, taskCard, box, redraw, back, combine}) {
   let state=null, opened=0;
   const matches=(img,r)=>!r.platform_conflict&&(!r.platform||r.platform===img.platform);
   function records(img){return (index.get(img.digest)||[]).filter(r=>matches(img,r));}
-  // Count one latest report per application and manifest. Retain earlier
-  // reports separately, even if a later import has fewer selected engines.
+  function eligible(img){
+    const x=scope(img);
+    return x&&!x.offline&&x.connected&&Date.parse(x.due)>Date.now();
+  }
+  function linkFor(img,r){
+    if(!eligible(img))return;
+    const x=scope(img);
+    return r.links?.find(l=>l.current&&l.registry===x.registry&&l.repository===x.repository&&
+      l.authority===x.authority&&l.latest===x.capture&&Date.parse(l.due)>Date.now()&&
+      l.image.digest===img.digest&&l.image.platform===img.platform&&l.image.tag===img.tag&&l.image.index===img.index);
+  }
+  const aged=r=>Date.now()-Date.parse(r.captured)>=86400000||Date.parse(r.captured)>Date.now();
+  // Count only the newest authorized observation for an app and repository
+  // manifest. Count identical captures once across authorized aliases.
   function totals(images){
-    const latest=new Map(), unique=new Map(), blocked=new Set();
+    const latest=new Map(), unique=new Set(), linked=new Set(), affected=new Set();
+    const cves=new Set(), kev=new Set(), ids=new Set(), seen=new Set();
+    let example=false,partial=0,instances=0,priority=0,last=0,observations=0,disputes=0,urgent=0,stale=0;
     for(const img of images){
-      const k=img.digest;
-      if(unique.has(k)&&unique.get(k)!==img.platform)blocked.add(k);
-      unique.set(k,img.platform);
-    }
-    let example=false, missing=0, partial=0, instances=0, priority=0, last=0;
-    const cves=new Set(), kev=new Set();
-    for(const [digest,platform] of unique){
-      if(blocked.has(digest)){missing++;continue;}
-      const kept=records({digest,platform}).filter(r=>!r.inventory_only);
-      if(!kept.length){missing++;continue;}
-      for(const r of kept){
-        const key=JSON.stringify([digest,r.application]);
-        // Example records cannot displace operational records.
-        if(!latest.has(key)||latest.get(key).example&&!r.example)latest.set(key,r);
+      const key=JSON.stringify([scope(img).repository,img.digest,img.platform]);
+      unique.add(key);
+      if(!eligible(img))continue;
+      for(const r of records(img)){
+        if(!linkFor(img,r))continue;
+        const subject=JSON.stringify([key,r.application]);
+        const prev=latest.get(subject);
+        if(!prev||prev.r.example&&!r.example||prev.r.example===r.example&&Date.parse(r.captured)>Date.parse(prev.r.captured))
+          latest.set(subject,{key,r});
       }
     }
-    for(const r of latest.values()){
+    for(const {key,r} of latest.values()){
+      if(aged(r)){stale++;continue;}
+      linked.add(key);
+      if(r.instances)affected.add(key);
+      if(seen.has(r.snapshot))continue;
+      seen.add(r.snapshot);
       if(r.example)example=true;
       if(r.complete<r.engines.length)partial++;
       last=Math.max(last,Date.parse(r.captured));
       priority=Math.max(priority,levels.indexOf(r.priority));
       instances+=r.instances;
+      observations+=r.observations;
+      disputes+=r.disputes;
+      urgent+=r.urgent;
+      for(const id of r.advisories||[])ids.add(id);
       for(const id of r.cves||[])cves.add(id);
       for(const id of r.kev||[])kev.add(id);
     }
-    return {example,count:unique.size, missing,partial,instances, priority:levels[priority], last,
-      cves:cves.size,kev:kev.size, observed:latest.size};
+    return {example,count:unique.size,missing:unique.size-linked.size,partial,instances,priority:levels[priority],last,
+      cves:cves.size,kev:kev.size,observed:seen.size,affected:affected.size,unique:ids.size,observations,disputes,urgent,stale};
   }
   const cveLabel=t=>issue?'Unknown':!t.observed?'Not assessed':t.cves?String(t.cves):t.partial||t.missing?'Unknown':'None reported';
   function summary(images){
@@ -82,6 +101,11 @@ function imageReview({el, api, taskCard, box, redraw, back, combine}) {
     const div=el('div');
     div.append(metrics([['Images',t.count],['Reported CVEs',cveLabel(t)],
       ['Finding instances',t.instances||'—'],['KEV listed',t.kev||'—'],['Highest priority',t.priority||'—']]));
+    if(t.observed)div.append(details('Observed scope and disagreements',
+      note(t.unique+' distinct advisories · '+t.affected+' affected repository images · '+t.observations+
+        ' observations · '+t.disputes+' disputes · '+t.urgent+' urgent instances'),
+      note('These are saved claims across captures. Feed validity, signatures and deployment are unverified.')));
+    if(t.stale)div.append(badge('Older than 24 hours · reassessment needed',true));
     if(t.example)div.append(badge('Includes synthetic evidence',true));
     div.append(note(issue||[
       t.missing+' images without a matching assessment',t.partial+' partial reports',
@@ -130,6 +154,44 @@ function imageReview({el, api, taskCard, box, redraw, back, combine}) {
     }
     return bar;
   }
+  function linkForm(s,r){
+    const x=scope(s.img);
+    const section=details('Associate this report');
+    const reason=el('input');
+    reason.maxLength=160;
+    const label=el('label','Why does this report apply?');
+    label.append(reason);
+    const msg=note('');
+    msg.setAttribute('role','status');
+    const submit=button('Confirm association',async()=>{
+      if(!reason.value.trim()){msg.textContent='Enter a review reason without secrets.';return;}
+      submit.disabled=true;
+      try{
+        const img=s.img;
+        await api('image-history',{version:1,registry:x.registry,authority:x.authority,repository:x.repository,
+          capture:x.capture,image:{digest:img.digest,tag:img.tag,platform:img.platform,index:img.index},
+          job:r.job,profile:r.profile,snapshot:r.snapshot,reason:reason.value.trim()});
+        if(state!==s)return;
+        await sync();
+        if(!state&&eligible(img))open(s.repo,img);
+      }catch(e){msg.textContent=e.message;submit.disabled=false;}
+    });
+    section.append(note(x.registry+' · '+x.authority+'/'+s.repo+':'+s.img.tag+' · '+s.img.platform+' · capture '+x.capture),
+      el('code',r.manifest),note('Profile '+r.profile+' · '+r.application+' · '+stamp(r.captured)),
+      el('code',r.snapshot),note('Confirm this exact scope. This records your review of a supplied claim. Signature and independent coverage remain unverified.'),label,submit,msg);
+    return section;
+  }
+  function historyLinks(panel,s){
+    const x=scope(s.img);
+    if(!eligible(s.img))return;
+    for(const group of index.values())for(const r of group)for(const link of r.links||[]){
+      if(link.registry!==x.registry||link.authority!==x.authority||link.repository!==s.repo||
+          link.image.tag!==s.img.tag||link.current||link.latest!==x.capture)continue;
+      panel.append(details('Historical mapping · '+link.image.platform+' · '+stamp(r.captured),
+        el('code',link.image.digest),note('Capture '+link.capture+' · '+r.application+' · excluded from current scope'),
+        reportLink({...r,link},'view','Historical report ↗')));
+    }
+  }
   function draw(focus=false){
     if(!state)return false;
     const s=state, img=s.img;
@@ -139,6 +201,14 @@ function imageReview({el, api, taskCard, box, redraw, back, combine}) {
     title.tabIndex=-1;
     panel.append(title);
     if(s.record)panel.append(badge(s.record.example?'Synthetic evidence':s.record.origin,s.record.example));
+    if(s.record){
+      const l=s.record.link;
+      if(l)panel.append(details('Analyst mapping · unsigned',note(l.authority+'/'+l.repository+' · capture '+l.capture+' · '+stamp(l.at)+' · '+l.actor),
+        note(l.reason),note('Profile '+l.profile+' · '+l.revision),note('Source SHA-256 '+l.source),note('Snapshot SHA-256 '+l.snapshot)));
+      else panel.append(badge('Unbound claim · no registry authority',true));
+      if(aged(s.record))panel.append(badge('Historical observations only',true));
+      panel.append(note('Runtime identity, verified exposure and independent acceptance unknown.'));
+    }
     if(focus)title.focus();
     if(s.finding)finding(panel,s);
     else if(s.component)component(panel,s);
@@ -147,20 +217,34 @@ function imageReview({el, api, taskCard, box, redraw, back, combine}) {
       panel.append(note(s.repo+' · '+img.tag+' · '+img.platform),el('code',img.digest));
       if(img.index)panel.append(note('Image index '+img.index));
       panel.append(summary([img]),group(button('Import reports for this digest',()=>combine(img.digest))));
+      historyLinks(panel,s);
       const all=index.get(img.digest)||[], history=records(img);
       if(all.length!==history.length)panel.append(note('Excluded '+(all.length-history.length)+' conflicting platform records. Review them in History.'));
+      const claims=details('Unbound reports for separate review');
+      claims.open=scope(img).offline;
       if(!history.length)panel.append(note('No usable assessment linked. A tag or inventory cannot establish vulnerability status.'));
       else panel.append(note('Saved evidence only. Capture time and database labels do not verify freshness. Each assessment retains its own scope.'));
-      for(const r of history){
+      if(history.length&&!history.some(r=>linkFor(img,r)))panel.append(note('No authorized association. Matching claims are available for separate review only.'));
+      for(const record of history){
+        const r={...record,link:linkFor(img,record)};
         const entry=el('article');
         const partial=r.complete<r.engines.length;
         entry.append(group(button(r.application,()=>choose(s,r,entry)),badge(r.inventory_only?'Inventory only':partial?'Partial':'Reports present',partial)),
           note(r.origin+' · '+stamp(r.captured)+' · '+(r.platform||'Platform unverified')+(r.profile?' · '+r.profile:'')),
           note(r.complete+' of '+r.engines.length+' complete · '+r.engines.join(', ')+' · '+(r.instances?r.instances+' finding instances':'No findings established')+
             (r.disputes?' · '+r.disputes+(r.disputes===1?' disagreement':' disagreements'):'')));
+        if(r.link)entry.prepend(badge('Analyst mapping · unsigned'));
+        else{
+          entry.prepend(badge('Unbound claim',true));
+          if(r.profile&&eligible(img)&&!r.inventory_only)entry.append(linkForm(s,r));
+          else if(!r.profile)entry.append(note('Import with a saved profile to associate this observation.'));
+        }
+        if(aged(r))entry.append(note('Historical · outside the 24 hour observation window.'));
         if(r.example)entry.prepend(badge('Synthetic evidence',true));
-        panel.append(entry);
+        if(r.link)panel.append(entry);
+        else claims.append(entry);
       }
+      if(claims.childElementCount>1)panel.append(claims);
     }
     return true;
   }
@@ -170,7 +254,7 @@ function imageReview({el, api, taskCard, box, redraw, back, combine}) {
     status.setAttribute('role','status');
     entry.append(status);
     try{
-      const p=await api('report/'+r.job+'/assessment.json');
+      const p=await api(route(r)+'assessment.json');
       if(job!==opened||s!==state)return;
       const runs=p.coverage.filter(x=>x.asset===r.manifest&&x.application===r.application);
       if(p.snapshot_sha256!==r.snapshot||!matches(s.img,r)||!runs.length||runs.length!==r.engines.length)
@@ -223,6 +307,13 @@ function imageReview({el, api, taskCard, box, redraw, back, combine}) {
     const x=s.component;
     panel.append(note([x.label,x.type,x.id].filter(Boolean).join(' · ')),
       note('Direct and transitive dependencies are unknown unless independently established. Review the original inventory before planning a change.'));
+    const scopes=new Set();
+    for(const item of x.findings)for(const e of item.f.evidence){
+      const p=e.package_scope;
+      if(p)scopes.add([p.ecosystem,p.distribution,p.platform,p.stream].join(' · '));
+    }
+    panel.append(note([...scopes].join(' / ')||'Package architecture, distribution and stream unverified.'),
+      note('Source versus binary package and backport status require vendor evidence. '+x.findings.length+' recorded findings.'));
     if(!x.findings.length)panel.append(note('No finding for this component in the selected capture. Coverage may be incomplete.'));
     for(const item of x.findings){
       const f=item.f;
@@ -243,12 +334,14 @@ function imageReview({el, api, taskCard, box, redraw, back, combine}) {
     panel.append(details('Potential consequences and conditions',note(q.mechanism),note(q.consequence),
       note(c?'Vector '+c.attack_vector+' · privileges required '+c.privileges_required+' · user interaction '+c.user_interaction+' · confidentiality '+c.confidentiality+' · integrity '+c.integrity+' · availability '+c.availability:'Exploitation prerequisites are unverified.'),
       note([q.exploitation_reported?'Exploitation reported':'Exploitation unknown',q.reachability_reported?'Reachability reported':'Reachability unknown',q.incident_review?'Incident review required':'No incident determination'].join(' · ')),
-      note('Application privileges, data access and downstream impact require workload evidence.')));
+      note('Application privileges, data access and downstream impact require workload evidence. No verified controls or workload identity established by this association.'),
+      note('Confirm exposure and reduce unnecessary access while a fix is evaluated. Verify residual risk again if the control or deployment changes.'),
+      reportLink(s.record,'source.json','Review original observations')));
     for(const e of f.evidence){
       const a=e.context?.advisory_evidence;
       panel.append(details(e.engine+' · '+(e.disposition||'Observation')+' · '+(e.severity||'Severity unknown'),
-        note([e.source_advisory,e.run_status,e.impact,e.rationale,e.proposal].filter(Boolean).join(' · ')),
-        note([e.context?.kev&&'KEV '+e.context.kev,e.context?.exposure,e.context?.privileges,e.context?.blast_radius,e.epss!=null?'EPSS '+e.epss:'',a?.evidence_ref,a?.observed_at,a?.fix_path,a?.control].filter(Boolean).join(' · ')||'No additional context supplied.')));
+        note(['Observation '+e.ordinal,stamp(s.record.captured),e.source_advisory,e.run_status,e.impact,e.rationale,e.proposal].filter(Boolean).join(' · ')),
+        note([e.context?.kev&&'KEV '+e.context.kev,e.context?.exposure,e.context?.privileges,e.context?.blast_radius,e.epss!=null?'EPSS '+e.epss:'',a?.evidence_ref,a?.observed_at,a?.cwe,a?.cvss_vector,a?.maturity,a?.fix_path,a?.control].filter(Boolean).join(' · ')||'No additional context supplied.')));
     }
     for(const v of s.imported?.statements||[]){
       if(v.advisory===f.advisory)panel.append(note('Unverified VEX · '+v.status+' · '+v.author+' · '+v.at+' · No automatic suppression.'));
@@ -256,17 +349,26 @@ function imageReview({el, api, taskCard, box, redraw, back, combine}) {
     const plan=s.p.campaigns?.find(x=>x.finding_indices.includes(i));
     panel.append(el('h3','Remediation'),note(f.conflicting_proposals?'Conflicting repairs. Resolve applicability before testing.':f.proposal||q.next_step));
     if(plan)panel.append(note([plan.action,plan.change_risk+' change risk',plan.workloads.length+(plan.workloads.length===1?' workload':' workloads'),...(plan.holds||[])].join(' · ')));
+    if(plan)panel.append(details('Campaign and change constraints',
+      note([plan.id,'Wave '+plan.wave,plan.security_priority,...(plan.change_reasons||[])].filter(Boolean).join(' · ')),
+      note((plan.window_start?stamp(plan.window_start)+' – '+stamp(plan.window_end):'No confirmed maintenance window'))));
+    if(!plan)panel.append(note('No matching plan. Hold for review and check interim controls.'));
     panel.append(details('How to verify the repair',note(q.verification),note('Package installation alone cannot close the issue. Publication and deployment are disabled.')));
+    panel.append(note('Trial, qualification and recovery evidence unconfirmed. A proposed fix is not installed evidence. Temporary controls leave residual risk.'));
     const task=el('div');
     panel.append(task,group(reportLink(s.record,'view','Full evidence ↗'),reportLink(s.record,'assessment.json','Export assessment')));
     async function review(){
       task.replaceChildren(note('Checking the assessment decision ledger…'));
       try{
         const data=await api('campaigns');
+        if(s.record.link)await api(route(s.record)+'history.json');
         const row=(data.rows||[]).find(t=>t.job===s.record.job&&t.index===i);
         if(!row||!['asset','application','component','installed','advisory','kind'].every(k=>row[k]===f[k]))throw Error('No matching campaign task. Open the assessment for evidence.');
         const card=taskCard(row);
-        for(const link of card.querySelectorAll('a')){link.target='_blank';link.rel='noopener';}
+        for(const link of card.querySelectorAll('a')){if(s.record.link&&link.getAttribute('href')==='/local/report/'+s.record.job+'/view#task-'+i)
+            link.href='/local/'+route(s.record)+'view#task-'+i;
+          else if(s.record.link){link.remove();continue;}
+          link.target='_blank';link.rel='noopener';}
         task.replaceChildren(card,button('Refresh decision',review));
       }catch(e){task.replaceChildren(note('Decision unavailable. '+e.message),button('Retry decision',review));}
     }

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
+	"io"
 	"net/http"
 	"regexp"
 	"slices"
@@ -10,30 +12,35 @@ import (
 	"time"
 
 	"github.com/radmike78/scanner/internal/console"
+	"github.com/radmike78/scanner/internal/platform"
 	"github.com/radmike78/scanner/pkg/report"
 )
 
 // Saved observations, never a current verdict. A tag, repository name,
 // component name or file SBOM digest cannot establish an image match.
 type imageRecord struct {
-	Job         string    `json:"job"`
-	Snapshot    string    `json:"snapshot"`
-	Origin      string    `json:"origin"`
-	Profile     string    `json:"profile,omitempty"`
-	Captured    time.Time `json:"captured"`
-	Application string    `json:"application"`
-	Manifest    string    `json:"manifest"`
-	Platform    string    `json:"platform,omitempty"`
-	Conflict    bool      `json:"platform_conflict,omitempty"`
-	Example     bool      `json:"example,omitempty"`
-	Inventory   bool      `json:"inventory_only"`
-	Engines     []string  `json:"engines"`
-	Complete    int       `json:"complete"`
-	Instances   int       `json:"instances"`
-	CVEs        []string  `json:"cves"`
-	KEV         []string  `json:"kev"`
-	Disputes    int       `json:"disputes"`
-	Priority    string    `json:"priority"`
+	Links        []platform.ImageLink `json:"links,omitempty"`
+	Observations int                  `json:"observations"`
+	Urgent       int                  `json:"urgent"`
+	Advisories   []string             `json:"advisories"`
+	Job          string               `json:"job"`
+	Snapshot     string               `json:"snapshot"`
+	Origin       string               `json:"origin"`
+	Profile      string               `json:"profile,omitempty"`
+	Captured     time.Time            `json:"captured"`
+	Application  string               `json:"application"`
+	Manifest     string               `json:"manifest"`
+	Platform     string               `json:"platform,omitempty"`
+	Conflict     bool                 `json:"platform_conflict,omitempty"`
+	Example      bool                 `json:"example,omitempty"`
+	Inventory    bool                 `json:"inventory_only"`
+	Engines      []string             `json:"engines"`
+	Complete     int                  `json:"complete"`
+	Instances    int                  `json:"instances"`
+	CVEs         []string             `json:"cves"`
+	KEV          []string             `json:"kev"`
+	Disputes     int                  `json:"disputes"`
+	Priority     string               `json:"priority"`
 }
 
 var manifestID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -89,6 +96,11 @@ func imageRecords(j entry, p *report.Portfolio) []*imageRecord {
 			continue
 		}
 		r.Instances++
+		r.Advisories = append(r.Advisories, f.Advisory)
+		r.Observations += len(f.Evidence)
+		if f.Risk.Level == "Urgent" {
+			r.Urgent++
+		}
 		if level[f.Risk.Level] > level[r.Priority] {
 			r.Priority = f.Risk.Level
 		}
@@ -109,6 +121,8 @@ func imageRecords(j entry, p *report.Portfolio) []*imageRecord {
 		}
 	}
 	for _, r := range out {
+		slices.Sort(r.Advisories)
+		r.Advisories = slices.Compact(r.Advisories)
 		slices.Sort(r.CVEs)
 		r.CVEs = slices.Compact(r.CVEs)
 		slices.Sort(r.KEV)
@@ -138,6 +152,11 @@ func (s *localService) imageHistory(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Assessment history unavailable", 503)
 		return
 	}
+	links, err := s.db.ImageLinks(ctx)
+	if err != nil {
+		http.Error(w, "Cannot confirm registry scope", 503)
+		return
+	}
 	rows := []*imageRecord{}
 	size := 2
 	for _, j := range jobs {
@@ -150,6 +169,13 @@ func (s *localService) imageHistory(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, row := range imageRecords(j, p) {
+			for _, l := range links[j.ID] {
+				if l.Snapshot != row.Snapshot || l.Profile != row.Profile || l.Image.Digest != row.Manifest || row.Conflict || row.Platform != "" && row.Platform != l.Image.Platform {
+					http.Error(w, "Inconsistent registry association", 409)
+					return
+				}
+				row.Links = append(row.Links, l)
+			}
 			b, e := json.Marshal(row)
 			size += len(b) + 1
 			if e != nil || size > 4<<20 || len(rows) >= 4096 {
@@ -161,4 +187,59 @@ func (s *localService) imageHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	send(w, 200, rows)
+}
+
+func (s *localService) bindImage(w http.ResponseWriter, r *http.Request) {
+	role := r.Header.Get("X-Local-Role")
+	if role != "analyst" || !console.LocalReviewer(role, r.Header.Get("X-Local-Key")) {
+		http.Error(w, "Analyst required", 403)
+		return
+	}
+	select {
+	case s.pages <- struct{}{}:
+		defer func() { <-s.pages }()
+	default:
+		http.Error(w, "Workspace busy", 429)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	var link platform.ImageLink
+	if e != nil || jsonv2.Unmarshal(b, &link, jsonv2.RejectUnknownMembers(true)) != nil || !jobID.MatchString(link.Job) {
+		http.Error(w, "Invalid association", 422)
+		return
+	}
+	id, e := s.db.MapReport(ctx, link)
+	if e != nil {
+		http.Error(w, "Cannot associate. Check latest capture, access, profile, single image scope and existing links.", 409)
+		return
+	}
+	send(w, 201, id)
+}
+
+// The original tenant report is independently accessible. A registry link
+// requires current authority as well, including on reload and export.
+func (s *localService) linked(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		role := r.Header.Get("X-Local-Role")
+		job, id := r.PathValue("job"), r.PathValue("link")
+		if role != "analyst" || !console.LocalReviewer(role, r.Header.Get("X-Local-Key")) || !jobID.MatchString(id) || !jobID.MatchString(job) {
+			http.Error(w, "Registry view unavailable", 403)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		defer cancel()
+		links, err := s.db.ImageLinks(ctx)
+		if err == nil {
+			for _, l := range links[job] {
+				if l.ID == id && time.Now().Before(l.Due) {
+					w.Header().Set("Cache-Control", "no-store")
+					next(w, r.WithContext(ctx))
+					return
+				}
+			}
+		}
+		http.Error(w, "Registry view expired or unavailable", 403)
+	}
 }
