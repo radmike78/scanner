@@ -161,3 +161,11 @@ select,input {max-width:100%;min-width:0}
  .imageMetrics div {padding:9px}
  .imageMetrics dd {font-size:16px}
 }
+
+#auditPanel { grid-column:1/-1; }
+#auditDigest { display:block; overflow-wrap:anywhere; margin-bottom:20px; }
+#auditChecks, #auditProgress { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(216px,100%),1fr)); gap:8px; }
+#auditChecks label { margin:0; padding:12px; border:1px solid #97aabd; border-radius:9px; }
+#auditChecks label:has(:checked) { border-color:currentColor; font-weight:650; }
+#auditPanel .actions { margin-top:16px; }
+#auditMode { max-width:360px; }

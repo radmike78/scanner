@@ -2,10 +2,10 @@
 # Only run on a disposable runner. Never print the key, HTTP responses or cookies.
 set -euo pipefail
 test "$(id -u)" != 0
-for resource in krino-eval-web krino-eval-processor krino-eval-db; do
+for resource in krino-eval-audit krino-eval-web krino-eval-processor krino-eval-db; do
     if podman container exists "$resource"; then exit 1; fi
 done
-for volume in krino-eval-data krino-eval-exchange krino-eval-peer krino-eval-channel; do
+for volume in krino-eval-data krino-eval-exchange krino-eval-peer krino-eval-channel krino-eval-audit-channel krino-audit-approved; do
     if podman volume exists "$volume"; then exit 1; fi
 done
 test -z "$(git status --porcelain)"
@@ -147,6 +147,7 @@ if ./quickstart.sh status; then exit 1; fi
 ./quickstart.sh reset --yes
 test "$first" != "$(job)"
 workspace_state 8080 0
+KRINO_DISPOSABLE_EVAL=1 python3 -IB scripts/audit_smoke.py
 ./quickstart.sh uninstall --yes
 if podman volume exists krino-eval-data; then exit 1; fi
 echo 'Rootless lifecycle passed'

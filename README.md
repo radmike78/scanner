@@ -5,6 +5,7 @@ shows the evidence behind each recommendation. Development focuses on
 Kubernetes, OCI containers and AI workloads. See the [current scope and
 open release gates](docs/release-readiness.md#kubernetes-product-sequence)
 and [saved scanner selection](docs/unified-reporting.md#select-expected-scanners).
+[Scan an approved offline image](docs/approved-images.md) from the local analyst console. Select one or more engines, then run together or one at a time. Saved report import remains available without the optional worker.
 Live four-engine scanning of arbitrary selected images remains open.
 
 [Browse registry inventory and save scanner profiles](docs/registry-profiles.md)

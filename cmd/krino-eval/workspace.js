@@ -83,6 +83,104 @@
     if (cls) node.className = cls;
     return node;
   };
+  let approvals, auditBusy=false, selectedImage;
+  const auditNames={krino:'Krino',trivy:'Trivy',grype:'Grype',clair:'Clair'};
+  const selectedEngines=()=>Array.from($('auditChecks').querySelectorAll(':checked'),x=>x.value);
+  const auditNote=text=>{$('auditMessage').textContent=text;};
+  function auditLock(busy){
+    auditBusy=busy;
+    $('auditInputs').disabled=$('auditRefresh').disabled=busy;
+    $('auditCancel').hidden=true;
+  }
+  function reviewAudit(){
+    const img=approvals.images[$('auditImage').selectedIndex];
+    $('auditDigest').textContent=img.digest;
+    const selected=selectedEngines();
+    const valid=selected.filter(n=>Date.parse(approvals.feeds[n])>Date.now());
+    $('auditScope').textContent=valid.length+' of '+selected.length+' selected scanners have current feed approvals. Coverage is partial. No matches cannot establish safety.';
+    $('auditStart').disabled=!selected.length||!valid.length||Date.parse(approvals.expires)<=Date.now();
+  }
+  function clearAudit(){
+    $('auditResult').hidden=true;
+    $('auditResult').removeAttribute('href');
+    $('auditProgress').replaceChildren();
+    auditNote('Check the platform and digest before starting.');
+  }
+  async function auditCatalog(){
+    if(auditBusy)return;
+    auditLock(true);
+    clearAudit();
+    $('auditForm').hidden=true;
+    auditNote('Checking worker and approvals…');
+    try{
+      const c=await api('image-audit');
+      approvals=c;
+      const sel=$('auditImage');
+      sel.replaceChildren(...c.images.map(i=>new Option(i.application+' · '+i.platform+' · '+i.digest.slice(7,19))));
+      if(selectedImage){
+        const i=c.images.findIndex(x=>x.digest===selectedImage.digest&&x.platform===selectedImage.platform);
+        selectedImage=null;
+        if(i<0)throw Error('This digest and platform are not staged for scanning. Refresh to see other approved images.');
+        sel.selectedIndex=i;
+      }
+      $('auditChecks').replaceChildren();
+      for(const [name,label] of Object.entries(auditNames)){
+        const input=el('input'),row=el('label','','agree'),until=c.feeds[name];
+        input.type='checkbox';input.value=name;input.checked=!!until&&Date.parse(until)>Date.now();
+        const status=!until?'unavailable':!input.checked?'expired':'approved until '+new Date(until).toLocaleString();
+        row.append(input,label+' · '+status);
+        $('auditChecks').append(row);
+      }
+      $('auditForm').hidden=false;
+      auditNote('Check the platform and digest before starting.');
+      reviewAudit();
+      redraw();
+    }catch(e){approvals=null;selectedImage=null;auditNote(e.message);}
+    finally{auditLock(false);}
+  }
+  $('auditRefresh').onclick=auditCatalog;
+  $('auditForm').onchange=()=>{clearAudit();reviewAudit();};
+  $('auditForm').onsubmit=async e=>{
+    e.preventDefault();
+    if(auditBusy||!approvals)return;
+    reviewAudit();
+    if($('auditStart').disabled)return;
+    auditLock(true);
+    $('auditResult').hidden=true;
+    $('auditProgress').replaceChildren();
+    const request={policy:approvals.policy,image:approvals.images[$('auditImage').selectedIndex],engines:selectedEngines(),mode:$('auditMode').value};
+    auditNote('Checking the approved archive…');
+    try{
+      let state=await api('image-audit',request);
+      const path='image-audit/'+state.id;
+      $('auditCancel').onclick=async()=>{try{await api(path,{});}catch(err){auditNote(err.message);}};
+      for(;;){
+        $('auditProgress').replaceChildren(...request.engines.map(n=>el('p',auditNames[n]+' · '+state.engines[n].replaceAll('_',' '))));
+        $('auditCancel').hidden=state.state!=='running';
+        if(!['running','cancelling','saving'].includes(state.state))break;
+        auditNote(state.state==='running'?'Checking packages…':state.state==='saving'?'Saving assessment…':'Stopping scanners…');
+        await new Promise(r=>setTimeout(r,500));
+        state=await api(path);
+      }
+      $('auditCancel').hidden=true;
+      if(!state.job){auditNote(state.state==='cancelled'?'Scan cancelled.':'Scan interrupted or rejected. Check worker availability, policy and archive integrity.');return;}
+      auditNote('Processing results…');
+      for(let n=0;n<60;n++){
+        const job=(await api('jobs')).jobs.find(j=>j.id===state.job);
+        if(job?.captured){
+          auditNote(outcome(job)+' · Partial coverage. Review gaps before acting.');
+          $('auditResult').href='/local/report/'+job.id+'/view';
+          $('auditResult').hidden=false;
+          await refresh();
+          return;
+        }
+        if(job&&!['queued','running'].includes(job.state))break;
+        await new Promise(r=>setTimeout(r,500));
+      }
+      auditNote('Check History for the processing status. Coverage is unverified.');
+    }catch(err){auditNote(err.message+' Check History before retrying.');}
+    finally{auditLock(false);}
+  };
   let importDigest='', imagePage=0, expiry;
   // Keys refer to individual display occurrences. The digest set is only
   // derived when showing a count or freezing decoder preferences.
@@ -173,6 +271,10 @@
         const t=images.totals([img]);
         const line=el('div','','row');
         line.append(label,view);
+        if(!offline&&!expired&&repo.state==='connected')line.append(action('Scan image',()=>{
+          if(!auditBusy)selectedImage=img;
+          location.hash='scan';
+        }));
         row.append(line,el('code',img.digest),el('p','Reported CVEs · '+images.cveLabel(t)+(t.priority?' · '+t.priority:'')+(t.partial?' · Partial coverage':'')+(t.example?' · Synthetic':'')));
         if(img.index)row.append(el('p','Index '+img.index));
         box.append(row);
@@ -430,11 +532,11 @@
   $('focus').onchange=()=>{
     const scope=$('focus').value;
     const help={all:'Includes all checks the selected input supports. Missing evidence is reported.',
-      vulnerabilities:'Review actual scanner exports. Live image scanning is unavailable.',
+      vulnerabilities:'Review actual scanner exports. To run offline package checks, choose Scan an approved container image.',
       security:'Check applicable hardening and configuration rules.',
       practices:'Check applicable vendor guidance, availability, recovery, support and performance.',
       compliance:'Review supplied controls. Results cannot establish certification.'};
-    $('scopeHelp').textContent=help[scope]+(scope==='all'&&type()[0]!=='portfolio'?' Live vulnerability scanning is unavailable.':'');
+    $('scopeHelp').textContent=help[scope]+(scope==='all'&&type()[0]!=='portfolio'?' Offline package checks are a separate workflow.':'');
   };
   function configure(){
     const key=method();
@@ -709,7 +811,7 @@
   function view(analyst,jobs) {
     const [dest,scope,technology]=location.hash.slice(1).split('/');
     const common=['health','history','integrations','campaigns'];
-    const tab=common.includes(dest)?dest:!analyst?'history':['native','import'].includes(dest)?dest:'assess';
+    const tab=common.includes(dest)?dest:!analyst?'history':['native','import','scan'].includes(dest)?dest:'assess';
     for(const item of document.querySelectorAll('.switch a')){
       item.hidden=!analyst&&!common.includes(item.hash.slice(1));
       if(item.hash.slice(1).split('/')[0]===tab) item.setAttribute('aria-current','page');
@@ -724,10 +826,12 @@
     ticket='';
     resetFields();
     $('wizard').hidden=!guided;
+    $('auditPanel').hidden=tab!=='scan';
+    if(tab==='scan')auditCatalog();
     $('intake').hidden=!['import','native'].includes(tab);
     $('nativeForm').hidden=tab!=='native';
     $('submit').hidden=tab!=='import';
-    $('jobs').hidden=guided||tab==='integrations'||tab==='campaigns';
+    $('jobs').hidden=guided||tab==='scan'||tab==='integrations'||tab==='campaigns';
     $('desk').hidden=tab!=='campaigns';
     if(tab==='campaigns')loadCampaigns();
     else {

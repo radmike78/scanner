@@ -8,6 +8,14 @@ COPY internal internal
 COPY pkg pkg
 RUN go build -trimpath -mod=readonly -ldflags="-s -w" -o /out/ ./cmd/krino-platform ./cmd/krino-eval ./cmd/krino-local
 
+FROM build AS worker
+RUN go build -trimpath -mod=readonly -ldflags="-s -w" -o /out/krino-audit ./cmd/krino-audit
+
+FROM scratch AS audit
+COPY --from=worker /out/krino-audit /krino-audit
+USER 70:70
+ENTRYPOINT ["/krino-audit"]
+
 FROM scratch AS processor
 COPY --from=build /out/krino-local /krino-local
 USER 70:70

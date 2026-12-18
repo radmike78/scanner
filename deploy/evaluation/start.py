@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -16,6 +17,7 @@ DB, WEB = "krino-eval-db", "krino-eval-web"
 DATA, EXCHANGE = "krino-eval-data", "krino-eval-exchange"
 PROCESSOR = "krino-eval-processor"
 PEER, CHANNEL = "krino-eval-peer", "krino-eval-channel"
+AUDIT, SOCKET, INPUT = "krino-eval-audit", "krino-eval-audit-channel", "krino-audit-approved"
 LABEL = "io.krino.local-evaluation"
 RESOURCE = LABEL + "=v1"
 IMAGES = {PROCESSOR: "localhost/krino-eval-processor:local", DB: "localhost/krino-eval-db:local", WEB: "localhost/krino-eval-web:local"}
@@ -91,7 +93,7 @@ def build(info, revision):
         run("tar", "-xf", archive, "-C", tmp)
         archive.unlink()
         for name in pending:
-            target = {DB: "database", WEB: "browser", PROCESSOR: "processor"}[name]
+            target = {DB: "database", WEB: "browser", PROCESSOR: "processor", AUDIT: "audit"}[name]
             print("Building", target, flush=True)
             run("podman", "build", "--layers", "--target", target, "--label", RESOURCE,
                 "--label", "io.krino.revision=" + revision, "-t", IMAGES[name],
@@ -137,8 +139,8 @@ def stop(containers):
 def launch(name, memory, *args):
     pod("run", "-d", "--pull=never", "--name", name, "--label", RESOURCE,
         "--user", "70:70", "--read-only", "--cap-drop=all", "--security-opt=no-new-privileges",
-        "--pids-limit=128", "--memory", memory, "--cpus=1",
-        "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777",
+        "--pids-limit=128", "--memory", memory, "--cpus=2" if name == AUDIT else "--cpus=1",
+        "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=" + ("512m" if name == AUDIT else "32m") + ",mode=1777",
         *args, IMAGES[name])
 
 
@@ -167,12 +169,33 @@ def main():
                         choices=["start","stop","logs","status","reviewer","reset","uninstall"])
     parser.add_argument("--port", type=int, help="localhost port (default 8080 or KRINO_PORT)")
     parser.add_argument("--yes", action="store_true", help="authorize removal of evaluation data")
+    parser.add_argument("--audit-pin", help="enable isolated package checks using an approved policy SHA-256")
+    parser.add_argument("--audit-clair", action="store_true", help="join the dedicated offline Clair network namespace")
     args = parser.parse_args()
+    if args.audit_pin is not None and (args.action != "start" or not re.fullmatch("[0-9a-f]{64}", args.audit_pin)):
+        parser.error("Supply a SHA-256 pin with start only.")
+    if args.audit_clair and not args.audit_pin:
+        parser.error("Clair requires an approved audit policy.")
     info = prerequisites()
     lock = os.open(info["store"]["graphRoot"], os.O_RDONLY)
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     containers = {name: owned("container", name) for name in (WEB, PROCESSOR, DB)}
     running = all(c and c["State"]["Running"] for c in containers.values())
+    worker = owned("container", AUDIT)
+    if worker:
+        containers[AUDIT] = worker
+    network = "none"
+    if args.audit_pin:
+        if not owned("volume", INPUT):
+            parser.error("Stage the approved offline volume first.")
+        if args.audit_clair:
+            peer = "krino-eval-audit-peer"
+            obj = owned("container", peer)
+            if not obj or not obj["State"]["Running"] or obj["HostConfig"]["NetworkMode"] != "none":
+                parser.error("A dedicated network-isolated Clair namespace is required.")
+            network = "container:" + obj["Id"]
+    if args.audit_pin or args.action == "uninstall":
+        IMAGES[AUDIT] = "localhost/krino-eval-audit:local"
     if args.action == "logs":
         for name, obj in containers.items():
             if obj:
@@ -202,7 +225,7 @@ def main():
     port = args.port if args.port is not None else int(os.getenv("KRINO_PORT", actual or 8080))
     if not 1024 <= port <= 65535:
         parser.error("Use a port from 1024 through 65535.")
-    volumes = {name: owned("volume", name) for name in (DATA, EXCHANGE, PEER, CHANNEL)}
+    volumes = {name: owned("volume", name) for name in (DATA, EXCHANGE, PEER, CHANNEL, SOCKET)}
     if args.action in ("reset","uninstall"):
         if not args.yes:
             parser.error("This deletes the evaluation database. Repeat with --yes to confirm.")
@@ -219,7 +242,7 @@ def main():
             return
         volumes = dict.fromkeys(volumes)
     revision = run("git", "rev-parse", "HEAD").stdout.strip()
-    if running and all(c["Config"]["Labels"].get("io.krino.revision")==revision for c in containers.values()):
+    if running and not args.audit_pin and all(c["Config"]["Labels"].get("io.krino.revision")==revision for c in containers.values()):
         if actual == port and db_ready() and ready(port):
             access(port)
             return
@@ -238,7 +261,11 @@ def main():
     launch(DB, "512m", "--network=none", "-v", DATA+":/var/lib/postgresql/data:U",
            "-v", EXCHANGE+":/exchange:z,U", "-v", PEER+":/peer:z,U")
     wait(DB, db_ready)
-    launch(PROCESSOR, "512m", "--network=none", "-e", "GOMEMLIMIT=384MiB",
+    if args.audit_pin:
+        launch(AUDIT, "4g", "--network=" + network, "-e", "KRINO_AUDIT_PIN=" + args.audit_pin,
+               "-e", "GOMAXPROCS=2", "-e", "GOMEMLIMIT=1GiB",
+               "-v", SOCKET+":/audit:z,U", "-v", INPUT+":/approved:ro,z")
+    launch(PROCESSOR, "512m", "--network=none", "-v", SOCKET+":/audit:ro,z", "-e", "GOMEMLIMIT=384MiB",
            "-v", PEER+":/peer:ro,z", "-v", CHANNEL+":/channel:z,U")
     launch(WEB, "128m", "--tmpfs", "/run/evaluation:rw,nosuid,nodev,noexec,size=1m,mode=1777", "-v", CHANNEL+":/channel:ro,z", "-v", EXCHANGE+":/exchange:ro,z", "-e", f"LOCAL_PORT={port}",
            "-p", f"127.0.0.1:{port}:8080")

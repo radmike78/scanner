@@ -79,6 +79,13 @@ func imageRecords(j entry, p *report.Portfolio) []*imageRecord {
 		if c.Status == "complete" {
 			row.Complete++
 		}
+		// A browser import cannot choose the internal worker revision.
+		if j.Revision == platform.SavedRevision(policy("offline-packages")) {
+			platformName, _, ok := strings.Cut(c.Lineage, " ")
+			if ok {
+				row.bindPlatform(platformName)
+			}
+		}
 		if c.Image != nil {
 			row.bindPlatform(c.Image.Platform)
 		}
