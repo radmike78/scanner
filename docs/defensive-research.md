@@ -38,3 +38,14 @@ Reuse the read-only assistant and bounded evidence context. Threat, vulnerabilit
 Proposed benchmark allocation sums to 200 distinct primary cases. Independently adjudicate 30 applicability, 30 scanner disagreement, 25 backport or false-positive, 25 Kubernetes exposure, 25 consequence, 20 mitigation, 25 repair and functionality, and 20 AI workload or agent cases. No validated count or performance result is claimed here.
 
 Freeze artifact, environment, scope, source and feed digests, test suite and reviewer decisions before comparison. Use identical blinded cases for deterministic and optional AI-assisted runs. Separate ambiguous cases and abstentions. Report denominators, TP, TN, FP, FN, precision, recall, false-positive and false-negative rates, erroneous suppression, unsupported claims, classification and priority agreement, fix effectiveness, preserved functionality and authorization violations. Record ingestion-to-action and time-to-verified-repair distributions, token and scanner costs, CPU, memory, storage, network and failures. Reject cross-tenant disclosure, unauthorized actions and unsupported closure. Independent reviewers must agree thresholds before trials. Synthetic regression evidence cannot enter the adjudicated count.
+
+### Evidence intake for blind review
+
+These two candidate records reuse the [disposable certifi trial](../deploy/automation/lab/README.md). They are awaiting independent adjudication. Both share an artifact pair and must stay in the same data split. Neither contributes to the 200 accepted cases. Separate the reference answers from model inputs.
+
+| Candidate | Category | Public advisory | Question for independent review |
+|---|---|---|---|
+| CERT-01 | Applicability | [CVE-2024-39689](https://github.com/certifi/python-certifi/security/advisories/GHSA-248v-346w-9cwc) | Which exact trust stores contain the identified certificate, and which client actually uses that store? |
+| CERT-02 | Functionality and recovery | [CVE-2026-144304](https://github.com/advisories/GHSA-6q48-6c7w-9gw2) | Does the candidate remove the affected anchor, preserve required trust paths and recover the original lab state? |
+
+Freeze these [wheel hashes](../deploy/automation/lab/build.sh) and the independent reviewer’s advisory snapshot before judging either case. Baseline 2024.6.2 has SHA-256 `ddc6c8ce995e6987e7faf5e3f1b02b302836a0e5d98ece18392cb1a36c72ad56`. Candidate 2026.11.20 has SHA-256 `7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f`. Retain separately measured certificate fingerprints, active trust configuration, service results and recovery under authorized custody. Require independent reviewer identity, source rights, dates, signed decision and rationale before admission. Exclude the synthetic placement suite and deliberately induced health failure from empirical accuracy counts.

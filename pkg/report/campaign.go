@@ -126,6 +126,9 @@ func (p *Portfolio) buildCampaigns() {
 				c.Security = f.Risk.Level
 			}
 			assets[f.Asset], advisories[f.Advisory] = true, true
+			if f.Response != nil && f.Response.Hold != "" {
+				blocks[f.Response.Hold] = true
+			}
 			if f.Overlap.Complete < f.Overlap.Expected {
 				blocks["Complete missing engine coverage."] = true
 			}

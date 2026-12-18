@@ -21,6 +21,7 @@ var jobID = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}
 const maxJobs = 48
 
 type localService struct {
+	contextRoot string
 	sampling    sampler
 	db, reviews *platform.Store
 	submit      chan struct{}
@@ -28,7 +29,10 @@ type localService struct {
 }
 
 func routes(manager, reviews *platform.Store) http.Handler {
-	s := localService{db: manager, reviews: reviews, submit: make(chan struct{}, 1), pages: make(chan struct{}, 2)}
+	return routesAt(manager, reviews, "/peer/context")
+}
+func routesAt(manager, reviews *platform.Store, root string) http.Handler {
+	s := localService{contextRoot: root, db: manager, reviews: reviews, submit: make(chan struct{}, 1), pages: make(chan struct{}, 2)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /local/health", func(w http.ResponseWriter, r *http.Request) {
 		tenant, role, err := manager.Ready(r.Context())
@@ -306,6 +310,9 @@ func (s *localService) show(w http.ResponseWriter, r *http.Request) {
 		return "Imported evidence"
 	}
 	currentOrigin := mark(id, p)
+	if previous == "" && (file == "assessment.json" || file == "view") {
+		s.interpret(r, p, time.Now().UTC())
+	}
 	var baselineOrigin string
 	if previous != "" {
 		_, base, e := s.db.Evidence(r.Context(), previous)

@@ -87,3 +87,7 @@ Run profile-poll on a timer against an atomically replaced [results file](unifie
 - Job deadlines span 5–600 seconds including queue time. Each decoder has a cooperative timeout of 1 second up to the job limit. The existing 30-second lease can expire sooner. The worker fences cancelled, expired and stale publications. Active identical submissions coalesce. Header and original input together must fit 4 MiB. A new capture does not invalidate historical evidence.
 - Use [cancel, reap and restore procedures](platform-storage.md). Queued, running, partial, complete, cancelled, failed and timed-out states describe processing only. Outdated input and blocked registry access are intake/discovery conditions. No separate pending, outdated or blocked queue states yet.
 - Run `go test -race ./pkg/registry ./pkg/report ./internal/platform`, `scripts/test_platform.sh` and `scripts/test_evaluation.sh` on isolated test hosts. The last command uses a disposable rootless Podman evaluation and resets it. See [evaluation](evaluation.md) for prerequisites. Run independent registry tests with scoped read-only credentials, denied paths, rotation, multiple pages, moved tags and invalid TLS before claiming support.
+
+### Workload-specific priorities
+
+See [Contextual vulnerability review](contextual-review.md) for the signed pod inventory, reviewer authorization, read-only offline provisioning, expiry and invalidation procedure. The linked view and JSON derive deployment-specific urgency. Summary counts, other repositories and the tenant ledger retain the source report scope.

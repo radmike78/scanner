@@ -235,7 +235,7 @@ func (s *localService) linked(next http.HandlerFunc) http.HandlerFunc {
 			for _, l := range links[job] {
 				if l.ID == id && time.Now().Before(l.Due) {
 					w.Header().Set("Cache-Control", "no-store")
-					next(w, r.WithContext(ctx))
+					next(w, r.WithContext(withImage(ctx, l)))
 					return
 				}
 			}
