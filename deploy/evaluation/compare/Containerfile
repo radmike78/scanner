@@ -10,7 +10,11 @@ COPY internal internal
 COPY pkg pkg
 RUN go build -mod=readonly -trimpath -ldflags="-s -w" -o /compare ./cmd/krino-compare
 
-FROM scratch
+FROM build AS testbuild
+COPY cmd/krino-audit cmd/krino-audit
+RUN go test -mod=readonly -trimpath -ldflags="-s -w" -c -o /dispatch ./cmd/krino-audit
+
+FROM scratch AS comparison
 COPY --from=build /compare /
 COPY --from=build /seed/db/trivy.db /test-trivy/db/
 COPY metadata.json /test-trivy/db/
@@ -21,3 +25,10 @@ COPY 1.0.1.tar /patched/image.tar
 USER 65532:65532
 ENTRYPOINT ["/compare"]
 COPY trivy.LICENSE grype.LICENSE /licenses/
+
+FROM comparison AS dispatch
+COPY --from=build /seed/db/trivy.db /approved/trivy/db/
+COPY metadata.json /approved/trivy/db/
+COPY --from=testbuild /dispatch /
+COPY trivy /approved/trivy-bin
+COPY grype /approved/grype-bin

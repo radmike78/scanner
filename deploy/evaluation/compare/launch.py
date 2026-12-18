@@ -51,7 +51,7 @@ def download(root, run, name, path, archive_hash, binary_hash):
 
 def build(root, image, run, resource):
     archive=root/"src.tar"
-    run("git","archive","-o",archive,"HEAD","cmd/krino-compare","pkg","internal","go.mod","go.sum",
+    run("git","archive","-o",archive,"HEAD","cmd/krino-compare","cmd/krino-audit","pkg","internal","go.mod","go.sum",
         "deploy/evaluation/compare","scripts/platform_image.py","scripts/build_evidence.py","scripts/cli_provenance.py")
     run("tar","-xf",archive,"-C",root)
     archive.unlink()
@@ -65,7 +65,8 @@ def build(root, image, run, resource):
     for path in root.iterdir():
         if path.is_file() and path.suffix in (".gz",".zip",".json",".tar",".LICENSE"):
             path.chmod(0o444)
-    run("podman","build","--layers","--label",resource,"-t",image,"-f",
+    target = "dispatch" if os.getenv("GITHUB_ACTIONS") == "true" else "comparison"
+    run("podman","build","--layers","--target",target,"--label",resource,"-t",image,"-f",
         root/"deploy/evaluation/compare/Containerfile",root,timeout=900)
 
 
@@ -97,16 +98,22 @@ def main(args, prerequisites, owned, run, pod, stop, wait, resource):
         if update.returncode:
             raise RuntimeError("Synthetic Clair advisory import failed")
         print("Running Trivy, Grype, Clair and Krino. No production feeds or target workloads.",flush=True)
-        result=subprocess.run(["podman","run","--rm","-i","--name",prefix,"--pull=never","--http-proxy=false",
+        sandbox=["podman","run","--rm","-i","--name",prefix,"--pull=never","--http-proxy=false",
                                "--label",resource,"--network=container:"+server+"-db","--user=65532:65532",
                                "--cap-drop=all","--security-opt=no-new-privileges","--read-only",
                                "--pids-limit=128","--memory=2560m","--cpus=2","--tmpfs",
-                               "/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777",image],
+                               "/tmp:rw,nosuid,nodev,noexec,size=64m,mode=1777"]
+        result=subprocess.run([*sandbox,image],
                               input=clair_service.ticket(run,server+"-db"), stdout=subprocess.PIPE,timeout=110)
         if result.returncode or not result.stdout:
             raise RuntimeError("Comparison incomplete. Do not interpret missing observations as a pass.")
         if len(result.stdout)>65536 or json.loads(result.stdout).get("schema")!="krino.snapshot/v1":
             raise RuntimeError("Unexpected comparison output")
+        if os.getenv("GITHUB_ACTIONS") == "true":
+            print("Checking the console worker separately on the two synthetic fixtures.",flush=True)
+            subprocess.run([*sandbox,"--entrypoint","/dispatch","-e","KRINO_FIXED_DISPATCH=1",image,
+                            "-test.run=^TestComparisonDispatch$","-test.v","-test.timeout=90s"],
+                           input=clair_service.ticket(run, server+"-db"), check=True, timeout=100)
         if opts.output:
             with os.fdopen(os.open(opts.output,os.O_EXCL|os.O_CREAT|os.O_WRONLY,0o600),"wb") as out:
                 out.write(result.stdout)

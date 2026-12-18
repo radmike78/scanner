@@ -5,6 +5,8 @@ import (
 	"errors"
 	"maps"
 	"slices"
+
+	"github.com/radmike78/scanner/pkg/asset"
 )
 
 // ClairCore v1.5.48 VulnerabilityReport. The package in a vulnerability
@@ -64,4 +66,34 @@ func (idx componentIndex) clair(id string, data []byte, remaining int) ([]Observ
 		return nil, errors.New("unlinked Clair advisory")
 	}
 	return out, nil
+}
+
+// ClairImageObservations maps only unambiguous installed coordinates from
+// the worker's verified inventory. No report can declare a new component.
+func ClairImageObservations(a *asset.Asset, data []byte) ([]Observation, error) {
+	var d clairReport
+	if json.Unmarshal(data, &d) != nil || d.Hash != a.ID || len(d.Packages) == 0 {
+		return nil, errors.New("Clair subject mismatch")
+	}
+	type pair struct{ name, version string }
+	installed := map[pair]component{}
+	for _, p := range a.Packages {
+		k := pair{p.Name, p.Version}
+		if _, ok := installed[k]; ok {
+			installed[k] = component{}
+			continue
+		}
+		installed[k] = component{ID: p.ID, Type: p.Type, Name: p.Name, Version: p.Version}
+	}
+	idx := componentIndex{byClair: map[string]component{}}
+	for key, p := range d.Packages {
+		c := installed[pair{p.Name, p.Version}]
+		if c.ID != "" {
+			idx.byClair[key] = c
+		}
+	}
+	if len(idx.byClair) == 0 {
+		return nil, errors.New("Clair package identity unavailable")
+	}
+	return idx.clair(a.ID, data, 2000)
 }

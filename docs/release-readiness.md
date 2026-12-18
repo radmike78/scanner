@@ -9,6 +9,38 @@ Work on the core product precedes P1 and P2 expansion.
 and [external acceptance](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates)
 govern the private evaluation. No production release is authorized.
 
+### Next priority · S0 approved-image scanner execution
+
+**Partial implementation, acceptance open.** [Console and operator procedure](approved-images.md).
+The optional local worker verifies an administrator-staged OCI archive against a
+platform manifest. Analysts can select any nonempty subset of Krino, Trivy,
+Grype and Clair and request sequential or concurrent processing. The existing
+batch scheduler dispatches only selected providers. Imports remain independent.
+The local PostgreSQL history retains partial observations and source hashes.
+
+On 2026-12-18 a private Linux Chromium and PostgreSQL exercise submitted two
+inert archives built from genuine certifi wheels. With only the approved
+GHSA-248v-346w-9cwc record, Krino reported CVE-2024-39689 on 2024.6.2 and
+no match on 2026.11.20. The other three providers were unavailable. Checked
+the saved finding, mobile layout and existing import flow. Selection tests
+cover all 15 subsets in both modes.
+
+[Rootless CI](https://github.com/radmike78/scanner/actions/runs/50306056575/job/155171983709)
+ran the analyst API through the optional worker on the inert minimist pair.
+[Dispatch regression](https://github.com/radmike78/scanner/actions/runs/50306514454/job/155173563006)
+exercised each real engine alone and the four-engine concurrent and sequential
+modes in the new worker. That separate test used only the fixed synthetic
+advisory and bypassed the browser. It establishes adapter compatibility on
+those fixtures only. The four-engine real-feed console trial remains open.
+
+Before accepting S0, run all four individually and concurrently with approved
+current databases, authenticated Clair and PostgreSQL, record actual overlap
+and resources, check disagreements and cancellation, integrate encrypted
+originals and signed coverage and repeat with independently adjudicated pairs.
+Registry discovery alone grants no authority to pull. Keep the [private
+handoff](s0-acceptance.md), independent closure and all 17 external gates open.
+
+
 Status applies only to the named evidence. **Not started** means the stated
 work has no implementation evidence. **Implemented** means code exists.
 **Tested** means scoped local tests passed. **Validated** requires recorded

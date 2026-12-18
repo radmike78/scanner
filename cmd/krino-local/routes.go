@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/radmike78/scanner/internal/console"
+	"github.com/radmike78/scanner/internal/imageaudit"
 	"github.com/radmike78/scanner/internal/platform"
 	"github.com/radmike78/scanner/pkg/report"
 )
@@ -21,6 +22,7 @@ var jobID = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}
 const maxJobs = 48
 
 type localService struct {
+	audit       auditSession
 	research    platform.ResearchCache
 	contextRoot string
 	sampling    sampler
@@ -33,7 +35,10 @@ func routes(manager, reviews *platform.Store) http.Handler {
 	return routesAt(manager, reviews, "/peer/context")
 }
 func routesAt(manager, reviews *platform.Store, root string) http.Handler {
-	s := localService{contextRoot: root, db: manager, reviews: reviews, submit: make(chan struct{}, 1), pages: make(chan struct{}, 2)}
+	return routesWithAudit(manager, reviews, root, imageaudit.Socket)
+}
+func routesWithAudit(manager, reviews *platform.Store, root, socket string) http.Handler {
+	s := localService{audit: auditSession{socket: socket}, contextRoot: root, db: manager, reviews: reviews, submit: make(chan struct{}, 1), pages: make(chan struct{}, 2)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /local/health", func(w http.ResponseWriter, r *http.Request) {
 		tenant, role, err := manager.Ready(r.Context())
@@ -44,6 +49,10 @@ func routesAt(manager, reviews *platform.Store, root string) http.Handler {
 		w.WriteHeader(204)
 	})
 	mux.HandleFunc("GET /local/jobs", s.jobs)
+	mux.HandleFunc("GET /local/image-audit", s.auditRoute)
+	mux.HandleFunc("POST /local/image-audit", s.auditRoute)
+	mux.HandleFunc("GET /local/image-audit/{id}", s.auditRoute)
+	mux.HandleFunc("POST /local/image-audit/{id}", s.auditRoute)
 	mux.HandleFunc("GET /local/profiles", s.preferences)
 	mux.HandleFunc("POST /local/profiles", s.preferences)
 	mux.HandleFunc("GET /local/registries", s.registries)

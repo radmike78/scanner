@@ -50,7 +50,7 @@
 <h2 id="stepTitle" tabindex="-1"></h2>
 <div id="first">
 <label>Workload technology<select id="workloadType"></select></label>
-<p id="typeHelp"></p>
+<p id="typeHelp"></p><a href="#scan">Scan an approved container image →</a>
 </div>
 <div id="second">
 <label>Assessment scope<select id="focus"></select></label>
@@ -74,9 +74,31 @@
 <button id="next" type="button">Continue</button>
 </div>
 </section>
+<section id="auditPanel" hidden aria-labelledby="auditTitle">
+<h2 id="auditTitle">Scan an approved image</h2>
+<p>Compare an offline image with package advisories. The application stays stopped.</p>
+<p id="auditMessage" role="status"></p>
+<form id="auditForm" hidden>
+<fieldset id="auditInputs">
+<label>Approved image<select id="auditImage"></select></label>
+<code id="auditDigest"></code>
+<fieldset><legend>Scanners</legend>
+<div class="registryControls" id="auditChecks"></div></fieldset>
+<label>Execution<select id="auditMode"><option value="concurrent">Run together</option><option value="sequential">Run one at a time</option></select></label>
+<p id="auditScope"></p>
+<button id="auditStart" type="submit">Start image scan</button>
+</fieldset>
+</form>
+<div id="auditProgress" aria-live="polite"></div>
+<div class="actions"><button id="auditCancel" hidden type="button" class="quiet">Cancel scan</button>
+<a id="auditResult" hidden>Review assessment →</a>
+<button id="auditRefresh" class="quiet" type="button">Refresh approved images</button>
+<a href="#import">Import saved reports</a></div>
+</section>
 <section id="catalog" hidden>
 <h2>Integrations</h2>
 <div id="registryHub" hidden>
+<a href="#scan">Scan an approved image →</a>
 <div class="row"><h3>Image registries</h3><button class="quiet" id="refreshImages">Refresh assessments</button></div>
 <p id="connectionNote" role="status">Loading discovery history…</p>
 <div class="registryControls">
@@ -94,7 +116,7 @@
 </details>
 <p id="inventoryError" role="alert" hidden></p>
 <h3>Assessment profiles</h3>
-<p>Choose which saved reports to expect. This evaluation does not launch live vulnerability scanners.</p>
+<p>Choose which saved reports to expect. These profiles process saved evidence only.</p>
 <div id="profileList"></div>
 <details id="newProfile"><summary>Create an assessment profile</summary>
 <form id="scannerForm">
@@ -256,7 +278,7 @@
 <section id="system" hidden>
 <h2>System health</h2>
 <p id="metrics" role="status"></p>
-<p>Trivy, Grype, Clair and native vulnerability matching are unavailable. See Configure integrations in the demo for prerequisites.</p>
+<p>Inventory alone does not run vulnerability scanners. Choose Scan an approved image for offline package checks. See Configure integrations in the demo for prerequisites.</p>
 <p>For connection problems, run <code>./quickstart.sh status</code> and <code>./quickstart.sh logs</code> in the checkout.</p>
 </section>
 <section class="jobs" id="jobs" hidden>
