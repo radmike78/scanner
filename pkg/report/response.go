@@ -48,7 +48,7 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 	w := p.Workload
 	out := &Response{Review: r, Applicability: q.Applicability, Freshness: "Feed currency unverified", Action: q.Next}
 	f.Response = out
-	stale := now.Before(p.Captured) || !now.Before(p.Captured.Add(24*time.Hour))
+	stale := p.workerUntil != nil && !now.Before(*p.workerUntil) || now.Before(p.Captured) || !now.Before(p.Captured.Add(24*time.Hour))
 	public, elevated, access := false, false, false
 	for _, e := range f.Evidence {
 		if c := e.Context; c != nil {
@@ -78,12 +78,17 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 		out.Applicability = "Disputed"
 	}
 	out.PackageMatch = rec.assess(f.Package, r)
+	if r == nil && !stale && p.workerUntil != nil {
+		out.PackageMatch = rec.observedPackage(f)
+	}
 	packageHold := ""
 	if m := out.PackageMatch; m != nil {
 		switch {
 		case m.State == "unconfirmed range":
 			packageHold = "The published package ranges do not agree. Check the affected release branch."
-		case m.State == "listed affected" && (r.Status == "fixed" || r.Status == "not_affected") || m.State != "listed affected" && r.Status == "affected":
+		case m.Boundary != "" && f.Proposal != "" && m.Boundary != f.Proposal:
+			packageHold = "The proposed version differs from the published boundary. Review the release branch and compatibility before choosing a target."
+		case r != nil && (m.State == "listed affected" && (r.Status == "fixed" || r.Status == "not_affected") || m.State != "listed affected" && r.Status == "affected"):
 			packageHold = "The signed applicability review and package boundary need reconciliation."
 		case m.State == "later build requires verification":
 			packageHold = "A later source version alone cannot verify this build."

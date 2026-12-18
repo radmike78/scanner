@@ -83,28 +83,47 @@
     if (cls) node.className = cls;
     return node;
   };
-  let approvals, auditBusy=false, selectedImage;
+  let approvals, auditBusy=false, requested=[], targets=[], watching=[], queueTimer, queueGeneration=0;
   const auditNames={krino:'Krino',trivy:'Trivy',grype:'Grype',clair:'Clair'};
   const selectedEngines=()=>Array.from($('auditChecks').querySelectorAll(':checked'),x=>x.value);
   const auditNote=text=>{$('auditMessage').textContent=text;};
   function auditLock(busy){
     auditBusy=busy;
     $('auditInputs').disabled=$('auditRefresh').disabled=busy;
-    $('auditCancel').hidden=true;
+
+  }
+  function chosen(){
+    const first=$('auditImage').value;
+    return targets.filter((t,i)=>first==='all'||String(i)===first||$('extraImages').querySelector('input[value="'+i+'"]:checked'));
   }
   function reviewAudit(){
-    const img=approvals.images[$('auditImage').selectedIndex];
-    $('auditDigest').textContent=img.digest;
-    const selected=selectedEngines();
-    const valid=selected.filter(n=>Date.parse(approvals.feeds[n])>Date.now());
-    $('auditScope').textContent=valid.length+' of '+selected.length+' selected scanners have current feed approvals. Coverage is partial. No matches cannot establish safety.';
-    $('auditStart').disabled=!selected.length||!valid.length||Date.parse(approvals.expires)<=Date.now();
+    const list=chosen();
+    $('auditDigest').textContent=list.map(t=>t.image.digest).join(' · ');
+    $('auditLinks').textContent=list.flatMap(t=>t.links.map(l=>l.registry+' / '+l.repository+':'+l.image.tag)).join(' · ')||'Local history only. Start from Integrations to link results to a registry.';
+    const selected=selectedEngines(), delay=Number($('auditDelay').value)*60000;
+    const valid=selected.filter(n=>Date.parse(approvals.feeds[n])>Date.now()+delay);
+    $('auditScope').textContent=list.length+(list.length===1?' image':' images')+' · '+valid.length+' of '+selected.length+' selected scanners have current approval for this start time. Coverage is partial. No matches cannot establish safety.';
+    $('auditStart').disabled=!list.length||!valid.length||Date.parse(approvals.expires)<=Date.now()+delay;
+    $('auditStart').textContent=list.length===1?'Start image scan':'Queue '+list.length+' scans';
   }
   function clearAudit(){
+    watching=[];
     $('auditResult').hidden=true;
     $('auditResult').removeAttribute('href');
     $('auditProgress').replaceChildren();
     auditNote('Check the platform and digest before starting.');
+  }
+  function registryTargets(images){
+    const grouped=new Map();
+    for(const img of requested){
+      const {registry,authority,repository,capture,due,connected,offline}=scope(img);
+      if(offline||!connected||Date.parse(due)<=Date.now())throw Error('Refresh registry access before scanning.');
+      const matches=images.filter(x=>x.digest===img.digest&&x.platform===img.platform);
+      if(matches.length!==1)throw Error('Selection unavailable. Each digest and platform must match one staged image. No images were queued.');
+      if(!grouped.has(img.digest))grouped.set(img.digest,{image:matches[0],links:[]});
+      grouped.get(img.digest).links.push({registry,authority,repository,capture,image:img});
+    }
+    return [...grouped.values()];
   }
   async function auditCatalog(){
     if(auditBusy)return;
@@ -115,14 +134,19 @@
     try{
       const c=await api('image-audit');
       approvals=c;
+      targets=requested.length?registryTargets(c.images):c.images.map(image=>({image,links:[]}));
       const sel=$('auditImage');
-      sel.replaceChildren(...c.images.map(i=>new Option(i.application+' · '+i.platform+' · '+i.digest.slice(7,19))));
-      if(selectedImage){
-        const i=c.images.findIndex(x=>x.digest===selectedImage.digest&&x.platform===selectedImage.platform);
-        selectedImage=null;
-        if(i<0)throw Error('This digest and platform are not staged for scanning. Refresh to see other approved images.');
-        sel.selectedIndex=i;
-      }
+      const names=targets.map(({image:i})=>i.application+' · '+i.platform+' · '+i.digest.slice(7,19));
+      sel.replaceChildren(...names.map((n,i)=>new Option(n,String(i))));
+      if(names.length>1)sel.add(new Option('All '+names.length+' images in this selection','all'));
+      if(requested.length&&names.length>1)sel.value='all';
+      $('additional').hidden=requested.length>0||names.length<2;
+      $('extraImages').replaceChildren(...names.map((name,i)=>{
+        const check=el('input'),label=el('label','','agree');
+        check.type='checkbox';check.value=String(i);
+        label.append(check,name);return label;
+      }));
+      $('auditDelay').value='0';
       $('auditChecks').replaceChildren();
       for(const [name,label] of Object.entries(auditNames)){
         const input=el('input'),row=el('label','','agree'),until=c.feeds[name];
@@ -135,10 +159,15 @@
       auditNote('Check the platform and digest before starting.');
       reviewAudit();
       redraw();
-    }catch(e){approvals=null;selectedImage=null;auditNote(e.message);}
+    }catch(e){approvals=null;auditNote(e.message);}
     finally{auditLock(false);}
   }
-  $('auditRefresh').onclick=auditCatalog;
+  $('auditRefresh').onclick=()=>{requested=[];auditCatalog();watchQueue();};
+  $('auditImage').onchange=()=>{
+    $('additional').hidden=!!requested.length||targets.length<2||$('auditImage').value==='all';
+    for(const box of $('extraImages').querySelectorAll('input'))box.checked=false;
+  };
+  $('auditForm').oninput=()=>{clearAudit();reviewAudit();};
   $('auditForm').onchange=()=>{clearAudit();reviewAudit();};
   $('auditForm').onsubmit=async e=>{
     e.preventDefault();
@@ -146,41 +175,73 @@
     reviewAudit();
     if($('auditStart').disabled)return;
     auditLock(true);
-    $('auditResult').hidden=true;
-    $('auditProgress').replaceChildren();
-    const request={policy:approvals.policy,image:approvals.images[$('auditImage').selectedIndex],engines:selectedEngines(),mode:$('auditMode').value};
-    auditNote('Checking the approved archive…');
+    clearAudit();
+    const items=chosen().map(({image,links})=>({links,selection:{
+      policy:approvals.policy,image,engines:selectedEngines(),mode:$('auditMode').value
+    }}));
     try{
-      let state=await api('image-audit',request);
-      const path='image-audit/'+state.id;
-      $('auditCancel').onclick=async()=>{try{await api(path,{});}catch(err){auditNote(err.message);}};
-      for(;;){
-        $('auditProgress').replaceChildren(...request.engines.map(n=>el('p',auditNames[n]+' · '+state.engines[n].replaceAll('_',' '))));
-        $('auditCancel').hidden=state.state!=='running';
-        if(!['running','cancelling','saving'].includes(state.state))break;
-        auditNote(state.state==='running'?'Checking packages…':state.state==='saving'?'Saving assessment…':'Stopping scanners…');
-        await new Promise(r=>setTimeout(r,500));
-        state=await api(path);
-      }
-      $('auditCancel').hidden=true;
-      if(!state.job){auditNote(state.state==='cancelled'?'Scan cancelled.':'Scan interrupted or rejected. Check worker availability, policy and archive integrity.');return;}
-      auditNote('Processing results…');
-      for(let n=0;n<60;n++){
-        const job=(await api('jobs')).jobs.find(j=>j.id===state.job);
-        if(job?.captured){
-          auditNote(outcome(job)+' · Partial coverage. Review gaps before acting.');
-          $('auditResult').href='/local/report/'+job.id+'/view';
-          $('auditResult').hidden=false;
-          await refresh();
-          return;
-        }
-        if(job&&!['queued','running'].includes(job.state))break;
-        await new Promise(r=>setTimeout(r,500));
-      }
-      auditNote('Check History for the processing status. Coverage is unverified.');
-    }catch(err){auditNote(err.message+' Check History before retrying.');}
+      watching=await api('scan-queue',{items,delay_seconds:Number($('auditDelay').value)*60});
+      auditNote('Queued. Follow progress below or return to this page later.');
+      watchQueue();
+    }catch(err){auditNote(err.message+' Check the queue before retrying.');}
     finally{auditLock(false);}
   };
+  function watchQueue(){
+    clearTimeout(queueTimer);
+    const current=++queueGeneration;
+    async function update(){
+      try{
+        const rows=await api('scan-queue');
+        const jobs=rows.some(r=>r.job)?(await api('jobs')).jobs:[];
+        if(current!==queueGeneration)return;
+        let active=0,finished=0;
+        const cards=rows.map(row=>{
+          const {image,engines,mode}=row.selection;
+          const job=jobs.find(j=>j.id===row.job);
+          const running=['queued','running'].includes(row.state);
+          const selected=watching.includes(row.id);
+          const pending=running||row.job&&job&&!job.captured&&['queued','running'].includes(job.state);
+          if(pending)active++;
+          if(selected&&!pending)finished++;
+          const status=job?.captured?'Partial coverage':row.job?(job?.state||'Check History'):row.state;
+          const card=el('article','','card');
+          card.append(el('strong',image.application+' · '+image.platform+' · '+status.replaceAll('_',' ')),
+            el('p',new Date(row.created).toLocaleString()+' · '+mode+' · Attempts '+row.attempts),
+            el('code',image.digest),
+            el('p',engines.map(n=>auditNames[n]+' · '+row.engines[n].replaceAll('_',' ')).join('   /   ')));
+          if(row.state==='queued'&&Date.parse(row.available)>Date.now())card.append(el('p','Eligible '+new Date(row.available).toLocaleString()));
+          if(running){
+            const button=el('button','Cancel scan','quiet');
+            button.type='button';
+            button.onclick=async()=>{
+              button.disabled=true;
+              try{await api('image-audit/'+row.id,{});}catch(err){auditNote(err.message);}
+              watchQueue();
+            };
+            card.append(button);
+          }else if(job?.captured){
+            const a=el('a','Review partial assessment →');
+            a.href='/local/report/'+job.id+'/view';
+            card.append(a);
+            if(selected&&watching.length===1){$('auditResult').href=a.getAttribute('href');$('auditResult').hidden=false;}
+          }else if(!pending)card.append(el('p','Coverage unverified. Check the approval, worker and History before retrying.'));
+          return card;
+        });
+        $('scanHistory').replaceChildren(...cards);
+        $('queueMessage').textContent=rows.length?active+' active · '+rows.length+' requests':'No scan requests for this analyst key.';
+        if(watching.length){
+          $('auditProgress').textContent=finished+' of '+watching.length+' finished. Review coverage and failures below.';
+          if(finished===watching.length)auditNote('Batch finished. Review each result before acting.');
+        }
+        if(!active)return;
+      }catch(err){
+        if(current!==queueGeneration)return;
+        $('queueMessage').textContent=err.message;
+      }
+      queueTimer=setTimeout(update,1500);
+    }
+    update();
+  }
   let importDigest='', imagePage=0, expiry;
   // Keys refer to individual display occurrences. The digest set is only
   // derived when showing a count or freezing decoder preferences.
@@ -230,10 +291,18 @@
     }
     if(list.some(p=>p.id===old))select.value=old;
   }
+  function startSelected(rows){
+    if(auditBusy)return;
+    requested=rows;
+    location.hash='scan';
+  }
+  $('scanSelected').onclick=()=>startSelected([...selected]);
   function showCounts(){
     const n=uniquePins().size;
     $('selectedScope').textContent=n+' unique image digests selected · '+selected.size+' tag and platform rows'+
       (n>32?' · Limit exceeded. Choose up to 32 digests for a pinned profile.':'');
+    $('scanSelected').hidden=!n||offline;
+    $('scanSelected').disabled=n>32||[...selected].some(img=>!scope(img).connected||Date.parse(scope(img).due)<=Date.now());
     const review=$('reviewSelection');
     review.hidden=!n;
     const page=$('selectionPage');
@@ -272,8 +341,7 @@
         const line=el('div','','row');
         line.append(label,view);
         if(!offline&&!expired&&repo.state==='connected')line.append(action('Scan image',()=>{
-          if(!auditBusy)selectedImage=img;
-          location.hash='scan';
+          startSelected([img]);
         }));
         row.append(line,el('code',img.digest),el('p','Reported CVEs · '+images.cveLabel(t)+(t.priority?' · '+t.priority:'')+(t.partial?' · Partial coverage':'')+(t.example?' · Synthetic':'')));
         if(img.index)row.append(el('p','Index '+img.index));
@@ -827,7 +895,8 @@
     resetFields();
     $('wizard').hidden=!guided;
     $('auditPanel').hidden=tab!=='scan';
-    if(tab==='scan')auditCatalog();
+    if(tab==='scan'){auditCatalog();watchQueue();}
+    else{requested=[];generation++;clearTimeout(queueTimer);}
     $('intake').hidden=!['import','native'].includes(tab);
     $('nativeForm').hidden=tab!=='native';
     $('submit').hidden=tab!=='import';

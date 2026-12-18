@@ -72,6 +72,9 @@ var debSource = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{1,100}$`)
 var debRelease = regexp.MustCompile(`^Debian:[1-9][0-9]?$`)
 var sourceRelease = regexp.MustCompile(`^([0-9]{1,8}:)?[0-9][A-Za-z0-9.+~]*(-[A-Za-z0-9.+~]+)*$`)
 var numericRelease = regexp.MustCompile(`^[0-9]{1,9}(\.[0-9]{1,9}){0,5}$`)
+var stableRelease = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$`)
+var nodePackage = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+var modulePath = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]+(\.[a-z]+)(/[A-Za-z0-9][A-Za-z0-9_.-]*)+$`)
 var libraryName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+(:[a-zA-Z0-9_.-]+)?$`)
 
 func (r *Record) addPackages(id string, deb, github []byte, osv [][]byte, at time.Time) bool {
@@ -129,7 +132,11 @@ func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time)
 	}
 	for _, a := range doc.Affected {
 		p := a.Package
-		if len(p.Name) > 128 || len(a.Ranges) != 1 || a.Ranges[0].Type != "ECOSYSTEM" {
+		if len(p.Name) > 128 || len(a.Ranges) != 1 {
+			continue
+		}
+		strict := gh != nil && (p.Ecosystem == "npm" || p.Ecosystem == "Go")
+		if kind := a.Ranges[0].Type; kind != "ECOSYSTEM" && !(strict && kind == "SEMVER") {
 			continue
 		}
 		events := a.Ranges[0].Events
@@ -159,11 +166,23 @@ func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time)
 			src.Supported++
 			continue
 		}
-		family := map[string]string{"PyPI": "pip", "Maven": "maven"}[p.Ecosystem]
-		if family == "" || !libraryName.MatchString(p.Name) || (family == "maven") != strings.Contains(p.Name, ":") || len(a.Versions) == 0 || !numericRelease.MatchString(fix) || (!numericRelease.MatchString(lo) && lo != "0") {
+		family := map[string]string{"PyPI": "pip", "Maven": "maven", "npm": "npm", "Go": "go"}[p.Ecosystem]
+		kind := strings.ToLower(p.Ecosystem)
+		validName := libraryName.MatchString(p.Name) && (family == "maven") == strings.Contains(p.Name, ":")
+		if family == "go" {
+			kind = "golang"
+			validName = modulePath.MatchString(p.Name)
+		}
+		if family == "npm" {
+			validName = nodePackage.MatchString(p.Name)
+		}
+		if strict && (!stableRelease.MatchString(fix) || lo != "0" && !stableRelease.MatchString(lo)) {
 			continue
 		}
-		if p.PURL != "" && p.PURL != "pkg:"+strings.ToLower(p.Ecosystem)+"/"+strings.Replace(p.Name, ":", "/", 1) {
+		if family == "" || !validName || len(a.Versions) == 0 || !numericRelease.MatchString(fix) || (!numericRelease.MatchString(lo) && lo != "0") {
+			continue
+		}
+		if p.PURL != "" && p.PURL != "pkg:"+kind+"/"+strings.Replace(p.Name, ":", "/", 1) {
 			return false
 		}
 		expected := ">= " + lo + ", < " + fix
@@ -183,13 +202,13 @@ func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time)
 			note.Boundary = ""
 		}
 		for _, version := range a.Versions {
-			if !numericRelease.MatchString(version) {
+			if !numericRelease.MatchString(version) || strict && !stableRelease.MatchString(version) {
 				continue
 			}
 			if len(r.vendor.upstream) >= 4096 {
 				return false
 			}
-			key := coordinate{strings.ToLower(p.Ecosystem), p.Name, version}
+			key := coordinate{kind, p.Name, version}
 			n := note
 			n.Version = version
 			if prior, ok := r.vendor.upstream[key]; ok && prior != n || match.Compare(family, version, lo) < 0 || match.Compare(family, version, fix) >= 0 {
@@ -289,4 +308,46 @@ func (r *Research) InventoryMatches(p *Portfolio, now time.Time) ([]InventoryMat
 		}
 	}
 	return out, nil
+}
+
+// UseOfflineCoverage is for a replay whose stored processor revision identifies
+// the offline worker. Browser imports cannot opt in through their lineage.
+func (p *Portfolio) UseOfflineCoverage() {
+	until := time.Time{}
+	for i, c := range p.Coverage {
+		_, v, _ := strings.Cut(c.Lineage, " expires=")
+		expiry, err := time.Parse(time.RFC3339, v)
+		if err != nil || i > 0 && !expiry.Equal(until) {
+			until = time.Time{}
+			break
+		}
+		until = expiry
+	}
+	p.workerUntil = &until
+}
+
+// Exact structured upstream evidence only. A match aids planning and cannot
+// establish vendor support for an OS build, reachability or remediation.
+func (r Record) observedPackage(f *Instance) *PackageAssessment {
+	if r.vendor == nil || f.Package != nil {
+		return nil
+	}
+	typ, rest, ok := strings.Cut(f.Component, ":")
+	if !ok || f.Installed == "" || !strings.HasSuffix(rest, ":"+f.Installed) {
+		return nil
+	}
+	name := strings.TrimSuffix(rest, ":"+f.Installed)
+	kind := map[string]string{"python": "pypi", "java": "maven", "npm": "npm", "golang": "golang"}[typ]
+	if kind == "" {
+		return nil
+	}
+	v := f.Installed
+	if kind == "golang" {
+		v = strings.TrimPrefix(v, "v")
+	}
+	note, ok := r.vendor.upstream[coordinate{kind, name, v}]
+	if !ok {
+		return nil
+	}
+	return &note
 }

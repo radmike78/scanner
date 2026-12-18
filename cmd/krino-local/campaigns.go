@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/radmike78/scanner/internal/console"
+	"github.com/radmike78/scanner/internal/platform"
 )
 
 func (s *localService) campaigns(w http.ResponseWriter, r *http.Request) {
@@ -30,6 +31,7 @@ func (s *localService) campaigns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
+	index, _ := s.research.Load(ctx, s.db, s.contextRoot, now, true)
 	var desk console.LocalCampaigns
 	saved := 0
 	for _, j := range jobs {
@@ -38,7 +40,7 @@ func (s *localService) campaigns(w http.ResponseWriter, r *http.Request) {
 		}
 		backend, e := s.reviews.Reviews(ctx, j.ID)
 		if e == nil {
-			e = desk.Add(ctx, backend, j.ID, origin(j.Revision), now)
+			e = desk.AddWithResearch(ctx, backend, j.ID, origin(j.Revision), now, index, j.Revision == platform.SavedRevision(policy("offline-packages")))
 		}
 		if errors.Is(e, console.ErrCampaignLimit) {
 			http.Error(w, "Too many campaign tasks. Review each saved assessment separately.", 413)

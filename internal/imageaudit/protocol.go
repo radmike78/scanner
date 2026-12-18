@@ -8,6 +8,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/radmike78/scanner/pkg/report"
@@ -43,7 +44,7 @@ type Selection struct {
 
 func (s Selection) Valid() bool {
 	_, err := report.SelectScanners(s.Engines)
-	return err == nil && s.Image.Valid() && Pin.MatchString(s.Policy) && (s.Mode == "concurrent" || s.Mode == "sequential")
+	return err == nil && s.Image.Valid() && Pin.MatchString(s.Policy) && (s.Mode == "concurrent" || s.Mode == "sequential" || s.Mode == "adaptive")
 }
 
 type Run struct {
@@ -76,17 +77,24 @@ func (r Result) Snapshot(s Selection, start, now time.Time) ([]byte, error) {
 	if !s.Valid() || s.Image != r.Request.Image || s.Policy != r.Request.Policy || s.Mode != r.Request.Mode || !slices.Equal(s.Engines, r.Request.Engines) || !Pin.MatchString(r.Inventory) || r.Started.Before(start) || r.Finished.Before(r.Started) || r.Finished.After(now) || !now.Before(r.Expires) || len(s.Engines) != len(r.Runs) {
 		return nil, invalid
 	}
+	r.Runs = slices.Clone(r.Runs)
 	for i, v := range r.Runs {
 		r.Runs[i].Lineage = s.Image.Platform + " " + s.Mode + " policy=" + s.Policy + " inventory=" + r.Inventory + " expires=" + r.Expires.UTC().Format(time.RFC3339)
 		if v.Engine != s.Engines[i] {
 			return nil, invalid
+		}
+		if v.Status == "insufficient_resources" {
+			// Keep the more specific reason in the durable queue. Snapshots
+			// use the existing unavailable status and carry the reason.
+			r.Runs[i].Status = "unavailable"
+			r.Runs[i].Lineage = strings.Replace(r.Runs[i].Lineage, " expires=", " insufficient_resources expires=", 1)
 		}
 		switch v.Status {
 		case "partial":
 			if !Pin.MatchString(v.Source) || !Pin.MatchString(v.Feed) || v.Version == "" || v.Observations == nil {
 				return nil, invalid
 			}
-		case "stale", "unavailable", "failed", "cancelled", "unsupported", "timed_out":
+		case "insufficient_resources", "stale", "unavailable", "failed", "cancelled", "unsupported", "timed_out":
 			if len(v.Observations) > 0 || v.Source != "" {
 				return nil, invalid
 			}

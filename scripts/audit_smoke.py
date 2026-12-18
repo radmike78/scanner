@@ -82,7 +82,49 @@ def check():
         results = source["runs"][0]["observations"]
         assert [v["advisory"] for v in results] == ([] if i else ["CVE-2021-44906"])
         print("Offline regression", image["digest"], state["engines"], len(results))
+    batch = dict(items=[dict(selection=dict(image=image, policy=cat["policy"],
+                                           engines=["krino"], mode="adaptive"), links=[])
+                        for image in cat["images"]], delay_seconds=120)
+    scheduled = request("scan-queue", batch, 202)
+    assert len(scheduled) == len(batch["items"]) == 2
+    request("scan-queue", batch, 409)
+    for ident in scheduled:
+        assert request("image-audit/" + ident)["state"] == "queued"
+        assert request("image-audit/" + ident, {})["state"] == "cancelled"
+    assert set(scheduled) <= {s["id"] for s in request("scan-queue") if s["state"] == "cancelled"}
+    print("Delayed pair persisted, duplicate rejected and both requests cancelled")
     conn.close()
+    if os.environ.get("BROWSER_PYTHON"):
+        browser_pair(key)
+
+
+def browser_pair(key):
+    """Exercise the staged regression pair from a real analyst session."""
+    from playwright.sync_api import sync_playwright
+    from shutil import which
+    with sync_playwright() as tools:
+        chrome = tools.chromium.launch(executable_path=which("google-chrome"), headless=True,
+                                       chromium_sandbox=True)
+        page = chrome.new_page(viewport={"width": 390, "height": 844})
+        page.goto("http://localhost:8080/")
+        try:
+            page.locator("input[name=key]").fill(key)
+        except Exception:
+            raise RuntimeError("Local key entry failed") from None
+        page.locator("button").click()
+        page.goto("http://localhost:8080/local/#scan")
+        page.select_option("#auditImage", value="all")
+        page.select_option("#auditMode", value="adaptive")
+        assert page.locator("#auditChecks input:checked").count() == 1
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        page.click("#auditStart")
+        page.locator("#auditProgress").filter(has_text="of 2 finished").wait_for(timeout=10000)
+        page.reload()
+        page.locator("#scanHistory a").nth(3).wait_for(timeout=45000)
+        assert page.inner_text("#scanHistory").count("adaptive · Attempts 1") == 2
+        assert page.inner_text("#scanHistory").count("Krino · partial") == 4
+        chrome.close()
+        print("Chromium approved pair, adaptive execution, reload and partial coverage passed")
 
 
 if __name__ == "__main__":

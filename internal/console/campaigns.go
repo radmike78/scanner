@@ -51,9 +51,22 @@ type LocalCampaigns struct {
 }
 
 func (d *LocalCampaigns) Add(ctx context.Context, backend ReviewBackend, job, origin string, now time.Time) error {
+	return d.AddWithResearch(ctx, backend, job, origin, now, nil, false)
+}
+
+// AddWithResearch applies the same public facts and planning holds as the
+// image review. Never project a repository-specific workload onto other tags.
+func (d *LocalCampaigns) AddWithResearch(ctx context.Context, backend ReviewBackend, job, origin string, now time.Time, index *report.Research, offline bool) error {
 	ws, err := localWorkspace(ctx, backend)
 	if err != nil {
 		return err
+	}
+	if offline {
+		ws.portfolio.UseOfflineCoverage()
+	}
+	if index != nil || offline {
+		ws.portfolio.AttachResearch(index, now)
+		ws.portfolio.ExplainAt(now)
 	}
 	return d.collect(ws, job, origin, now)
 }

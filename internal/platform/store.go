@@ -24,7 +24,7 @@ import (
 //go:embed migrations/*.sql
 var ddl embed.FS
 
-const version = 9
+const version = 10
 
 var invalid = errors.New("invalid platform configuration or database identity")
 var principal = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)

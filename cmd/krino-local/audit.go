@@ -3,15 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
+
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
 	"net"
 	"net/http"
 	"slices"
-	"strings"
-	"sync"
+
 	"time"
 
 	audit "github.com/radmike78/scanner/internal/imageaudit"
@@ -21,18 +20,8 @@ import (
 // One interruptible local evaluation at a time. The private socket carries
 // only a pinned selection, bounded status events and a normalized report.
 type auditSession struct {
-	mu      sync.Mutex
-	socket  string
-	owner   string
-	cancel  context.CancelFunc
-	current auditStatus
-}
-type auditStatus struct {
-	ID        string            `json:"id"`
-	State     string            `json:"state"`
-	Selection audit.Selection   `json:"selection"`
-	Engines   map[string]string `json:"engines"`
-	Job       string            `json:"job,omitempty"`
+	socket string
+	status func(context.Context, string, string, bool) ([]platform.ScanStatus, error)
 }
 
 func (a *auditSession) call(ctx context.Context, selection *audit.Selection) (io.ReadCloser, error) {
@@ -96,133 +85,201 @@ func (s *localService) auditRoute(w http.ResponseWriter, r *http.Request) {
 		send(w, 200, c)
 		return
 	}
-	if id := r.PathValue("id"); id != "" {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if id != a.current.ID || a.owner != owner {
+	id := r.PathValue("id")
+	if id != "" || r.Method == "GET" && r.URL.Path == "/local/scan-queue" {
+		stop := r.Method == "POST"
+		if id != "" && !jobID.MatchString(id) {
 			http.NotFound(w, r)
 			return
 		}
-		if r.Method == "POST" {
-			if a.cancel == nil || a.current.State != "running" {
+		rows, e := a.status(r.Context(), owner, id, false)
+		if e != nil {
+			http.Error(w, "Queue unavailable", 503)
+			return
+		}
+		if id == "" {
+			send(w, 200, rows)
+			return
+		}
+		if len(rows) != 1 {
+			http.NotFound(w, r)
+			return
+		}
+		if stop {
+			rows, e = a.status(r.Context(), owner, id, true)
+			if e != nil || len(rows) != 1 {
 				http.Error(w, "No active scan", 409)
 				return
 			}
-			a.current.State = "cancelling"
-			a.cancel()
 		}
-		send(w, 200, a.current)
+		send(w, 200, rows[0])
 		return
 	}
 	if r.Method != "POST" {
 		http.NotFound(w, r)
 		return
 	}
-	var v audit.Selection
-	b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
-	if e != nil || json.Unmarshal(b, &v, json.RejectUnknownMembers(true)) != nil || !v.Valid() {
-		http.Error(w, "Invalid selection", 422)
+	batch := r.URL.Path == "/local/scan-queue"
+	var req struct {
+		Items []platform.ScanRequest `json:"items"`
+		Delay int                    `json:"delay_seconds"`
+	}
+	var data any = &req
+	limit := int64(128 << 10)
+	if !batch {
+		limit = 4096
+		req.Items = make([]platform.ScanRequest, 1)
+		data = &req.Items[0].Selection
+	}
+	b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if e != nil || json.Unmarshal(b, data, json.RejectUnknownMembers(true)) != nil || len(req.Items) < 1 || len(req.Items) > 32 || req.Delay < 0 || req.Delay > 86400 {
+		http.Error(w, "Invalid selection or schedule", 422)
 		return
 	}
+	for _, item := range req.Items {
+		if !item.Selection.Valid() {
+			http.Error(w, "Invalid selection", 422)
+			return
+		}
+	}
 	c, e := a.catalog(r.Context())
-	if e != nil || v.Policy != c.Policy || !slices.Contains(c.Images, v.Image) {
-		http.Error(w, "Image approval unavailable. Refresh the image list.", 403)
-		return
+	for _, item := range req.Items {
+		v := item.Selection
+		if e != nil || v.Policy != c.Policy || !slices.Contains(c.Images, v.Image) {
+			http.Error(w, "Image approval unavailable. Refresh the image list.", 403)
+			return
+		}
 	}
 	select {
 	case s.submit <- struct{}{}:
+		defer func() { <-s.submit }()
 	default:
-		http.Error(w, "Another assessment is being prepared", 409)
+		http.Error(w, "Another submission in progress", 409)
 		return
 	}
-	jobs, e := s.history(r.Context())
-	if e != nil || len(jobs) >= maxJobs {
-		<-s.submit
-		http.Error(w, "History unavailable or at capacity", 409)
+	ids, e := s.db.QueueScans(r.Context(), owner, req.Items, req.Delay, c.Expires)
+	if e != nil {
+		http.Error(w, "Could not reserve this batch. Check current registry access, duplicate images, approval expiry and history capacity.", 409)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 170*time.Second)
-	a.mu.Lock()
-	a.owner = owner
-	a.cancel = cancel
-	a.current = auditStatus{ID: strings.ToLower(rand.Text()), State: "running", Selection: v, Engines: map[string]string{}}
-	for _, name := range v.Engines {
-		a.current.Engines[name] = "queued"
+	if batch {
+		send(w, 202, ids)
+		return
 	}
-	send(w, 202, a.current)
-	a.mu.Unlock()
-	go func() {
-		defer func() { cancel(); <-s.submit }()
-		s.auditRun(ctx, v, c)
-	}()
+	rows, e := a.status(r.Context(), owner, ids[0], false)
+	if e != nil || len(rows) != 1 {
+		http.Error(w, "Check the queue before retrying", 503)
+		return
+	}
+	send(w, 202, rows[0])
 }
-func (s *localService) auditRun(ctx context.Context, v audit.Selection, c audit.Catalog) {
-	a := &s.audit
-	final := "failed"
-	var job string
-	defer func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.current.State == "cancelling" {
-			final = "cancelled"
-		} else if job == "" && ctx.Err() == context.DeadlineExceeded {
-			final = "timed_out"
+
+// One consumer per processor. A database fence, not process-local state,
+// protects the handoff to the ordinary assessment job.
+func runAuditQueue(ctx context.Context, db *platform.Store, socket string) {
+	a := auditSession{socket: socket}
+	timer := time.NewTicker(time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
 		}
-		for k, status := range a.current.Engines {
-			if status == "running" || status == "queued" {
-				a.current.Engines[k] = final
+		c, err := db.ClaimScan(ctx)
+		if err == nil && c != nil {
+			a.execute(ctx, db, c)
+		}
+	}
+}
+
+func (a *auditSession) execute(parent context.Context, db *platform.Store, c *platform.ScanClaim) {
+	ctx, cancel := context.WithTimeout(parent, 170*time.Second)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				ping, stop := context.WithTimeout(ctx, 3*time.Second)
+				ok := db.AdvanceScan(ping, c, "running", nil, nil, "")
+				stop()
+				if !ok {
+					cancel()
+					return
+				}
 			}
 		}
-		a.current.State = final
-		a.current.Job = job
-		a.cancel = nil
 	}()
+	progress := map[string]string{}
+	v := c.Request.Selection
+	for _, n := range v.Engines {
+		progress[n] = "queued"
+	}
+	state, raw := a.auditRun(ctx, v, progress, func() bool { return db.AdvanceScan(ctx, c, "running", progress, nil, "") })
+	if ctx.Err() == context.DeadlineExceeded {
+		state = "timed_out"
+		raw = nil
+	}
+	cancel()
+	<-done
+	if parent.Err() != nil {
+		return
+	}
+	finish, stop := context.WithTimeout(parent, 5*time.Second)
+	defer stop()
+	db.AdvanceScan(finish, c, state, progress, raw, platform.SavedRevision(policy("offline-packages")))
+}
+
+func (a *auditSession) auditRun(ctx context.Context, v audit.Selection, progress map[string]string, persist func() bool) (string, []byte) {
+	c, e := a.catalog(ctx)
+	if e != nil {
+		return "retry", nil
+	}
+	if v.Policy != c.Policy || !slices.Contains(c.Images, v.Image) {
+		return "blocked", nil
+	}
 	start := time.Now()
 	body, e := a.call(ctx, &v)
 	if e != nil {
-		return
+		return "retry", nil
 	}
 	defer body.Close()
 	dec := jsontext.NewDecoder(io.LimitReader(body, 5<<20))
 	for range 24 {
 		var event audit.Event
-		if json.UnmarshalDecode(dec, &event, json.RejectUnknownMembers(true)) != nil {
-			return
+		if e = json.UnmarshalDecode(dec, &event, json.RejectUnknownMembers(true)); e == io.EOF {
+			return "retry", nil
+		} else if e != nil {
+			return "failed", nil
 		}
 		if event.Result == nil {
-			if !slices.Contains(v.Engines, event.Engine) || !slices.Contains([]string{"queued", "running", "partial", "unavailable", "stale", "unsupported", "failed", "timed_out", "cancelled"}, event.State) {
-				return
+			if !slices.Contains(v.Engines, event.Engine) || !slices.Contains([]string{"queued", "running", "partial", "unavailable", "stale", "unsupported", "failed", "timed_out", "cancelled", "insufficient_resources"}, event.State) {
+				return "failed", nil
 			}
-			a.mu.Lock()
-			a.current.Engines[event.Engine] = event.State
-			a.mu.Unlock()
+			progress[event.Engine] = event.State
+			if !persist() {
+				return "failed", nil
+			}
 			continue
 		}
 		result := event.Result
 		raw, e := result.Snapshot(v, start, time.Now())
 		if e != nil || result.Expires.After(c.Expires) {
-			return
+			return "failed", nil
 		}
 		for _, run := range result.Runs {
 			if run.Status == "partial" && result.Expires.After(c.Feeds[run.Engine]) {
-				return
+				return "failed", nil
 			}
+			progress[run.Engine] = run.Status
 		}
-		a.mu.Lock()
-		if ctx.Err() != nil {
-			a.mu.Unlock()
-			return
-		}
-		a.current.State = "saving"
-		for _, run := range result.Runs {
-			a.current.Engines[run.Engine] = run.Status
-		}
-		a.mu.Unlock()
-		receipt, e := s.db.Submit(ctx, platform.Request{Format: "snapshot", Source: raw, Feed: policy("offline-packages"), Need: platform.Budget{CPU: 500, Memory: 256}, Timeout: 180, Attempts: 3})
-		if e == nil {
-			final = "submitted"
-			job = receipt.Job
-		}
-		return
+		return "submitted", raw
 	}
+	return "failed", nil
 }

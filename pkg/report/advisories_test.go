@@ -122,3 +122,40 @@ func TestPublisherRevision(t *testing.T) {
 		}
 	}
 }
+
+func TestOfflineAdvisoryBoundary(t *testing.T) {
+	const id = "CVE-2099-90001"
+	const gh = `[{"ghsa_id":"GHSA-2222-3333-4444","cve_id":"CVE-2099-90001","type":"reviewed","updated_at":"2025-01-01T00:00:00Z","vulnerabilities":[{"package":{"name":"NAME","ecosystem":"FAMILY"},"vulnerable_version_range":"< 3.0.0","first_patched_version":"3.0.0"}]}]`
+	const osv = `{"id":"GHSA-2222-3333-4444","aliases":["CVE-2099-90001"],"modified":"2025-01-01T00:00:00Z","published":"2025-01-01T00:00:00Z","affected":[{"package":{"ecosystem":"ECO","name":"NAME","purl":"pkg:KIND/NAME"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"3.0.0"}]}],"versions":["2.1.2"]}]}`
+	now := time.Now()
+	for _, row := range [][5]string{{"npm", "npm", "npm", "demo", "2.1.2"}, {"go", "Go", "golang", "example.org/demo", "v2.1.2"}} {
+		family, eco, kind, name, v := row[0], row[1], row[2], row[3], row[4]
+		repl := strings.NewReplacer("NAME", name, "FAMILY", family, "ECO", eco, "KIND", kind)
+		var rec Record
+		if !rec.addPackages(id, nil, []byte(repl.Replace(gh)), [][]byte{[]byte(repl.Replace(osv))}, now) {
+			t.Fatal("origin")
+		}
+		idx := Research{Retrieved: now.Add(-time.Minute), Expires: now.Add(time.Hour), Records: map[string]Record{id: rec}}
+		plan := func(component, target string, worker bool, expiry time.Time) *Response {
+			p := Portfolio{Captured: now, Coverage: []RunCoverage{{Lineage: "linux/amd64 adaptive expires=" + expiry.UTC().Format(time.RFC3339)}}, Findings: []Instance{{Identity: Identity{Advisory: id, Installed: v, Component: component}, Proposal: target}}}
+			if worker {
+				p.UseOfflineCoverage()
+			}
+			p.AttachResearch(&idx, now)
+			p.ExplainAt(now)
+			return p.Findings[0].Response
+		}
+		k := kind + ":" + name + ":" + v
+		if r := plan(k, "3.0.0", true, idx.Expires); r.PackageMatch == nil || !strings.Contains(r.Explanation.Next, "3.0.0") || r.Hold == "" {
+			t.Fatal(r)
+		}
+		if r := plan(k, "4.0.0", true, idx.Expires); r.Applicability != "Disputed" || strings.Contains(r.Explanation.Next, "first fixed") {
+			t.Fatal(r)
+		}
+		for _, r := range []*Response{plan(k, "", false, idx.Expires), plan(k, "", true, now), plan(k+"1", "", true, idx.Expires), plan("python:"+name+":"+v, "", true, idx.Expires)} {
+			if r.PackageMatch != nil {
+				t.Fatal("untrusted package association")
+			}
+		}
+	}
+}

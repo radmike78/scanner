@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/radmike78/scanner/internal/imageaudit"
 	"github.com/radmike78/scanner/internal/platform"
 )
 
@@ -86,6 +87,10 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	queueCtx, stopQueue := context.WithCancel(ctx)
+	drained := make(chan struct{})
+	go func() { defer close(drained); runAuditQueue(queueCtx, manager, imageaudit.Socket) }()
+	defer func() { stopQueue(); <-drained }()
 	server := &http.Server{Handler: routes(manager, reviews), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192}
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
