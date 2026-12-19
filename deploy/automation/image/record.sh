@@ -23,6 +23,9 @@ for f in evaluation/*/state.json; do
   out="public/$label"
   mkdir "$out"
   cp source/{plan.json,plan.sig,authority.pem} recorder.pub "$out"
+  if [[ "$label" == coordinated && -f source/console.pem ]]; then
+    cp decisions/{console.pem,request,approve} "$out/"
+  fi
   cp "$f" "$out/record.json"
   cp "$dir/history.jsonl" "$out/"
   for stage in original candidate; do

@@ -354,6 +354,11 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       ...(pending.size?[note('Separate review · '+[...pending].slice(0,12).join(', ')+(pending.size>12?' …':''))]:[]));
     if(w.python_hold)plan.append(badge('Python change on hold',true),note(w.python_hold));
     if(w.python_plan){
+      if(!historical&&!pending.size&&w.repair_sha256){
+        const handoff=el('a','Review matching build authorization →');
+        handoff.href='#campaigns/'+w.repair_sha256;
+        plan.append(handoff);
+      }
       plan.append(details('Review coordinated Python inputs',
         ...(w.repair_sha256?[note('Repair SHA-256 '+w.repair_sha256),note('Compare this value with the signed trial for this tenant, platform, original digest, target advisories and exact edits. Matching changes do not grant approval.')]:[]),
         note('Resolve all direct pins together using approved offline wheels. Regenerate the hash lock and check every transitive change. A source preview alone does not verify compatibility.'),

@@ -84,18 +84,31 @@ def trial(job, root, source, syft, plan, plan_hash, reuse):
         require(time.time() < plan["expires"], "permit expired during build")
         baseline = exercise(before["image_id"], False)
         require(baseline["passed"], "baseline failed")
+        gated = "console" in plan and "python-plan.json" in job["inputs"]
+        if gated:
+            from approval import wait_for_approval, active, stage
+            decisions = wait_for_approval(root, plan, job, before["manifest"])
+            # Recheck every input after a potentially long human review.
+            require(all(hashed(source / n, 32 << 20) == h for n,h in job["inputs"].items()), "source changed")
+            active(decisions, plan)
+            stage(root,"Building")
         candidate, new = build(job, source, folder / "candidate", syft, True)
         require(before["manifest"] != candidate["manifest"], "no change")
         persist(folder, "candidate constructed", manifest=candidate["manifest"])
         persist(folder, "validation in progress")
         changed = compare(old, new, job["delta"])
         require(before["config"] == candidate["config"], "image configuration drift")
+        if gated:
+            active(decisions, plan)
+            stage(root,"Validating")
         first = exercise(candidate["image_id"], True)
         second = exercise(candidate["image_id"], True)
         origin, _, _ = inspect(folder / "original/image", before["image_id"])
         require("sha256:"+hashed(origin) == before["manifest"], "original image lost")
         restored = exercise(before["image_id"], False)
         tests = {"original": baseline, "candidate": first, "restart": second, "recovery": restored}
+        if gated:
+            active(decisions, plan)
         passed = all(v["passed"] for v in tests.values()) and not job["negative"]
         require(time.time() < plan["expires"], "expired trial")
         if not passed:
@@ -105,10 +118,15 @@ def trial(job, root, source, syft, plan, plan_hash, reuse):
                          family=job["family"], platform=job["platform"], action=job["action"],
                          original=before, candidate=candidate, tests=tests, changes=changed,
                          security="unverified", elapsed_s=round(time.monotonic()-start, 3))
+        if gated:
+            stage(root,"Recording evidence")
         print(encode(result).decode(), flush=True)
         return result
     except BaseException:
         persist(folder, "quarantined", reason="trial incomplete")
+        if "console" in plan and "python-plan.json" in job["inputs"]:
+            from approval import stage
+            stage(root,"Quarantined")
         raise
 
 

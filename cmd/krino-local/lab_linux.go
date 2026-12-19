@@ -34,3 +34,5 @@ func reviewLab(w http.ResponseWriter, r *http.Request) {
 	}
 	send(w, 200, result)
 }
+
+func buildGate() http.HandlerFunc { return automation.BuildGate("/build-lab", "local") }

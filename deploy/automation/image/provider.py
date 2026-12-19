@@ -152,7 +152,12 @@ def authorize(root, pin, tenant, now):
             "-sigfile", tmp / "plan.sig", "-in", tmp / "plan.json")
         plan = read(tmp / "plan.json")
         require(sha(encode(plan)) == hashed(tmp/"plan.json"), "noncanonical plan")
-    require(set(plan) == {"archive", "schema", "tenant", "owner", "nonce", "issued", "expires", "jobs", "workers", "thresholds"}
+    extra = set()
+    if "console" in plan:
+        require(DIGEST.fullmatch(plan["console"]) and plan["console"] != pin
+                and sum("python-plan.json" in j["inputs"] for j in plan["jobs"]) == 1, "invalid gate")
+        extra.add("console")
+    require(set(plan) == extra | {"archive", "schema", "tenant", "owner", "nonce", "issued", "expires", "jobs", "workers", "thresholds"}
             and plan["schema"] == "krino.image-lab/v1" and plan["tenant"] == tenant
             and LABEL.fullmatch(tenant) and LABEL.fullmatch(plan["owner"]) and DIGEST.fullmatch(plan["nonce"])
             and type(plan["issued"]) is int and type(plan["expires"]) is int

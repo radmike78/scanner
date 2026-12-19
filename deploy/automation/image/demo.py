@@ -16,6 +16,8 @@ def fixtures(source):
     plan = dict(archive=verified(source), schema="krino.image-lab/v1", tenant="evaluation", owner="lab", nonce=secrets.token_hex(32),
                 issued=now, expires=now+2400, jobs=jobs, workers=2,
                 thresholds=dict(ready_us=2000000, latency_us=250000, min_requests_s=4, wall_ms=30000))
+    if (source/"console.pem").exists():
+        plan["console"] = hashed(source/"console.pem", 512)
     (source/"plan.json").write_bytes(encode(plan))
 
 

@@ -103,6 +103,7 @@ type imageJob struct {
 	Delta       map[string][]string `json:"delta"`
 }
 type imagePlan struct {
+	Console    string            `json:"console,omitempty"`
 	Schema     string            `json:"schema"`
 	Tenant     string            `json:"tenant"`
 	Nonce      string            `json:"nonce"`
@@ -297,6 +298,9 @@ func ReviewImage(dir, layouts, tenant, authority, recorder, assessor, release, a
 		}
 	}
 	if j.Action == pythonAction {
+		if p.Console != "" && (p.Console == authority || !d.approvedBuild(p, buildOffer{r.Job, r.Original.Manifest, r.Plan}, int64(r.At))) {
+			return ImageReview{}, badTrial
+		}
 		result.Targets = j.Targets
 		result.RepairDigest = repair
 	}
