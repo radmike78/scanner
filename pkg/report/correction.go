@@ -160,7 +160,7 @@ func validatedInputs(d WorkloadReview, inputs map[string][]byte) bool {
 		if s.Method == "backport" && (r.Source == "" || !slices.Contains([]string{"deb", "rpm", "apk"}, r.Package.Ecosystem)) {
 			return false
 		}
-		if !check(s.Input, []string{"Containerfile", "Dockerfile", "pom.xml", "build.gradle", "go.mod", "requirements.txt", "requirements.lock", "package.json"}) {
+		if !check(s.Input, []string{"Containerfile", "Dockerfile", "pom.xml", "build.gradle", "go.mod", "requirements.in", "requirements.txt", "requirements.lock", "package.json"}) {
 			return false
 		}
 	}

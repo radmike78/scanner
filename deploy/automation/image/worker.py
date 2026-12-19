@@ -58,7 +58,16 @@ def trial(job, root, source, syft, plan, plan_hash, reuse):
     start = time.monotonic()
     try:
         lock, cache = reuse
-        key = (job["family"], job["inputs"]["probe"])
+        key = (job["family"], job["inputs"]["probe"], job["inputs"].get("python-plan.json"))
+
+        def exercise(image, updated):
+            row = probe(image, plan["thresholds"])
+            if "python-plan.json" in job["inputs"]:
+                from pythonlock import check_client
+                row["python_client"] = check_client(image, updated)
+                row["passed"] = row["passed"] and row["python_client"]
+            return row
+
         with lock:
             owner = key not in cache
             promise = cache.setdefault(key, concurrent.futures.Future())
@@ -73,7 +82,7 @@ def trial(job, root, source, syft, plan, plan_hash, reuse):
             before, old, previous = promise.result(timeout=360)
             shutil.copytree(previous, folder / "original", copy_function=os.link)
         require(time.time() < plan["expires"], "permit expired during build")
-        baseline = probe(before["image_id"], plan["thresholds"])
+        baseline = exercise(before["image_id"], False)
         require(baseline["passed"], "baseline failed")
         candidate, new = build(job, source, folder / "candidate", syft, True)
         require(before["manifest"] != candidate["manifest"], "no change")
@@ -81,11 +90,11 @@ def trial(job, root, source, syft, plan, plan_hash, reuse):
         persist(folder, "validation in progress")
         changed = compare(old, new, job["delta"])
         require(before["config"] == candidate["config"], "image configuration drift")
-        first = probe(candidate["image_id"], plan["thresholds"])
-        second = probe(candidate["image_id"], plan["thresholds"])
+        first = exercise(candidate["image_id"], True)
+        second = exercise(candidate["image_id"], True)
         origin, _, _ = inspect(folder / "original/image", before["image_id"])
         require("sha256:"+hashed(origin) == before["manifest"], "original image lost")
-        restored = probe(before["image_id"], plan["thresholds"])
+        restored = exercise(before["image_id"], False)
         tests = {"original": baseline, "candidate": first, "restart": second, "recovery": restored}
         passed = all(v["passed"] for v in tests.values()) and not job["negative"]
         require(time.time() < plan["expires"], "expired trial")

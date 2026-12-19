@@ -7,7 +7,10 @@ def check(source,output):
     from playwright.sync_api import sync_playwright
     with sync_playwright() as driver:
         browser=driver.chromium.launch(executable_path="/usr/bin/chromium")
-        for name in ("debian","alpine","ubuntu","negative"):
+        names=["debian","alpine","ubuntu","negative"]
+        if (Path(source)/"coordinated.html").is_file():
+            names.append("coordinated")
+        for name in names:
             for width in (1280,768,390,320):
                 page=browser.new_page(viewport={"width":width,"height":960},offline=True)
                 errors=[]
@@ -26,6 +29,9 @@ def check(source,output):
                     page.keyboard.press("Enter")
                 assert page.locator("details[open]").count()==3
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                if name=="coordinated":
+                    assert page.get_by_text("Candidate lock",exact=False).first.is_visible()
+                    assert page.get_by_text("Certificate loading and request preparation",exact=False).count()==4
                 assert not errors
                 print(name,width,"held, keyboard navigation, no network and no overflow")
                 page.close()

@@ -312,7 +312,91 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       draw(true);
     }catch(e){status.textContent='Unable to verify this report. '+e.message;}
   }
+  function applicationPlan(panel,s) {
+    const w=s.p.workload_context;
+    if(!w||!s.record.link||!s.p.instances?.length)return;
+    const historical=aged(s.record)||!(Date.parse(w.valid_until)>Date.now());
+    const relevant=new Map();
+    s.p.instances.forEach((f,i)=>{
+      if(f.asset===s.record.manifest&&f.application===s.record.application)relevant.set(i,f);
+    });
+    if(!relevant.size)return;
+    const groups=new Map(),pending=new Set(),reported=new Set();
+    const represented=new Set();
+    for(const c of s.p.campaigns||[]){
+      const ids=c.finding_indices.filter(i=>relevant.has(i));
+      if(!ids.length)continue;
+      // A common source file alone does not imply a common change window.
+      const joined=w.python_plan&&ids.every(i=>{
+        const f=relevant.get(i),e=f.response?.correction?.preview;
+        return e&&w.python_plan.files.some(file=>file.sha256===e.sha256);
+      });
+      const key=joined?JSON.stringify([c.wave,c.window_start,c.window_end,c.requires||[]]):c.id;
+      if(!groups.has(key))groups.set(key,{joined,wave:c.wave,rank:0,items:[],advisories:new Set()});
+      const g=groups.get(key);
+      g.rank=Math.max(g.rank,levels.indexOf(c.security_priority));
+      g.items.push({c,ids});
+      for(const i of ids){
+        represented.add(i);
+        g.advisories.add(relevant.get(i).advisory);
+      }
+    }
+    for(const [i,f] of relevant){
+      reported.add(f.advisory);
+      const o=f.response,fix=o?.correction;
+      if(historical||!represented.has(i)||!fix?.target||o.hold||f.conflicting_proposals||
+        (w.python_hold&&fix.ecosystem==='pypi')||w.file_repairs?.some(file=>file.hold&&file.input.sha256===o.review?.support?.preview_input?.sha256))pending.add(f.advisory);
+    }
+    const plan=details('Application remediation plan · '+w.application,
+      note(w.cluster+' / '+w.namespace+' · '+w.service+' · '+short(s.record.manifest)),
+      metrics([['Distinct advisories',reported.size],['Action groups',groups.size],['Potentially addressed',reported.size-pending.size],['Need separate review',pending.size]]),
+      note(historical?'Historical evidence. Refresh the signed review before planning changes.':'Potential coverage requires a reviewed target for every reported occurrence here. Compatibility, approvals and independent verification are outstanding.'),
+      ...(pending.size?[note('Separate review · '+[...pending].slice(0,12).join(', ')+(pending.size>12?' …':''))]:[]));
+    if(w.python_hold)plan.append(badge('Python change on hold',true),note(w.python_hold));
+    if(w.python_plan){
+      plan.append(details('Review coordinated Python inputs',
+        note('Resolve all direct pins together using approved offline wheels. Regenerate the hash lock and check every transitive change. A source preview alone does not verify compatibility.'),
+        ...w.python_plan.files.map(f=>note(f.name+' · '+f.edits.length+' proposed · SHA-256 '+f.candidate_sha256))));
+    }
+    const ordered=[...groups.values()].sort((a,b)=>a.wave-b.wave||b.rank-a.rank);
+    let offset=0;
+    const list=el('div');
+    plan.append(list);
+    function page(){
+      list.replaceChildren();
+      for(const [idx,g] of ordered.slice(offset,offset+8).entries()){
+        const title=g.joined?'Resolve Python dependencies together':g.items[0].c.action;
+        const action=details((offset+idx+1)+'. '+title+' · '+levels[g.rank]+' · wave '+g.wave,
+          note([...g.advisories].join(', ')));
+        for(const {c,ids} of g.items){
+          const item=details(c.action+' · '+c.change_risk+' change risk',
+            note((c.owners||[]).join(', ')||'Unassigned'),
+            note(c.window_start?stamp(c.window_start)+' – '+stamp(c.window_end):'Maintenance window pending'),
+            ...(c.requires?.length?[note('Prerequisites · '+c.requires.join(', '))]:[]),
+            ...(c.holds||[]).map(note),...(c.change_reasons||[]).map(note));
+          for(const i of ids){
+            const f=relevant.get(i),o=f.response,x=o?.explanation,b=o?.correction;
+            const component=s.items.find(v=>v.findings.some(t=>t.i===i));
+            const lines=[x?.reason,x?.delay,b?.basis,b?.definition,b?.change,b?.impact,b?.protect,b?.test,b?.recovery,x?.verification];
+            item.append(details(f.advisory+' · '+f.component+' '+f.installed,
+              ...lines.filter(Boolean).map(note),
+              ...(component?[button('Review finding',()=>{s.component=component;s.finding={f,i};draw(true);})]:[])));
+          }
+          action.append(item);
+        }
+        list.append(action);
+      }
+      const controls=group();
+      if(offset)controls.append(button('Earlier actions',()=>{offset-=8;page();}));
+      if(offset+8<ordered.length)controls.append(button('More actions',()=>{offset+=8;page();}));
+      list.append(controls);
+    }
+    plan.addEventListener('toggle',()=>{if(plan.open&&!list.childNodes.length)page();});
+    plan.append(note('Keep the original image and configuration. Test the rebuilt application, compare independent security assessments and verify recovery before approval. This plan authorizes no change.'));
+    panel.append(plan);
+  }
   function components(panel,s){
+    applicationPlan(panel,s);
     const r=s.record;
     panel.append(note(r.application+' · '+r.origin+' · '+stamp(r.captured)),
       group(badge(r.complete+' / '+r.engines.length+' complete',r.complete!==r.engines.length),badge('Feed validity unverified',true),reportLink(r,'view','Full assessment ↗'),reportLink(r,'assessment.json','Export JSON')),
@@ -375,17 +459,19 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     const fix=response?.correction;
     if(fix){
       const reviewed=review?.support?.preview_input;
+      const crossHold=fix.ecosystem==="pypi"&&placement?.python_hold;
+      if(crossHold)panel.append(note(crossHold));
       const file=placement?.file_repairs?.find(v=>v.input.sha256===reviewed?.sha256);
       panel.append(group(el('h3','Recommended remediation'),badge(fix.status,true)),
         note(fix.package+' '+fix.installed+(fix.target?' → '+fix.target:'')),note(fix.basis),
         ...(response.hold?[note(response.hold)]:[]),
         note(fix.status==='Change on hold'?'After review · '+fix.change:fix.change),details('Implementation and rollback',
           el('strong','Build inputs'),note(fix.definition),note(fix.impact),
-          ...(fix.preview&&!file?.hold?[preview(fix.preview)]:[note('Manual review only. No authorized, unambiguous source edit is available.')]),
+          ...(fix.preview&&!file?.hold&&!crossHold?[preview(fix.preview)]:[note('Manual review only. No authorized, unambiguous source edit is available.')]),
           el('strong','Validate the candidate'),note(fix.test),note(q.verification),
           el('strong','Recovery'),note(fix.recovery)));
       if(file){
-        const changes=file.candidate;
+        const changes=!crossHold&&file.candidate;
         const names=new Map();
         for(const item of s.p.instances){
           const c=item.response?.correction;

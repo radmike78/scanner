@@ -12,6 +12,7 @@ def fixtures(source):
     now = int(time.time())
     jobs = [contract(family, hashed(source/"probe")) for family in ("debian","ubuntu","alpine")]
     jobs.append(contract("alpine", hashed(source/"probe"), True))
+    jobs.append(contract("alpine", hashed(source/"probe"), coordinated=hashed(source/"python-plan.json")))
     plan = dict(archive=verified(source), schema="krino.image-lab/v1", tenant="evaluation", owner="lab", nonce=secrets.token_hex(32),
                 issued=now, expires=now+2400, jobs=jobs, workers=2,
                 thresholds=dict(ready_us=2000000, latency_us=250000, min_requests_s=4, wall_ms=30000))

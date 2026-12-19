@@ -62,3 +62,68 @@ func TestIncompleteTrialCannotAdvance(t *testing.T) {
 		t.Fatal("qualification cannot approve")
 	}
 }
+
+func TestBothDecisionsRequired(t *testing.T) {
+	now := time.Now().UTC()
+	scope := report.PackageScope{Ecosystem: "python", Stream: "3.24", Distribution: "alpine", Platform: "linux/amd64"}
+	v := vendorDecision{Component: "one", Scope: scope, Reference: "test", Installed: "1", Candidate: "2", CVE: "A", Issued: now, Expires: now.Add(time.Hour)}
+	other := v
+	other.Component = "two"
+	other.CVE = "B"
+	other.Expires = now.Add(time.Minute)
+	targets := map[string]string{"python:one": "A", "python:two": "B"}
+	r := imageReceipt{Family: "alpine", Platform: scope.Platform, Changes: map[string][]string{"python:one": {"1", "2"}, "python:two": {"1", "2"}}}
+	a := imageAssessment{Vendor: v, Issued: now, Expires: v.Expires, Additional: []vendorDecision{other}}
+	if all, expiry := a.decisions(r, targets, now); len(all) != 2 || !expiry.Equal(other.Expires) {
+		t.Fatal(all, expiry)
+	}
+	if d, _ := a.decisions(r, targets, other.Expires); d != nil {
+		t.Fatal("expired decision")
+	}
+	if d, _ := a.decisions(r, nil, now); d != nil {
+		t.Fatal("legacy permit expanded")
+	}
+	for _, bad := range []vendorDecision{v, {}, other} {
+		if bad.Component == "two" {
+			bad.CVE = "substituted"
+		}
+		a.Additional = []vendorDecision{bad}
+		if d, _ := a.decisions(r, targets, now); d != nil {
+			t.Fatal("unexpected decision")
+		}
+	}
+	a.Additional = nil
+	if d, _ := a.decisions(r, targets, now); d != nil {
+		t.Fatal("missing decision")
+	}
+}
+
+func TestCoordinatedVerdict(t *testing.T) {
+	x, y := issueKey{"A", "python:one"}, issueKey{"B", "python:two"}
+	all := func(s string) map[string]string {
+		return map[string]string{"krino": s, "clair": s, "trivy": s, "grype": s}
+	}
+	for _, test := range []string{"ok", "missing", "disagreement", "recovery", "unapproved", "new"} {
+		t.Run(test, func(t *testing.T) {
+			sets := [3]observationSet{{x: all("affected"), y: all("affected")}, {x: all("fixed"), y: all("fixed")}, {x: all("affected"), y: all("affected")}}
+			targets := map[issueKey]fixDecision{x: {fixed: true}, y: {fixed: true}}
+			switch test {
+			case "missing":
+				delete(sets[1][y], "grype")
+			case "disagreement":
+				sets[1][y]["clair"] = "affected"
+			case "recovery":
+				delete(sets[2], y)
+			case "unapproved":
+				targets[x] = fixDecision{}
+			case "new":
+				sets[1][issueKey{"C", "other"}] = all("affected")
+			}
+			q := Qualification{Recovery: true}
+			q.classifyIssues(sets, 4, targets)
+			if (q.Classification == "remediated" && q.Recovery && len(q.Holds) == 0) != (test == "ok") {
+				t.Fatalf("%+v", q)
+			}
+		})
+	}
+}

@@ -107,9 +107,15 @@ def wheel(version):
     return "certifi-" + version + "-py3-none-any.whl"
 
 
-def contract(family, probe, regression=False):
+def contract(family, probe, regression=False, coordinated=None):
     inputs = {"probe": probe}
-    if family == "debian":
+    if coordinated is not None:
+        import pythonlock
+        require(family == "alpine" and not regression, "invalid Python workflow")
+        inputs.update(pythonlock.bindings(coordinated))
+        action = pythonlock.ACTION
+        delta = {"python:"+k: v for k,v in pythonlock.VERSIONS.items()}
+    elif family == "debian":
         inputs["candidate.deb"] = DEB
         delta = {"deb:passwd": ["1:4.17.4-2", "1:4.17.5-0+deb13u1"]}
         action = "vendor security update"
@@ -121,11 +127,14 @@ def contract(family, probe, regression=False):
         require(family == "ubuntu", "unsupported distribution")
         delta = read(HERE / "ubuntu-delta.json")
         action = "base image replacement"
-    return {"family": family, "base": reference(family),
+    targets = {"python:certifi": "CVE-2024-39689", "python:requests": "CVE-2024-47081"}
+    return {**({"targets": targets} if coordinated is not None else {}),
+            "family": family, "base": reference(family),
             "replacement": reference("ubuntu-new" if family == "ubuntu" else family),
             "platform": "linux/amd64", "action": action, "release": "1.0", "inputs": inputs,
             "delta": delta, "profile": "cpu-classifier/v1", "negative": regression,
-            "recipe": hashed(Path(__file__))}
+            "recipe": hashed(Path(__file__)) if coordinated is None else
+            sha((hashed(Path(__file__))+hashed(HERE/"pythonlock.py")).encode())}
 
 
 def authorize(root, pin, tenant, now):
@@ -158,7 +167,7 @@ def authorize(root, pin, tenant, now):
     seen = set()
     for job in plan["jobs"]:
         require(DIGEST.fullmatch(job["inputs"]["probe"]), "invalid application identity")
-        require(type(job["negative"]) is bool and job == contract(job["family"], job["inputs"]["probe"], job["negative"])
+        require(type(job["negative"]) is bool and job == contract(job["family"], job["inputs"]["probe"], job["negative"], job["inputs"].get("python-plan.json"))
                 and sha(encode(job)) not in seen, "invalid or duplicate build")
         seen.add(sha(encode(job)))
         for name, expected in job["inputs"].items():
@@ -256,7 +265,15 @@ def build(job, source, output, syft, updated):
             recipe.extend(["COPY candidate.deb /tmp/update.deb",
                            "RUN test \"$(dpkg-query -W -f='${Version}' passwd)\" = '1:4.17.4-2' && "
                            "DEBIAN_FRONTEND=noninteractive dpkg -i /tmp/update.deb && apt-get check && rm /tmp/update.deb"])
-        if job["family"] == "alpine":
+        extra = {}
+        if "python-plan.json" in job["inputs"]:
+            import pythonlock
+            extra["lock_sha256"] = pythonlock.resolve(ctx, output, base_id, updated)
+            recipe.extend(["COPY *.whl requirements.lock /approved/",
+                           "RUN python3 -IB -m pip --isolated --disable-pip-version-check install --no-cache-dir "
+                           "--no-index --only-binary=:all: --find-links=/approved --require-hashes -r /approved/requirements.lock "
+                           "&& python3 -IB -m pip --isolated check && rm -r /approved"])
+        elif job["family"] == "alpine":
             version = list(WHEELS)[int(updated)]
             recipe.extend(["COPY " + wheel(version) + " /tmp/",
                            "RUN python3 -m pip install --disable-pip-version-check --no-index --no-cache-dir --no-deps /tmp/"
@@ -287,7 +304,7 @@ def build(job, source, output, syft, updated):
     run(syft, "scan", "oci-dir:"+str(layout), "-q", *flags, diagnostic=True)
     sboms = {k: hashed(output / k, 32 << 20) for k in ("syft-json", "spdx-json", "cyclonedx-json")}
     rows = inventory(read(output / "syft-json", 32 << 20))
-    return {"manifest": "sha256:"+hashed(manifest), "image_id": image, "config": settings,
+    return {**extra, "manifest": "sha256:"+hashed(manifest), "image_id": image, "config": settings,
             "bytes": size, "base": ref, "sboms": sboms, "package_count": sum(rows.values()),
             "recipe_sha256": hashed(output / "Containerfile"), "log_sha256": hashed(output / "build.log"),
             "build_s": elapsed, "export_s": extraction, "sbom_s": round(time.monotonic()-start, 3)}, rows

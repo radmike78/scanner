@@ -158,3 +158,21 @@ func TestAuthorizedApplicationLayer(t *testing.T) {
 		})
 	}
 }
+
+func TestLockedWheel(t *testing.T) {
+	h := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	pins := map[string]string{"charset_normalizer-3.4.2-py3-none-any.whl": h}
+	inv := trialInventory{{"python:charset-normalizer", "3.4.2", "license"}: 1}
+	line := "charset-normalizer==3.4.2 --hash=sha256:" + h + "\n"
+	if lockedPackages([]byte(line), pins, inv)["charset-normalizer"] != "3.4.2" {
+		t.Fatal("missing transitive dependency")
+	}
+	for _, bad := range []string{"", line + line, line + "\n", line[:len(line)-2] + "0\n", "--index-url=untrusted\n" + line} {
+		if lockedPackages([]byte(bad), pins, inv) != nil {
+			t.Fatal("accepted altered lock")
+		}
+	}
+	if lockedPackages([]byte(line), nil, inv) != nil || lockedPackages([]byte(line), pins, nil) != nil {
+		t.Fatal("accepted missing evidence")
+	}
+}

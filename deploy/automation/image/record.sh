@@ -18,8 +18,8 @@ start=$SECONDS
 cp evaluation/*.metrics public/metrics.json
 for f in evaluation/*/state.json; do
   dir="${f%/*}"
-  label=$(python3 -IB -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["family"] if r["state"]=="validation pending" else "negative")' "$f")
-  case "$label" in debian|ubuntu|alpine|negative) ;; *) exit 1;; esac
+  label=$(python3 -IB -c 'import json,sys; r=json.load(open(sys.argv[1])); print("coordinated" if "lock_sha256" in r["candidate"] else r["family"] if r["state"]=="validation pending" else "negative")' "$f")
+  case "$label" in debian|ubuntu|alpine|negative|coordinated) ;; *) exit 1;; esac
   out="public/$label"
   mkdir "$out"
   cp source/{plan.json,plan.sig,authority.pem} recorder.pub "$out"
@@ -29,6 +29,12 @@ for f in evaluation/*/state.json; do
     for item in syft-json spdx-json cyclonedx-json manifest.json Containerfile build.log; do
       cp "$dir/$stage/$item" "$out/$stage.$item"
     done
+    if [[ $label == coordinated ]]; then
+      cp "$dir/$stage/python-plan.json" "$out/"
+      for item in requirements.in requirements.txt requirements.lock; do
+        cp "$dir/$stage/$item" "$out/$stage.$item"
+      done
+    fi
     signer attest-blob --key recorder.key --signing-config offline.json --predicate "$out/$stage.cyclonedx-json" --type cyclonedx --bundle "$out/$stage.att" --yes "$out/$stage.manifest.json"
   done
   signer sign-blob --key recorder.key --signing-config offline.json --bundle "$out/record.bundle" --yes "$out/record.json"
