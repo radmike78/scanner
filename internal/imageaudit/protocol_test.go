@@ -9,7 +9,7 @@ import (
 
 func TestSelections(t *testing.T) {
 	pin := strings.Repeat("1", 64)
-	img := Image{"lab", "sha256:" + pin, "linux/amd64"}
+	img := Image{Application: "lab", Digest: "sha256:" + pin, Platform: "linux/amd64"}
 	now := time.Now()
 	for _, mode := range []string{"sequential", "concurrent", "adaptive"} {
 		for mask := 0; mask < 16; mask++ {

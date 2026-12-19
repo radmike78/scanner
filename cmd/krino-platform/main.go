@@ -47,6 +47,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return failure("expected a command")
 	}
 	op := args[0]
+	if op == "registry-transfer" && len(args) == 1 {
+		return transfer(ctx)
+	}
 	if op == "software-fleet" || op == "software-fleet-report" || op == "software-notices" {
 		return fleet(ctx, args, out)
 	}

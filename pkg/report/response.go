@@ -189,6 +189,17 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 	if elevated {
 		out.Defenses = append(out.Defenses, defenseRule("KR-K8S-1"), defenseRule("KR-K8S-7"))
 	}
+	if w != nil {
+		if w.Ingress == "unselected" && public {
+			out.Defenses = append(out.Defenses, "No inbound policy selected this workload at review. Permit required callers only and test that unrelated clients are denied.")
+		}
+		if w.Egress == "unselected" && (w.Credentials || w.SecretMount || w.Storage != "") {
+			out.Defenses = append(out.Defenses, "No outbound policy selected this workload at review. Limit destinations so the service can reach its dependencies without sending sensitive data elsewhere.")
+		}
+		if w.Seccomp == "unconfined" || len(w.AddedCapabilities) > 0 || w.SELinux == "disabled" || w.SELinux == "permissive" {
+			out.Defenses = append(out.Defenses, "Test a restricted system call profile, enforced access rules and removal of extra permissions in a copy. These can limit what the process does if compromised.")
+		}
+	}
 	if w != nil && w.Account != "" {
 		out.Defenses = append(out.Defenses, defenseRule("KR-K8S-5"))
 	}

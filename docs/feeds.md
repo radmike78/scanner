@@ -162,3 +162,7 @@ python3 -B -m unittest discover -s scripts -p test_review_grype.py
 ```
 
 These are hard review ceilings. Active ingestion limits are unchanged. Require separate schema/reader compatibility, integrity, concurrent disk and memory budgets including previous snapshot, rollback copy and import scratch, and private offline regression before proposing a change. The existing maintenance timer evaluates Trivy and Grype clocks separately within 12 hours of expiry. Require matching publisher and mirror identities and embedded metadata for Trivy. If unchanged, wait for the next verified publication and fail closed at expiry.
+
+On 2026-12-19 the due-source review matched Trivy publisher and mirror digests, verified the 156,397,047-byte archive and embedded metadata, and rechecked the retained Grype archive. Trivy expires 2026-12-19 19:11:35 UTC. Grype v6.1.10 expires 2026-12-21 06:19:50 UTC. These are public regression inputs only.
+
+Anchore's 2026-12-18 listing advertised v6.1.11. The bounded review matched SHA-256 `ff36e34971d94f59e55c7337517390d21f25e04757d4550aa7e572b74ec064e3` and measured 242,295,689 compressed bytes and 3,216,770,560 expanded bytes including tar framing in a private temporary filesystem. The candidate exceeds the active compressed ceiling by 12,295,689 bytes and differs from the approved schema. It was discarded. Do not relax the reader or promote this candidate. At expiry leave that regression provider blocked pending compatible media and independent storage, rollback and reader validation.

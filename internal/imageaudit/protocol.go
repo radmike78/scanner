@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radmike78/scanner/pkg/registry"
 	"github.com/radmike78/scanner/pkg/report"
 )
 
@@ -20,13 +21,15 @@ var Pin = regexp.MustCompile("^[a-f0-9]{64}$")
 var app = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._ /-]{0,79}$`)
 
 type Image struct {
-	Application string `json:"application"`
-	Digest      string `json:"digest"`
-	Platform    string `json:"platform"`
+	Origin      registry.Origin `json:"origin,omitzero"`
+	Application string          `json:"application"`
+	Digest      string          `json:"digest"`
+	Platform    string          `json:"platform"`
 }
 
+func (i Image) Remote() bool { return i.Origin != (registry.Origin{}) }
 func (i Image) Valid() bool {
-	return app.MatchString(i.Application) && len(i.Digest) == 71 && i.Digest[:7] == "sha256:" && Pin.MatchString(i.Digest[7:]) && slices.Contains([]string{"linux/amd64", "linux/arm64", "linux/arm64/v8"}, i.Platform)
+	return (!i.Remote() || i.Origin.Valid()) && app.MatchString(i.Application) && len(i.Digest) == 71 && i.Digest[:7] == "sha256:" && Pin.MatchString(i.Digest[7:]) && slices.Contains([]string{"linux/amd64", "linux/arm64", "linux/arm64/v8"}, i.Platform)
 }
 
 type Catalog struct {
@@ -62,6 +65,9 @@ type Event struct {
 	Result *Result `json:"result,omitempty"`
 }
 type Result struct {
+	// Only the private processor socket can request these trailing frames.
+	// Never place original bytes in an event, report or database projection.
+	Originals [][]byte  `json:"-"`
 	Request   Selection `json:"request"`
 	Started   time.Time `json:"started"`
 	Finished  time.Time `json:"finished"`
@@ -78,8 +84,12 @@ func (r Result) Snapshot(s Selection, start, now time.Time) ([]byte, error) {
 		return nil, invalid
 	}
 	r.Runs = slices.Clone(r.Runs)
+	source := ""
+	if s.Image.Remote() {
+		source = " transfer=registry"
+	}
 	for i, v := range r.Runs {
-		r.Runs[i].Lineage = s.Image.Platform + " " + s.Mode + " policy=" + s.Policy + " inventory=" + r.Inventory + " expires=" + r.Expires.UTC().Format(time.RFC3339)
+		r.Runs[i].Lineage = s.Image.Platform + " " + s.Mode + source + " policy=" + s.Policy + " inventory=" + r.Inventory + " expires=" + r.Expires.UTC().Format(time.RFC3339)
 		if v.Engine != s.Engines[i] {
 			return nil, invalid
 		}

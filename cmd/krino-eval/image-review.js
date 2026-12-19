@@ -362,10 +362,11 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       group(el('strong',response?.direction||q.next_step),badge(active?'Exploitation reported':'Exploitation unknown',!!active)),
       note(x?.summary||q.consequence));
     if(scenario)panel.append(describe(scenario));
-    if(x)panel.append(note(x.application),el('strong','Recommended response'),note(x.next));
+    if(x)panel.append(el('strong','How this could affect the application'),note(x.application),
+      el('strong','Why this priority'),note(x.reason),el('strong','Recommended response'),note(x.next));
     if(response?.recommendations?.length)panel.append(note('While testing · '+response.recommendations[0]));
     panel.append(note([response?.freshness,placement?.exposure&&'Exposure '+placement.exposure,placement?.business_impact&&'Business impact '+placement.business_impact].filter(Boolean).join(' · ')),
-      details('Why this priority',note(x?.reason||q.next_step),
+      details('Priority evidence',
         note(x?'Investigation · '+x.investigation+' · Repair · '+x.repair:rank.level),
         ...rank.reasons.map(note),
         note(placement?.public_epss_threshold?'Public EPSS threshold '+(placement.public_epss_threshold*100)+'%':'The report priority is a floor. Missing data cannot establish low risk.')));
@@ -396,7 +397,7 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     panel.append(technical);
     const c=x?x.conditions:q.conditions;
     panel.append(details('Potential consequences and conditions',note(q.mechanism),
-      note(c?'The severity assessment assumes '+c.attack_vector+' access. '+(c.privileges_required==='none'?'No prior account permissions are assumed.':'It requires '+c.privileges_required+' privileges.')+' '+(c.user_interaction==='none'?'It does not require a user to take action.':'A user must interact with the affected feature.'):'Exploitation prerequisites are unverified.'),
+      note(x?.conditions_text||(c?'The severity assessment assumes '+c.attack_vector+' access. '+(c.privileges_required==='none'?'No prior account permissions are assumed.':'It requires '+c.privileges_required+' privileges.')+' '+(c.user_interaction==='none'?'It does not require a user to take action.':'A user must interact with the affected feature.'):'Exploitation prerequisites are unverified.')),
       note(c?'Potential for information loss · '+c.confidentiality+' · unauthorized changes · '+c.integrity+' · service disruption · '+c.availability:'Resolve missing or conflicting conditions before relying on impact estimates.'),
       note([q.exploitation_reported?'Exploitation reported':'Exploitation unknown',q.reachability_reported?'Reachability reported':'Reachability unknown',q.incident_review?'Incident review required':'No incident determination'].join(' · ')),
       ...(response?.effects||[]).map(note),
@@ -412,6 +413,11 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
         note('A version comparison cannot establish closure. OSV and the upstream advisory may share the same source.'),
         ...record.sources.map(v=>note([v.id,stamp(v.modified),v.total_ranges?v.supported_ranges+' of '+v.total_ranges+' supported package entries':'Reviewed advisory reference',v.sha256].join(' · ')))));
     }
+    if(placement)panel.append(details('Workload safeguards',
+      note('Network policies · inbound '+(placement.ingress_policy||'unknown')+' · outbound '+(placement.egress_policy||'unknown')+'. Selection alone cannot show which requests are blocked.'),
+      note('Mounted storage · '+(placement.storage_access||'unknown')+' · Mounted secret · '+(placement.secret_mount_observed?'observed':'unknown')),
+      note('Extra permissions · '+(placement.added_capabilities?.join(', ')||'unknown')+' · System call filtering · '+(placement.seccomp||'unknown')+' · SELinux · '+(placement.selinux||'unknown')),
+      note(placement.evidence_ref+' · Observed '+stamp(placement.observed_at)+' · Valid until '+stamp(placement.valid_until))));
     if(review)panel.append(details('Applicability evidence',note(review.rationale),note(review.evidence_ref),note('Scope '+[review.package_scope.ecosystem,review.package_scope.distribution,review.package_scope.platform,review.package_scope.stream].join(' · ')),
       note('Original assessment · '+q.applicability+' · '+q.confidence),
       note('The signature authenticates the reviewer. Vendor provenance and independent closure require separate checks.'),
@@ -440,7 +446,7 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       note([plan.id,'Wave '+plan.wave,plan.security_priority,...(plan.change_reasons||[])].filter(Boolean).join(' · ')),
       note((plan.window_start?stamp(plan.window_start)+' – '+stamp(plan.window_end):'No confirmed maintenance window'))));
     if(!plan)panel.append(note('No matching plan. Hold for review and check interim controls.'));
-    panel.append(details('How to verify the repair',note(q.verification),note('Package installation alone cannot close the issue. Publication and deployment are disabled.')));
+    panel.append(details('How to verify the repair',...(x?.verification?[note(x.verification)]:[]),note(q.verification),note('Package installation alone cannot close the issue. Publication and deployment are disabled.')));
     panel.append(note('Trial, qualification and recovery evidence unconfirmed. A proposed fix is not installed evidence. Temporary controls leave residual risk.'));
     const task=el('div');
     panel.append(task,group(reportLink(s.record,'view','Full evidence ↗'),reportLink(s.record,'assessment.json','Export assessment')));

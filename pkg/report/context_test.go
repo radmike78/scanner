@@ -197,3 +197,35 @@ func TestPlacementFastLaneAndControl(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewedSafeguards(t *testing.T) {
+	x := placement(t)
+	x.d.SecretMount = true
+	x.d.Storage = "read-write"
+	x.d.Seccomp = "unconfined"
+	x.d.SELinux = "permissive"
+	x.d.Ingress = "selected"
+	x.d.Egress = "unselected"
+	x.d.AddedCapabilities = []string{"NET_ADMIN"}
+	if e := x.apply(t, x.d.Scope, x.d.Inventory); e != nil {
+		t.Fatal(e)
+	}
+	r := x.p.Findings[0].Response
+	if !strings.Contains(r.Explanation.Application, "secret is mounted") || !strings.Contains(r.Explanation.Application, "saved data") || !strings.Contains(r.Explanation.ConditionsText, "network") || !strings.Contains(strings.Join(r.Defenses, " "), "outbound policy") || strings.Contains(strings.Join(r.Defenses, " "), "No inbound policy") {
+		t.Fatal(r)
+	}
+	for _, edit := range []func(*WorkloadReview){
+		func(d *WorkloadReview) { d.AddedCapabilities = []string{"UNTRUSTED<>"} },
+		func(d *WorkloadReview) { d.AddedCapabilities = []string{"NET_ADMIN", "NET_ADMIN"} },
+		func(d *WorkloadReview) { d.Storage = "write-all" },
+		func(d *WorkloadReview) { d.Ingress = "safe" },
+		func(d *WorkloadReview) { d.SELinux = "passed" },
+		func(d *WorkloadReview) { d.Seccomp = "verified" },
+	} {
+		y := placement(t)
+		edit(&y.d)
+		if y.apply(t, y.d.Scope, y.d.Inventory) == nil {
+			t.Fatal("invalid safeguard accepted")
+		}
+	}
+}

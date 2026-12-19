@@ -1,6 +1,6 @@
-# Scan an approved offline image
+# Scan an approved image
 
-In the Linux evaluation, sign in as the analyst. Choose **New assessment → Scan an approved container image** or **Integrations → repository → Scan image**. A registry selection must match the staged platform manifest exactly. An inventory export, tag or report cannot grant access. The operator approves the local artifact separately.
+In the Linux evaluation, sign in as the analyst. Choose **New assessment → Scan an approved container image** or **Integrations → repository → Scan image**. A registry selection must match the approved platform manifest and any required transfer origin exactly. An inventory export, tag or report cannot grant access. The operator approves the local artifact separately.
 
 1. Review the application, platform and manifest digest. Add other approved images or choose all staged images. In **Integrations**, select tags or repositories and choose **Scan selected images** to include registry associations. Repeated tags for one manifest share one assessment. The maximum is 32 distinct digests, 64 tag links per digest and 128 KiB per batch. Narrow larger selections. The entire batch must be admissible.
 2. Choose Krino, Trivy, Grype or Clair in any combination. Choose **Run together** or **Run one at a time**, or **Adapt to worker capacity**. Adaptive mode checks CPU, memory, scratch space, input size and I/O pressure. Small inputs and incomplete telemetry favor one task at a time. Resource shortfalls stay visible in the queue and count as unavailable coverage in the snapshot. At least one feed approval must be current. An approval describes operator intent. The worker still checks its inputs.
@@ -53,6 +53,66 @@ podman volume import krino-audit-approved "$PRIVATE/inputs.tar"
 
 Stop with `./quickstart.sh stop` before replacing the volume or rotating credentials. The input volume, any dedicated external peer and private tar remain operator-managed even after uninstall. Restart with the new approved pin. A plain start from stopped leaves scanning disabled.
 
+## Transfer an authorized package image
+
+This optional Linux evaluation path removes the need to place a tar for each image on the worker. The operator still approves **each platform manifest**. Both policies expire within 24 hours. Keep automatic publishing and deployment off.
+
+1. Provision an isolated test registry with a trusted TLS certificate on a rootless internal bridge. Use two identities. Give the metadata reader list and metadata permissions for the test repositories. Give the transfer identity read-only pull permissions on only the exact repositories. Do not reuse a publisher credential. Use the [reader procedure](registry-profiles.md) with the local manager and tenant `local`. Keep the reader separate from the transfer container. Neither a saved catalog export nor a shared tag grants access.
+2. In the audit policy above add an `origin` object to each registry image and omit its tar. For example use `"origin":{"registry":"lab","authority":"registry.test:5443","repository":"lab/certifi"}`. Keep the application, digest, platform and approved advisory files. Review and pin these exact bytes. Local items without an origin continue to require the archive.
+3. Provision a different private directory, TRANSFER, with policy.json, reader CA and private read-only pull credential. Files must be regular files, mode 0600, with no symbolic links. For Basic credentials use the exact host, username and password in the [registry credential format](registry-profiles.md). A scoped bearer token or exact-host pull secret also works. The public connection ID and host must match discovery. A transfer connection must have `catalog:false`, explicit repository names and a credential. Use matching grants for every transferred image. Replace every placeholder below.
+
+```json
+{
+  "audit_pin":"<approved audit policy SHA-256 hex>",
+  "expires":"<UTC RFC3339>",
+  "connections":[{
+    "id":"lab","tenant":"local","host":"registry.test:5443",
+    "catalog":false,"repositories":["lab/certifi"],
+    "credential_file":"/grant/pull.json","ca_file":"/grant/ca.pem",
+    "requests_per_second":10,"page_size":10,"interval_seconds":600
+  }],
+  "grants":[{
+    "origin":{"registry":"lab","authority":"registry.test:5443","repository":"lab/certifi"},
+    "digest":"sha256:<approved manifest hex>","platform":"linux/amd64"
+  }]
+}
+```
+
+4. Use an empty, labeled internal network for the authorized registry and relay only. Attach the registry with its certificate's DNS alias. Keep its data volume and registry management credentials private. This profile cannot fetch cloud tokens, follow redirects to object storage or reach arbitrary internet registries. For disconnected tests use a registry inside the bridge. Use the audit volume procedure above and import the separate private volume below. Verify both pins out of band. Run from a clean checkout with a trusted commit.
+
+```sh
+set -eu
+umask 077
+label=io.krino.local-evaluation=v1
+podman network create --internal --label "$label" krino-eval-registry-net
+# Provision the approved TLS lab registry on this network before launch.
+test "$(sha256sum "$TRANSFER/policy.json" | cut -d' ' -f1)" = "$TRANSFER_PIN"
+tar --owner=70 --group=70 -cf "$PRIVATE/grant.tar" -C "$TRANSFER" .
+podman volume create --label "$label" krino-transfer-approved
+podman volume import krino-transfer-approved "$PRIVATE/grant.tar"
+./quickstart.sh start --audit-pin "$APPROVED_PIN" --transfer-pin "$TRANSFER_PIN"
+```
+
+5. For an internal registry, the authorized operator can refresh the catalog with the existing manager command below. Prepare **separate** operator volume `krino-registry-reader` as above with connections.json (an array of local discovery connections), CA and metadata credentials under /reader. Only use this short-lived administrative process on the single-user test host. It has local database socket access. Never mount that socket in a relay, scanner or registry. A successful sync reports connected. If the capture expires, repeat the sync and select the current rows again.
+
+```sh
+podman run --rm --pull=never --read-only --user 70:70 --cap-drop=all \
+  --security-opt=no-new-privileges --pids-limit=64 --memory=256m --cpus=1 \
+  --network=krino-eval-registry-net -v krino-eval-peer:/peer:ro,z \
+  -v krino-registry-reader:/reader:ro,Z --entrypoint /krino-platform \
+  localhost/krino-eval-transfer:local registry-sync --config /peer/manager --input /reader/connections.json
+```
+
+6. In **Integrations** select one or several approved images or repositories, then **Scan selected images**. Review the grant scope and scanners. The queue shows acquisition, inventory and engine states, followed by analysis. Cancel in the queue. A failed transfer produces no assessment. Recheck expiry, TLS, scoped pull access, platform and size before resubmitting. Never fall back to a different tag, origin or local copy. Inspect the associated assessment and open a component, advisory and remediation task. Unknown coverage always remains open.
+
+The relay accepts one transfer at a time over a separate Unix socket. It reads credentials and CA anew per transfer. Stop before replacing either policy or revoking the relay volume. The deadline is the earlier of 50 seconds and grant expiry. Each HTTPS request has a ten second timeout. The archive budget is 64 MiB including headers, with at most 16 distinct raw or gzip OCI tar layers. Config and manifest are each limited to 256 KiB. Only a strict OCI image subset is supported. Extra descriptor fields, foreign URLs, repeated layers, Docker media types and redirects fail closed. The offline parser rechecks manifest, configuration, platform, layer and expanded content limits. No acquired code runs. The optional `cache_seconds` setting defaults to zero and permits up to 300 seconds for one in-memory layer up to 8 MiB. Reuse requires the same origin and credential fingerprint, a new authenticated request and the exact digest ETag. Cache hits never extend the original deadline.
+
+### Optional encrypted originals
+
+Use `--retain-originals` with `--audit-pin` to require capture before submission. Provision two labeled, operator-owned volumes. In `krino-originals-key` import a mode 0400 regular file named key containing 32 random bytes from approved key storage. In `krino-originals` import an empty directory named private, mode 0700. Both must be owned by container UID 70. Use separate private tar files, the volume import procedure above and dedicated keys per evaluation. Protect key backups separately and destroy staging copies under your retention policy. Quickstart never deletes the key, archive, grant, registry or audit input volumes. Only the local processor has the key and archive mounts.
+
+The processor accepts one shared inventory up to 4 MiB and one validated original up to 1 MiB per reporting engine over the private socket. It verifies hashes, seals them using the existing private archive, reopens it and checks each object before submission. The filename is the SHA-256 of the exact normalized source.json bytes. The archive binds tenant local, snapshot and audit pin. Objects are ordered as shared/inventory followed by each partial engine/report in source run order, all bound to the manifest. Preserve the exported snapshot, policy and key reference for authorized replay. Run `go test ./cmd/krino-local -run TestRetainPrivateOriginals` for replay and substitution tests. There is no browser plaintext download or independent signature. Stop and rotate the private store before 32 entries. Interrupted or rejected submissions can leave unassociated archives. Reconcile by digest, never by filename alone. Protect the processor scratch tmpfs and audit key custody separately.
+
 ## Reproduction and limits
 
 The optional certifi check uses the two hash-locked wheels from the remediation lab. Obtain reviewed local copies of certifi 2024.6.2 and 2026.11.20. Use `scripts/prepare_intelligence.py CVE-2024-39689 --github CVE-2024-39689` in approved connected staging or transfer an existing current reviewed bundle. Verify the GitHub advisory GHSA-248v-346w-9cwc, retrieval time and bundle SHA-256 independently. Set RECORDS, WHEELS, REVIEWED_SHA256 and a new private STAGED path. Run from the repository.
@@ -65,6 +125,6 @@ KRINO_CERTIFI_TEST="$STAGED" KRINO_CERTIFI_PIN="$APPROVED_PIN" go test -count=1 
 
 This constructs inert archives from actual wheel contents. The single advisory matches the older package only and identifies 2024.7.4 as a proposed fix. Neither image is started. The newer package is a comparison point, without a claim of independent closure. The disposable rootless evaluation test separately exercises the original minimist fixture and an isolated regression-only snapshot.
 
-One active selection per evaluation, up to four tasks, 120 seconds per engine, 150 seconds for the worker batch. Sequential runs share this total budget. The worker uses 512 MiB temporary storage and a 1 MiB report cap per engine. Larger reports fail closed. Cancellation stops the request and external process groups. Native decoding may finish a bounded read before stopping. Schema 10 persists progress and accepts one active digest per tenant at a time. A transport failure can retry once after five seconds. A processor restart can reclaim an expired 30-second lease. Both count against the two-attempt maximum. Recovery restarts the approved operation. It never appends observations to a previous attempt. A cancelled or expired claim cannot save a late result. A failed check or changed approval requires a fresh review. Cancellation of active work propagates on progress or heartbeat. Once the report job is submitted, follow it in History. After submission PostgreSQL stores the normalized snapshot with engine states, observations, report hashes, inventory hash, policy, platform and expiry. Raw scanner bytes are transient. Failed or unavailable engines supply no vulnerability claims.
+One active selection per evaluation, up to four tasks, 120 seconds per engine, 150 seconds for the worker batch. Sequential runs share this total budget. The worker uses 512 MiB temporary storage and a 1 MiB report cap per engine. Larger reports fail closed. Cancellation stops the request and external process groups. Native decoding may finish a bounded read before stopping. Schema 10 persists progress and accepts one active digest per tenant at a time. A transport failure can retry once after five seconds. A processor restart can reclaim an expired 30-second lease. Both count against the two-attempt maximum. Recovery restarts the approved operation. It never appends observations to a previous attempt. A cancelled or expired claim cannot save a late result. A failed check or changed approval requires a fresh review. Cancellation of active work propagates on progress or heartbeat. Once the report job is submitted, follow it in History. After submission PostgreSQL stores the normalized snapshot with engine states, observations, report hashes, inventory hash, policy, platform and expiry. By default raw scanner bytes are transient. With retention enabled, the processor archives validated originals before submission. Failed or unavailable engines supply no vulnerability claims.
 
-S0 remains open for verified per-engine inventories, encrypted original evidence retention on this path, signed coverage v2, private offline four-engine trials with independent ground truth, resource measurements and approved registry acquisition. See [the engineering handoff](s0-acceptance.md). No deployment or independent remediation closure is authorized.
+S0 remains open for verified per-engine inventories, independent retention review, signed coverage v2, private offline four-engine trials with independent ground truth, resource measurements and production registry qualification. See [the engineering handoff](s0-acceptance.md). No deployment or independent remediation closure is authorized.

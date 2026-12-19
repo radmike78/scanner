@@ -1,6 +1,6 @@
 # Consolidated requirements, traceability and release readiness
 
-2026-12-18 · **Hold for commercial and government use.** This is the sole
+2026-12-19 · **Hold for commercial and government use.** This is the sole
 delivery backlog for Krino. Design documents provide detail.
 The priority of each parent requirement also applies to its extensions.
 Work on the core product precedes P1 and P2 expansion.
@@ -12,11 +12,22 @@ govern the private evaluation. No production release is authorized.
 ### Next priority · S0 approved-image scanner execution
 
 **Partial implementation, acceptance open.** [Console and operator procedure](approved-images.md).
-The optional local worker verifies an administrator-staged OCI archive against a
+The optional local worker verifies local archives or exact OCI transfers against a
 platform manifest. Analysts can select any nonempty subset of Krino, Trivy,
 Grype and Clair and request sequential, concurrent or adaptive processing. The existing
 batch scheduler dispatches only selected providers. Imports remain independent.
 The local PostgreSQL history retains partial observations and source hashes.
+
+**Transfer and explanation evaluation · 2026-12-19 · schema 10 unchanged**
+
+| Track | Current evidence and outstanding work |
+|---|---|
+| Authorized transfer | Tested with Chromium, PostgreSQL 17 and an authenticated disposable HTTPS distribution registry. Two repositories, four tag rows, two platform manifests. Cancelled a delayed batch, submitted both immediately and resumed after browser reload. No image tar was staged on the worker. Registry reader, relay and worker used test processes and sockets. The optional rootless transfer topology, private worker isolation, redirects to blob stores, distributed credentials and vendor products remain unqualified. |
+| Advisory comparison | The older certifi 2024.6.2 image matched CVE-2024-39689. The 2026.11.20 comparison image had no match on this advisory. Coverage remained partial. The signed research test joined the upstream 2024.7.4 boundary. No exposure or closure was inferred. |
+| Scheduling | TestRegistryPackagePair exercised 90 transfers with race detection, two images × 15 subsets × three modes in 12.44 seconds on one lab run. Native Krino ran with a single advisory when selected. The three other providers reported unavailable when selected. This measures scheduling and transport including negative cases, with no claim of detection accuracy or production throughput. |
+| Evidence | Two encrypted archives matched exported snapshot names and were replayed before submission. Checked cancellation, tampering, missing originals, expired grants, substitution, rotation and cross-scope rejection. Originals are shared inventory plus reporting engine bytes. No per-engine inventory equivalence, trusted signer, independent coverage or remediation determination. |
+| Intelligence and mitigation | Tested a scoped explanation and registry-to-task navigation. Signed review fields and restricted additional ecosystem comparisons have regression coverage. Full approved source synchronization, distribution-specific backports, independently adjudicated 200-case benchmark and comprehensive real-world comparisons remain open. |
+| Acceptance still required | Independently operated scanner baselines and repaired pairs, current vendor feeds, signed coverage, EL9 guest media and resource qualification, recovery, private worker tests, production controls and all 17 external gates remain open. No publication or deployment authority. |
 
 On 2026-12-18 a private Linux Chromium and PostgreSQL exercise submitted two
 inert archives built from genuine certifi wheels. With only the approved
@@ -39,7 +50,7 @@ those fixtures only. The four-engine real-feed console trial remains open.
 
 Before accepting S0, run all four individually and concurrently with approved
 current databases, authenticated Clair and PostgreSQL, record actual overlap
-and resources, check disagreements and cancellation, integrate encrypted
+and resources, check disagreements and cancellation, independently verify encrypted
 originals and signed coverage and repeat with independently adjudicated pairs.
 Registry discovery alone grants no authority to pull. Keep the [private
 handoff](s0-acceptance.md), independent closure and all 17 external gates open.
@@ -103,7 +114,7 @@ This sequence supersedes the prior broad expansion order. The detailed requireme
 - Analyst workflow implemented on [schema 8](platform-storage.md#registry-review-migration). Reuse saved report replay and the decision ledger. Keep image aliases, unique CVEs and finding instances distinct. Evidence marked synthetic can illustrate navigation only. Neither a digest match nor scanner agreement proves applicability.
 - Explicit analyst associations require a completed, replayable single-image report under a matching profile and a current server-side descriptor. Offline JSON, unprofiled reports and mismatched subjects do not contribute to registry counts. Live scanner authorization and independent trust remain separate. Tested the 7 → 8 migration, competing writes, SQL budget and revision substitution, tenant denial, tag movement, loss of repository permission and direct download denial.
 - Local Chromium exercised two disposable authenticated HTTPS registries and PostgreSQL with synthetic observations. Checked repository selection, one digest under multiple tags, partial scope, an unmatched index, captured component and CVE, and the matching task dialog. Conflicting proposals withheld the test request. A separate review request persisted across reload. Reviewed desktop, tablet and phone layouts. This exercise supplies no evidence of live vulnerability discovery.
-- The public Trivy regression snapshot was renewed through 2026-12-19 01:19 UTC with matching publisher and mirror content. The previous Grype pin remains in force through 2026-12-21 06:19 UTC. Its oversized replacement is still blocked. These dates govern test data only.
+- The public Trivy regression snapshot was renewed through 2026-12-19 19:11 UTC with matching publisher and mirror content. The previous Grype pin remains in force through 2026-12-21 06:19 UTC. Its oversized replacement is still blocked. These dates govern test data only.
 - Limitations include reliance on the trusted tenant manager for capture authenticity, synchronization delay for external revocation, no per-user repository ACLs inside the local analyst role, no mass association, no independent determination of vendor applicability or scanner freshness. The standalone quickstart has no provisioned registry identity. A private operator must validate genuine customer-approved reports and a provisioned reader with rootless deployment. Repository owner should confirm branch protection and required Gosec status before release. No repository settings changed.
 - Next work should establish trusted workload and dependency relationships, independently reviewed applicability and context for each consequence. Keep [S0](s0-acceptance.md), private isolation, independent assessment and [all 17 administrator gates](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates) open. Production deployment remains disabled.
 

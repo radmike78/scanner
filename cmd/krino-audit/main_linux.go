@@ -23,6 +23,7 @@ import (
 	audit "github.com/radmike78/scanner/internal/imageaudit"
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/collect"
+	"github.com/radmike78/scanner/pkg/registry"
 )
 
 type approval struct {
@@ -39,6 +40,7 @@ type policy struct {
 	Feeds   map[string]approval `json:"feeds"`
 }
 type worker struct {
+	relay   string
 	root    string
 	catalog audit.Catalog
 	feeds   map[string]approval
@@ -93,18 +95,33 @@ func load(root, pin string, now time.Time) (*worker, error) {
 		}
 		cat.Feeds[name] = f.Expires
 	}
-	return &worker{root, cat, p.Feeds, make(chan struct{}, 1)}, nil
+	return &worker{registry.RelaySocket, root, cat, p.Feeds, make(chan struct{}, 1)}, nil
 }
-func (w *worker) prepare(s audit.Selection) (subject, error) {
+func (w *worker) prepare(ctx context.Context, s audit.Selection, notify func(string)) (subject, error) {
 	if !s.Valid() || s.Policy != w.catalog.Policy || !slices.Contains(w.catalog.Images, s.Image) || !time.Now().Before(w.catalog.Expires) {
 		return subject{}, invalid
 	}
-	raw, e := read(filepath.Join(w.root, s.Image.Digest[7:]+".tar"), 64<<20)
+	var raw []byte
+	var e error
+	if s.Image.Remote() {
+		notify("acquiring")
+		raw, e = receiveArchive(ctx, w.relay, s)
+		if e != nil {
+			notify("transfer_failed")
+			return subject{}, invalid
+		}
+	} else {
+		raw, e = read(filepath.Join(w.root, s.Image.Digest[7:]+".tar"), 64<<20)
+	}
+	if ctx.Err() != nil || !time.Now().Before(w.catalog.Expires) {
+		return subject{}, invalid
+	}
+	notify("inventory")
 	if e != nil {
 		return subject{}, invalid
 	}
 	a, c, e := collect.OfflineInventory(bytes.NewReader(raw), s.Image.Digest, s.Image.Platform, 64<<20)
-	if e != nil || len(a.Packages) == 0 || len(a.Packages) > 10000 {
+	if e != nil || ctx.Err() != nil || !time.Now().Before(w.catalog.Expires) || len(a.Packages) == 0 || len(a.Packages) > 10000 {
 		return subject{}, invalid
 	}
 	dir, e := os.MkdirTemp("", "audit-")
@@ -121,7 +138,9 @@ func (w *worker) prepare(s audit.Selection) (subject, error) {
 
 func (w *worker) run(ctx context.Context, s audit.Selection, emit func(audit.Event)) (*audit.Result, error) {
 	start := time.Now().UTC()
-	a, e := w.prepare(s)
+	a, e := w.prepare(ctx, s, func(state string) {
+		emit(audit.Event{State: state})
+	})
 	if e != nil {
 		return nil, e
 	}
@@ -130,7 +149,7 @@ func (w *worker) run(ctx context.Context, s audit.Selection, emit func(audit.Eve
 	if e != nil || len(packages) > 4<<20 {
 		return nil, invalid
 	}
-	result := &audit.Result{Request: s, Started: start, Inventory: hash(packages), Expires: w.catalog.Expires}
+	result := &audit.Result{Request: s, Started: start, Inventory: hash(packages), Originals: [][]byte{packages}, Expires: w.catalog.Expires}
 	var producers []evidencebatch.Task
 	for _, name := range s.Engines {
 		f, ok := w.feeds[name]
@@ -200,6 +219,7 @@ func (w *worker) run(ctx context.Context, s audit.Selection, emit func(audit.Eve
 			}
 			run.Status = "partial"
 			run.Source = hash(x.Evidence)
+			result.Originals = append(result.Originals, x.Evidence)
 			if tasks[i].Expires.Before(result.Expires) {
 				result.Expires = tasks[i].Expires
 			}
@@ -258,6 +278,16 @@ func (w *worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	result, e := w.run(ctx, s, emit)
 	if e == nil {
 		emit(audit.Event{Result: result})
+		if r.Header.Get("X-Krino-Originals") == "v1" {
+			for _, object := range result.Originals {
+				if ctx.Err() != nil || json.MarshalWrite(out, object) != nil {
+					return
+				}
+				if _, err := out.Write([]byte{'\n'}); err != nil {
+					return
+				}
+			}
+		}
 	}
 }
 

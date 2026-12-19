@@ -18,6 +18,8 @@ DATA, EXCHANGE = "krino-eval-data", "krino-eval-exchange"
 PROCESSOR = "krino-eval-processor"
 PEER, CHANNEL = "krino-eval-peer", "krino-eval-channel"
 AUDIT, SOCKET, INPUT = "krino-eval-audit", "krino-eval-audit-channel", "krino-audit-approved"
+TRANSFER, RELAY = "krino-eval-transfer", "krino-eval-transfer-channel"
+GRANT, INTERNAL = "krino-transfer-approved", "krino-eval-registry-net"
 LABEL = "io.krino.local-evaluation"
 RESOURCE = LABEL + "=v1"
 IMAGES = {PROCESSOR: "localhost/krino-eval-processor:local", DB: "localhost/krino-eval-db:local", WEB: "localhost/krino-eval-web:local"}
@@ -43,6 +45,17 @@ def owned(kind, name):
     if labels.get(LABEL) != "v1":
         raise RuntimeError(f"Refusing to change unrelated {kind} {name}")
     return obj
+
+
+def transfer_network():
+    # Accept only a pre-provisioned isolated bridge. Resolve by ID to
+    # prevent a name replacement between validation and container launch.
+    net = json.loads(pod("network", "inspect", INTERNAL))[0]
+    if (net.get("driver") != "bridge" or net.get("internal") is not True
+            or (net.get("labels") or {}).get(LABEL) != "v1"
+            or not re.fullmatch("[a-f0-9]{64}", net.get("id", ""))):
+        raise RuntimeError("Registry transfer requires the labelled internal evaluation bridge.")
+    return net["id"]
 
 
 def prerequisites():
@@ -93,7 +106,7 @@ def build(info, revision):
         run("tar", "-xf", archive, "-C", tmp)
         archive.unlink()
         for name in pending:
-            target = {DB: "database", WEB: "browser", PROCESSOR: "processor", AUDIT: "audit"}[name]
+            target = {DB: "database", WEB: "browser", PROCESSOR: "processor", AUDIT: "audit", TRANSFER: "transfer"}[name]
             print("Building", target, flush=True)
             run("podman", "build", "--layers", "--target", target, "--label", RESOURCE,
                 "--label", "io.krino.revision=" + revision, "-t", IMAGES[name],
@@ -170,10 +183,16 @@ def main():
     parser.add_argument("--port", type=int, help="localhost port (default 8080 or KRINO_PORT)")
     parser.add_argument("--yes", action="store_true", help="authorize removal of evaluation data")
     parser.add_argument("--audit-pin", help="enable isolated package checks using an approved policy SHA-256")
+    parser.add_argument("--retain-originals", action="store_true", help="encrypt scan inputs in an operator-managed volume")
+    parser.add_argument("--transfer-pin", help="enable a separate restricted OCI transfer relay")
     parser.add_argument("--audit-clair", action="store_true", help="join the dedicated offline Clair network namespace")
     args = parser.parse_args()
     if args.audit_pin is not None and (args.action != "start" or not re.fullmatch("[0-9a-f]{64}", args.audit_pin)):
         parser.error("Supply a SHA-256 pin with start only.")
+    if args.transfer_pin is not None and (not args.audit_pin or not re.fullmatch("[0-9a-f]{64}", args.transfer_pin)):
+        parser.error("Transfer requires both policy SHA-256 pins.")
+    if args.retain_originals and not args.audit_pin:
+        parser.error("Retention requires an approved audit policy.")
     if args.audit_clair and not args.audit_pin:
         parser.error("Clair requires an approved audit policy.")
     info = prerequisites()
@@ -181,9 +200,24 @@ def main():
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     containers = {name: owned("container", name) for name in (WEB, PROCESSOR, DB)}
     running = all(c and c["State"]["Running"] for c in containers.values())
+    retention = []
+    if args.retain_originals:
+        if not owned("volume", "krino-originals-key") or not owned("volume", "krino-originals"):
+            parser.error("Provision both private retention volumes before enabling capture.")
+        retention = ["-e", "KRINO_RETAIN=/capture", "-v", "krino-originals-key:/capture/keys:ro,Z",
+                     "-v", "krino-originals:/capture/store:Z"]
     worker = owned("container", AUDIT)
     if worker:
         containers[AUDIT] = worker
+    transfer = owned("container", TRANSFER)
+    if transfer:
+        containers[TRANSFER] = transfer
+    if args.transfer_pin:
+        if not owned("volume", GRANT):
+            parser.error("Provision the approved transfer policy first.")
+        transfer_net = transfer_network()
+    if args.transfer_pin or args.action == "uninstall":
+        IMAGES[TRANSFER] = "localhost/krino-eval-transfer:local"
     network = "none"
     if args.audit_pin:
         if not owned("volume", INPUT):
@@ -226,6 +260,8 @@ def main():
     if not 1024 <= port <= 65535:
         parser.error("Use a port from 1024 through 65535.")
     volumes = {name: owned("volume", name) for name in (DATA, EXCHANGE, PEER, CHANNEL, SOCKET)}
+    if args.transfer_pin or args.action in ("reset", "uninstall"):
+        volumes[RELAY] = owned("volume", RELAY)
     if args.action in ("reset","uninstall"):
         if not args.yes:
             parser.error("This deletes the evaluation database. Repeat with --yes to confirm.")
@@ -242,7 +278,7 @@ def main():
             return
         volumes = dict.fromkeys(volumes)
     revision = run("git", "rev-parse", "HEAD").stdout.strip()
-    if running and not args.audit_pin and all(c["Config"]["Labels"].get("io.krino.revision")==revision for c in containers.values()):
+    if running and not transfer and not args.audit_pin and all(c["Config"]["Labels"].get("io.krino.revision")==revision for c in containers.values()):
         if actual == port and db_ready() and ready(port):
             access(port)
             return
@@ -261,15 +297,23 @@ def main():
     launch(DB, "512m", "--network=none", "-v", DATA+":/var/lib/postgresql/data:U",
            "-v", EXCHANGE+":/exchange:z,U", "-v", PEER+":/peer:z,U")
     wait(DB, db_ready)
+    link = []
+    if args.transfer_pin:
+        launch(TRANSFER, "512m", "--network=" + transfer_net, "-e", "KRINO_TRANSFER_PIN=" + args.transfer_pin,
+               "-e", "GOMAXPROCS=1", "-e", "GOMEMLIMIT=320MiB",
+               "-v", RELAY+":/relay:z,U", "-v", GRANT+":/grant:ro,z")
+        link = ["-v", RELAY+":/relay:ro,z"]
     if args.audit_pin:
         launch(AUDIT, "4g", "--network=" + network, "-e", "KRINO_AUDIT_PIN=" + args.audit_pin,
                "-e", "GOMAXPROCS=2", "-e", "GOMEMLIMIT=1GiB",
-               "-v", SOCKET+":/audit:z,U", "-v", INPUT+":/approved:ro,z")
+               "-v", SOCKET+":/audit:z,U", "-v", INPUT+":/approved:ro,z", *link)
     launch(PROCESSOR, "512m", "--network=none", "-v", SOCKET+":/audit:ro,z", "-e", "GOMEMLIMIT=384MiB",
-           "-v", PEER+":/peer:ro,z", "-v", CHANNEL+":/channel:z,U")
+           "-v", PEER+":/peer:ro,z", "-v", CHANNEL+":/channel:z,U", *retention)
     launch(WEB, "128m", "--tmpfs", "/run/evaluation:rw,nosuid,nodev,noexec,size=1m,mode=1777", "-v", CHANNEL+":/channel:ro,z", "-v", EXCHANGE+":/exchange:ro,z", "-e", f"LOCAL_PORT={port}",
            "-p", f"127.0.0.1:{port}:8080")
     def stack_ready():
+        if args.transfer_pin and not owned("container", TRANSFER)["State"]["Running"]:
+            raise RuntimeError("Transfer relay stopped. Check the grant, pin and private volume permissions.")
         if not owned("container", PROCESSOR)["State"]["Running"]:
             raise RuntimeError("Processor stopped. Check ./quickstart.sh logs and database permissions.")
         return ready(port)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -38,31 +39,39 @@ type WorkloadBundle struct {
 }
 
 type WorkloadReview struct {
-	Purpose     string          `json:"business_function,omitempty"`
-	Reads       string          `json:"read_scope,omitempty"`
-	Writes      string          `json:"write_scope,omitempty"`
-	Credentials bool            `json:"credential_access_observed,omitempty"`
-	Schema      string          `json:"schema"`
-	Scope       ContextScope    `json:"scope"`
-	Inventory   string          `json:"inventory_sha256"`
-	Policy      string          `json:"policy_sha256"`
-	Reviewer    string          `json:"reviewer"`
-	Reference   string          `json:"evidence_ref"`
-	Observed    time.Time       `json:"observed_at"`
-	Expires     time.Time       `json:"expires_at"`
-	Pod         string          `json:"pod_uid"`
-	Revision    string          `json:"revision"`
-	Container   string          `json:"container"`
-	Service     string          `json:"service,omitempty"`
-	Account     string          `json:"service_account,omitempty"`
-	Permissions []string        `json:"permissions,omitempty"`
-	Dependents  []string        `json:"dependent_services,omitempty"`
-	Data        string          `json:"data_classification,omitempty"`
-	Business    string          `json:"business_impact,omitempty"`
-	Exposure    asset.Exposure  `json:"exposure,omitempty"`
-	Privileges  string          `json:"privileges,omitempty"`
-	FastEPSS    *float64        `json:"public_epss_threshold,omitempty"`
-	Findings    []FindingReview `json:"findings,omitempty"`
+	// Reviewer observations about this container only. Omission means unknown.
+	Ingress           string          `json:"ingress_policy,omitempty"`
+	Egress            string          `json:"egress_policy,omitempty"`
+	Storage           string          `json:"storage_access,omitempty"`
+	SecretMount       bool            `json:"secret_mount_observed,omitempty"`
+	AddedCapabilities []string        `json:"added_capabilities,omitempty"`
+	Seccomp           string          `json:"seccomp,omitempty"`
+	SELinux           string          `json:"selinux,omitempty"`
+	Purpose           string          `json:"business_function,omitempty"`
+	Reads             string          `json:"read_scope,omitempty"`
+	Writes            string          `json:"write_scope,omitempty"`
+	Credentials       bool            `json:"credential_access_observed,omitempty"`
+	Schema            string          `json:"schema"`
+	Scope             ContextScope    `json:"scope"`
+	Inventory         string          `json:"inventory_sha256"`
+	Policy            string          `json:"policy_sha256"`
+	Reviewer          string          `json:"reviewer"`
+	Reference         string          `json:"evidence_ref"`
+	Observed          time.Time       `json:"observed_at"`
+	Expires           time.Time       `json:"expires_at"`
+	Pod               string          `json:"pod_uid"`
+	Revision          string          `json:"revision"`
+	Container         string          `json:"container"`
+	Service           string          `json:"service,omitempty"`
+	Account           string          `json:"service_account,omitempty"`
+	Permissions       []string        `json:"permissions,omitempty"`
+	Dependents        []string        `json:"dependent_services,omitempty"`
+	Data              string          `json:"data_classification,omitempty"`
+	Business          string          `json:"business_impact,omitempty"`
+	Exposure          asset.Exposure  `json:"exposure,omitempty"`
+	Privileges        string          `json:"privileges,omitempty"`
+	FastEPSS          *float64        `json:"public_epss_threshold,omitempty"`
+	Findings          []FindingReview `json:"findings,omitempty"`
 }
 
 // A reviewer authenticates the scoped conclusion and evidence reference.
@@ -100,6 +109,7 @@ type WorkloadEvidence struct {
 	Until       time.Time `json:"valid_until"`
 }
 
+var linuxCapability = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,31}$`)
 var errContext = errors.New("workload context unavailable, mismatched or expired")
 
 func contextHash(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
@@ -127,11 +137,23 @@ func (p *Portfolio) ApplyWorkload(scope ContextScope, current string, input, key
 	if err != nil || json.Unmarshal(doc, &d, json.RejectUnknownMembers(true)) != nil || d.Schema != "krino.workload-review/v1" ||
 		d.Scope != scope || d.Inventory != current || d.Policy != contextHash(b.Policy) || !label(d.Reference) || !label(d.Reviewer) ||
 		!engineName.MatchString(d.Pod) || !engineName.MatchString(d.Container) || !label(d.Revision) || !optionalLabel(d.Data) ||
+		!slices.Contains([]string{"", "selected", "unselected"}, d.Ingress) || !slices.Contains([]string{"", "selected", "unselected"}, d.Egress) ||
+		!slices.Contains([]string{"", "read", "read-write"}, d.Storage) ||
+		!slices.Contains([]string{"", "unconfined", "runtime-default", "local-profile"}, d.Seccomp) ||
+		!slices.Contains([]string{"", "enforcing", "permissive", "disabled"}, d.SELinux) ||
 		!optionalLabel(d.Purpose) || !optionalLabel(d.Reads) || !optionalLabel(d.Writes) || !optionalLabel(d.Service) || !optionalLabel(d.Account) || (len(d.Permissions) > 0 && d.Account == "") ||
 		!slices.Contains([]asset.Exposure{"", asset.ExposureInternet, asset.ExposureCluster, asset.ExposureLocal, asset.ExposureNone}, d.Exposure) ||
 		!(RiskContext{Privileges: d.Privileges, Business: d.Business}).valid() || d.Observed.Before(p.Captured) || d.Observed.After(now) ||
 		!now.Before(d.Expires) || d.Expires.After(d.Observed.Add(24*time.Hour)) || d.FastEPSS != nil && (*d.FastEPSS <= 0 || *d.FastEPSS > 0.5) || len(d.Findings) > 128 {
 		return errContext
+	}
+	if len(d.AddedCapabilities) > 16 {
+		return errContext
+	}
+	for i, capability := range d.AddedCapabilities {
+		if !linuxCapability.MatchString(capability) || slices.Contains(d.AddedCapabilities[:i], capability) {
+			return errContext
+		}
 	}
 	for _, list := range [][]string{d.Permissions, d.Dependents} {
 		if len(list) > 16 {
