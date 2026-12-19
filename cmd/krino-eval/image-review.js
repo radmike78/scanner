@@ -23,6 +23,10 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
   };
   const note=text=>el('p',text);
   const badge=(text,warn=false)=>el('span',text,warn?'badge warn':'badge');
+  const preview=e=>details('Proposed edit · not applied',
+    note(e.name+' · byte '+e.byte_offset+' · '+e.before+' → '+e.after),
+    note('Source SHA-256 '+e.sha256),note('Proposed SHA-256 '+e.candidate_sha256),
+    note('Applies only to the reviewed file and workload. Recheck the input and approval before testing. No deployment is authorized.'));
   const metrics=items=>{
     const list=el('dl','','imageMetrics');
     for(const [title,value] of items){
@@ -213,7 +217,8 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       if(w){
         if(w.safeguards?.length)panel.append(details('Configuration risks · '+w.safeguards.length,
           note('Based on the signed workload review. These recommendations are separate from vulnerability counts and compliance decisions.'),
-          ...w.safeguards.map(a=>details(a.title,note(a.risk),note(a.action),note(a.impact),note(a.verify),note(a.source.reference+' · '+a.source.revision)))));
+          ...w.safeguards.map(a=>details(a.title,note(a.observed||a.title),note(a.risk),note(a.action),note(a.impact),note(a.verify),
+            ...(a.rollback?[note(a.rollback)]:[]),...(a.rule==='seccomp'&&w.seccomp_preview?[preview(w.seccomp_preview)]:[]),note(a.source.reference+' · '+a.source.revision)))));
         const grants=w.permissions?.join(', ')||'Unknown';
         panel.append(details('Signed workload context · '+w.cluster+' / '+w.namespace,
           note(w.application+' · service '+(w.service||'unknown')+' · '+w.scope.platform),
@@ -367,7 +372,17 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     if(scenario)panel.append(describe(scenario));
     if(x)panel.append(el('strong','How this could affect the application'),note(x.application),
       el('strong','Why this priority'),note(x.reason),el('strong','Recommended response'),note(x.next));
-    if(response?.recommendations?.length)panel.append(note('While testing · '+response.recommendations[0]));
+    const fix=response?.correction;
+    if(fix){
+      panel.append(group(el('h3','Recommended remediation'),badge(fix.status,true)),
+        note(fix.package+' '+fix.installed+(fix.target?' → '+fix.target:'')),note(fix.basis),
+        note(fix.change),details('Implementation and rollback',
+          el('strong','Build inputs'),note(fix.definition),note(fix.impact),
+          ...(fix.preview?[preview(fix.preview)]:[note('Manual review only. No authorized, unambiguous source edit is available.')]),
+          el('strong','Validate the candidate'),note(fix.test),note(q.verification),
+          el('strong','Recovery'),note(fix.recovery)));
+      if(fix.protect)panel.append(note('Temporary protection · '+fix.protect));
+    }else if(response?.recommendations?.length)panel.append(note('While testing · '+response.recommendations[0]));
     panel.append(note([response?.freshness,placement?.exposure&&'Exposure '+placement.exposure,placement?.business_impact&&'Business impact '+placement.business_impact].filter(Boolean).join(' · ')),
       details('Priority evidence',
         note(x?'Investigation · '+x.investigation+' · Repair · '+x.repair:rank.level),
@@ -449,6 +464,11 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     panel.append(el('h3','Remediation'),note(f.conflicting_proposals?'Conflicting repairs. Resolve applicability before testing.':response?.hold||f.proposal||q.next_step));
     if(plan)panel.append(note([plan.action,plan.change_risk+' change risk',plan.workloads.length+(plan.workloads.length===1?' workload':' workloads'),...(plan.holds||[])].join(' · ')));
     if(plan)panel.append(details('Campaign and change constraints',
+      note('Potential benefit · '+plan.advisories.length+' distinct advisories across '+plan.workloads.length+' workloads. No verified closures.'),
+      note('Advisories · '+plan.advisories.join(', ')),
+      note('Owners · '+(plan.owners?.join(', ')||'Unassigned')),
+      ...(plan.requires?.length?[note('Review first · '+plan.requires.join(', '))]:[]),
+      ...(plan.validation?[note(plan.validation),note(plan.approval)]:[]),
       note([plan.id,'Wave '+plan.wave,plan.security_priority,...(plan.change_reasons||[])].filter(Boolean).join(' · ')),
       note((plan.window_start?stamp(plan.window_start)+' – '+stamp(plan.window_end):'No confirmed maintenance window'))));
     if(!plan)panel.append(note('No matching plan. Hold for review and check interim controls.'));

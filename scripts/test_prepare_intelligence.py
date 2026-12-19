@@ -89,3 +89,25 @@ class PublicResearchTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 research.renew(root, pin)
             retrieve.assert_not_called()
+
+    @patch.object(research, "get")
+    def test_due_public_refresh(self, get):
+        import datetime as dt
+        import tempfile
+
+        cve = "CVE-2024-39689"
+        get.return_value = json.dumps({"cveMetadata": {"state": "PUBLISHED", "cveId": cve}}).encode()
+        with tempfile.TemporaryDirectory() as root:
+            doc = research.prepare([cve])
+            pin = research.stage(root, doc)
+            get.reset_mock()
+            self.assertIsNone(research.renew(root, pin, due_hours=6))
+            for hours in [0, 25]:
+                with self.assertRaises(ValueError):
+                    research.renew(root, pin, due_hours=hours)
+            doc["expires"] = (dt.datetime.now(dt.timezone.utc)+dt.timedelta(hours=26)).isoformat()
+            with self.assertRaises(ValueError):
+                research.renew(root, research.stage(root, doc), due_hours=6)
+            get.assert_not_called()
+            self.assertEqual(len(research.renew(root, pin, due_hours=24)["entries"]), 1)
+            get.assert_called_once()

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/plan"
 )
 
 // ContextScope comes from the authorized catalog link, never from the upload.
@@ -30,15 +31,17 @@ type ContextScope struct {
 // WorkloadBundle transports exact signed documents. The trust anchor and
 // currently approved policy/inventory are separate administrator inputs.
 type WorkloadBundle struct {
-	Document           []byte `json:"document"`
-	Signature          []byte `json:"signature"`
-	Inventory          []byte `json:"inventory"`
-	InventorySignature []byte `json:"inventory_signature"`
-	OperatorKey        []byte `json:"operator_key"`
-	Policy             []byte `json:"policy"`
+	PreviewSources     map[string][]byte `json:"preview_sources,omitempty"`
+	Document           []byte            `json:"document"`
+	Signature          []byte            `json:"signature"`
+	Inventory          []byte            `json:"inventory"`
+	InventorySignature []byte            `json:"inventory_signature"`
+	OperatorKey        []byte            `json:"operator_key"`
+	Policy             []byte            `json:"policy"`
 }
 
 type WorkloadReview struct {
+	FilterInput *plan.SourceInput `json:"seccomp_input,omitempty"`
 	// Reviewer observations about this container only. Omission means unknown.
 	Ingress           string          `json:"ingress_policy,omitempty"`
 	Egress            string          `json:"egress_policy,omitempty"`
@@ -77,6 +80,7 @@ type WorkloadReview struct {
 // A reviewer authenticates the scoped conclusion and evidence reference.
 // No inference from upstream version ordering or untrusted OpenVEX text.
 type FindingReview struct {
+	Support       *Support     `json:"support,omitempty"`
 	Target        string       `json:"reviewed_vendor_version,omitempty"`
 	Advisory      string       `json:"advisory"`
 	Component     string       `json:"component"`
@@ -96,6 +100,7 @@ type FindingReview struct {
 }
 
 type WorkloadEvidence struct {
+	FilterEdit *plan.Edit  `json:"seccomp_preview,omitempty"`
 	Safeguards []Safeguard `json:"safeguards,omitempty"`
 	WorkloadReview
 	Application string    `json:"application"`
@@ -220,12 +225,19 @@ func (p *Portfolio) ApplyWorkload(scope ContextScope, current string, input, key
 		}
 		reviews[idx] = r
 	}
+	if !validatedInputs(d, b.PreviewSources) {
+		return errContext
+	}
+	if in := d.FilterInput; in != nil && strings.HasPrefix(scope.Platform, "linux/") {
+		ctx.FilterEdit = in.FilterPreview(b.PreviewSources[in.SHA256], ctx.Namespace, d.Container, scope.Manifest)
+	}
 	// Mutate only after every scoped assertion passes.
 	p.ContextNotice = ""
 	p.Workload = ctx
 	for i := range p.Findings {
 		p.explain(i, reviews[i], now)
 	}
+	p.previews(b.PreviewSources)
 	p.buildCampaigns()
 	return nil
 }

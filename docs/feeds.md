@@ -166,3 +166,14 @@ These are hard review ceilings. Active ingestion limits are unchanged. Require s
 On 2026-12-19 the due-source review matched Trivy publisher and mirror digests, verified the 156,397,047-byte archive and embedded metadata, and rechecked the retained Grype archive. Trivy expires 2026-12-19 19:11:35 UTC. Grype v6.1.10 expires 2026-12-21 06:19:50 UTC. These are public regression inputs only.
 
 Anchore's 2026-12-18 listing advertised v6.1.11. The bounded review matched SHA-256 `ff36e34971d94f59e55c7337517390d21f25e04757d4550aa7e572b74ec064e3` and measured 242,295,689 compressed bytes and 3,216,770,560 expanded bytes including tar framing in a private temporary filesystem. The candidate exceeds the active compressed ceiling by 12,295,689 bytes and differs from the approved schema. It was discarded. Do not relax the reader or promote this candidate. At expiry leave that regression provider blocked pending compatible media and independent storage, rollback and reader validation.
+
+### Read-only resource comparison on 2026-12-19 UTC
+
+A separate, bounded lab review streamed each pin through the archive checks and opened the sole database immutable and read-only with SQLite 3.53.1. Extension loading and trusted schema were disabled. The file limit was 3 GiB, process address limit 512 MiB and SQLite page cache 32 MiB. This was a storage review only.
+
+| Version | Compressed bytes | SQLite file bytes | Schema entries | quick_check | Elapsed s | CPU s |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| 6.1.10 | 221813728 | 2924519424 | 30 | ok | 20.84 | 28.82 |
+| 6.1.11 | 242295689 | 3216769024 | 31 | ok | 20.31 | 28.45 |
+
+CPU includes children. Newer run peak RSS was 47,796 KiB for the parent and 134,912 KiB for the largest child, excluding tmpfs storage. These are review measurements only. The candidate exceeds the active compressed limit by 12,295,689 bytes and the two schema fingerprints differ. Both SQLite files exceed the separate 2 GiB live worker pin limit. **Do not activate either in that worker.** Preserve the separate regression path. Require publisher authentication, freshness, schema and reader compatibility, independently reviewed quotas for transfer, staging, concurrent use and restoration, plus isolated runtime tests before changing any limit or pin.

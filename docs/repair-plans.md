@@ -1,0 +1,42 @@
+# Review a proposed repair
+
+Follow [the registry workflow](contextual-review.md) to a component and advisory. **Recommended remediation** distinguishes an observed package, a historical fix boundary, a supported target and an untested source edit. Expand **Implementation and rollback** before scheduling work. A preview grants no authority to edit, build, publish, deploy or close a finding.
+
+The public [Requests advisory](https://github.com/advisories/GHSA-9hjg-9r4m-mvj7) lists 2.32.3 as affected by CVE-2024-47081. The boundary 2.32.4 describes that advisory. It cannot establish today's supported build. For this example Krino recommends limiting sensitive inputs, checking for unintended disclosure with disposable data, rebuilding from the owning Python requirement and regenerated locks, running `pip check` and testing the application operation. With incomplete coverage the change stays on hold.
+
+## Preparing inputs
+
+Follow [the signed workload procedure](contextual-review.md#provision-a-disconnected-review). An organization reviewer verifies identity, distribution, stream, source, support, superseding advisories and compatibility. Only for an affected finding backed by a vendor advisory, the reviewer can add these fields inside the signed finding review. This is an illustrative fragment with placeholders.
+
+```json
+{
+  "reviewed_vendor_version": "1.2.4",
+  "support": {
+    "method": "update",
+    "supported_until": "2026-12-20T00:00:00Z",
+    "preview_input": {"name": "requirements.txt", "sha256": "<lowercase digest of exact bytes>"}
+  }
+}
+```
+
+Use `backport` for a distribution repair with a source package and version on deb, rpm or apk. An already fixed build uses the existing signed `fixed` / `vendor_backport` disposition instead. A newer upstream release is unnecessary on that evidence. Older signed targets without support data remain review references. Freshness, coverage, conflicts and applicability still govern the decision. Reopen to refresh.
+
+For edits, bind an exact direct dependency and optional `preview_input`. Include the corresponding bytes as standard base64 in the outer workload bundle's `preview_sources` object, keyed by the same SHA-256 hex digest. Hash before encoding. Keep these files private and free of secrets. Up to 16 distinct UTF-8 files of up to 128 KiB each are allowed within the unchanged 6 MiB bundle limit. Missing, extraneous and substituted files invalidate the bundle. The processor never opens the name as a path. Omit the reference and bytes for manual instructions.
+
+Supported previews are deliberately narrow. See [positive and negative samples](../pkg/plan/preview_test.go).
+
+* Flat Python exact pins in requirements.txt or requirements.lock, exact npm dependencies in package.json, a simple single require in go.mod, a minimal one-dependency pom.xml or a single implementation declaration in build.gradle.
+* A digest-pinned two-line Containerfile or Dockerfile with an exact APT, DNF or APK pin.
+* For an unconfined filter, add a top-level `seccomp_input` to the signed workload review with name and digest as above. Use a v1 pod.json with matching namespace, container and image digest or values.json with securityContext.seccompProfile.type. Only a unique explicit Unconfined value can become RuntimeDefault. Render the chart and verify the admitted pod and runtime separately.
+
+Each preview is a separate proposal against the original bytes. Check the original hash, compare the range at `byte_offset` to `before`, replace only that range with `after` in a private copy and verify `candidate_sha256`. Re-review any combined edit. Generated locks, transitive dependencies, complex manifests, YAML and ambiguous changes need owner review. Source outside the edit is omitted. No dependency solver runs during review.
+
+## Plan and verify
+
+Campaigns group compatible actions within dependency waves and retain unique advisory and workload lists, shared windows when available, owners, holds and prerequisites. Count the union of advisories across alternative actions. A restricted view cannot establish the complete order. Configuration corrections remain separate from package targets.
+
+Preserve the original digest, configuration and recovery point. Obtain change authorization, build an isolated candidate and compare inventories, privileges and configuration. Require independent current before-and-after evidence including new and residual risks, representative transactions, resource checks and verified restoration. Quarantine failed candidates. A preview, mitigation or absent scanner observation cannot pass these gates.
+
+## Repeat the checks
+
+Run `go test ./pkg/plan ./pkg/report` for deterministic fixtures. Stage CVE-2024-47081 with `--github CVE-2024-47081` under the approved public research procedure. Set KRINO_UNTEMPLATED_TEST to that pending file and run `go test -count=1 -v ./pkg/report -run '^TestPublicUntemplatedRepair$'`. The test signs locally with an ephemeral fixture key and uses a controlled observation. It does not activate a feed or measure scanner accuracy.

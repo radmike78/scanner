@@ -51,21 +51,26 @@ func (s *PackageScope) valid() bool {
 }
 
 type Campaign struct {
-	ID         string        `json:"id"`
-	Package    *PackageScope `json:"package_scope,omitempty"`
-	Wave       int           `json:"wave"`
-	Action     string        `json:"action"`
-	Component  string        `json:"component"`
-	Installed  string        `json:"installed"`
-	Security   string        `json:"security_priority"`
-	ChangeRisk string        `json:"change_risk"`
-	Reasons    []string      `json:"change_reasons"`
-	Findings   []int         `json:"finding_indices"`
-	Assets     []string      `json:"workloads"`
-	Advisories []string      `json:"advisories"`
-	Blocks     []string      `json:"holds,omitempty"`
-	Start      *time.Time    `json:"window_start,omitempty"`
-	End        *time.Time    `json:"window_end,omitempty"`
+	ReviewedTarget string        `json:"reviewed_target,omitempty"`
+	Owners         []string      `json:"owners,omitempty"`
+	Requires       []string      `json:"requires,omitempty"`
+	Validation     string        `json:"validation,omitempty"`
+	Approval       string        `json:"approval,omitempty"`
+	ID             string        `json:"id"`
+	Package        *PackageScope `json:"package_scope,omitempty"`
+	Wave           int           `json:"wave"`
+	Action         string        `json:"action"`
+	Component      string        `json:"component"`
+	Installed      string        `json:"installed"`
+	Security       string        `json:"security_priority"`
+	ChangeRisk     string        `json:"change_risk"`
+	Reasons        []string      `json:"change_reasons"`
+	Findings       []int         `json:"finding_indices"`
+	Assets         []string      `json:"workloads"`
+	Advisories     []string      `json:"advisories"`
+	Blocks         []string      `json:"holds,omitempty"`
+	Start          *time.Time    `json:"window_start,omitempty"`
+	End            *time.Time    `json:"window_end,omitempty"`
 }
 
 func campaignPriority(priority string) int {
@@ -77,13 +82,15 @@ func campaignPriority(priority string) int {
 func (p *Portfolio) buildCampaigns() {
 	p.Campaigns = nil
 	waves := map[string]int{}
+	requires := map[string][]string{}
 	for _, w := range p.Order {
 		waves[w.Asset] = w.Wave
+		requires[w.Asset] = w.Requires
 	}
 	type key struct {
 		wave                         int
 		scope                        PackageScope
-		isolated                     string
+		isolated, target             string
 		component, installed, action string
 	}
 	type subject struct{ asset, component, installed string }
@@ -95,11 +102,16 @@ func (p *Portfolio) buildCampaigns() {
 			continue
 		}
 		id := subject{f.Asset, f.Component, f.Installed}
-		if old, ok := actions[id]; ok && old != f.Proposal || f.Conflict {
+		action, target := f.Proposal, ""
+		if f.Response != nil && f.Response.Correction != nil && f.Response.Correction.Target != "" {
+			target = f.Response.Correction.Target
+			action = "Test reviewed " + f.Component + " " + f.Response.Correction.Target
+		}
+		if old, ok := actions[id]; ok && old != action || f.Conflict {
 			conflicts[id] = true
 		}
-		actions[id] = f.Proposal
-		k := key{wave: max(1, waves[f.Asset]), component: f.Component, installed: f.Installed, action: f.Proposal}
+		actions[id] = action
+		k := key{wave: max(1, waves[f.Asset]), component: f.Component, installed: f.Installed, action: action, target: target}
 		if f.Package == nil {
 			k.isolated = f.Asset
 		} else {
@@ -108,7 +120,10 @@ func (p *Portfolio) buildCampaigns() {
 		groups[k] = append(groups[k], i)
 	}
 	for k, indices := range groups {
-		c := Campaign{Package: p.Findings[indices[0]].Package, Wave: k.wave, Action: k.action, Component: k.component, Installed: k.installed, Security: "Routine", ChangeRisk: "Standard review", Findings: indices}
+		c := Campaign{ReviewedTarget: k.target, Package: p.Findings[indices[0]].Package, Wave: k.wave, Action: k.action, Component: k.component, Installed: k.installed, Security: "Routine", ChangeRisk: "Standard review", Findings: indices}
+		c.Validation = "Untested. Require independent reassessment, application checks and recovery."
+		c.Approval = "Application owner and independent security review before a change. No publication or deployment."
+		owners, dependencies := map[string]bool{}, map[string]bool{}
 		assets, advisories, blocks, reasons := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 		if c.Package == nil {
 			blocks["Confirm package ecosystem, distribution, platform and supported stream."] = true
@@ -138,11 +153,17 @@ func (p *Portfolio) buildCampaigns() {
 			if len(f.Overlap.Disagreements) > 0 || f.Intelligence.Confidence == "conflicting" || conflicts[subject{f.Asset, f.Component, f.Installed}] {
 				blocks["Resolve conflicting evidence or changes."] = true
 			}
+			if !p.ScopedOrder {
+				for _, dep := range requires[f.Asset] {
+					dependencies[dep] = true
+				}
+			}
 			m := p.Maintenance[f.Asset]
 			if m == nil {
 				blocks["Identify owner, maintenance window and recovery plan."] = true
 				continue
 			}
+			owners[m.Owner] = true
 			if m.Restart == "unknown" {
 				blocks["Confirm restart requirements."] = true
 			}
@@ -179,6 +200,8 @@ func (p *Portfolio) buildCampaigns() {
 		if len(reasons) == 0 {
 			reasons["Confirm compatibility and rehearse rollback before approval."] = true
 		}
+		c.Owners = slices.Sorted(maps.Keys(owners))
+		c.Requires = slices.Sorted(maps.Keys(dependencies))
 		c.Assets, c.Advisories = slices.Sorted(maps.Keys(assets)), slices.Sorted(maps.Keys(advisories))
 		// Correlate the same plan across exports. Ownership, deadline and
 		// evidence changes never act as new execution approval. Ledger decisions
@@ -199,6 +222,11 @@ func campaignID(c Campaign, findings []Instance) string {
 	enc := json.NewEncoder(h)
 	if err := enc.Encode([]any{"krino.campaign/v1", c.Package, c.Action, c.Component, c.Installed, c.Wave}); err != nil {
 		return ""
+	}
+	if c.ReviewedTarget != "" {
+		if err := enc.Encode(c.ReviewedTarget); err != nil {
+			return ""
+		}
 	}
 	var previous [3]string
 	for _, index := range c.Findings {

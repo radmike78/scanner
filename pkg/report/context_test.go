@@ -210,11 +210,11 @@ func TestReviewedSafeguards(t *testing.T) {
 	if e := x.apply(t, x.d.Scope, x.d.Inventory); e != nil {
 		t.Fatal(e)
 	}
-	if len(x.p.Workload.Safeguards) != 4 {
+	if len(x.p.Workload.Safeguards) != 5 {
 		t.Fatal(x.p.Workload.Safeguards)
 	}
 	for _, g := range x.p.Workload.Safeguards {
-		if g.Action == "" || g.Risk == "" || g.Verify == "" || g.Impact == "" || g.Source.Revision == "" {
+		if g.Observed == "" || g.Rollback == "" || g.Rule == "" || g.Action == "" || g.Risk == "" || g.Verify == "" || g.Impact == "" || g.Source.Revision == "" {
 			t.Fatal(g)
 		}
 	}
