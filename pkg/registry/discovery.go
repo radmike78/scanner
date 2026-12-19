@@ -125,9 +125,9 @@ func (c Connection) connect() (*receiver, error) {
 const incomplete = "incomplete"
 
 func (r *receiver) get(ctx context.Context, path string) ([]byte, http.Header, string) {
-	return r.request(ctx, path, 1<<20, nil)
+	return r.request(ctx, path, 1<<20, nil, nil, nil)
 }
-func (r *receiver) request(ctx context.Context, path string, limit int64, cached *cachedLayer) ([]byte, http.Header, string) {
+func (r *receiver) request(ctx context.Context, path string, limit int64, cached *cachedLayer, hosts []string, dst io.Writer) ([]byte, http.Header, string) {
 	if r.remaining == 0 {
 		return nil, nil, incomplete
 	}
@@ -157,11 +157,40 @@ func (r *receiver) request(ctx context.Context, path string, limit int64, cached
 	if e != nil {
 		return nil, nil, "unavailable"
 	}
+	// Discovery and manifests never follow redirects. A blob redirect
+	// requires an exact administrator-approved HTTPS authority. Start a
+	// separate GET without auth, cookies, conditional headers or Referer.
+	if len(hosts) > 0 && (resp.StatusCode == 302 || resp.StatusCode == 307 || resp.StatusCode == 308) {
+		_ = resp.Body.Close()
+		location := resp.Header.Get("Location")
+		u, err := url.Parse(location)
+		if err != nil || len(location) > 4096 || u.Scheme != "https" || u.User != nil || u.Fragment != "" || u.Opaque != "" || u.Path == "" || !slices.Contains(hosts, u.Host) || strings.ContainsAny(u.Path, "\\\r\n") || strings.Contains("/"+u.Path+"/", "/../") {
+			return nil, nil, incomplete
+		}
+		next, err := http.NewRequestWithContext(ctx, "GET", location, nil)
+		if err != nil {
+			return nil, nil, incomplete
+		}
+		resp, e = r.client.Do(next)
+		if e != nil {
+			return nil, nil, "unavailable"
+		}
+		cached = nil
+		if resp.StatusCode != 200 {
+			_ = resp.Body.Close()
+			return nil, nil, incomplete
+		}
+	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case 304:
 		if cached == nil || !time.Now().Before(cached.until) || resp.Header.Get("ETag") != cached.etag || int64(len(cached.data)) != limit {
 			return nil, nil, incomplete
+		}
+		if dst != nil {
+			if _, err := dst.Write(cached.data); err != nil {
+				return nil, nil, incomplete
+			}
 		}
 		return cached.data, resp.Header, ""
 	case 401:
@@ -174,6 +203,13 @@ func (r *receiver) request(ctx context.Context, path string, limit int64, cached
 	}
 	if resp.ContentLength > limit || resp.Header.Get("Content-Encoding") != "" {
 		return nil, nil, incomplete
+	}
+	if dst != nil {
+		n, err := io.Copy(dst, io.LimitReader(resp.Body, limit+1))
+		if err != nil || n != limit {
+			return nil, nil, incomplete
+		}
+		return nil, resp.Header, ""
 	}
 	b, e := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if e != nil || int64(len(b)) > limit {

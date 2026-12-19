@@ -4,7 +4,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -12,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/radmike78/scanner/internal/fileguard"
 )
 
 // A dedicated, offline Clair pod shares only loopback. No endpoint, layer
@@ -33,44 +37,63 @@ func (a subject) clair(ctx context.Context, root string, f approval) ([]byte, er
 	if e != nil || strings.TrimSpace(string(token)) == "" {
 		return nil, invalid
 	}
-	raw, e := read(a.file, 64<<20)
+	// The worker has already checked the spool and its configured budget.
+	// Recheck content addresses and serve each request with a private cursor.
+	file, e := fileguard.Open(a.file, 192<<20, true)
 	if e != nil {
 		return nil, invalid
 	}
-	blobs := map[string][]byte{}
-	tr := tar.NewReader(bytes.NewReader(raw))
+	defer file.Close()
+	info, e := file.Stat()
+	if e != nil {
+		return nil, invalid
+	}
+	blobs := map[string]*io.SectionReader{}
+	src := &io.LimitedReader{R: file, N: info.Size()}
+	tr := tar.NewReader(src)
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
+		if err != nil || ctx.Err() != nil {
 			return nil, invalid
 		}
 		if strings.HasPrefix(h.Name, "blobs/sha256/") {
-			b, err := bounded(tr, 64<<20)
-			if err != nil || h.Name != "blobs/sha256/"+hash(b) {
+			start := info.Size() - src.N
+			sum := sha256.New()
+			n, err := io.CopyN(sum, tr, h.Size)
+			id := fmt.Sprintf("%x", sum.Sum(nil))
+			if err != nil || n != h.Size || h.Name != "blobs/sha256/"+id {
 				return nil, invalid
 			}
-			blobs["sha256:"+hash(b)] = b
+			blobs["sha256:"+id] = io.NewSectionReader(file, start, n)
 		}
+	}
+	manifest := blobs[a.image.Digest]
+	if manifest == nil {
+		return nil, invalid
+	}
+	raw, e := bounded(manifest, 256<<10)
+	if e != nil {
+		return nil, invalid
 	}
 	var doc struct {
 		Layers []struct {
 			Digest string `json:"digest"`
 		} `json:"layers"`
 	}
-	if json.Unmarshal(blobs[a.image.Digest], &doc) != nil || len(doc.Layers) == 0 {
+	if json.Unmarshal(raw, &doc) != nil || len(doc.Layers) == 0 {
 		return nil, invalid
 	}
-	files := map[string][]byte{}
+	files := map[string]*io.SectionReader{}
 	var layers []map[string]string
 	for _, ref := range doc.Layers {
 		b, ok := blobs[ref.Digest]
 		if !ok {
 			return nil, invalid
 		}
-		path := "/layer/" + hash(b)
+		path := "/layer/" + strings.TrimPrefix(ref.Digest, "sha256:")
 		files[path] = b
 		layers = append(layers, map[string]string{"hash": ref.Digest, "uri": "http://127.0.0.1:8765" + path})
 	}
@@ -85,7 +108,7 @@ func (a subject) clair(ctx context.Context, root string, f approval) ([]byte, er
 			return
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
-		_, _ = w.Write(b)
+		_, _ = io.Copy(w, io.NewSectionReader(b, 0, b.Size()))
 	})}
 	go func() { _ = srv.Serve(l) }()
 	defer srv.Close()

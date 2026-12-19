@@ -153,7 +153,7 @@ def launch(name, memory, *args):
     pod("run", "-d", "--pull=never", "--name", name, "--label", RESOURCE,
         "--user", "70:70", "--read-only", "--cap-drop=all", "--security-opt=no-new-privileges",
         "--pids-limit=128", "--memory", memory, "--cpus=2" if name == AUDIT else "--cpus=1",
-        "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=" + ("512m" if name == AUDIT else "32m") + ",mode=1777",
+        "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=" + ("512m" if name == AUDIT else "208m" if name == TRANSFER else "32m") + ",mode=1777",
         *args, IMAGES[name])
 
 

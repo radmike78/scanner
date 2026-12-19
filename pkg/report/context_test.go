@@ -210,6 +210,14 @@ func TestReviewedSafeguards(t *testing.T) {
 	if e := x.apply(t, x.d.Scope, x.d.Inventory); e != nil {
 		t.Fatal(e)
 	}
+	if len(x.p.Workload.Safeguards) != 4 {
+		t.Fatal(x.p.Workload.Safeguards)
+	}
+	for _, g := range x.p.Workload.Safeguards {
+		if g.Action == "" || g.Risk == "" || g.Verify == "" || g.Impact == "" || g.Source.Revision == "" {
+			t.Fatal(g)
+		}
+	}
 	r := x.p.Findings[0].Response
 	if !strings.Contains(r.Explanation.Application, "secret is mounted") || !strings.Contains(r.Explanation.Application, "saved data") || !strings.Contains(r.Explanation.ConditionsText, "network") || !strings.Contains(strings.Join(r.Defenses, " "), "outbound policy") || strings.Contains(strings.Join(r.Defenses, " "), "No inbound policy") {
 		t.Fatal(r)

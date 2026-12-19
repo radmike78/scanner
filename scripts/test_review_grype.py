@@ -13,10 +13,22 @@ from review_grype import measure, review
 def archive():
     header = tarfile.TarInfo("vulnerability.db")
     header.size = 512
-    return header.tobuf() + b"a" * 512 + bytes(1024)
+    db = bytearray(512)
+    db[:20] = b"SQLite format 3\0\x02\x00\x01\x01"
+    db[31] = 1
+    return header.tobuf() + db + bytes(1024)
 
 
 class Review(unittest.TestCase):
+    def test_database_shape(self):
+        for offset in (0, 16, 18, 27, 31, 92):
+            raw = bytearray(archive())
+            raw[512 + offset] ^= 1
+            with self.assertRaises(ValueError):
+                measure(io.BytesIO(raw), 2048)
+        with self.assertRaises(ValueError):
+            measure(io.BytesIO(archive()[:512] + b"a"*512 + bytes(1024)), 2048)
+
     def test_expansion(self):
         raw = archive()
         self.assertEqual(measure(io.BytesIO(raw), 2048), 2048)

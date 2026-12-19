@@ -960,6 +960,7 @@
       const x=f.response?.explanation;
       if(role==='Executive' && x){
         answer.append(kv('Why this matters',x.summary),kv('Application',x.application),kv('Why this priority',x.reason),kv('Response',f.response.direction),kv('Recommended action',x.next),kv('If deferred',x.delay));
+        if(x.advice)answer.append(kv('Temporary protection if affected',x.advice.protect),kv('Repair to test if affected',x.advice.repair));
         if(x.conditions_text)answer.append(kv('Access conditions',x.conditions_text));
         if(x.verification)answer.append(kv('Functional checks',x.verification));
       } else if(role==='Executive'){

@@ -56,3 +56,36 @@ class PublicResearchTests(unittest.TestCase):
             pending = Path(directory) / (digest + ".pending")
             self.assertEqual(list(Path(directory).iterdir()), [pending])
             self.assertEqual(pending.stat().st_mode & 0o777, 0o600)
+
+    @patch.object(research, "supplement")
+    @patch.object(research, "retrieve")
+    def test_public_scope_renewal(self, retrieve, supplement):
+        import base64
+        from pathlib import Path
+        import tempfile
+
+        def record(cve, nvd):
+            meta = {"cveMetadata": {"state": "PUBLISHED", "cveId": cve}}
+            return {"source": "cveawg.mitre.org", "record": base64.b64encode(json.dumps(meta).encode()).decode()}
+
+        a, b = "CVE-2021-44228", "CVE-2024-6387"
+        retrieve.side_effect = record
+        entries = [dict(record(a, True), github="a", github_osv=["b"], nvd="n"),
+                   dict(record(b, False), debian_osv="c")]
+        with tempfile.TemporaryDirectory() as root:
+            def stage(items):
+                return research.stage(root, {"entries": items, "schema": "krino.research/v1"})
+            pin = stage(entries)
+            document = research.renew(root, pin)
+            self.assertEqual(len(document["entries"]), 2)
+            self.assertEqual([c.args for c in retrieve.call_args_list], [(a, True), (b, False)])
+            self.assertEqual([c.args[1:] for c in supplement.call_args_list], [(a, False, True), (b, True, False)])
+            retrieve.reset_mock()
+            for invalid in [entries[0], record("tenant/app", False), dict(entries[1], source="elsewhere")]:
+                with self.assertRaises(ValueError):
+                    research.renew(root, stage([entries[0], invalid]))
+            path = Path(root) / (pin + ".pending")
+            path.write_bytes(b"{}")
+            with self.assertRaises(ValueError):
+                research.renew(root, pin)
+            retrieve.assert_not_called()

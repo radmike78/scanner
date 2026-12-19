@@ -68,5 +68,5 @@ func OfflineDirectory(path, expected, platform string, limit int64) (*asset.Asse
 		}
 		return read(hashes, id, int64(b.Size))
 	}
-	return verifyLayout(files, expected, platform, limit, false, load)
+	return verifyLayout(files, expected, platform, limit, false, load, nil)
 }

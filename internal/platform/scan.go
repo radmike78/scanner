@@ -32,7 +32,7 @@ func (q ScanRequest) AuthorizedSource() bool {
 		return false
 	}
 	for _, l := range q.Links {
-		if l.Registry != img.Origin.Registry || l.Authority != img.Origin.Authority || l.Repository != img.Origin.Repository || l.Image.Digest != img.Digest || l.Image.Platform != img.Platform {
+		if l.Registry != img.Origin.Registry || l.Authority != img.Origin.Authority || l.Repository != img.Origin.Repository || img.Origin.Index != "" && l.Image.Index != img.Origin.Index || l.Image.Digest != img.Digest || l.Image.Platform != img.Platform {
 			return false
 		}
 	}

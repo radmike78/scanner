@@ -9,6 +9,18 @@ Work on the core product precedes P1 and P2 expansion.
 and [external acceptance](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates)
 govern the private evaluation. No production release is authorized.
 
+### Transfer and intelligence qualification
+
+Engineering evaluation on 2026-12-19 UTC. All 17 independent gates remain open. Publication and production deployment remain disabled.
+
+| Area | Verified scope | Remaining qualification |
+| --- | --- | --- |
+| Transport | Local authenticated HTTPS, rotating credential, exact optional index, Docker schema 2 and OCI descriptors, one approved credential-free HTTPS blob redirect, cancellation, rejected substitutions, short reads and rate limit responses | Quay, Nexus, Artifactory and Harbor credentials and product labs, external object stores, rootless relay isolation, larger real UBI, Debian, Ubuntu, Alpine, Java, Python, Node and AI images |
+| Size | Inert 71,349,248 byte spool, 71,331,328 expanded bytes and 18 layers. Inventory took 0.164 s with 70/70 MiB and 18 layers. Peak RSS 31,348 KiB for the whole local Go test process including generation and negative tests. Default limits and inadequate layer or expansion budgets rejected it | Measure under production worker quotas with representative content. This measures a file reader on Linux amd64, excluding transport and scanners |
+| Review | Chromium, local PostgreSQL, two approved certifi package images, retained originals and conditional repair guidance. Native single-advisory result only. Public scope renewal staged three records | Complete source synchronization, independently adjudicated 200 cases, standards-specific evidence beyond the scoped Kubernetes checks |
+| Feed review | Grype v6.1.11 public candidate ff36e349… passed the bounded archive and SQLite envelope checks at 242,295,689 compressed and 3,216,770 expanded bytes | Exceeds the active 230,000,000 byte compressed cap. No promotion. Require separate approval for schema, signature, freshness, decoder compatibility, disk and memory before changing production limits |
+| S0 and recovery | Existing coverage remains partial | Independently approved databases and concurrent four-engine observations, signed per-engine inventory and coverage, vulnerable and repaired controls with accuracy adjudication, EL9 media and independent recovery and remediation verification |
+
 ### Next priority · S0 approved-image scanner execution
 
 **Partial implementation, acceptance open.** [Console and operator procedure](approved-images.md).

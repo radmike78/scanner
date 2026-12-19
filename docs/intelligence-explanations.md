@@ -11,6 +11,24 @@ For example, a vulnerable Log4j Core build could allow someone to run instructio
 - The existing review rank is a floor. Approved CISA active exploitation, pinned KEV, EPSS and supported CVSS 3 vectors can raise that rank through the same policy. CVSS 4 conditions are interpreted without deriving a score. A high technical score alone cannot trigger immediate repair. The urgent repair path requires a scoped affected review, a proposed repair, no evidence hold and either reported exploitation or observed function use on a reviewed internet-facing service. Otherwise urgent findings call for investigation. Matching lower urgency findings can enter accelerated or scheduled review. Signed fixed or unaffected conclusions retain a scoped review hold. Contradictory same-version vectors block repair selection. Troubleshoot disagreements per source, including backports and binary versus source versions.
 - Compare the least disruptive vendor repair first. Use a supported dependency or base replacement if needed. Validate independently on the exact artifact, exercise affected transactions and permissions, check new findings and restore the baseline. A proposal, mitigation or completed change cannot close a vulnerability.
 
+## Protection and repair options
+
+Open the component and finding, then expand **Protection and repair options** and **How to verify the repair**. Thirteen historical scenarios now separate temporary exposure reduction, a product-specific repair path and functional checks. The installed release, relevant software branch, service exposure and control effectiveness still require scoped evidence. A hold remains in force when the proposed version or coverage is uncertain. Disputed or stale evidence cannot select this repair path.
+
+For CVE-2024-39689 a client using an affected certifi trust list may trust the wrong destination. Keep certificate checks enabled and restrict unnecessary outbound traffic. Replace the affected bundle, refresh separately copied trust files and restart clients that read them at startup. Verify both required connections and rejection of a chain trusted only through the removed authority. The first listed fix boundary does not establish that a particular running process uses the corrected list.
+
+At image level, **Configuration risks** uses only accepted workload review fields. It can flag an unconfined system call filter, extra Restricted Linux capabilities, uncovered network directions or the combination of a mounted secret and writable storage. Each observation includes potential impact, corrective options, side effects, checks and a pinned Kubernetes source. Missing fields produce no endorsement. These observations do not change signed practice pack hashes or establish CIS, OpenShift, DISA or NSA/CISA compliance.
+
+## Renew an approved public scope
+
+On an authorized connected staging host, schedule the following command before the existing bundle expires. Pin a previously reviewed public staging file named `<sha256>.pending` in an absolute private directory. Only public CVE program identifiers may be approved for this purpose. Never derive the pin from an incoming customer report.
+
+```sh
+python3 -IB scripts/prepare_intelligence.py --stage-dir "$PRIVATE_STAGE" --renew-from "$APPROVED_SCOPE_SHA256"
+```
+
+The full scope is checked before requests. Renewal repeats the existing per-record CVE, NVD, GitHub/OSV and Debian OSV selections. Each replacement is a new private pending file. A missing source blocks replacement. Keep the old signed file and expiry, review the new one independently and follow the existing signing and rollback checks below. Use the same signed import on disconnected sites. This operation has no access to local workload inventories, does not expand the public list or activate data, and cannot substitute for complete intelligence synchronization.
+
 ## Prepare a public revision
 
 Only an authorized research operator on a separate connected machine should stage updates. Use a preapproved public list independent of customer findings. Never send an inventory to this command. The optional NVD lookup sends the same identifiers to NIST. Review feed terms, attribution and rate limits before use. Keep original records private.

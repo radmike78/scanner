@@ -13,7 +13,7 @@ In the Linux evaluation, sign in as the analyst. Choose **New assessment → Sca
 
 Use an isolated rootless Linux evaluation account with delegated cgroup v2 CPU, memory and PID limits. Keep the normal quickstart prerequisites and reserve an additional 4 GiB worker memory, two CPUs and storage for approved data. Use only reviewed, non-executable release archives. No registry pulls, arbitrary executables, container socket, production credentials or image execution. Only the processor and worker share a private Unix socket.
 
-Provision a fresh, administrator-controlled directory outside the checkout. Keep each OCI tar as `<manifest hex>.tar`. Use a platform manifest rather than the enclosing index, with linux/amd64, linux/arm64 or linux/arm64/v8. The existing strict offline reader limits archive and expanded content to 64 MiB each. It rejects unsupported layouts and links. The worker requires 1–10,000 packages. Use the following policy shape in `policy.json` with actual approved values.
+Provision a fresh, administrator-controlled directory outside the checkout. Keep each OCI tar as `<manifest hex>.tar`. Use a platform manifest rather than the enclosing index, with linux/amd64, linux/arm64 or linux/arm64/v8. The audit worker defaults to 64 MiB each for archive and expanded content. The separate inventory wizard and comparison CLI retain their existing limits. It rejects unsupported layouts and links. The worker requires 1–10,000 packages. Use the following policy shape in `policy.json` with actual approved values.
 
 ```json
 {
@@ -105,7 +105,28 @@ podman run --rm --pull=never --read-only --user 70:70 --cap-drop=all \
 
 6. In **Integrations** select one or several approved images or repositories, then **Scan selected images**. Review the grant scope and scanners. The queue shows acquisition, inventory and engine states, followed by analysis. Cancel in the queue. A failed transfer produces no assessment. Recheck expiry, TLS, scoped pull access, platform and size before resubmitting. Never fall back to a different tag, origin or local copy. Inspect the associated assessment and open a component, advisory and remediation task. Unknown coverage always remains open.
 
-The relay accepts one transfer at a time over a separate Unix socket. It reads credentials and CA anew per transfer. Stop before replacing either policy or revoking the relay volume. The deadline is the earlier of 50 seconds and grant expiry. Each HTTPS request has a ten second timeout. The archive budget is 64 MiB including headers, with at most 16 distinct raw or gzip OCI tar layers. Config and manifest are each limited to 256 KiB. Only a strict OCI image subset is supported. Extra descriptor fields, foreign URLs, repeated layers, Docker media types and redirects fail closed. The offline parser rechecks manifest, configuration, platform, layer and expanded content limits. No acquired code runs. The optional `cache_seconds` setting defaults to zero and permits up to 300 seconds for one in-memory layer up to 8 MiB. Reuse requires the same origin and credential fingerprint, a new authenticated request and the exact digest ETag. Cache hits never extend the original deadline.
+The relay accepts one transfer at a time over a separate Unix socket. It reads credentials and CA anew per transfer. Stop before replacing either policy or revoking the relay volume. The deadline is the earlier of 50 seconds and grant expiry. Each HTTPS request has a ten second timeout. The default archive budget is 64 MiB including headers, with at most 16 distinct layers. Config and manifest are each limited to 256 KiB. Extra descriptor fields, foreign URLs and repeated layers fail closed. The offline parser rechecks manifest, configuration, platform, layer and expanded content limits. No acquired code runs. The optional `cache_seconds` setting defaults to zero and permits up to 300 seconds for one in-memory layer up to 8 MiB. Reuse requires the same origin and credential fingerprint, a new authenticated request and the exact digest ETag. Cache hits never extend the original deadline.
+
+### Larger images and blob storage
+
+Before starting the optional rootless evaluation, set the following top-level field in **both** the private worker and transfer policies if needed. Recompute the worker pin, update `audit_pin` in the transfer policy and recompute the transfer pin. The administrator controls these ceilings. No console request can raise them.
+
+```json
+{"limits":{"archive_mib":96,"expanded_mib":160,"layers":24}}
+```
+
+| Limit | Omitted or zero | Hard maximum | Enforcement |
+| --- | ---: | ---: | --- |
+| archive_mib | 64 | 192 | Relay including headers, worker including local input |
+| expanded_mib | 64 | 384 | Worker sum of decoded tar bytes including padding |
+| layers | 16 | 64 | Relay and worker |
+
+Use the smallest adequate budgets. Allow for the relay's 208 MiB temporary filesystem and the worker's 512 MiB scratch filesystem. These are ceilings within container memory limits. The relay hashes into an unlinked private file. The worker makes a separate private copy and checks every content address and layer before reconstructing the package view. Its inspector limits layers to 32,768 entries each, 65,536 combined, and 64 MiB of potential inventory payload. No layer paths are extracted to the host. Cleanup runs on failure or completion. Stop and remove interrupted evaluation containers to discard their private temporary files.
+
+- Approve a single child digest and exact platform. To require membership in a particular index, add `"index":"sha256:<64 lowercase hex>"` inside **both** copies of `origin`. Discovery must have captured this parent. The relay checks the parent's hash and the child's unique descriptor, size, media type and platform. At most 16 index entries are supported. Other architectures get no coverage.
+- OCI raw or gzip tar layers and Docker distribution schema 2 gzip layers use their original manifest bytes inside an OCI layout. Docker save archives, schema 1, foreign layers, links, sparse files, PAX extensions and zstd image layers remain unsupported. A registry listing can include images the worker must reject. A provider can reject a media type even after inventory succeeds.
+- By default, no redirects are allowed. Where an operator controls the blob store, set e.g. `"blob_hosts":{"lab":["objects.lab.example:5443"]}` in the **transfer** policy only. Allow at most four exact lowercase authorities per connection. Provide TLS trust for the destination and explicitly authorize network access to it. Use a dedicated private storage origin without sensitive GET endpoints. Keep egress restricted. No wildcards, HTTP, user information, fragments or redirect chains. A single 302, 307 or 308 on an approved blob GET starts a fresh GET without credentials, cookies, registry conditional headers or referrer. Treat signed query strings as private. Discovery and manifest requests never redirect.
+- Reproduce the size boundary using `KRINO_LARGE_SPOOL=1 go test -count=1 -v ./pkg/collect -run TestLargePrivateSpool` with at least 80 MiB free in the test temporary directory. Use `go test -count=1 ./pkg/registry ./pkg/collect ./internal/platform` for invalid metadata, cancellation, credential rotation, pinned parent, simulated rate limiting, redirects and storage limits.
 
 ### Optional encrypted originals
 

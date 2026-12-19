@@ -5,7 +5,7 @@ shows the evidence behind each recommendation. Development focuses on
 Kubernetes, OCI containers and AI workloads. See the [current scope and
 open release gates](docs/release-readiness.md#kubernetes-product-sequence)
 and [saved scanner selection](docs/unified-reporting.md#select-expected-scanners).
-[Scan approved images](docs/approved-images.md) from the local analyst console. Choose local archives or separately authorized, digest-pinned OCI transfers from a lab registry. Queue a batch now or later, then run selected engines together, sequentially or with adaptive scheduling. Saved report import remains available without the optional worker.
+[Scan approved images](docs/approved-images.md) from the local analyst console. Choose local archives or separately authorized, digest-pinned OCI transfers from a lab registry. Queue a batch now or later, then run selected engines together, sequentially or with adaptive scheduling. Saved report import remains available without the optional worker. The [transfer policy](docs/approved-images.md#larger-images-and-blob-storage) covers bounded Docker schema 2 and OCI transfers, optional index pinning and private blob storage. Check [qualification limits](docs/release-readiness.md#transfer-and-intelligence-qualification) before evaluating a registry.
 Live four-engine scanning of arbitrary selected images remains open.
 
 [Browse registry inventory and save scanner profiles](docs/registry-profiles.md)

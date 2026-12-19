@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+import stat
 import tempfile
 import time
 import urllib.request
@@ -82,7 +83,45 @@ def supplement(entry, cve, debian, github):
             entry["github_osv"].append(base64.b64encode(data).decode())
 
 
-def prepare(ids, nvd=False, debian=(), github=()):
+def renew(directory, digest):
+    """Re-fetch only an independently pinned public research scope.
+
+    No shell, application database, report input or source-provided URLs.
+    Parse the complete scope before the first request. A failed source
+    blocks the whole replacement. The result still needs signed review.
+    """
+    if not directory or not re.fullmatch("[0-9a-f]{64}", digest):
+        raise ValueError("missing approval")
+    root = private_root(directory)
+    path = root / (digest + ".pending")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(path, flags), "rb") as prior:
+        st = os.fstat(prior.fileno())
+        if (not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_uid != os.geteuid()
+                or not 0 < st.st_size <= 16 << 20):
+            raise ValueError("invalid prior")
+        raw = prior.read(st.st_size + 1)
+    if len(raw) != st.st_size or hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("substituted prior")
+    doc = json.loads(raw)
+    entries = doc["entries"]
+    if doc["schema"] != "krino.research/v1" or not isinstance(entries, list) or not 1 <= len(entries) <= 256:
+        raise ValueError("invalid scope")
+    scope = {}
+    for entry in entries:
+        if (set(entry) - {"record", "source", "nvd", "github", "github_osv", "debian_osv"}
+                or entry["source"] not in ("cveawg.mitre.org", "raw.githubusercontent.com")
+                or ("github" in entry) != ("github_osv" in entry)):
+            raise ValueError("unsupported source")
+        meta = json.loads(base64.b64decode(entry["record"], validate=True))["cveMetadata"]
+        cve = meta["cveId"]
+        if meta["state"] != "PUBLISHED" or not ID.fullmatch(cve) or cve in scope:
+            raise ValueError("invalid identifier")
+        scope[cve] = ("nvd" in entry, "debian_osv" in entry, "github" in entry)
+    return prepare(sorted(scope), scope=scope)
+
+
+def prepare(ids, nvd=False, debian=(), github=(), *, scope=None):
     if not set(debian).union(github).issubset(ids):
         raise SystemExit("Supplemental records must belong to the approved public list")
     if not 1 <= len(ids) <= 256 or any(not ID.fullmatch(x) for x in ids):
@@ -91,8 +130,9 @@ def prepare(ids, nvd=False, debian=(), github=()):
     entries = []
     size = 0
     for cve in sorted(set(ids)):
-        record = retrieve(cve, nvd)
-        supplement(record, cve, cve in debian, cve in github)
+        include_nvd, osv, gh = scope[cve] if scope else (nvd, cve in debian, cve in github)
+        record = retrieve(cve, include_nvd)
+        supplement(record, cve, osv, gh)
         size += len(json.dumps(record))
         if size > 15 << 20:
             raise SystemExit("Reduce the approved set")
@@ -101,11 +141,16 @@ def prepare(ids, nvd=False, debian=(), github=()):
             "expires": (at + datetime.timedelta(hours=24)).isoformat(), "entries": entries}
 
 
-def stage(directory, result):
-    """Publish one complete pending file without overwriting prior review material."""
+def private_root(directory):
     root = pathlib.Path(directory)
     if not root.is_absolute() or root.is_symlink() or root.stat().st_mode & 0o077 or root.stat().st_uid != os.geteuid():
         raise SystemExit("Use an absolute private staging directory owned by this account")
+    return root
+
+
+def stage(directory, result):
+    """Publish one complete pending file without overwriting prior review material."""
+    root = private_root(directory)
     data = (json.dumps(result) + "\n").encode()
     digest = hashlib.sha256(data).hexdigest()
     with tempfile.NamedTemporaryFile(dir=root) as tmp:
@@ -118,14 +163,20 @@ def stage(directory, result):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("public_ids", nargs="+")
+    parser.add_argument("public_ids", nargs="*")
+    parser.add_argument("--renew-from", metavar="PUBLIC_SCOPE_SHA256")
     parser.add_argument("--nvd", action="store_true")
     parser.add_argument("--debian", action="append", default=[], metavar="CVE")
     parser.add_argument("--github", action="append", default=[], metavar="CVE")
     parser.add_argument("--stage-dir", help="write a private pending file for independent review")
     args = parser.parse_args()
     try:
-        result = prepare(args.public_ids, args.nvd, args.debian, args.github)
+        if args.renew_from is not None:
+            if args.public_ids or args.nvd or args.debian or args.github:
+                parser.error("A renewal cannot override the approved sources")
+            result = renew(args.stage_dir, args.renew_from)
+        else:
+            result = prepare(args.public_ids, args.nvd, args.debian, args.github)
         print(stage(args.stage_dir, result) if args.stage_dir else json.dumps(result))
-    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, http.client.HTTPException):
         raise SystemExit("Staging failed. Check public source availability, formats and staging directory.") from None

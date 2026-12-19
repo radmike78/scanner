@@ -211,6 +211,9 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       if(aged(s.record))panel.append(badge('Historical observations only',true));
       const w=s.p.workload_context;
       if(w){
+        if(w.safeguards?.length)panel.append(details('Configuration risks · '+w.safeguards.length,
+          note('Based on the signed workload review. These recommendations are separate from vulnerability counts and compliance decisions.'),
+          ...w.safeguards.map(a=>details(a.title,note(a.risk),note(a.action),note(a.impact),note(a.verify),note(a.source.reference+' · '+a.source.revision)))));
         const grants=w.permissions?.join(', ')||'Unknown';
         panel.append(details('Signed workload context · '+w.cluster+' / '+w.namespace,
           note(w.application+' · service '+(w.service||'unknown')+' · '+w.scope.platform),
@@ -370,6 +373,9 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
         note(x?'Investigation · '+x.investigation+' · Repair · '+x.repair:rank.level),
         ...rank.reasons.map(note),
         note(placement?.public_epss_threshold?'Public EPSS threshold '+(placement.public_epss_threshold*100)+'%':'The report priority is a floor. Missing data cannot establish low risk.')));
+    if(x?.advice)panel.append(details('Protection and repair options',
+      note('If the affected product and conditions apply'),el('strong','Reduce exposure now'),note(x.advice.protect),
+      el('strong','Prepare a lasting repair'),note(x.advice.repair),note('Temporary limits cannot close this finding. Independent verification and approval are required.')));
     if(x)panel.append(details('What to do and when',el('strong','If you wait'),note(x.delay),
       note('Check dependency and interface changes. If a restart interrupts requests, plan a window and test restoration of the original artifact.'),
       note('If a supported targeted update is unavailable, compare a maintained base image, removal of an unused dependency or a supported application upgrade.')));

@@ -14,6 +14,7 @@ var vendorVersion = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.+:~_-]{0,127}$`)
 // Explanation is derived on read. The only workload assertions come from
 // ApplyWorkload. Free-form imported text stays in the observation view.
 type Explanation struct {
+	Advice         *RepairAdvice     `json:"advice,omitempty"`
 	ConditionsText string            `json:"conditions_text,omitempty"`
 	Verification   string            `json:"verification,omitempty"`
 	Summary        string            `json:"summary"`
@@ -278,6 +279,13 @@ func explainResponse(f *Instance, w *WorkloadEvidence, rec Record, current, stal
 	if !stale && !q.Incident && out.Direction != "Monitor and reassess" && out.Direction != "Independently reviewed non-applicability" {
 		x.ConditionsText = exposureConditions(c)
 		x.Verification = validationAdvice(x.Term, f.Advisory)
+		if advice, ok := repairAdvice[f.Advisory]; ok && out.Applicability != "Disputed" && !conflict && !f.Conflict && q.Confidence != "conflicting" && q.Applicability != "disputed" && (r == nil || r.Status == "affected") {
+			if out.Hold != "" {
+				advice.Repair = "Hold changes until the evidence is reconciled. If confirmed, prepare this option for review. " + advice.Repair
+			}
+			x.Advice = &advice
+			x.Verification = advice.Verify
+		}
 		if w != nil {
 			x.Application += workloadImpact(w, c, x.Term)
 		}

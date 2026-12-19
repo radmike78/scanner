@@ -19,7 +19,17 @@ def measure(stream, limit):
     header = tarfile.TarInfo.frombuf(stream.read(512), "utf-8", "strict")
     require(header.name == "vulnerability.db" and header.type == tarfile.REGTYPE
             and not header.linkname and 0 < header.size <= limit - 1536)
-    left = header.size
+    # Inspect the SQLite envelope without opening a database or trusting SQL.
+    meta = stream.read(100)
+    require(len(meta) == 100 and meta[:16] == b"SQLite format 3\0")
+    page = int.from_bytes(meta[16:18], 'big')
+    if page == 1:
+        page = 65536
+    require(512 <= page <= 65536 and page & (page - 1) == 0)
+    require(meta[18] in (1, 2) and meta[19] in (1, 2))
+    require(meta[24:28] == meta[92:96] and
+            int.from_bytes(meta[28:32], 'big') * page == header.size)
+    left = header.size - len(meta)
     while left:
         block = stream.read(min(left, 1 << 20))
         require(block)
