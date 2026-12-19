@@ -65,8 +65,12 @@ func attestImages(args []string) error {
 		}
 		defer files[i].Close()
 	}
-	open := func(_, _, _, pin string) (io.ReadCloser, error) {
-		f, _, err := fileguard.LocalFile(root, pin, 2<<30, true)
+	open := func(_, _, kind, pin string) (io.ReadCloser, error) {
+		limit := int64(2 << 30)
+		if kind == "database" {
+			limit = report.ImageDatabaseLimit
+		}
+		f, _, err := fileguard.LocalFile(root, pin, limit, true)
 		return f, err
 	}
 	snapshot, sig, err := report.ProduceImageCoverage(report.ProducerInput{Results: files[0], ResultsSignature: files[1], Policy: files[2], PolicySignature: files[3], Reviewer: bytes.NewReader(pub), Signer: signer, Originals: open})

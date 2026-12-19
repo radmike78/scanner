@@ -9,6 +9,17 @@ Work on the core product precedes P1 and P2 expansion.
 and [external acceptance](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates)
 govern the private evaluation. No production release is authorized.
 
+### Registry evidence and repair verification · 2026-12-19 UTC
+
+| Exercise | Evidence | Still required |
+| --- | --- | --- |
+| Console | Chromium, PostgreSQL, two authenticated test registries and two inert images with real certifi wheels. One approved historical advisory reported on 2024.6.2, no match on 2026.11.20. Both partial. Cancellation and reload exercised | A clean Podman evaluation and this local test have different infrastructure. No customer application qualification or current four-engine accuracy claim |
+| Intelligence | [Replacement review](repair-plans.md#compare-a-proposed-repair-with-a-signed-trial) checks approved records for conflicts outside the reported finding. Freshness, ecosystem and historical boundary regressions | Comprehensive signed vendor coverage and independently adjudicated cases |
+| Candidate | Two direct inputs and an alternative direct plus transitive graph resolved offline against pinned wheels. Same lock hashes. Conflicting requirements, missing transitive and altered hash rejected. [Trial identity](image-qualification.md#compare-the-expected-repair) replayed on retained signed public evidence | Private console dispatch, independent target decisions, functional and recovery assessment of the exact registry artifact, JavaScript, Java and Go solver trials |
+| Feeds | Public regression Trivy metadata renewed through 2026-12-20 13:11 UTC. Both retained public archives passed signed transfer. [Grype capacity](grype-storage-review.md#repeat-the-bounded-review) still blocks live use | Independently administered volume, reader, producer, approval and quota tests |
+
+Use the [single administrator intake](administrator-acceptance.md#coordinated-assessment-and-remediation-intake). S0, EL9, UBI, the independent benchmark, verified closure and all 17 external production gates remain open. No automatic publication or deployment.
+
 ### Coordinated application trial · 2026-12-19 UTC
 
 | Area | Implemented or exercised | Open |

@@ -88,7 +88,23 @@ func (p *Portfolio) coordinatePython(inputs map[string][]byte) {
 		return
 	}
 	w.Python, _ = plan.CoordinatePython(inputs, changes)
-	if w.Python == nil {
+	if w.Python != nil {
+		targets := map[string]string{}
+		for i := range p.Findings {
+			f := &p.Findings[i]
+			c := f.Response.Correction
+			if c == nil || c.Ecosystem != "pypi" || c.Edit == nil {
+				continue
+			}
+			key := "python:" + plan.PythonName(c.Package)
+			// The existing trial contract supports one target per dependency.
+			if v, ok := targets[key]; ok && v != f.Advisory {
+				return
+			}
+			targets[key] = f.Advisory
+		}
+		w.RepairDigest = w.Python.RepairDigest(w.Scope.Tenant, w.Scope.Platform, w.Scope.Manifest, targets)
+	} else {
 		w.PythonHold = "The reviewed files contain incompatible or unsupported package declarations. Do not apply the individual edits separately."
 	}
 }

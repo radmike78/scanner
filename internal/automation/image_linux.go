@@ -68,22 +68,25 @@ type imageReceipt struct {
 	Production *bool                 `json:"production_authorized"`
 }
 type ImageReview struct {
-	Comparisons       []inventoryCheck `json:"inventory_comparisons,omitempty"`
-	VerifiedImages    bool             `json:"image_layers_verified"`
-	ReplayedInventory bool             `json:"inventory_replayed"`
-	Qualified         bool             `json:"independently_qualified"`
-	Signed            bool             `json:"signed"`
-	Approved          bool             `json:"approved_for_evaluation_only"`
-	RecordDigest      string           `json:"record_sha256"`
-	AssessmentDigest  string           `json:"assessment_sha256,omitempty"`
-	Assessed          time.Time        `json:"assessed_at,omitzero"`
-	ValidUntil        time.Time        `json:"valid_until,omitzero"`
-	Findings          []conclusion     `json:"findings,omitempty"`
-	Record            imageReceipt     `json:"record"`
-	Application       bool             `json:"application"`
-	Recovery          bool             `json:"recovery"`
-	PermitExpired     bool             `json:"permit_expired"`
-	Holds             []string         `json:"holds"`
+	RepairDigest      string            `json:"repair_sha256,omitempty"`
+	MatchedRepair     bool              `json:"expected_repair_matched,omitempty"`
+	Targets           map[string]string `json:"advisory_targets,omitempty"`
+	Comparisons       []inventoryCheck  `json:"inventory_comparisons,omitempty"`
+	VerifiedImages    bool              `json:"image_layers_verified"`
+	ReplayedInventory bool              `json:"inventory_replayed"`
+	Qualified         bool              `json:"independently_qualified"`
+	Signed            bool              `json:"signed"`
+	Approved          bool              `json:"approved_for_evaluation_only"`
+	RecordDigest      string            `json:"record_sha256"`
+	AssessmentDigest  string            `json:"assessment_sha256,omitempty"`
+	Assessed          time.Time         `json:"assessed_at,omitzero"`
+	ValidUntil        time.Time         `json:"valid_until,omitzero"`
+	Findings          []conclusion      `json:"findings,omitempty"`
+	Record            imageReceipt      `json:"record"`
+	Application       bool              `json:"application"`
+	Recovery          bool              `json:"recovery"`
+	PermitExpired     bool              `json:"permit_expired"`
+	Holds             []string          `json:"holds"`
 }
 type imageJob struct {
 	Targets     map[string]string   `json:"targets,omitempty"`
@@ -255,7 +258,8 @@ func ReviewImage(dir, layouts, tenant, authority, recorder, assessor, release, a
 	}
 	before := d.checkImage("original", r.Original, key, recorder, j, images)
 	after := d.checkImage("candidate", r.Candidate, key, recorder, j, images)
-	if !approvedDelta(before, after, j.Delta) || !d.pythonEvidence(j, r, before, after) {
+	repair, valid := d.pythonEvidence(j, r, before, after)
+	if !approvedDelta(before, after, j.Delta) || !valid {
 		return result, badTrial
 	}
 	for _, k := range []string{"ready_us", "latency_us", "min_requests_s", "wall_ms"} {
@@ -291,6 +295,10 @@ func ReviewImage(dir, layouts, tenant, authority, recorder, assessor, release, a
 		if deadline := time.Unix(p.Expires, 0); deadline.Before(result.ValidUntil) {
 			result.ValidUntil = deadline
 		}
+	}
+	if j.Action == pythonAction {
+		result.Targets = j.Targets
+		result.RepairDigest = repair
 	}
 	if j.Action == pythonAction && assessor == "" {
 		result.Holds = append(result.Holds, "Independent decisions for both dependency repairs are required.")

@@ -110,6 +110,16 @@ print("4 held lab receipts verified, shared original verified, 17 invalid packet
 
 if len(sys.argv)==4 or (base/"coordinated").exists():
     row=verify(base/"coordinated",True)
+    if row["advisory_targets"]!={"python:requests":"CVE-2024-47081","python:certifi":"CVE-2024-39689"}:
+        raise ValueError("missing advisory scope")
+    flag="--expected-repair-sha256"
+    if not verify(base/"coordinated",True,extra=(flag,row["repair_sha256"]))["expected_repair_matched"]:
+        raise ValueError("unmatched repair")
+    for wrong in ("0"*64,"",row["record"]["plan"]):
+        verify(base/"coordinated",False,extra=(flag,wrong))
+    verify(base/"coordinated",False,extra=(flag,"0"*64,flag,row["repair_sha256"]))
+    verify(base/"alpine",False,extra=(flag,row["repair_sha256"]))
+    print("Repair identity and five rejection controls verified")
     if not row["application"] or any(not probe["python_client"] for probe in row["record"]["tests"].values()):
         raise ValueError("Python client contract failed")
     if len(sys.argv)==4:
