@@ -1,5 +1,6 @@
 """Exercise the authenticated console with the disposable signed image job."""
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -54,7 +55,7 @@ def check(root, phase):
                 capture(review,"02-review")
                 review.get_by_text("Approve isolated build").click()
                 review.get_by_text("Stop and quarantine").wait_for()
-                review.wait_for_function("['Build authorized','Building','Validating','Recording evidence'].includes(document.querySelector('#buildReview strong')?.textContent)")
+                review.locator("#buildReview strong").first.filter(has_text=re.compile(r"^(Build authorized|Building|Validating|Recording evidence)$")).wait_for()
                 capture(review,"03-dispatch")
                 if os.getenv("GITHUB_ACTIONS"):
                     review.get_by_text("Recording evidence",exact=True).wait_for(timeout=240000)
