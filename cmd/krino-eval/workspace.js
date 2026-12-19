@@ -858,8 +858,103 @@
     $('taskQuery').oninput=$('taskFilter').onchange=()=>draw();
     draw();
   }
+  // This panel exists only for an administrator-provisioned, signed lab plan.
+  let buildTimer,buildGeneration=0;
+  async function loadBuild(){
+    const id=++buildGeneration,root=$('buildReview');
+    clearTimeout(buildTimer);
+    if($('desk').hidden)return;
+    const expected=location.hash.split('/')[1];
+    const note=t=>el('p',t);
+    const more=(label,...nodes)=>{
+      const d=el('details');
+      d.append(el('summary',label),...nodes);
+      return d;
+    };
+    try{
+      const b=await api('build');
+      if(id!==buildGeneration||$('desk').hidden)return;
+      if(expected&&expected!==b?.Repair)throw Error('No matching signed trial. Changes remain on hold.');
+      root.hidden=!b;
+      if(!b)return;
+      if(root.dataset.version!==[b.Identity,b.State,b.result?.record_sha256].join('/')){
+        root.dataset.version=[b.Identity,b.State,b.result?.record_sha256].join('/');
+        const plan=more('Source changes and approval scope',
+          note('Original '+b.Offer.original),note('Repair '+b.Repair),
+          note('Signed plan '+b.Offer.plan),note('Tenant '+b.Tenant+' · Expires '+new Date(b.Expires*1000).toLocaleString()));
+        for(const f of b.Proposal.files){
+          plan.append(el('strong',f.name),...f.edits.map(x=>note('Byte '+x.byte_offset+' · '+x.before+' → '+x.after)),
+            note('Input '+f.sha256),note('Proposed '+f.candidate_sha256));
+        }
+        root.replaceChildren(el('span','Isolated Python trial · '+b.Tenant,'badge'),el('h2','Candidate construction'),
+          el('strong',b.State),note('The signed plan covers one disposable application. Publication and deployment are disabled.'));
+        for(const [pkg,pair] of Object.entries(b.Proposal.direct)){
+          root.append(note(b.Targets['python:'+pkg]+' · '+pkg+' '+pair[0]+' → '+pair[1]));
+        }
+        root.append(plan,more('Impact and required checks',
+          note('Changing trusted certificates can interrupt connections. Changes to request handling can affect authentication. Check the client, service transactions and restart behavior.'),
+          note('The lab regenerates the lock offline, compares inventories and restores the original image. A working client cannot prove a vulnerability was fixed.')));
+        const result=b.result;
+        if(result){
+          const row=result.record;
+          root.append(el('h3','Verified trial record'),
+            note('Application '+(result.application?'passed':'failed')+' · Recovery '+(result.recovery?'passed':'failed')),
+            note('Independent security decision · '+(result.independently_qualified?'Verified for this trial':'Unverified')),
+            more('Inventory, tests and signed evidence',
+              note('Candidate '+row.candidate.manifest),note('Signed record '+result.record_sha256),
+              note(row.original.package_count+' original and '+row.candidate.package_count+' candidate packages · '+Object.keys(row.changes).length+' changes'),
+              note('Original lock '+row.original.lock_sha256),note('Candidate lock '+row.candidate.lock_sha256),
+              ...Object.entries(row.tests).map(([k,t])=>note(k+' · '+t.transactions+' transactions · '+(t.passed?'passed':'failed'))),
+              ...(result.findings||[]).map(f=>note(f.advisory+' · '+f.state+' · '+f.why)),
+              ...(result.holds||[]).map(note)));
+          const comparisons=more('Before, candidate and recovery evidence');
+          for(const phase of ['before','candidate','recovery']){
+            const rows=(result.inventory_comparisons||[]).filter(c=>c.phase===phase);
+            comparisons.append(el('strong',phase==='before'?'Original':phase==='candidate'?'Candidate':'Restored original'));
+            for(const name of ['krino','trivy','grype','clair']){
+              const row=rows.find(c=>c.coverage.engine===name);
+              comparisons.append(note(name+' · '+(row?row.coverage.status+' · '+row.matched_coordinates+' of '+row.syft_coordinates+' inventory entries matched · '+row.coverage.feed:'Independent evidence missing')));
+            }
+          }
+          for(const finding of result.findings||[]){
+            for(const [engine,claims] of Object.entries(finding.claims||{})){
+              comparisons.append(note(finding.advisory+' · '+engine+' · '+claims.join(' · ')));
+            }
+          }
+          root.append(comparisons);
+          if(b.negative)root.append(more('Separate failure control · quarantined',
+            note('The deliberately broken lab application failed its contract. Original application recovery '+(b.negative.recovery?'passed.':'failed.')),
+            note('Control record '+b.negative.record_sha256)));
+        }
+        const labels={request:'Request candidate build',approve:'Approve isolated build',stop:'Stop and quarantine',reject:'Reject candidate',refer:'Refer for separate release review'};
+        const actions=el('div','','actions');
+        for(const action of b.Actions||[]){
+          const button=el('button',labels[action],action==='reject'||action==='stop'?'quiet':'');
+          button.type='button';
+          button.onclick=async()=>{
+            clearTimeout(buildTimer);
+            for(const btn of actions.children)btn.disabled=true;
+            try{
+              await api('build',{Action:action,Identity:b.Identity,Repair:b.Repair});
+              root.dataset.version='';
+              await loadBuild();
+            }catch(e){root.dataset.version='';root.replaceChildren(note(e.message+' Refresh before retrying.'));}
+          };
+          actions.append(button);
+        }
+        root.append(actions);
+      }
+      if(!b.result&&!/quarantined|expired/i.test(b.State))buildTimer=setTimeout(loadBuild,1800);
+    }catch(e){
+      if(id!==buildGeneration)return;
+      root.hidden=false;
+      root.dataset.version='';
+      root.replaceChildren(note(e.message));
+    }
+  }
   let deskRequest=0;
   async function loadCampaigns(){
+    loadBuild();
     const request=++deskRequest;
     $('deskSummary').textContent='Checking saved evidence and review history…';
     $('taskCount').textContent='';
@@ -888,7 +983,7 @@
       if(item.hash.slice(1).split('/')[0]===tab) item.setAttribute('aria-current','page');
       else item.removeAttribute('aria-current');
     }
-    const nextRoute=tab==='assess'?location.hash||'#assess/all':tab;
+    const nextRoute=tab==='campaigns'?location.hash:tab==='assess'?location.hash||'#assess/all':tab;
     if(route===nextRoute)return;
     route=nextRoute;
     notice('');
@@ -908,6 +1003,7 @@
     if(tab==='campaigns')loadCampaigns();
     else {
       deskRequest++;
+      buildGeneration++; clearTimeout(buildTimer);
       $('taskList').replaceChildren();
       $('taskQuery').oninput=$('taskFilter').onchange=$('moreTasks').onclick=null;
     }

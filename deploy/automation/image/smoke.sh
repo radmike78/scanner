@@ -41,6 +41,12 @@ PIN
  fetch https://files.pythonhosted.org/packages/7c/e4/56027c4a6b4ae70ca9de302488c5ca95ad4a39e190093d6c1a8ace08341b/requests-2.32.4-py3-none-any.whl requests-2.32.4-py3-none-any.whl
  fetch https://files.pythonhosted.org/packages/a7/c2/fe1e52489ae3122415c51f387e221dd0773709bad6c6cdaa599e8a2c5185/urllib3-2.5.0-py3-none-any.whl urllib3-2.5.0-py3-none-any.whl
 )
+if [[ -n "${BROWSER_PYTHON:-}" ]]; then
+ mkdir -m700 "$root"/{control,decisions,progress,screens}
+ openssl genpkey -algorithm ED25519 -out "$root/control/console.key"
+ openssl pkey -in "$root/control/console.key" -pubout -out "$root/source/console.pem"
+ cp "$root/source/console.pem" "$root/decisions/console.pem"
+fi
 python3 -B demo.py "$root/source"
 while read -r ref; do
  podman --remote=false pull --platform linux/amd64 "$ref"
@@ -50,6 +56,11 @@ openssl pkey -in "$root/test.key" -pubout -out "$root/source/authority.pem"
 openssl pkeyutl -sign -inkey "$root/test.key" -rawin -in "$root/source/plan.json" -out "$root/source/plan.sig"
 rm -- "$root/test.key"
 pin=$(sha256sum "$root/source/authority.pem" | cut -d' ' -f1)
+if [[ -n "${BROWSER_PYTHON:-}" ]]; then
+ echo "$pin" >"$root/control/authority.pin"
+ bash "$here/browser.sh" request &
+ browser=$!
+fi
 cmd=(python3 -B "$here/worker.py" "$root/evaluation" "$root/source" "$pin" evaluation "$root/syft")
 if [[ -n "${KRINO_LAB_RUNNER:-}" ]]; then
  timeout --kill-after=15 1200 env -i HOME="$HOME" PATH="$KRINO_LAB_RUNNER/bin:/usr/bin:/bin" \
@@ -61,6 +72,7 @@ if [[ -n "${KRINO_LAB_RUNNER:-}" ]]; then
 else
  timeout --kill-after=15 1200 "${cmd[@]}"
 fi
+if [[ -n "${browser:-}" ]]; then wait "$browser"; fi
 python3 -B demo.py "$root/source" "$root/evaluation"
 if "${cmd[@]}" 2>"$root/replay"; then exit 1; fi
 grep -q FileExistsError "$root/replay"

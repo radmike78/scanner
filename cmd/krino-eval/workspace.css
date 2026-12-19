@@ -169,3 +169,8 @@ select,input {max-width:100%;min-width:0}
 #auditChecks label:has(:checked) { border-color:currentColor; font-weight:650; }
 #auditPanel .actions { margin-top:16px; }
 #auditMode { max-width:360px; }
+#buildReview{border:1px solid currentColor;border-radius:12px;padding:clamp(12px,3vw,26px);margin:12px 0 22px;overflow-wrap:anywhere;min-width:0}
+#buildReview h2{margin:.6rem 0}
+#buildReview details{margin:12px 0}
+#buildReview summary{font-weight:600;cursor:pointer}
+#buildReview .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}

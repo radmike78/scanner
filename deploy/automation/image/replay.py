@@ -134,4 +134,12 @@ if len(sys.argv)==4 or (base/"coordinated").exists():
             target.write_bytes(raw+b" ")
             verify(path,False)
             target.write_bytes(raw)
+        if (path/"console.pem").exists():
+            for name in ("console.pem","approve","request"):
+                item=path/name
+                raw=item.read_bytes()
+                item.write_bytes(raw[:-1]+bytes([raw[-1]^1]))
+                verify(path,False)
+                item.write_bytes(raw)
+            print("Three substituted console authorization records rejected")
     print("Coordinated repair, offline locks and Python client verified. Five substitutions rejected.")

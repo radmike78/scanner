@@ -8,7 +8,9 @@ import tempfile
 import ansible_runner
 
 
-def dispatch(root, authority):
+def dispatch(root, authority, tenant="evaluation"):
+    if tenant not in ("evaluation","local"):
+        raise ValueError("invalid lab")
     here=Path(__file__).resolve().parent
     if os.geteuid()==0 or not re.fullmatch(r"[0-9a-f]{64}",authority) or not re.fullmatch(r"/[a-zA-Z0-9_./-]+",str(root)):
         raise ValueError("invalid worker context")
@@ -25,7 +27,7 @@ def dispatch(root, authority):
             private_data_dir=state,project_dir=str(here/"project"),playbook="qualify.yml",
             inventory={"all":{"hosts":{"image_lab":{"ansible_connection":"local",
                        "ansible_python_interpreter":sys.executable}}}},
-            extravars={"lab":str(root),"provider":str(here/"worker.py"),"authority":authority},
+            extravars={"tenant":tenant,"lab":str(root),"provider":str(here/"worker.py"),"authority":authority},
             envvars={"ANSIBLE_FORKS":"1","ANSIBLE_NOCOLOR":"1","LC_ALL":"C.UTF-8",
                      "ANSIBLE_LOCAL_TEMP":state+"/local","ANSIBLE_REMOTE_TEMP":state+"/remote"},
             quiet=True,timeout=1150,event_handler=observe)
@@ -38,4 +40,4 @@ def dispatch(root, authority):
 
 if __name__=="__main__":
     os.umask(0o077)
-    dispatch(Path(sys.argv[1]).resolve(strict=True),sys.argv[2])
+    dispatch(Path(sys.argv[1]).resolve(strict=True),sys.argv[2],*sys.argv[3:])

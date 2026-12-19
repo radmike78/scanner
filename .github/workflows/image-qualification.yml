@@ -27,13 +27,26 @@ jobs:
         run: |
           "$RUNNER_TOOL_CACHE"/Python/3.12.*/x64/bin/python3.12 -m venv "$RUNNER_TEMP/runner"
           "$RUNNER_TEMP/runner/bin/python" -m pip install --only-binary=:all: --require-hashes -r deploy/automation/lab/requirements.txt
-          KRINO_LAB_RUNNER="$RUNNER_TEMP/runner" bash deploy/automation/image/smoke.sh
+          "$RUNNER_TOOL_CACHE"/Python/3.12.*/x64/bin/python3.12 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/python" -m pip install --only-binary=:all: --require-hashes -r scripts/evaluation-browser-requirements.txt
+          BROWSER_PYTHON="$RUNNER_TEMP/browser/bin/python" KRINO_LAB_RUNNER="$RUNNER_TEMP/runner" bash deploy/automation/image/smoke.sh
       - name: Record public fixture receipts with an ephemeral lab key
         run: bash deploy/automation/image/record.sh
       - name: Replay signed SBOMs and verify the actual original and candidate OCI layers
         run: |
           go build -o "$RUNNER_TEMP/krino-review" ./cmd/krino
           python3 -IB deploy/automation/image/replay.py "$RUNNER_TEMP/image-lab/public" "$RUNNER_TEMP/krino-review" "$RUNNER_TEMP/image-lab/evaluation"
+      - name: Check signed results and reviewer quarantine in Chromium
+        run: |
+          umask 077
+          cp "$RUNNER_TEMP/image-lab/public/recorder.pin" "$RUNNER_TEMP/image-lab/control/recorder.pin"
+          BROWSER_PYTHON="$RUNNER_TEMP/browser/bin/python" bash deploy/automation/image/browser.sh receipt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: public-console-screens
+          path: ${{ runner.temp }}/image-lab/screens/*.png
+          retention-days: 1
+          if-no-files-found: error
       - name: Retain only public sample manifests, SBOMs and test receipts
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:

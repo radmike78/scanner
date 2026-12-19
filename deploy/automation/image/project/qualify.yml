@@ -10,10 +10,10 @@
           - /usr/bin/python3
           - -B
           - "{{ provider }}"
-          - "{{ lab }}/evaluation"
+          - "{{ lab }}/{{ tenant }}"
           - "{{ lab }}/source"
           - "{{ authority }}"
-          - evaluation
+          - "{{ tenant }}"
           - "{{ lab }}/syft"
         expand_argument_vars: false
       changed_when: true

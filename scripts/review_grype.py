@@ -33,7 +33,7 @@ def measure(stream, limit):
     return inspect(stream, limit)[0]
 
 
-def inspect(stream, limit):
+def inspect(stream, limit, sink=None):
     # Accept exactly one plain database, followed only by tar padding.
     header = tarfile.TarInfo.frombuf(stream.read(512), "utf-8", "strict")
     require(header.name == "vulnerability.db" and header.type == tarfile.REGTYPE
@@ -49,11 +49,15 @@ def inspect(stream, limit):
     require(meta[24:28] == meta[92:96] and
             int.from_bytes(meta[28:32], 'big') * page == header.size)
     checksum = hashlib.sha256(meta)
+    if sink is not None:
+        sink.write(meta)
     left = header.size - len(meta)
     while left:
         block = stream.read(min(left, 1 << 20))
         require(block)
         checksum.update(block)
+        if sink is not None:
+            sink.write(block)
         left -= len(block)
     total = header.size + 512
     while True:

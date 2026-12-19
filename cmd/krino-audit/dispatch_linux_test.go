@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -83,29 +84,40 @@ func TestComparisonDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := []string{"clair", "krino", "trivy", "grype"}
+	start := time.Now()
 	for i, img := range p.Images {
-		selections := [][]string{names}
-		if i == 0 {
-			for _, name := range names {
-				selections = append(selections, []string{name})
-			}
-		}
-		for _, engines := range selections {
-			mode := "concurrent"
-			if i == 1 || len(engines) == 1 {
-				mode = "sequential"
-			}
-			req := audit.Selection{Image: img, Policy: pin, Engines: engines, Mode: mode}
-			result, err := w.run(ctx, req, func(ev audit.Event) { t.Log(ev.Engine, ev.State) })
-			if err != nil || len(result.Runs) != len(engines) {
-				t.Fatal("dispatch rejected", err)
-			}
-			for _, r := range result.Runs {
-				if r.Status != "partial" || len(r.Observations) != 1-i || i == 0 && r.Observations[0].Advisory != "KRINO-LAB-0001" {
-					t.Fatal("wrong synthetic observation", r.Engine, r.Status)
+		for _, mode := range []string{"sequential", "concurrent"} {
+			for mask := 1; mask < 1<<len(names); mask++ {
+				var engines []string
+				expected := map[string]bool{}
+				for index, name := range names {
+					if mask&(1<<index) != 0 {
+						engines = append(engines, name)
+						expected[name] = true
+					}
 				}
+				at := time.Now()
+				req := audit.Selection{Image: img, Policy: pin, Engines: engines, Mode: mode}
+				result, err := w.run(ctx, req, func(ev audit.Event) { t.Log(ev.Engine, ev.State) })
+				if err != nil || len(result.Runs) != len(engines) {
+					t.Fatal("dispatch rejected", err)
+				}
+				for _, r := range result.Runs {
+					if !expected[r.Engine] || r.Status != "partial" || len(r.Observations) != 1-i || i == 0 && r.Observations[0].Advisory != "KRINO-LAB-0001" {
+						t.Fatal("wrong synthetic observation", r.Engine, r.Status)
+					}
+					delete(expected, r.Engine)
+				}
+				t.Log("synthetic worker", mode, engines, "observations per engine", 1-i, "mask", mask, "elapsed_us", time.Since(at).Microseconds())
 			}
-			t.Log("synthetic worker", mode, engines, "observations per engine", 1-i)
 		}
+	}
+	t.Log("synthetic dispatch wall", time.Since(start))
+	for _, who := range []int{syscall.RUSAGE_SELF, syscall.RUSAGE_CHILDREN} {
+		var stat syscall.Rusage
+		if err := syscall.Getrusage(who, &stat); err != nil {
+			t.Fatal(err)
+		}
+		t.Log("synthetic process lifetime, excluding Clair service and PostgreSQL", who, "CPU_us", (stat.Utime.Nano()+stat.Stime.Nano())/1000, "peak KiB", stat.Maxrss)
 	}
 }
