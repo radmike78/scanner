@@ -12,7 +12,7 @@ import (
 
 const pythonAction = "coordinated Python dependency update"
 
-var lockedWheel = regexp.MustCompile(`^([a-z0-9]+(-[a-z0-9]+)*)==([0-9]+[.][0-9]+[.][0-9]+) --hash=sha256:([0-9a-f]{64})$`)
+var lockedWheel = regexp.MustCompile(`^([a-z0-9]+(-[a-z0-9]+)*)==([0-9]+[.][0-9]+(?:[.][0-9]+)?) --hash=sha256:([0-9a-f]{64})$`)
 
 // The build receipt authenticates the resolved lock. Independently bind
 // every entry, including unchanged transitives, to an approved wheel and
