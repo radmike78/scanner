@@ -2,7 +2,9 @@ package automation
 
 import (
 	"bytes"
+	"fmt"
 	"io"
+	"maps"
 	"time"
 
 	"github.com/radmike78/scanner/internal/fileguard"
@@ -51,7 +53,7 @@ func imageClaims(p *report.Portfolio, v vendorDecision, version string) (observa
 	return out, nil
 }
 
-func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, authority string, limits map[string]int, now time.Time) error {
+func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, authority string, limits map[string]int, now time.Time, inventories [2]trialInventory) error {
 	var a imageAssessment
 	r := result.Record
 	evidence := d.verify("assessment", assessor, &a)
@@ -69,9 +71,12 @@ func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, au
 	if v.Expires.Before(result.ValidUntil) {
 		result.ValidUntil = v.Expires
 	}
+	result.Holds = nil
 	var sets [3]observationSet
 	previous := time.Unix(int64(r.At), 0)
 	var initial []report.RunCoverage
+	baseline := map[string]map[report.Software]bool{}
+	target := v.Scope.Ecosystem + ":" + v.Component
 	for i, name := range phaseNames {
 		phase := a.Phases[name]
 		stage := r.Original
@@ -104,21 +109,47 @@ func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, au
 		if i == 0 {
 			initial = p.Coverage
 		}
+		stageIndex := i % 2
+		syft := coordinates(inventories[stageIndex])
+		byEngine := map[string]map[string]report.Software{}
 		for j, c := range p.Coverage {
 			first := initial[j]
-			if c.Status != "complete" || c.Asset != stage.Manifest || c.Image == nil || c.Image.Platform != r.Platform || c.App != a.Application || c.Engine != first.Engine || c.Version != first.Version || c.Image.Configuration != first.Image.Configuration || c.Image.Database != first.Image.Database || c.Lineage != first.Lineage || c.Feed != first.Feed {
+			if c.Status != "complete" || c.Asset != stage.Manifest || c.Image == nil || c.Image.Platform != r.Platform || c.App != a.Application || c.Engine != first.Engine || c.Version != first.Version || c.Image.Configuration != first.Image.Configuration || c.Image.Database != first.Image.Database || !c.Image.Issued.Equal(first.Image.Issued) || !c.Image.Expires.Equal(first.Image.Expires) || c.Lineage != first.Lineage || c.Feed != first.Feed {
 				return badTrial
 			}
+			items, e := report.EnginePackages(d.bound("object-"+c.Image.Inventory, 4<<20, c.Image.Inventory), c)
+			if e != nil || byEngine[c.Engine] != nil {
+				return badTrial
+			}
+			byEngine[c.Engine] = items
+			normalized, e := reconcileInventory(items, syft, r.Changes, stageIndex)
+			if e != nil {
+				return badTrial
+			}
+			if i == 0 {
+				baseline[c.Engine] = normalized
+			} else if !maps.Equal(baseline[c.Engine], normalized) {
+				return badTrial
+			}
+			result.Comparisons = append(result.Comparisons, inventoryCheck{Phase: name, Coverage: c, Expected: len(syft), Matched: len(items)})
 		}
-		sets[i], err = imageClaims(p, v, []string{v.Installed, v.Candidate, v.Installed}[i])
+		if missing := missingCoordinates(byEngine, syft); missing > 0 {
+			result.Holds = append(result.Holds, fmt.Sprintf("%s has %d Syft package coordinates outside all independent inventories.", name, missing))
+		}
+		checked, e := scopedClaims(p, byEngine)
+		if e != nil {
+			return badTrial
+		}
+		scoped := v
+		scoped.Component = target
+		sets[i], err = imageClaims(checked, scoped, []string{v.Installed, v.Candidate, v.Installed}[i])
 		if err != nil {
 			return err
 		}
 	}
-	q := Qualification{Recovery: true, Receipt: Receipt{Trial: &TrialInfo{Component: v.Component, Advisory: v.CVE}}}
+	q := Qualification{Recovery: true, Receipt: Receipt{Trial: &TrialInfo{Component: target, Advisory: v.CVE}}}
 	q.classify(sets, 4, v.Result == "fixed" && (v.Path == "vendor-update" || v.Path == "vendor-backport"), v.Result == "mitigated")
 	result.Findings = q.Findings
-	result.Holds = nil
 	if result.PermitExpired || r.State != "validation pending" || !result.Application || !result.Recovery {
 		result.Holds = append(result.Holds, "Expired build permit or unsuccessful trial.")
 	}

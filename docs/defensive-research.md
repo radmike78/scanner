@@ -63,3 +63,17 @@ Use the [public intake test](intelligence-explanations.md#repeatable-checks) to 
 | 2024-6387 | Does the assessment distinguish upstream versioning from Debian's [DSA-5724-1](https://www.debian.org/security/2024/dsa-5724) fix in 1:9.2p1-2+deb12u3? |
 
 Freeze each CVE Program record and applicable vendor references. Have separate application and security reviewers adjudicate conditions, consequence boundaries, action timing, interim restrictions and readability. Vary exposure, data access and criticality while holding the package constant. Include stale, hostile and conflicting inputs and an unavailable repair. Reviewers must distinguish missing fix evidence from a confirmed lack of a fix. Record unsupported claims and compare explanations without showing the reviewers system output first.
+
+## Scoring the repair review offline
+
+Use the private scorer after independent review. Preserve all referenced files locally in an owner-only directory, named by lowercase SHA-256. The trusted custodian independently verifies signatures, reviewer separation, rights, evidence source independence, dates and case provenance **before** pinning either input. The scorer checks the supplied pins, artifact bytes and consistency. It cannot authenticate a reviewer by a name, validate a signature within an opaque decision file or prove that an experiment actually occurred. Only an independently accepted corpus counts toward the target.
+
+```sh
+python3 -IB scripts/scanner_benchmark.py --remediation reference.json "$REF_PIN" review.json "$GRADE_PIN" "$EVIDENCE"
+```
+
+Use the exact field names in [the private scorer](../scripts/scanner_benchmark.py) and [inert contract tests](../scripts/test_scanner_benchmark.py). Supply two private JSON files. File pins cover exact bytes. Internal links use the scorer's canonical JSON digest. Dates are UTC Unix seconds.
+
+1. Freeze the adjudicator, timestamp, primary category, case ID, real documented or controlled origin, artifact and environment digests, advisory, component, version, evidence and signed decision digests. An advisory on the same component, version, environment and artifact cannot count twice.
+2. A separate operator captures Krino's response for each blinded case. A third reviewer grades the exact response against the frozen reference. Keep the reviewer's rationale, sources and signature in the signed grade. Pin the complete grade set independently. Never upload private reports or decisions to public CI.
+3. Use correct, incorrect, abstained, ambiguous or not_applicable for each dimension. Agreement divides correct by correct plus incorrect. Empty denominators return null. Unresolved cases are reported separately and do not reduce category quotas. A scored incorrect response contributes to the error count. Reaching a quota cannot certify accuracy or authorize production.

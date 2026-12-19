@@ -147,17 +147,13 @@ func deriveImageCoverage(in ProducerInput, inventory func(string, []component) e
 				return nil, nil, errProducer
 			}
 			b, err := boundedRead(f, maxSnapshotBytes)
-			if closeErr := f.Close(); closeErr != nil || err != nil || int64(len(b)) > remaining || fmt.Sprintf("%x", sha256.Sum256(b)) != x.Inventory {
+			if closeErr := f.Close(); closeErr != nil || err != nil || int64(len(b)) > remaining {
 				return nil, nil, errProducer
 			}
 			remaining -= int64(len(b))
-			var items []component
-			if checkComplexity(b) != nil || json.Unmarshal(b, &items, json.RejectUnknownMembers(true)) != nil || len(items) != x.Packages {
-				return nil, nil, errProducer
-			}
-			idx, err := indexComponents(items)
+			items, idx, err := decodeEngineInventory(b, x)
 			if err != nil {
-				return nil, nil, errProducer
+				return nil, nil, err
 			}
 			src := doc.Assets[i].Runs[j]
 			// A result matched in the union inventory must also resolve to the
@@ -221,4 +217,37 @@ func (idx componentIndex) corresponds(r resultRun, items []component) bool {
 		return json.Unmarshal(r.Report, &raw) == nil && len(raw.Packages) == len(items) && len(idx.byClair) == len(items)
 	}
 	return true
+}
+
+// The producer and the offline qualification reader enforce the same grammar.
+// A digest alone cannot establish a package identity or an inventory count.
+func decodeEngineInventory(b []byte, x *ImageEvidence) ([]component, componentIndex, error) {
+	var items []component
+	if x == nil || x.Packages < 1 || len(b) > maxSnapshotBytes || contextHash(b) != x.Inventory ||
+		checkComplexity(b) != nil || json.Unmarshal(b, &items, json.RejectUnknownMembers(true)) != nil || len(items) != x.Packages {
+		return nil, componentIndex{}, errProducer
+	}
+	idx, err := indexComponents(items)
+	if err != nil {
+		return nil, componentIndex{}, errProducer
+	}
+	return items, idx, nil
+}
+
+// EnginePackages rechecks an inventory against an authenticated coverage row.
+// Its IDs are local to one engine and manifest. The caller verifies the signed
+// policy, snapshot and originals before using this projection.
+func EnginePackages(b []byte, row RunCoverage) (map[string]Software, error) {
+	if row.Status != "complete" || row.Image == nil || row.Image.Manifest != row.Asset {
+		return nil, errProducer
+	}
+	items, _, err := decodeEngineInventory(b, row.Image)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]Software, len(items))
+	for _, c := range items {
+		out[c.ID] = Software{Type: c.Type, Name: c.Name, Version: c.Version}
+	}
+	return out, nil
 }

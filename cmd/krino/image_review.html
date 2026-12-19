@@ -22,12 +22,19 @@ details{margin:12px 0}summary{cursor:pointer}summary:focus-visible{outline:3px s
 <article><h2>Application checks</h2>{{if .Application}}<strong>Passed</strong><p>Release 1.0 passed on first run and restart.</p>{{else}}<strong class="bad">Failed</strong><p>Review predictions and performance against the baseline.</p>{{end}}</article>
 <article><h2>Software changes</h2><strong>{{len $r.Changes}} approved change{{if ne (len $r.Changes) 1}}s{{end}}</strong><p>Recomputed from Syft. Runtime settings and license declarations match.</p></article>
 <article><h2>Image recovery</h2>{{if .Recovery}}<strong>Passed</strong>{{else}}<strong class="bad">Failed</strong>{{end}}<p>Original application replay only. Persistent data and services are outside this trial.</p></article>
-<article><h2>Vulnerability status</h2>{{if .Findings}}<strong class="warn">Review findings</strong><p>See scanner observations below.</p>{{else}}<strong class="warn">Unverified</strong><p>Missing independent evidence. Fixed, remaining and new CVEs are unknown.</p>{{end}}</article>
+<article><h2>Vulnerability status</h2>{{if .Qualified}}<strong>Target independently verified</strong><p>Applies only to this trial, digest and application.</p>{{else if .Findings}}<strong class="warn">Review findings</strong><p>See scanner observations below.</p>{{else}}<strong class="warn">Unverified</strong><p>Missing independent evidence. Fixed, remaining and new CVEs are unknown.</p>{{end}}</article>
 <article><h2>Evidence integrity</h2><strong>Verified</strong><p>Plan, test record and SBOM signatures checked. {{if .VerifiedImages}}Both images match, including every expanded layer.{{else}}Image layers were not supplied.{{end}}</p></article>
 <article><h2>Ready for approval?</h2>{{if .Approved}}<strong>Evaluation only</strong>{{else}}<strong class="warn">On hold</strong>{{end}}<p>{{if .Signed}}Detached candidate signature verified.{{else}}No candidate release signature.{{end}}</p></article>
 </section>
 {{if .Findings}}<details><summary>Independent observations</summary>{{range .Findings}}<div class="row">{{.Advisory}} · {{.Component}} · {{.State}}<p>{{.Why}}</p>{{range $n,$claims:=.Claims}}<p>{{$n}} · {{range $claims}}{{.}} {{end}}</p>{{end}}</div>{{end}}</details>{{end}}
-<details open><summary>Package changes</summary>{{range $name,$pair:=$r.Changes}}<div class="row">{{$name}} · <code>{{index $pair 0}} → {{index $pair 1}}</code></div>{{end}}</details>
+{{if .Comparisons}}<details><summary>Independent package inventories</summary>
+<p>Combined review valid until {{.ValidUntil.UTC}}. Each row counts exact package identities matched to Syft. A match alone cannot prove a fix.</p>
+{{range .Comparisons}}<div class="row"><b>{{.Phase}} · {{.Coverage.Engine}} {{.Coverage.Version}}</b>
+<p>{{.Matched}} of {{.Expected}} package coordinates · {{.Coverage.Image.Platform}} · {{.Coverage.Feed}}</p>
+<p>Database issued {{.Coverage.Image.Issued.UTC}} · expires {{.Coverage.Image.Expires.UTC}}</p>
+<p>Manifest <code>{{.Coverage.Asset}}</code></p><p>Inventory <code>{{.Coverage.Image.Inventory}}</code></p><p>Report <code>{{.Coverage.SourceHash}}</code></p></div>{{end}}</details>{{end}}
+<details open><summary>Package changes</summary>
+<p>{{if .Comparisons}}Compare the approved change with each scanner’s package inventory and the recovery observations.{{else}}Independent package inventories unavailable. These versions come from the signed build records and Syft.{{end}}</p>{{range $name,$pair:=$r.Changes}}<div class="row">{{$name}} · <code>{{index $pair 0}} → {{index $pair 1}}</code></div>{{end}}</details>
 <details><summary>Application tests · CPU classifier</summary>{{range $n,$t:=$r.Tests}}<div class="row">{{$n}} · {{if $t.Passed}}Passed{{else}}Failed{{end}}<p>Prediction {{$t.Prediction}} (expected high) · {{$t.Transactions}} transactions · HTTP {{$t.Authorization}} · UID {{$t.UID}}</p><p>Ready in {{$t.Ready}} µs · {{$t.Latency}} µs/request · {{printf "%.0f" $t.Rate}} requests/s · {{$t.Wall}} ms total</p></div>{{end}}</details>
 <details><summary>Build and supply chain</summary><p>Trial {{$r.Trial}} · {{$r.Elapsed}} s</p>
 <div class="row">Original {{template "image" $r.Original}}</div><div class="row">Candidate {{template "image" $r.Candidate}}</div></details>
