@@ -2,7 +2,7 @@ package automation
 
 import (
 	"bytes"
- "context"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -49,7 +49,7 @@ func TestBuildGate(t *testing.T) {
 	put("control/console.key", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: raw}))
 	put("control/authority.pin", []byte(put("source/authority.pem", ap)))
 	now := time.Now().Unix()
-	p := imagePlan{Original:"sha256:"+digest(ap),Workload:digest(pub),Link:"test",Schema: "krino.image-lab/v1", Console: put("decisions/console.pem", pub), Tenant: "local", Nonce: digest(pub), Issued: now - 10, Expires: now + 600}
+	p := imagePlan{Original: "sha256:" + digest(ap), Workload: digest(pub), Link: "test", Schema: "krino.image-lab/v1", Console: put("decisions/console.pem", pub), Tenant: "local", Nonce: digest(pub), Issued: now - 10, Expires: now + 600}
 	j := imageJob{Family: "alpine", Platform: "linux/amd64", Action: pythonAction, Inputs: map[string]string{}, Delta: map[string][]string{}, Targets: map[string]string{}}
 	files := map[string][]byte{}
 	var changes []plan.ChangeSet
@@ -84,17 +84,17 @@ func TestBuildGate(t *testing.T) {
 	o := buildOffer{digest(job), "sha256:" + digest(ap), put("source/plan.json", permit)}
 	put("progress/offer.json", encode(o))
 	a, b := digest([]byte("a")), digest([]byte("b"))
-	view, err := inspectBuild(root, "local", "analyst", a, buildCommand{}, now,nil)
+	view, err := inspectBuild(root, "local", "analyst", a, buildCommand{}, now, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = inspectBuild(root, "other", "analyst", a, buildCommand{}, now,nil); err == nil {
+	if _, err = inspectBuild(root, "other", "analyst", a, buildCommand{}, now, nil); err == nil {
 		t.Fatal("cross tenant")
 	}
-	current:=false
-    gate := BuildGate(root, "local",func(_ context.Context,link,original,workload,repair string)bool{
-       return current && link==p.Link && original==o.Original && workload==p.Workload && repair==view.Repair
-    })
+	current := false
+	gate := BuildGate(root, "local", func(_ context.Context, link, original, workload, repair string) bool {
+		return current && link == p.Link && original == o.Original && workload == p.Workload && repair == view.Repair
+	})
 	post := func(role, actor, action, id string, want int) {
 		t.Helper()
 		req := httptest.NewRequest("POST", "/local/build", bytes.NewReader(encode(buildCommand{action, id, view.Repair})))
@@ -110,22 +110,22 @@ func TestBuildGate(t *testing.T) {
 	post("approver", b, "approve", view.Identity, 409)
 	post("analyst", a, "request", a, 409)
 	post("analyst", a, "request", view.Identity, 409)
- current=true
- post("analyst", a, "request", view.Identity, 204)
+	current = true
+	post("analyst", a, "request", view.Identity, 204)
 	post("analyst", a, "request", view.Identity, 204)
 	post("analyst", a, "approve", view.Identity, 409)
 	post("approver", a, "approve", view.Identity, 409)
-	current=false
- post("approver", b, "approve", view.Identity, 409)
- current=true
- post("approver", b, "approve", view.Identity, 204)
+	current = false
+	post("approver", b, "approve", view.Identity, 409)
+	current = true
+	post("approver", b, "approve", view.Identity, 204)
 	post("approver", a, "approve", view.Identity, 409)
 	post("approver", b, "refer", view.Identity, 409)
-	if _, e := inspectBuild(root, "local", "analyst", a, buildCommand{"stop", view.Identity, view.Repair}, p.Expires,nil); e == nil {
+	if _, e := inspectBuild(root, "local", "analyst", a, buildCommand{"stop", view.Identity, view.Repair}, p.Expires, nil); e == nil {
 		t.Fatal("expired")
 	}
 	post("analyst", a, "stop", view.Identity, 204)
-	if v, e := inspectBuild(root, "local", "analyst", a, buildCommand{}, now+1,nil); e != nil || v.State != "Stopped · quarantined" {
+	if v, e := inspectBuild(root, "local", "analyst", a, buildCommand{}, now+1, nil); e != nil || v.State != "Stopped · quarantined" {
 		t.Fatal("cancellation")
 	}
 	put("source/requirements.txt", []byte("changed"))
