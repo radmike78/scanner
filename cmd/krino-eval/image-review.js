@@ -355,6 +355,7 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     if(w.python_hold)plan.append(badge('Python change on hold',true),note(w.python_hold));
     if(w.python_plan){
       plan.append(details('Review coordinated Python inputs',
+        ...(w.repair_sha256?[note('Repair SHA-256 '+w.repair_sha256),note('Compare this value with the signed trial for this tenant, platform, original digest, target advisories and exact edits. Matching changes do not grant approval.')]:[]),
         note('Resolve all direct pins together using approved offline wheels. Regenerate the hash lock and check every transitive change. A source preview alone does not verify compatibility.'),
         ...w.python_plan.files.map(f=>note(f.name+' · '+f.edits.length+' proposed · SHA-256 '+f.candidate_sha256))));
     }
@@ -470,6 +471,15 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
           ...(fix.preview&&!file?.hold&&!crossHold?[preview(fix.preview)]:[note('Manual review only. No authorized, unambiguous source edit is available.')]),
           el('strong','Validate the candidate'),note(fix.test),note(q.verification),
           el('strong','Recovery'),note(fix.recovery)));
+      const replacement=response.replacement_check;
+      if(replacement){
+        const conflicts=replacement.conflicts||[];
+        panel.append(details('Replacement review · '+replacement.version,
+          note(replacement.basis+' · '+fix.package+' '+replacement.version),
+          note(conflicts.length?'This version appears in affected or conflicting records. Keep the change on hold. '+conflicts.join(', ')+(replacement.total>conflicts.length?' (first eight of '+replacement.total+')':''):
+            'No additional conflict found in the approved package records. This comparison cannot establish current support, compatibility or a fix.'),
+          note('Research revision '+index.sha256+' · expires '+stamp(index.expires))));
+      }
       if(file){
         const changes=!crossHold&&file.candidate;
         const names=new Map();

@@ -223,6 +223,20 @@ be issued by the build service or inferred from a green workflow. Do not
 put production credentials, signing keys or restricted content in this
 handoff.
 
+## Coordinated assessment and remediation intake
+
+Use one private case directory and a single change record for the exercise. The rows below allocate the work. The complete gate table below remains authoritative.
+
+| Track | Engineering work | Infrastructure | Administrator decision | Independent evidence |
+| --- | --- | --- | --- | --- |
+| Registry and S0 | Preserve all 15 choices and partial states. Connect retained originals to independent inventory production | Isolated rootless reader, separate registry pull identity, encrypted evidence store, four pinned readers and current databases | Issue read-only scope for exact tenant, repositories, platform and digests. Set quotas and expiry | Signed inventories, original reports, concurrency measurements, disagreements and adjudicated affected and corrected controls per engine |
+| Grype | Validate all bounded readers against the same immutable snapshot before changing any ceiling | Encrypted read-only versioned volume, separate maintenance identity, quota, rollback copy and scratch | Storage, feed and security owners approve [capacity, schema and failure tests](grype-storage-review.md) and signed revision | Exact reader compatibility, concurrent resource use, no writes, revocation, crash recovery and publisher provenance |
+| Intelligence | Extend supported package records and signed revision coverage | Approved upstream mirror or authenticated offline transfer, trusted time | Authorize publishers, revision pins, retention and signed workload scope | Separate reviewers freeze supported versions, prerequisites, backports and controls. Grade the 200-case corpus blind and retain unresolved cases |
+| Candidate and recovery | Extend signed private dispatch and resolver coverage beyond the closed Python jobs | Disposable worker, approved source digests, wheelhouse, signed base, synthetic transactions and original backup | Separate issuer, builder, assessor, release and human approval identities. Retain the reviewed repair digest | Match the exact trial, verify candidate and restored inventories, controls, performance and functionality. Block on missing engines, new risk or failed recovery |
+| EL9 and UBI | Keep the RPM and container paths separate from APT qualification | Approved standalone amd64 guest within 8 GiB, BaseOS mirror, vendor key, advisory, fixed RPM, kernel, initrd, UUID, UBI digest and entitlements | Approve media and separate success and failure permits | Vendor-supported backport, reboot, application, candidate and independent recovery evidence |
+
+Keep the tested source revision, approval IDs, image identities, expiry and evidence hashes together. Return a signed result or a specific missing prerequisite per gate. No production action belongs to this exercise.
+
 ## One administrator handoff for the 17 outstanding gates
 
 **All 17 external decisions are open.** The classifications below describe

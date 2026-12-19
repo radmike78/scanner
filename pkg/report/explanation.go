@@ -275,6 +275,10 @@ func explainResponse(f *Instance, w *WorkloadEvidence, rec Record, current, stal
 			}
 		}
 	}
+	if c := out.Replacement; !q.Incident && c != nil && c.Total > 0 {
+		x.Next = out.Hold
+		x.Reason += " A change to " + c.Version + " could leave another affected dependency version in the application. Test an alternative against the combined advisory set."
+	}
 	x.Summary = problem + " " + response
 	if !stale && !q.Incident && out.Direction != "Monitor and reassess" && out.Direction != "Independently reviewed non-applicability" {
 		x.ConditionsText = exposureConditions(c)

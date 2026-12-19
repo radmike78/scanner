@@ -1,9 +1,9 @@
 """Wheel-only resolution for the public, signed two-file application trial."""
 import json
 import shutil
+import re
 
-
-from provider import DIGEST, WHEELS, pod, read, require, sha, unique, wheel
+from provider import DIGEST, WHEELS, hashed, pod, read, require, sha, unique, wheel
 
 ACTION = "coordinated Python dependency update"
 FILES = {"requirements.in": "requests", "requirements.txt": "certifi"}
@@ -52,36 +52,79 @@ def materialize(ctx, output, updated):
     shutil.copyfile(ctx/"python-plan.json", output/"python-plan.json")
 
 
-def lock_bytes(report, updated):
-    expected = {**TRANSITIVE, **{p: v[int(updated)] for p,v in VERSIONS.items()}}
+PROJECT = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+RELEASE = re.compile(r"[0-9]{1,9}(?:[.][0-9]{1,9}){1,2}")
+
+
+def check_graph(direct, transitive, pins):
+    """All inputs are supplied by the verified job, never the pip report."""
+    require(0 < len(direct) <= 64 and not direct.keys() & transitive.keys()
+            and len(direct)+len(transitive) <= 64 and 0 < len(pins) <= 128,
+            "invalid dependency roles or size")
+    for name, version in {**direct, **transitive}.items():
+        require(len(name) <= 96 and PROJECT.fullmatch(name) and RELEASE.fullmatch(version),
+                "unsupported wheel coordinate")
+        filename = name.replace("-", "_")+"-"+version+"-py3-none-any.whl"
+        require(DIGEST.fullmatch(pins.get(filename, "")), "missing wheel pin")
+
+
+def checked_lock(report, direct, transitive, pins):
+    """Require the complete approved graph, including unchanged transitives."""
+    check_graph(direct, transitive, pins)
+    expected = {**transitive, **direct}
     rows = {}
     require(report["version"] == "1" and len(report["install"]) == len(expected), "unexpected resolution")
     for item in report["install"]:
         meta = item["metadata"]
-        package, version = meta["name"].lower(), meta["version"]
+        package, version = re.sub(r"[-_.]+", "-", meta["name"].lower()), meta["version"]
         require(package not in rows and expected.get(package) == version
-                and item["requested"] == (package in VERSIONS), "unexpected dependency")
+                and item["requested"] is (package in direct)
+                and item.get("is_yanked", False) is False and item.get("is_direct", False) is False,
+                "unexpected dependency")
         filename = package.replace("-", "_")+"-"+version+"-py3-none-any.whl"
         dl = item["download_info"]
         require(dl["url"] == "file:///approved/"+filename
-                and dl["archive_info"]["hashes"]["sha256"] == PINS[filename], "unapproved wheel")
-        rows[package] = package+"=="+version+" --hash=sha256:"+PINS[filename]+"\n"
-    return "".join(rows[name] for name in sorted(rows)).encode()
+                and dl["archive_info"]["hashes"]["sha256"] == pins[filename], "unapproved wheel")
+        rows[package] = package+"=="+version+" --hash=sha256:"+pins[filename]+"\n"
+    lock = "".join(rows[name] for name in sorted(rows)).encode()
+    require(len(lock) <= 8192, "lock too large for review")
+    return lock
 
 
-def resolve(ctx, output, base, updated):
-    materialize(ctx, output, updated)
-    # This private staging directory contains only verified public fixture
-    # inputs. No build scripts, ambient indexes, host Python or socket.
+def lock_bytes(report, updated):
+    return checked_lock(report, {p: v[int(updated)] for p,v in VERSIONS.items()}, TRANSITIVE, PINS)
+
+
+def resolve_graph(ctx, base, direct, transitive, pins):
+    """Run pip only on canonical pins reconstructed from the authorized graph.
+
+    ctx is the worker's fresh, private build context. Neither option lines nor
+    project paths from source files reach pip. The solver must reproduce the
+    approved closure without being handed transitive constraints.
+    """
+    check_graph(direct, transitive, pins)
+    require({p.name for p in ctx.glob("*.whl")} == set(pins), "unexpected wheelhouse")
+    size = 0
+    for filename,pin in pins.items():
+        require(re.fullmatch(r"[a-z0-9_]+-[0-9.]+-py3-none-any[.]whl",filename)
+                and hashed(ctx/filename, 16 << 20) == pin, "unapproved wheelhouse")
+        size += (ctx/filename).stat().st_size
+        require(size <= 64 << 20, "wheelhouse quota exceeded")
+    # Keep network, package build hooks, system packages and host pip out.
     raw = pod("run", "--rm", "--network=none", "--pull=never", "--read-only",
               "--cap-drop=all", "--security-opt=no-new-privileges", "--pids-limit=48",
               "--memory=256m", "--cpus=1", "--timeout=40", "--tmpfs=/tmp:rw,size=32m,noexec,nosuid,nodev",
               "--volume="+str(ctx)+":/approved:ro,nosuid,nodev,noexec,Z", "--entrypoint=python3", base,
               "-IB", "-m", "pip", "--isolated", "--disable-pip-version-check", "install", "-q",
               "--dry-run", "--report", "-", "--ignore-installed", "--no-cache-dir", "--no-index",
-              "--only-binary=:all:", "--find-links=/approved", "-r", "/approved/requirements.in",
-              "-r", "/approved/requirements.txt")
-    lock = lock_bytes(json.loads(raw, object_pairs_hook=unique), updated)
+              "--only-binary=:all:", "--find-links=/approved", *(name+"=="+direct[name] for name in sorted(direct)))
+    return checked_lock(json.loads(raw, object_pairs_hook=unique),direct,transitive,pins)
+
+
+def resolve(ctx, output, base, updated):
+    materialize(ctx, output, updated)
+    direct = {p: v[int(updated)] for p,v in VERSIONS.items()}
+    lock = resolve_graph(ctx, base, direct, TRANSITIVE, PINS)
     (ctx/"requirements.lock").write_bytes(lock)
     (output/"requirements.lock").write_bytes(lock)
     return sha(lock)

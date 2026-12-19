@@ -11,7 +11,7 @@ p{margin:.35em 0;color:var(--muted)}section{display:grid;grid-template-columns:r
 article,aside,details{padding:20px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere;min-width:0}
 aside{border-left:5px solid var(--warn);margin:20px 0}strong{font-size:20px;color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
 details{margin:12px 0}summary{cursor:pointer}summary:focus-visible{outline:3px solid currentColor}li{margin-top:8px}ul{padding-left:20px;margin-bottom:0}
-.row{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}code{font-size:14px}main{padding-bottom:40px}
+.row{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}code{font-size:14px}main{padding-bottom:40px;overflow-wrap:anywhere}
 </style>
 <header><div><b>Krino</b><span>Remediation &nbsp; / &nbsp; Image trial</span></div></header>
 <main>{{$r:=.Record}}<h1>Image remediation</h1>
@@ -26,6 +26,16 @@ details{margin:12px 0}summary{cursor:pointer}summary:focus-visible{outline:3px s
 <article><h2>Evidence integrity</h2><strong>Verified</strong><p>Plan, test record and SBOM signatures checked. {{if .VerifiedImages}}Both images match, including every expanded layer.{{else}}Image layers were not supplied.{{end}}</p></article>
 <article><h2>Ready for approval?</h2>{{if .Approved}}<strong>Evaluation only</strong>{{else}}<strong class="warn">On hold</strong>{{end}}<p>{{if .Signed}}Detached candidate signature verified.{{else}}No candidate release signature.{{end}}</p></article>
 </section>
+{{if .Targets}}
+<h2>Repairs under review</h2>
+<p>{{if .MatchedRepair}}Matched the supplied repair digest.{{else}}No external repair digest supplied.{{end}} This comparison covers the original image, tenant, platform, advisories and edits. Approval and workload applicability require separate evidence.</p>
+{{range $component,$id:=.Targets}}{{$pair:=index $r.Changes $component}}
+<div class="row"><b>{{$id}} · {{$component}}</b> · <code>{{index $pair 0}} → {{index $pair 1}}</code>
+{{if not $.AssessmentDigest}}<p>Unverified. Require independent evidence of the original affected build, the corrected candidate and the restored original from all four engines.</p>{{else}}
+{{range $.Findings}}{{if and (eq .Advisory $id) (eq .Component $component)}}<p>{{.State}} · {{.Why}}</p>{{end}}{{end}}{{end}}</div>
+{{end}}
+<p>Repair SHA-256 <code>{{.RepairDigest}}</code></p>
+{{end}}
 {{if .Findings}}<details><summary>Independent observations</summary>{{range .Findings}}<div class="row">{{.Advisory}} · {{.Component}} · {{.State}}<p>{{.Why}}</p>{{range $n,$claims:=.Claims}}<p>{{$n}} · {{range $claims}}{{.}} {{end}}</p>{{end}}</div>{{end}}</details>{{end}}
 {{if .Comparisons}}<details><summary>Independent package inventories</summary>
 <p>Combined review valid until {{.ValidUntil.UTC}}. Each row counts exact package identities matched to Syft. A match alone cannot prove a fix.</p>

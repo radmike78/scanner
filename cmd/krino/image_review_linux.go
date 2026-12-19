@@ -5,10 +5,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"flag"
-	"github.com/radmike78/scanner/internal/automation"
 	"html/template"
 	"io"
 	"time"
+
+	"github.com/radmike78/scanner/internal/automation"
 )
 
 //go:embed image_review.html
@@ -24,6 +25,14 @@ func reviewImage(w io.Writer, args []string) error {
 	assessor := f.String("assessor-sha256", "", "optional independent comparison SPKI pin")
 	release := f.String("release-sha256", "", "optional candidate signer SPKI pin")
 	approver := f.String("approval-sha256", "", "optional human reviewer SPKI pin")
+	var repair string
+	f.Func("expected-repair-sha256", "compare with the independently obtained console repair digest", func(v string) error {
+		if repair != "" || len(v) != 64 {
+			return errors.New("one expected repair digest required")
+		}
+		repair = v
+		return nil
+	})
 	format := f.String("format", "json", "json or dashboard")
 	if f.Parse(args) != nil || f.NArg() != 0 || *path == "" || *authority == "" || *tenant == "" || *recorder == "" || (*format != "json" && *format != "dashboard") {
 		return errors.New("invalid image review options")
@@ -31,6 +40,12 @@ func reviewImage(w io.Writer, args []string) error {
 	q, err := automation.ReviewImage(*path, *images, *tenant, *authority, *recorder, *assessor, *release, *approver, time.Now())
 	if err != nil {
 		return err
+	}
+	if repair != "" {
+		if repair != q.RepairDigest {
+			return errors.New("repair digest missing or mismatched")
+		}
+		q.MatchedRepair = true
 	}
 	if *format == "dashboard" {
 		t, e := template.New("trial").Parse(imagePage)

@@ -30,6 +30,10 @@ def check(source,output):
                 assert page.locator("details[open]").count()==3
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 if name=="coordinated":
+                    assert page.get_by_text("Repairs under review", exact=True).is_visible()
+                    for advisory in ("CVE-2024-47081", "CVE-2024-39689"):
+                        assert page.get_by_text(advisory, exact=False).first.is_visible()
+                    assert page.get_by_text("Unverified. Require independent", exact=False).count()==2
                     assert page.get_by_text("Candidate lock",exact=False).first.is_visible()
                     assert page.get_by_text("Certificate loading and request preparation",exact=False).count()==4
                 assert not errors

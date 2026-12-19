@@ -126,3 +126,35 @@ class CoordinatedPython(unittest.TestCase):
         for family,negative,pin in (("debian",False,h),("alpine",True,h),("alpine",False,"bad")):
             with self.assertRaises(ValueError):
                 p.contract(family,h,negative,pin)
+
+
+class OfflineGraph(unittest.TestCase):
+    def test_indirect_change(self):
+        rows = []
+        pins = {}
+        for package,version in (("a","1.0.0"), ("b-c","2.0")):
+            filename=package.replace("-", "_")+"-"+version+"-py3-none-any.whl"
+            pins[filename]="a"*64
+            rows.append(dict(metadata=dict(name=package.replace("-","_"),version=version),
+                requested=package=="a",download_info=dict(url="file:///approved/"+filename,
+                archive_info=dict(hashes=dict(sha256=pins[filename])))))
+        result=dict(version="1",install=rows)
+        args=({"a":"1.0.0"},{"b-c":"2.0"},pins)
+        self.assertIn(b"b-c==2.0 ",lock.checked_lock(result,*args))
+        for field in ("is_yanked","is_direct","requested"):
+            rows[1][field]=True
+            with self.assertRaises(ValueError):
+                lock.checked_lock(result,*args)
+            rows[1][field]=False
+        with self.assertRaises(ValueError):
+            lock.checked_lock(result,{"a":"1.0.0","b-c":"2.0"},{},pins)
+
+    def test_graph_input(self):
+        pins={"a-1.0-py3-none-any.whl":"a"*64}
+        for invalid in ("--index-url", "a\n", "../a", "a==2", "a[extra]", "a @ https://example.invalid"):
+            with self.assertRaises(ValueError):
+                lock.check_graph({invalid:"1.0"},{},pins)
+        with self.assertRaises(ValueError):
+            lock.check_graph({"a":"1.0"},{"a":"1.0"},pins)
+        with self.assertRaises(ValueError):
+            lock.check_graph({"a":"1.0"},{},{})

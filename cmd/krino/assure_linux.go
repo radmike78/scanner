@@ -72,8 +72,12 @@ func assureImages(args []string) error {
 			return invalid
 		}
 		trials[i] = report.ImageTrial{Results: docs[0], ResultsSignature: docs[1], Policy: docs[2], PolicySignature: docs[3], Snapshot: docs[4], Signature: docs[5],
-			Originals: func(_, _, _, pin string) (io.ReadCloser, error) {
-				f, _, err := fileguard.LocalFile(root, pin, 2<<30, true)
+			Originals: func(_, _, kind, pin string) (io.ReadCloser, error) {
+				limit := int64(2 << 30)
+				if kind == "database" {
+					limit = report.ImageDatabaseLimit
+				}
+				f, _, err := fileguard.LocalFile(root, pin, limit, true)
 				return f, err
 			}}
 	}

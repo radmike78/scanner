@@ -40,19 +40,19 @@ func lockedPackages(raw []byte, pins map[string]string, inventory trialInventory
 	return found
 }
 
-func (d packet) pythonEvidence(j imageJob, r imageReceipt, before, after trialInventory) bool {
+func (d packet) pythonEvidence(j imageJob, r imageReceipt, before, after trialInventory) (string, bool) {
 	coordinated := j.Action == pythonAction
 	for _, test := range r.Tests {
 		if coordinated != (test.Client != nil) {
-			return false
+			return "", false
 		}
 	}
 	if !coordinated {
-		return len(j.Targets) == 0 && j.Inputs["python-plan.json"] == "" && r.Original.Lock == "" && r.Candidate.Lock == ""
+		return "", len(j.Targets) == 0 && j.Inputs["python-plan.json"] == "" && r.Original.Lock == "" && r.Candidate.Lock == ""
 	}
 	var proposal plan.PythonPlan
 	if len(j.Targets) != 2 || j.Family != "alpine" || !imageDecode(d.bound("python-plan.json", 8192, j.Inputs["python-plan.json"]), &proposal) || len(proposal.Files) != 2 || len(proposal.Direct) != 2 || len(j.Delta) != 2 {
-		return false
+		return "", false
 	}
 	inputs := map[string][]byte{}
 	for _, name := range []string{"requirements.in", "requirements.txt"} {
@@ -61,25 +61,26 @@ func (d packet) pythonEvidence(j imageJob, r imageReceipt, before, after trialIn
 	}
 	replay, output := plan.CoordinatePython(inputs, proposal.Files)
 	if replay == nil || !reflect.DeepEqual(replay, &proposal) {
-		return false
+		return "", false
 	}
 	for name, data := range output {
 		if !bytes.Equal(data, d.get("candidate."+name, 8192)) {
-			return false
+			return "", false
 		}
 	}
 	a := lockedPackages(d.bound("original.requirements.lock", 8192, r.Original.Lock), j.Inputs, before)
 	b := lockedPackages(d.bound("candidate.requirements.lock", 8192, r.Candidate.Lock), j.Inputs, after)
 	if len(a) != 5 || len(b) != 5 {
-		return false
+		return "", false
 	}
 	for name, pair := range proposal.Direct {
 		delta := j.Delta["python:"+name]
 		if j.Targets["python:"+name] == "" || len(delta) != 2 || [2]string(delta) != pair || a[name] != pair[0] || b[name] != pair[1] {
-			return false
+			return "", false
 		}
 		delete(a, name)
 		delete(b, name)
 	}
-	return maps.Equal(a, b)
+	pin := proposal.RepairDigest(r.Tenant, r.Platform, r.Original.Manifest, j.Targets)
+	return pin, pin != "" && maps.Equal(a, b)
 }

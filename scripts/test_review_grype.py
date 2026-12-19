@@ -7,7 +7,7 @@ import tarfile
 import tempfile
 import unittest
 
-from review_grype import measure, review
+from review_grype import capacity, measure, review
 
 
 def archive():
@@ -20,6 +20,18 @@ def archive():
 
 
 class Review(unittest.TestCase):
+    def test_capacity_does_not_authorize(self):
+        small = capacity(230_000_000, 2 << 30)
+        self.assertEqual(small["size_blocks"], [])
+        self.assertFalse(small["activation"])
+        self.assertIsNone(small["with_active_and_rollback_bytes"])
+        actual = capacity(242295689, 3216769024, 2924519424)
+        self.assertEqual(len(actual["size_blocks"]), 4)
+        self.assertEqual(actual["with_active_and_rollback_bytes"], 12767168274)
+        self.assertFalse(actual["activation"])
+        with self.assertRaises(ValueError):
+            capacity(1, 1, -1)
+
     def test_database_shape(self):
         for offset in (0, 16, 18, 27, 31, 92):
             raw = bytearray(archive())
@@ -45,7 +57,10 @@ class Review(unittest.TestCase):
             data = subprocess.check_output(["zstd", "-c"], input=archive())
             digest = hashlib.sha256(data).hexdigest()
             path.write_bytes(data)
-            self.assertTrue(review(path, digest, len(data), 2048)["review_only"])
+            result = review(path, digest, len(data), 2048)
+            self.assertTrue(result["review_only"])
+            self.assertEqual(result["database_bytes"], 512)
+            self.assertEqual(result["database_sha256"], hashlib.sha256(archive()[512:1024]).hexdigest())
             for sha, cap in ((digest, len(data)-1), ("0"*64, len(data)), (digest, 250000001)):
                 with self.assertRaises(ValueError):
                     review(path, sha, cap, 2048)

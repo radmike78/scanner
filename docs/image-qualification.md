@@ -123,3 +123,17 @@ Pip in the pinned base resolves both inputs together offline. Require the exact 
 A single vendor decision is insufficient to qualify this two-advisory repair. The signed job names both advisory targets. Supply vendor and one additional_vendor_decisions entry in the assessor-signed assessment. Require an exact decision per target, current at review, all four explicit before, after and recovery dispositions per target, and python_client true for all four independent application probes. The earliest expiry controls. Missing or duplicate decisions reject the exchange. Any disagreement, unresolved target, introduced risk or failed recovery prevents qualification. The public example signs only evaluation evidence and cannot release a candidate. The source proposals, dependency trials and missing independently administered security evidence are different stages.
 
 Repeat with go test ./pkg/plan ./pkg/report ./internal/automation and python3 -B -m unittest discover -s scripts. For offline browser testing include coordinated.html in the private review output. Expect five additional rejection checks for swapped or changed sources, proposal and locks.
+
+## Compare the expected repair
+
+Use the signed plan and recorder pins obtained independently of the trial directory. For a scoped coordinated Python proposal also supply the digest retained from the [authorized console review](repair-plans.md#compare-a-proposed-repair-with-a-signed-trial). Run with an absolute private evidence directory. Keep the existing independent assessment, image layer, release and approval options when reviewing a complete exchange.
+
+```sh
+krino image-review --evidence "$PACKET" --tenant "$TENANT" \
+  --authority-sha256 "$AUTHORITY" --recorder-sha256 "$RECORDER" \
+  --expected-repair-sha256 "$EXPECTED_REPAIR" --format dashboard
+```
+
+A different or absent trial digest, empty expected value, repeated flag or unrelated single-package packet fails without a dashboard. Omitting the option retains historical review. JSON records a successful supplied comparison as `expected_repair_matched`. A held trial can return a review and a nonzero status. Never interpret a matching digest or a rendered report as a successful security decision.
+
+The verifier derives the digest from the signed job and exact proposal replay. Inspect both targeted advisories and the corresponding original and candidate versions under **Repairs under review**. Missing assessor evidence remains unverified. Independent controls, transaction checks, full before, after and restored evidence for each advisory, and checks for new or conflicting observations still apply. A signed trial record cannot authorize a new build, transfer approval to another workload or approve deployment. The closed workflow tests digest comparison and rejection controls. Its replay self-check is separate from independently obtaining the console digest.

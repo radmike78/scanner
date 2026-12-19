@@ -90,7 +90,7 @@ func (a subject) execute(ctx context.Context, root, name string, f approval) ([]
 		}
 		cmd = exec.CommandContext(child, "/approved/trivy-bin", "image", "--input", "image.tar", "--cache-dir", "/approved/trivy", "--cache-backend", "memory", "--scanners", "vuln", "--list-all-pkgs", "--skip-db-update", "--skip-java-db-update", "--offline-scan", "--disable-telemetry", "--skip-version-check", "--format", "json")
 	case "grype":
-		if !pinned("/approved/grype-bin", "322a7839c1c9f6c1b6ac0aa6b61a7d94139b7f24780b82a05b63caab56d4286b", 200000000) || !pinned(filepath.Join(root, "grype/6/vulnerability.db"), f.Digest, 2<<30) {
+		if !pinned("/approved/grype-bin", "322a7839c1c9f6c1b6ac0aa6b61a7d94139b7f24780b82a05b63caab56d4286b", 200000000) || !pinned(filepath.Join(root, "grype/6/vulnerability.db"), f.Digest, report.ImageDatabaseLimit) {
 			return nil, invalid
 		}
 		cmd = exec.CommandContext(child, "/approved/grype-bin", "oci-archive:image.tar", "-o", "json")

@@ -1,5 +1,4 @@
 # Keeping the data current
-For the separate encrypted storage proposal, reader constraints, capacity calculation and required independent approvals, see [Grype storage review](grype-storage-review.md).
 
 Source: [`pkg/feed`](../pkg/feed). `krino feeds --bundle FILE`,
 `krino feeds --due`, `krino triage --fail-on-stale`, `krino reeval --store DIR`.
@@ -134,9 +133,10 @@ mkdir "$STORE"
 python3 -B scripts/offline_feeds.py initialize "$STORE" --source "$MEDIA" --key "$TRUSTED_PUBLIC"
 python3 -B scripts/offline_feeds.py active "$STORE" --key "$TRUSTED_PUBLIC"
 # After the next approved checkout and delivery
-For the separate encrypted storage proposal, reader constraints, capacity calculation and required independent approvals, see [Grype storage review](grype-storage-review.md).
 python3 -B scripts/offline_feeds.py update "$STORE" --source "$NEXT" --key "$TRUSTED_PUBLIC"
 ```
+
+For the separate encrypted storage proposal, reader constraints, capacity calculation and required independent approvals, see [Grype storage review](grype-storage-review.md).
 
 Before every use check the exit status of active. It verifies the signed
 record, current pin set, expiry and file hashes without network access.

@@ -3,6 +3,8 @@ package plan
 import (
 	"bytes"
 	"cmp"
+	"encoding/hex"
+	"encoding/json/v2"
 	"regexp"
 	"slices"
 	"strings"
@@ -55,7 +57,7 @@ func CoordinatePython(inputs map[string][]byte, changes []ChangeSet) (*PythonPla
 			if !ok || len(name) > 128 || !projectName.MatchString(name) || !numericRelease.MatchString(old) {
 				return nil, nil
 			}
-			key := strings.ToLower(pythonSeparator.ReplaceAllString(name, "-"))
+			key := PythonName(name)
 			next := old
 			if edited < len(c.Edits) && c.Edits[edited].Offset == start+len(name)+2 {
 				e := c.Edits[edited]
@@ -82,3 +84,40 @@ func CoordinatePython(inputs map[string][]byte, changes []ChangeSet) (*PythonPla
 	}
 	return p, output
 }
+
+// RepairDigest binds the same changes and advisory targets at source review
+// and trial replay. It never transfers an approval or workload identity.
+func (p *PythonPlan) RepairDigest(tenant, platform, manifest string, targets map[string]string) string {
+	if p == nil || tenant == "" || platform == "" || len(manifest) != 71 || !strings.HasPrefix(manifest, "sha256:") || len(targets) == 0 {
+		return ""
+	}
+	if _, err := hex.DecodeString(manifest[7:]); err != nil {
+		return ""
+	}
+	n := 0
+	for name, pair := range p.Direct {
+		if pair[0] != pair[1] {
+			n++
+			if targets["python:"+name] == "" {
+				return ""
+			}
+		}
+	}
+	if len(targets) != n {
+		return ""
+	}
+	doc := struct {
+		Schema, Tenant, Platform, Original string
+		Targets                            map[string]string
+		Proposal                           *PythonPlan
+	}{"krino.python-repair/v1", tenant, platform, manifest, targets, p}
+	raw, err := json.Marshal(doc, json.Deterministic(true))
+	if err != nil {
+		return ""
+	}
+	return fingerprint(raw)
+}
+
+// PythonName follows Python project-name normalization. Do not use it for
+// ecosystem-independent joins.
+func PythonName(s string) string { return strings.ToLower(pythonSeparator.ReplaceAllString(s, "-")) }

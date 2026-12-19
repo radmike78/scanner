@@ -288,6 +288,7 @@ func (r *Research) indexPackages(id string, rec Record) bool {
 		if r.count > 50000 {
 			return false
 		}
+		r.indexReplacement(k, id)
 		r.packages[purl] = append(r.packages[purl], advisoryHit{id, v})
 	}
 	return true

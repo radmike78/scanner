@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+// ImageDatabaseLimit is shared by the Grype volume reader, both evidence
+// adapters and the signed producer. It never raises unrelated object limits.
+const ImageDatabaseLimit int64 = 2 << 30
+
 // ProducerInput is an offline, administrator-approved exchange. The reviewer
 // approves the policy and binds the exact exchange to it. The snapshot
 // signer cannot be the reviewer.
@@ -126,7 +130,7 @@ func deriveImageCoverage(in ProducerInput, inventory func(string, []component) e
 			for _, obj := range []struct {
 				kind, pin string
 				max       int64
-			}{{"configuration", x.Configuration, 4 << 20}, {"database", x.Database, 2 << 30}} {
+			}{{"configuration", x.Configuration, 4 << 20}, {"database", x.Database, ImageDatabaseLimit}} {
 				if checked[obj.kind+obj.pin] {
 					continue
 				}

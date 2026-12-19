@@ -100,11 +100,12 @@ type FindingReview struct {
 }
 
 type WorkloadEvidence struct {
-	Python     *plan.PythonPlan `json:"python_plan,omitempty"`
-	PythonHold string           `json:"python_hold,omitempty"`
-	Files      []FileRepair     `json:"file_repairs,omitempty"`
-	FilterEdit *plan.Edit       `json:"seccomp_preview,omitempty"`
-	Safeguards []Safeguard      `json:"safeguards,omitempty"`
+	RepairDigest string           `json:"repair_sha256,omitempty"`
+	Python       *plan.PythonPlan `json:"python_plan,omitempty"`
+	PythonHold   string           `json:"python_hold,omitempty"`
+	Files        []FileRepair     `json:"file_repairs,omitempty"`
+	FilterEdit   *plan.Edit       `json:"seccomp_preview,omitempty"`
+	Safeguards   []Safeguard      `json:"safeguards,omitempty"`
 	WorkloadReview
 	Application string    `json:"application"`
 	Cluster     string    `json:"cluster"`

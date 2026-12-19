@@ -34,15 +34,16 @@ type researchFile struct {
 }
 
 type Research struct {
-	packages  map[string][]advisoryHit
-	count     int
-	KEV       *SignalRevision   `json:"kev,omitempty"`
-	EPSS      *SignalRevision   `json:"epss,omitempty"`
-	Digest    string            `json:"sha256"`
-	Signer    string            `json:"signer_sha256"`
-	Retrieved time.Time         `json:"retrieved"`
-	Expires   time.Time         `json:"expires"`
-	Records   map[string]Record `json:"records"`
+	replacements map[coordinate][]string
+	packages     map[string][]advisoryHit
+	count        int
+	KEV          *SignalRevision   `json:"kev,omitempty"`
+	EPSS         *SignalRevision   `json:"epss,omitempty"`
+	Digest       string            `json:"sha256"`
+	Signer       string            `json:"signer_sha256"`
+	Retrieved    time.Time         `json:"retrieved"`
+	Expires      time.Time         `json:"expires"`
+	Records      map[string]Record `json:"records"`
 }
 type Record struct {
 	CVERevision string           `json:"-"`

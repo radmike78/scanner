@@ -15,6 +15,7 @@ import (
 // Response is a read-time interpretation. It cannot write a disposition,
 // change scanner evidence, or authorize a campaign.
 type Response struct {
+	Replacement   *ReplacementCheck  `json:"replacement_check,omitempty"`
 	Correction    *Correction        `json:"correction,omitempty"`
 	PackageMatch  *PackageAssessment `json:"package_match,omitempty"`
 	Explanation   Explanation        `json:"explanation"`
@@ -102,6 +103,13 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 			uncertain = true
 		}
 	}
+	if !stale {
+		out.Replacement = p.replacement(f, now)
+		if check := out.Replacement; check != nil && len(check.Conflicts) > 0 {
+			uncertain = true
+			packageHold = "Do not use " + check.Version + ". Other or conflicting package evidence lists this version under " + check.Conflicts[0] + ". Keep protections in place while selecting a compatible release that addresses all advisories."
+		}
+	}
 	conflict := differentVectors(f, rec)
 	uncertain = uncertain || conflict
 	switch {
@@ -117,8 +125,12 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 		out.Hold = packageHold
 	case conflict:
 		out.Hold = "Published and reported conditions vary. Confirm which advisory applies to this build."
+	case stale:
+		out.Hold = "This assessment has expired. Retain the finding and refresh the evidence for this exact image before selecting a change."
+	case f.Overlap.Expected == 0 || f.Overlap.Complete < f.Overlap.Expected:
+		out.Hold = "Scanner coverage is incomplete. Keep this finding open and repeat the missing checks on the same image digest before approving a repair."
 	case uncertain:
-		out.Hold = "Refresh or reconcile the evidence before selecting a repair."
+		out.Hold = "Conflicting reports prevent a reliable choice of replacement. Keep temporary protections in place until the package and version evidence agree."
 	case r != nil && r.Status != "affected":
 		out.Hold = "Review the signed disposition and remaining risk before any change."
 	case f.Proposal == "" && (r == nil || r.Support == nil):

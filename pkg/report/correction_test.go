@@ -253,6 +253,9 @@ func TestCoordinatedSourceReview(t *testing.T) {
 		if len(w.Files) != 2 || (w.PythonHold != "") != hold || (w.Python == nil) != hold {
 			t.Fatal(w.Files, w.PythonHold)
 		}
+		if (w.RepairDigest == "") != hold {
+			t.Fatal("unexpected repair digest", w.RepairDigest)
+		}
 		if !hold && (len(w.Python.Files) != 2 || len(w.Python.Direct) != 2) {
 			t.Fatal(w.Python)
 		}
