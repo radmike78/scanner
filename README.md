@@ -486,3 +486,5 @@ is and is not implemented, and [roadmap.md](docs/roadmap.md) for sequencing.
 
 Apache-2.0. The scan engines, agent, operator, SBOM/VEX handling and exports are
 intended to stay that way permanently — see [open-core.md](docs/open-core.md).
+
+[Review a proposed repair](docs/repair-plans.md) from the registry vulnerability page, including signed support evidence, candidate edits, test requirements and rollback.

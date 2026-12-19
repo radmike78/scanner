@@ -8,12 +8,14 @@ import (
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/brief"
 	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/match"
 	"github.com/radmike78/scanner/pkg/prioritize"
 )
 
 // Response is a read-time interpretation. It cannot write a disposition,
 // change scanner evidence, or authorize a campaign.
 type Response struct {
+	Correction    *Correction        `json:"correction,omitempty"`
 	PackageMatch  *PackageAssessment `json:"package_match,omitempty"`
 	Explanation   Explanation        `json:"explanation"`
 	Direction     string             `json:"direction"`
@@ -86,7 +88,9 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 		switch {
 		case m.State == "unconfirmed range":
 			packageHold = "The published package ranges do not agree. Check the affected release branch."
-		case m.Boundary != "" && f.Proposal != "" && m.Boundary != f.Proposal:
+		case r != nil && r.Support != nil && m.Boundary != "" && match.Compare(r.Package.Ecosystem, r.Target, m.Boundary) < 0:
+			packageHold = "The reviewed replacement precedes the published fix boundary. Reconcile the source version and release branch."
+		case m.Boundary != "" && f.Proposal != "" && m.Boundary != f.Proposal && (r == nil || r.Support == nil || f.Proposal != r.Target):
 			packageHold = "The proposed version differs from the published boundary. Review the release branch and compatibility before choosing a target."
 		case r != nil && (m.State == "listed affected" && (r.Status == "fixed" || r.Status == "not_affected") || m.State != "listed affected" && r.Status == "affected"):
 			packageHold = "The signed applicability review and package boundary need reconciliation."
@@ -103,6 +107,12 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 	switch {
 	case q.Incident:
 		out.Hold = "Coordinate incident response before any change."
+	case slices.Contains(q.Options, "unsupported") && r != nil && r.Support != nil:
+		out.Hold = "Resolve conflicting support evidence before selecting a replacement."
+	case r != nil && r.Support != nil && !now.Before(r.Support.Until):
+		out.Hold = "Vendor support evidence expired. Refresh the signed review before a change."
+	case r != nil && r.Support != nil && f.Proposal != "" && f.Proposal != r.Target && (out.PackageMatch == nil || out.PackageMatch.Boundary != f.Proposal):
+		out.Hold = "Reconcile the scanner proposal and reviewed vendor version before a change."
 	case packageHold != "":
 		out.Hold = packageHold
 	case conflict:
@@ -111,8 +121,8 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 		out.Hold = "Refresh or reconcile the evidence before selecting a repair."
 	case r != nil && r.Status != "affected":
 		out.Hold = "Review the signed disposition and remaining risk before any change."
-	case f.Proposal == "":
-		out.Hold = "No agreed repair. Investigate interim protections."
+	case f.Proposal == "" && (r == nil || r.Support == nil):
+		out.Hold = "No agreed repair. Keep temporary protections in place until a supported target is available."
 	}
 	switch {
 	case q.Incident:
@@ -219,6 +229,7 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 			}
 		}
 	}
+	out.Correction = p.correction(f, now, rec, stale)
 }
 
 var defenseCatalog = catalog()

@@ -120,3 +120,16 @@ The registry review places the reason for urgency beside the likely impact. Expa
 The signed workload review optionally records `storage_access` (read or read-write), `secret_mount_observed`, up to 16 distinct uppercase `added_capabilities`, `seccomp` (runtime-default, local-profile or unconfined), `selinux` (enforcing, permissive or disabled) and `ingress_policy` and `egress_policy` (selected or unselected). Use authorized observations only. Never include secret contents. Omission means unknown. Policy selection cannot prove that traffic was blocked. Exposure, mounted storage, permissions and business effects remain conditional on the affected operation. A tested control needs its own scoped evidence and expiry.
 
 Exact GitHub and OSV matching also accepts restricted, lowercase crates.io, NuGet and RubyGems package identities with stable numeric three-part releases. Require explicit affected versions, a single supported range, shared advisory identifiers and agreement on the boundary for a repair suggestion. These are limited correlation tests and do not imply new package collectors. No workload identifiers or component lists are sent to public services. Missing, stale or conflicting public research cannot supply an approved target.
+
+## Renewal and corrective actions
+
+See [repair plans](repair-plans.md) for the read-time decision and evidence. The historical examples supplement the general package and weakness rules. When identifiable weakness families disagree the general rules withhold class-specific advice.
+
+An approved scheduler can invoke the public-only stager hourly in a connected research environment.
+
+```sh
+python3 -IB scripts/prepare_intelligence.py --stage-dir "$PENDING" \
+  --renew-from "$APPROVED_PUBLIC_SCOPE_SHA256" --if-due-hours 6
+```
+
+The threshold is 1–24 hours. Before the window it exits successfully without network retrieval. Inside the window it uses exactly the pinned public scope and stages a new pending file. Serialize runs and retain a single outstanding request per scope. Review, sign and advance the approved pin separately. Failure never extends validity. Neither workload data nor discovered IDs are sent. This does not obtain support assertions or register new sources automatically.

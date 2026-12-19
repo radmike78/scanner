@@ -9,6 +9,16 @@ Work on the core product precedes P1 and P2 expansion.
 and [external acceptance](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates)
 govern the private evaluation. No production release is authorized.
 
+### Actionable remediation · engineering evaluation
+
+| Area | Observed or regression tested | Open |
+| --- | --- | --- |
+| [Repair planning](repair-plans.md) | Signed support windows, direct and transitive paths, backports, conflicting recommendations, workload controls, technology-specific checks and recovery guidance. Local public GHSA-9hjg-9r4m-mvj7 sample matched Requests 2.32.3 and boundary 2.32.4 without a CVE template. No supported target inferred | Broader approved publisher coverage and support verification, independent adjudication of 200 cases including edit quality and readability |
+| Preview and campaigns | Exact edits against signed source hashes, compatible campaign grouping, owners, prerequisites and holds. Unconfined filter preview and scoped policy observations | General resolver and lockfile handling, complete application change sequencing, rendered policy and independent standards assessment, candidate execution and qualification |
+| [Database resource review](feeds.md) | Read-only SQLite quick checks passed for two regression snapshots. The schema changed. Both expanded databases exceed the 2 GiB live worker cap | No activation or limit increase. Publisher, quota, runtime and independent S0 evidence outstanding |
+
+All 17 external gates remain open. Neither automatic publication nor production deployment is enabled. EL9 qualification, independent recovery and signed per-engine before-and-after validation remain required.
+
 ### Transfer and intelligence qualification
 
 Engineering evaluation on 2026-12-19 UTC. All 17 independent gates remain open. Publication and production deployment remain disabled.
@@ -18,7 +28,7 @@ Engineering evaluation on 2026-12-19 UTC. All 17 independent gates remain open. 
 | Transport | Local authenticated HTTPS, rotating credential, exact optional index, Docker schema 2 and OCI descriptors, one approved credential-free HTTPS blob redirect, cancellation, rejected substitutions, short reads and rate limit responses | Quay, Nexus, Artifactory and Harbor credentials and product labs, external object stores, rootless relay isolation, larger real UBI, Debian, Ubuntu, Alpine, Java, Python, Node and AI images |
 | Size | Inert 71,349,248 byte spool, 71,331,328 expanded bytes and 18 layers. Inventory took 0.164 s with 70/70 MiB and 18 layers. Peak RSS 31,348 KiB for the whole local Go test process including generation and negative tests. Default limits and inadequate layer or expansion budgets rejected it | Measure under production worker quotas with representative content. This measures a file reader on Linux amd64, excluding transport and scanners |
 | Review | Chromium, local PostgreSQL, two approved certifi package images, retained originals and conditional repair guidance. Native single-advisory result only. Public scope renewal staged three records | Complete source synchronization, independently adjudicated 200 cases, standards-specific evidence beyond the scoped Kubernetes checks |
-| Feed review | Grype v6.1.11 public candidate ff36e349… passed the bounded archive and SQLite envelope checks at 242,295,689 compressed and 3,216,770 expanded bytes | Exceeds the active 230,000,000 byte compressed cap. No promotion. Require separate approval for schema, signature, freshness, decoder compatibility, disk and memory before changing production limits |
+| Feed review | Grype v6.1.11 public candidate ff36e349… passed the bounded archive and SQLite envelope checks at 242,295,689 compressed and 3,216,770,560 expanded bytes | Exceeds the active 230,000,000 byte compressed cap. No promotion. Require separate approval for schema, signature, freshness, decoder compatibility, disk and memory before changing production limits |
 | S0 and recovery | Existing coverage remains partial | Independently approved databases and concurrent four-engine observations, signed per-engine inventory and coverage, vulnerable and repaired controls with accuracy adjudication, EL9 media and independent recovery and remediation verification |
 
 ### Next priority · S0 approved-image scanner execution

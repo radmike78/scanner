@@ -968,9 +968,17 @@
           kv('If deferred',q.incident_review?'The incident may continue. Escalate now.':f.signed_decision?'Review the disposition again at expiry.':'Exposure remains unresolved until the evidence or affected build changes.'),
           kv('Next step',q.next_step));
       } else if(role==='Administrator'){
+        const fix=f.response?.correction;
+        if(fix){
+          answer.append(kv('Recommended remediation',fix.status+' · '+fix.package+' '+fix.installed+(fix.target?' → '+fix.target:'')),
+            kv('Why',fix.basis),kv('Inputs to review',fix.definition),kv('Change',fix.change),kv('Compatibility',fix.impact),
+            kv('Temporary protection',fix.protect),kv('Candidate checks',fix.test),kv('Rollback',fix.recovery));
+          if(fix.preview)answer.append(kv('Untested edit',fix.preview.name+' · byte '+fix.preview.byte_offset+' · '+fix.preview.before+' → '+fix.preview.after),
+            kv('Input SHA-256',fix.preview.sha256),kv('Proposed SHA-256',fix.preview.candidate_sha256));
+        }
         if(x)answer.append(kv('Review',x.reason),kv('Next step',x.next),kv('Protections to consider',f.response.recommendations.join(' ')));
         const m=p.maintenance?.[f.asset];
-        answer.append(kv('Candidate',f.proposal||'No agreed change'),kv('Reported options',q.reported_options?.join(', ').replaceAll('_',' ')||'Check vendor patch, supported backport and upgrade options.'),
+        answer.append(kv('Reported proposal',f.proposal||'No agreed change'),kv('Reported options',q.reported_options?.join(', ').replaceAll('_',' ')||'Check vendor patch, supported backport and upgrade options.'),
           kv('Planning',m?m.owner+' · '+m.window_start+' to '+m.window_end+' · '+m.restart:'Assign an owner, reserve a window and confirm restart requirements.'),
           kv('Recovery',m?.rollback_ref||'Preserve the baseline and test restoration before a change.'),
           kv('Verification',q.verification));
@@ -1430,6 +1438,8 @@
           d.append(kv('Campaign ID',c.id),kv('Progress',count('approve')+' approved for testing · '+count('close')+' closed by review · '+states.filter(item=>item.overdue).length+' overdue'),
             kv('Software',scopeLabel(c)),kv('Change risk',c.change_risk+' · '+c.change_reasons.join(' ')),
             kv('Scope',quantity(c.workloads.length,'workload')+' · '+c.advisories.length+' distinct advisories · '+quantity(c.finding_indices.length,'instance')));
+          if(c.validation)d.append(kv('Validation',c.validation),kv('Approval',c.approval));
+          if(c.requires?.length)d.append(kv('Review first',c.requires.join(', ')));
           if(c.window_start){
             d.append(kv('Window',c.window_start+' to '+c.window_end));
             if(Date.parse(c.window_end)<=Date.now())d.append(note('Hold','This window has expired. Confirm a new schedule.'));

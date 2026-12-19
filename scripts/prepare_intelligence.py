@@ -83,7 +83,7 @@ def supplement(entry, cve, debian, github):
             entry["github_osv"].append(base64.b64encode(data).decode())
 
 
-def renew(directory, digest):
+def renew(directory, digest, *, due_hours=None):
     """Re-fetch only an independently pinned public research scope.
 
     No shell, application database, report input or source-provided URLs.
@@ -118,6 +118,15 @@ def renew(directory, digest):
         if meta["state"] != "PUBLISHED" or not ID.fullmatch(cve) or cve in scope:
             raise ValueError("invalid identifier")
         scope[cve] = ("nvd" in entry, "debian_osv" in entry, "github" in entry)
+    if due_hours is not None:
+        now = datetime.datetime.now(datetime.timezone.utc)
+        issued = datetime.datetime.fromisoformat(doc["retrieved"])
+        expires = datetime.datetime.fromisoformat(doc["expires"])
+        if (not 1 <= due_hours <= 24 or not issued.tzinfo or not expires.tzinfo
+                or issued > now or not issued < expires <= issued + datetime.timedelta(days=1)):
+            raise ValueError("invalid renewal window")
+        if expires > now + datetime.timedelta(hours=due_hours):
+            return None
     return prepare(sorted(scope), scope=scope)
 
 
@@ -165,6 +174,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("public_ids", nargs="*")
     parser.add_argument("--renew-from", metavar="PUBLIC_SCOPE_SHA256")
+    parser.add_argument("--if-due-hours", type=int, metavar="1..24",
+                        help="renew the approved public scope only within this many hours of expiry")
     parser.add_argument("--nvd", action="store_true")
     parser.add_argument("--debian", action="append", default=[], metavar="CVE")
     parser.add_argument("--github", action="append", default=[], metavar="CVE")
@@ -174,8 +185,13 @@ if __name__ == "__main__":
         if args.renew_from is not None:
             if args.public_ids or args.nvd or args.debian or args.github:
                 parser.error("A renewal cannot override the approved sources")
-            result = renew(args.stage_dir, args.renew_from)
+            result = renew(args.stage_dir, args.renew_from, due_hours=args.if_due_hours)
+            if result is None:
+                print("No public research renewal due")
+                raise SystemExit(0)
         else:
+            if args.if_due_hours is not None:
+                parser.error("Use --if-due-hours with a pinned public scope")
             result = prepare(args.public_ids, args.nvd, args.debian, args.github)
         print(stage(args.stage_dir, result) if args.stage_dir else json.dumps(result))
     except (OSError, ValueError, KeyError, TypeError, RecursionError, http.client.HTTPException):

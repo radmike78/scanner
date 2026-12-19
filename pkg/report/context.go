@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/plan"
 )
 
 // ContextScope comes from the authorized catalog link, never from the upload.
@@ -30,15 +31,17 @@ type ContextScope struct {
 // WorkloadBundle transports exact signed documents. The trust anchor and
 // currently approved policy/inventory are separate administrator inputs.
 type WorkloadBundle struct {
-	Document           []byte `json:"document"`
-	Signature          []byte `json:"signature"`
-	Inventory          []byte `json:"inventory"`
-	InventorySignature []byte `json:"inventory_signature"`
-	OperatorKey        []byte `json:"operator_key"`
-	Policy             []byte `json:"policy"`
+	PreviewSources     map[string][]byte `json:"preview_sources,omitempty"`
+	Document           []byte            `json:"document"`
+	Signature          []byte            `json:"signature"`
+	Inventory          []byte            `json:"inventory"`
+	InventorySignature []byte            `json:"inventory_signature"`
+	OperatorKey        []byte            `json:"operator_key"`
+	Policy             []byte            `json:"policy"`
 }
 
 type WorkloadReview struct {
+	FilterInput *plan.SourceInput `json:"seccomp_input,omitempty"`
 	// Reviewer observations about this container only. Omission means unknown.
 	Ingress           string          `json:"ingress_policy,omitempty"`
 	Egress            string          `json:"egress_policy,omitempty"`
@@ -77,6 +80,7 @@ type WorkloadReview struct {
 // A reviewer authenticates the scoped conclusion and evidence reference.
 // No inference from upstream version ordering or untrusted OpenVEX text.
 type FindingReview struct {
+	Support       *Support     `json:"support,omitempty"`
 	Target        string       `json:"reviewed_vendor_version,omitempty"`
 	Advisory      string       `json:"advisory"`
 	Component     string       `json:"component"`
@@ -96,6 +100,7 @@ type FindingReview struct {
 }
 
 type WorkloadEvidence struct {
+	FilterEdit *plan.Edit  `json:"seccomp_preview,omitempty"`
 	Safeguards []Safeguard `json:"safeguards,omitempty"`
 	WorkloadReview
 	Application string    `json:"application"`
@@ -194,11 +199,31 @@ func (p *Portfolio) ApplyWorkload(scope ContextScope, current string, input, key
 	}
 	ctx := &WorkloadEvidence{Safeguards: safeguards(d), WorkloadReview: d, Application: policy.App, Cluster: policy.Cluster, Namespace: policy.Namespace,
 		HostAccess: *pod.HostAccess, Operator: policy.Producer, Key: fp, Digest: contextHash(doc), Captured: pods.Captured, Checked: now.UTC(), Until: until}
+	// The registry UI uses Until to retire an open review. Shorten it at
+	// evidence transitions, even when the signed pod observation lasts longer.
+	// An already expired claim is rendered as a hold by explain.
+	capAt := func(deadline time.Time) {
+		if now.Before(deadline) && deadline.Before(ctx.Until) {
+			ctx.Until = deadline
+		}
+	}
+	capAt(p.Captured.Add(24 * time.Hour))
+	if p.workerUntil != nil {
+		capAt(*p.workerUntil)
+	}
+	if p.Research != nil {
+		capAt(p.Research.Expires)
+	}
 	type subject struct{ component, version, advisory string }
 	indices := map[subject]int{}
 	for i, f := range p.Findings {
 		if f.Asset != scope.Manifest || f.Package != nil && f.Package.Platform != scope.Platform {
 			return errContext
+		}
+		for _, e := range f.Evidence {
+			if c := e.Context; c != nil && c.Advisory != nil {
+				capAt(c.Advisory.Observed.Add(24 * time.Hour))
+			}
 		}
 		indices[subject{f.Component, f.Installed, f.Advisory}] = i
 	}
@@ -218,7 +243,16 @@ func (p *Portfolio) ApplyWorkload(scope ContextScope, current string, input, key
 				}
 			}
 		}
+		if r.Support != nil {
+			capAt(r.Support.Until)
+		}
 		reviews[idx] = r
+	}
+	if !validatedInputs(d, b.PreviewSources) {
+		return errContext
+	}
+	if in := d.FilterInput; in != nil && strings.HasPrefix(scope.Platform, "linux/") {
+		ctx.FilterEdit = in.FilterPreview(b.PreviewSources[in.SHA256], ctx.Namespace, d.Container, scope.Manifest)
 	}
 	// Mutate only after every scoped assertion passes.
 	p.ContextNotice = ""
@@ -226,6 +260,7 @@ func (p *Portfolio) ApplyWorkload(scope ContextScope, current string, input, key
 	for i := range p.Findings {
 		p.explain(i, reviews[i], now)
 	}
+	p.previews(b.PreviewSources)
 	p.buildCampaigns()
 	return nil
 }
