@@ -374,14 +374,36 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       el('strong','Why this priority'),note(x.reason),el('strong','Recommended response'),note(x.next));
     const fix=response?.correction;
     if(fix){
+      const reviewed=review?.support?.preview_input;
+      const file=placement?.file_repairs?.find(v=>v.input.sha256===reviewed?.sha256);
       panel.append(group(el('h3','Recommended remediation'),badge(fix.status,true)),
         note(fix.package+' '+fix.installed+(fix.target?' → '+fix.target:'')),note(fix.basis),
         ...(response.hold?[note(response.hold)]:[]),
         note(fix.status==='Change on hold'?'After review · '+fix.change:fix.change),details('Implementation and rollback',
           el('strong','Build inputs'),note(fix.definition),note(fix.impact),
-          ...(fix.preview?[preview(fix.preview)]:[note('Manual review only. No authorized, unambiguous source edit is available.')]),
+          ...(fix.preview&&!file?.hold?[preview(fix.preview)]:[note('Manual review only. No authorized, unambiguous source edit is available.')]),
           el('strong','Validate the candidate'),note(fix.test),note(q.verification),
           el('strong','Recovery'),note(fix.recovery)));
+      if(file){
+        const changes=file.candidate;
+        const names=new Map();
+        for(const item of s.p.instances){
+          const c=item.response?.correction;
+          if(c?.preview?.sha256===file.input.sha256)names.set(c.preview.byte_offset,c.package);
+        }
+        panel.append(details('File repair · '+file.input.name,
+          note(file.advisories.length+(file.advisories.length===1?' distinct advisory':' distinct advisories')+' · '+file.campaign_ids.length+(file.campaign_ids.length===1?' linked campaign':' linked campaigns')),
+          note(file.advisories.join(', ')),
+          ...(changes?[
+            note('Untested candidate · '+changes.edits.length+(changes.edits.length===1?' unique edit':' unique edits')),
+            ...changes.edits.map(e=>group(el('strong',names.get(e.byte_offset)||'Version'),note(e.before+' → '+e.after))),
+            details('Verify file and edit locations',
+              note('Original SHA-256 '+file.input.sha256),
+              ...changes.edits.map(e=>note('Byte '+e.byte_offset+' · '+e.before+' → '+e.after)),
+              note('Combined SHA-256 '+changes.candidate_sha256)),
+            note('Test all changes together against the approved source. Check lock files, review unrelated changes and repeat each affected transaction before requesting approval.')
+          ]:[note(file.hold)])));
+      }
       if(fix.protect)panel.append(note('Temporary protection · '+fix.protect));
     }else if(response?.recommendations?.length)panel.append(note('While testing · '+response.recommendations[0]));
     panel.append(note([response?.freshness,placement?.exposure&&'Exposure '+placement.exposure,placement?.business_impact&&'Business impact '+placement.business_impact].filter(Boolean).join(' · ')),

@@ -180,6 +180,7 @@ func AssessImageChange(before, after ImageTrial, order, signature, producerKey, 
 		"before_policy_sha256": a.Authentication.PolicyDigest, "after_policy_sha256": b.Authentication.PolicyDigest,
 		"engines": changes, "newly_reported": introduced, "candidate_observations": len(b.Findings),
 		"holds": holds, "comparison_blocked": blocked, "production_authorized": false,
+		"closure_verified": false, "verification_required": "Package comparison only. Require explicit fixed evidence, independent application tests and verified recovery before closure.",
 	}, json.Deterministic(true))
 	if err != nil || len(body) > maxSnapshotBytes || !time.Now().Before(until) {
 		return reject()

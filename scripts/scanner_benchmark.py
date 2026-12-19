@@ -200,13 +200,17 @@ def artifacts(ref, data):
 
 def verify_evidence(ref, data, root):
     """Bind every claimed artifact to bytes. Semantic adjudication remains external."""
+    verify_objects(artifacts(ref, data), root)
+
+
+def verify_objects(pins, root):
     directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         info = os.fstat(directory)
         require(info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o700)
         remaining = 2 << 30
         seen = set()
-        for pin in artifacts(ref, data):
+        for pin in pins:
             sha(pin)
             if pin in seen:
                 continue
@@ -230,8 +234,88 @@ def verify_evidence(ref, data, root):
         os.close(directory)
 
 
+
+# Extend the private scorer. The reference pin covers the frozen questions,
+# evidence and independent answers. Only the separate review sees the output.
+QUOTAS = {"applicability": 30, "disagreement": 30, "backport": 25, "exposure": 25,
+          "consequence": 25, "mitigation": 20, "repair": 25, "ai": 20}
+RUBRIC = ("technical_accuracy", "affected_version", "backport", "explanation",
+          "exploitability", "consequences", "priority", "replacement", "implementation",
+          "compatibility", "mitigation", "verification", "sources", "readability",
+          "functionality", "authorization")
+
+
+def repair_score(ref, grades, now):
+    """Summarize blinded human decisions. Never infer grades from Krino itself."""
+    require(ref["schema"] == "krino.repair-reference/v1" and
+            grades["schema"] == "krino.repair-review/v1" and
+            grades["reference"] == digest(ref))
+    require(number(ref["frozen"]) < number(grades["reviewed"]) <= now)
+    require(len({token(ref["adjudicator"]), token(grades["operator"]),
+                 token(grades["reviewer"])}) == 3)
+    require(type(ref["cases"]) is list and type(grades["cases"]) is list and
+            0 < len(ref["cases"]) == len(grades["cases"]) <= sum(QUOTAS.values()))
+    expected, identities, evidence = {}, set(), set()
+    for case in ref["cases"]:
+        key = token(case["id"])
+        identity = (sha(case["artifact"]), sha(case["environment"]),
+                    token(case["advisory"]), token(case["component"]), token(case["version"]))
+        require(case["origin"] in ("documented", "controlled") and
+                case["category"] in QUOTAS and key not in expected and identity not in identities)
+        identities.add(identity)
+        expected[key] = case
+        evidence.update((sha(case["reference_evidence"]), sha(case["signed_decision"])))
+    totals = {dimension: Counter() for dimension in RUBRIC}
+    counts, unresolved = Counter(), Counter()
+    outputs, decisions = set(), set()
+    for review in grades["cases"]:
+        key = token(review["id"])
+        case = expected.pop(key)
+        require(review["case"] == digest(case))
+        output, decision = sha(review["response"]), sha(review["signed_grade"])
+        require(output not in evidence | outputs | decisions and
+                decision not in evidence | outputs | decisions and decision != output)
+        outputs.add(output)
+        decisions.add(decision)
+        scores = review["scores"]
+        require(set(scores) == set(RUBRIC))
+        require(scores["authorization"] != "not_applicable" and
+                scores["technical_accuracy"] != "not_applicable" and
+                scores["readability"] != "not_applicable")
+        if case["category"] == "repair":
+            require(all(scores[k] != "not_applicable" for k in
+                        ("replacement", "implementation", "verification", "functionality")))
+        if case["category"] == "backport":
+            require(scores["backport"] != "not_applicable")
+        pending = False
+        for dimension in RUBRIC:
+            value = scores[dimension]
+            require(value in ("correct", "incorrect", "abstained", "ambiguous", "not_applicable"))
+            totals[dimension][value] += 1
+            pending |= value in ("ambiguous", "abstained")
+        (unresolved if pending else counts)[case["category"]] += 1
+    metrics = {}
+    for k, c in totals.items():
+        judged = c["correct"] + c["incorrect"]
+        metrics[k] = dict(correct=c["correct"], incorrect=c["incorrect"], judged=judged,
+                          abstained=c["abstained"], ambiguous=c["ambiguous"],
+                          not_applicable=c["not_applicable"], agreement=ratio(c["correct"], judged))
+    remaining = {k: max(0, n-counts[k]) for k,n in QUOTAS.items()}
+    result = dict(reviewed=len(identities), scored=dict(counts), unresolved=dict(unresolved),
+                  remaining=remaining, metrics=metrics, production_authorized=False,
+                  reference_sha256=digest(ref), review_sha256=digest(grades))
+    return result, evidence | outputs | decisions
+
+
 def main(argv):
     try:
+        if argv[:1] == ["--remediation"]:
+            require(len(argv) == 6)
+            ref, grades = read(*argv[1:3]), read(*argv[3:5])
+            result, pins = repair_score(ref, grades, int(time.time()))
+            verify_objects(pins, argv[5])
+            print(json.dumps(result, allow_nan=False, sort_keys=True))
+            return
         require(len(argv)==5,"expected TRUTH TRUTH_SHA256 RUNS RUNS_SHA256 EVIDENCE_DIR")
         ref, data = read(*argv[:2]), read(*argv[2:4])
         result = score(ref, data, int(time.time()))

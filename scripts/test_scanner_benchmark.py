@@ -124,3 +124,55 @@ class Benchmark(unittest.TestCase):
             path.write_bytes(b'{"a":1,"a":2}')
             with self.assertRaises(ValueError):
                 b.read(path,hashlib.sha256(path.read_bytes()).hexdigest())
+
+
+class RepairReview(unittest.TestCase):
+    def sample(self):
+        case = dict(id="case-1", origin="controlled", category="repair",
+                    artifact=b.digest("image"), environment=b.digest("scope"),
+                    advisory="DEMO-1", component="test", version="1",
+                    reference_evidence=b.digest("decision basis"), signed_decision=b.digest("decision"))
+        ref = dict(schema="krino.repair-reference/v1", frozen=10, adjudicator="authority", cases=[case])
+        row = dict(id="case-1", case=b.digest(case), response=b.digest("report"), signed_grade=b.digest("grade"),
+                   scores=dict.fromkeys(b.RUBRIC, "correct"))
+        grades = dict(schema="krino.repair-review/v1", reference=b.digest(ref), reviewed=20,
+                      operator="operator", reviewer="reviewer", cases=[row])
+        return ref, grades
+
+    def test_repair_denominators(self):
+        ref, grades = self.sample()
+        row = grades["cases"][0]
+        row["scores"]["implementation"] = "incorrect"
+        result, pins = b.repair_score(ref, grades, 30)
+        self.assertEqual(len(pins), 4)
+        self.assertEqual(result["remaining"]["repair"], 24)
+        self.assertEqual(result["metrics"]["implementation"]["agreement"], 0)
+        self.assertFalse(result["production_authorized"])
+        row["scores"]["replacement"] = "abstained"
+        result, _ = b.repair_score(ref, grades, 30)
+        self.assertEqual(result["remaining"]["repair"], 25)
+        self.assertIsNone(result["metrics"]["replacement"]["agreement"])
+
+    def test_invalid_repair_review(self):
+        for field, value in (("reviewer", "operator"), ("reviewed", 9),
+                             ("reference", b.digest("swapped"))):
+            ref, grades = self.sample()
+            grades[field] = value
+            with self.assertRaises(ValueError):
+                b.repair_score(ref, grades, 30)
+        ref, grades = self.sample()
+        row = grades["cases"][0]
+        row["response"] = ref["cases"][0]["signed_decision"]
+        with self.assertRaises(ValueError):
+            b.repair_score(ref, grades, 30)
+        ref, grades = self.sample()
+        row = grades["cases"][0]
+        row["scores"]["implementation"] = "not_applicable"
+        with self.assertRaises(ValueError):
+            b.repair_score(ref, grades, 30)
+        ref, grades = self.sample()
+        ref["cases"].append(dict(ref["cases"][0], id="duplicate"))
+        grades["cases"] *= 2
+        grades["reference"] = b.digest(ref)
+        with self.assertRaises(ValueError):
+            b.repair_score(ref, grades, 30)

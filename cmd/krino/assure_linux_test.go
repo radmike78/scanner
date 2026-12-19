@@ -160,7 +160,7 @@ func TestIndependentImageChange(t *testing.T) {
 		}
 		outData := read(out)
 		var got obj
-		if json.Unmarshal(outData, &got) != nil || !ed25519.Verify(assessor.Public().(ed25519.PublicKey), outData, read(out+".sig")) || got["production_authorized"] != false || got["comparison_blocked"] != (want != "pass") || len(got["engines"].([]any)) != 4 {
+		if json.Unmarshal(outData, &got) != nil || !ed25519.Verify(assessor.Public().(ed25519.PublicKey), outData, read(out+".sig")) || got["production_authorized"] != false || got["closure_verified"] != false || got["comparison_blocked"] != (want != "pass") || len(got["engines"].([]any)) != 4 {
 			t.Fatal("bad verdict")
 		}
 		if want == "introduced" && !bytes.Contains(outData, []byte("DEMO-REGRESSION")) {

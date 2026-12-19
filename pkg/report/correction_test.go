@@ -199,3 +199,34 @@ func TestPreviewDeadline(t *testing.T) {
 		})
 	}
 }
+
+func TestFileRepair(t *testing.T) {
+	for _, hold := range []bool{true, false} {
+		x := reviewedPin(t)
+		data := []byte("widget==1.0.0\nother==1.0.0\n")
+		pin := contextHash(data)
+		x.d.Findings[0].Support.Input.SHA256 = pin
+		x.b.PreviewSources = map[string][]byte{pin: data}
+		f, r := x.p.Findings[0], x.d.Findings[0]
+		f.Component = "other"
+		r.Component = f.Component
+		if hold {
+			f.Overlap.Complete = 0
+		}
+		x.p.Findings = append(x.p.Findings, f)
+		x.d.Findings = append(x.d.Findings, r)
+		if err := x.apply(t, x.d.Scope, x.d.Inventory); err != nil {
+			t.Fatal(err)
+		}
+		if len(x.p.Workload.Files) != 1 {
+			t.Fatal(x.p.Workload.Files)
+		}
+		g := x.p.Workload.Files[0]
+		if len(g.Campaigns) != 2 || len(g.Advisories) != 1 || (g.Candidate == nil) != hold || (g.Hold != "") != hold {
+			t.Fatal(g)
+		}
+		if !hold && g.Candidate.Candidate != contextHash([]byte("widget==1.1.0\nother==1.1.0\n")) {
+			t.Fatal("incorrect combined file")
+		}
+	}
+}

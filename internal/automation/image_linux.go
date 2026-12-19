@@ -66,21 +66,22 @@ type imageReceipt struct {
 	Production *bool                 `json:"production_authorized"`
 }
 type ImageReview struct {
-	VerifiedImages    bool         `json:"image_layers_verified"`
-	ReplayedInventory bool         `json:"inventory_replayed"`
-	Qualified         bool         `json:"independently_qualified"`
-	Signed            bool         `json:"signed"`
-	Approved          bool         `json:"approved_for_evaluation_only"`
-	RecordDigest      string       `json:"record_sha256"`
-	AssessmentDigest  string       `json:"assessment_sha256,omitempty"`
-	Assessed          time.Time    `json:"assessed_at,omitzero"`
-	ValidUntil        time.Time    `json:"valid_until,omitzero"`
-	Findings          []conclusion `json:"findings,omitempty"`
-	Record            imageReceipt `json:"record"`
-	Application       bool         `json:"application"`
-	Recovery          bool         `json:"recovery"`
-	PermitExpired     bool         `json:"permit_expired"`
-	Holds             []string     `json:"holds"`
+	Comparisons       []inventoryCheck `json:"inventory_comparisons,omitempty"`
+	VerifiedImages    bool             `json:"image_layers_verified"`
+	ReplayedInventory bool             `json:"inventory_replayed"`
+	Qualified         bool             `json:"independently_qualified"`
+	Signed            bool             `json:"signed"`
+	Approved          bool             `json:"approved_for_evaluation_only"`
+	RecordDigest      string           `json:"record_sha256"`
+	AssessmentDigest  string           `json:"assessment_sha256,omitempty"`
+	Assessed          time.Time        `json:"assessed_at,omitzero"`
+	ValidUntil        time.Time        `json:"valid_until,omitzero"`
+	Findings          []conclusion     `json:"findings,omitempty"`
+	Record            imageReceipt     `json:"record"`
+	Application       bool             `json:"application"`
+	Recovery          bool             `json:"recovery"`
+	PermitExpired     bool             `json:"permit_expired"`
+	Holds             []string         `json:"holds"`
 }
 type imageJob struct {
 	Family      string              `json:"family"`
@@ -281,8 +282,11 @@ func ReviewImage(dir, layouts, tenant, authority, recorder, assessor, release, a
 		result.Holds = append(result.Holds, "Quarantined. Do not promote.")
 	}
 	if assessor != "" {
-		if assessor == recorder || d.checkAssessment(&result, raw, assessor, digest(block.Bytes), p.Thresholds, now) != nil {
+		if assessor == recorder || d.checkAssessment(&result, raw, assessor, digest(block.Bytes), p.Thresholds, now, [2]trialInventory{before, after}) != nil {
 			return ImageReview{}, badTrial
+		}
+		if deadline := time.Unix(p.Expires, 0); deadline.Before(result.ValidUntil) {
+			result.ValidUntil = deadline
 		}
 	}
 	if images == nil {

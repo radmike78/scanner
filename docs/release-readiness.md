@@ -9,6 +9,16 @@ Work on the core product precedes P1 and P2 expansion.
 and [external acceptance](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates)
 govern the private evaluation. No production release is authorized.
 
+### Independent remediation review · 2026-12-19 UTC
+
+| Area | Engineering evidence | Remaining work |
+| --- | --- | --- |
+| [Signed source review](repair-plans.md) | Combined exact edits on one authorized file, duplicate prevention, conflict holds, per-workload scope and linked campaigns | General lockfile resolution, cross-file compatibility, approved candidate builds for customer applications |
+| [Image verification](image-qualification.md) | Package identity, count, digest, inventory drift, changed versions and disagreement checks. Four retained signed lab packets replayed on hold, 17 invalid copies rejected, 16 offline Chromium layouts checked | Current authenticated four-engine evidence, independently adjudicated affected and repaired controls, per-engine accuracy and resource results, signed independent recovery and EL9 |
+| [Repair quality](defensive-research.md) | Pinned offline scorer and negative controls for the eight benchmark categories | No newly adjudicated cases. Require independent decisions and response grading for the 200-case target. No empirical quality score |
+
+Do not promote either reviewed Grype snapshot, remove the live database bound or infer closure from trial receipts. S0, independent recovery, standards qualification and **all 17 external gates** remain open. Automatic publication and production deployment remain disabled.
+
 ### Actionable remediation · engineering evaluation
 
 | Area | Observed or regression tested | Open |
