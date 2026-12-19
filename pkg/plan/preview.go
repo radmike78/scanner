@@ -131,7 +131,8 @@ func (i SourceInput) Preview(data []byte, eco, name, from, to string) *Edit {
 		}
 		g, a, _ := strings.Cut(name, ":")
 		needle = "<dependency><groupId>" + g + "</groupId><artifactId>" + a + "</artifactId><version>" + from + "</version></dependency>"
-		if strings.TrimSpace(text) != "<project><dependencies>"+needle+"</dependencies></project>" {
+		prefix, suffix, ok := strings.Cut(strings.TrimSpace(text), needle)
+		if !ok || !simplePom.MatchString(prefix) || suffix != "</dependencies></project>" {
 			return nil
 		}
 	case "build.gradle":
@@ -168,6 +169,10 @@ func (i SourceInput) Preview(data []byte, eco, name, from, to string) *Edit {
 	}
 	return i.edit(data, strings.Index(text, needle)+strings.LastIndex(needle, from), from, to)
 }
+
+// Allow a literal Maven header, never expressions, nested management
+// sections or imported code. Match the complete document.
+var simplePom = regexp.MustCompile(`^<project>(<modelVersion>4[.]0[.]0</modelVersion><groupId>[a-zA-Z0-9_.-]+</groupId><artifactId>[a-zA-Z0-9_.-]+</artifactId><version>[a-zA-Z0-9_.-]+</version>)?<dependencies>$`)
 
 var pythonSeparator = regexp.MustCompile(`[-_.]+`)
 var simpleModule = regexp.MustCompile(`^module [A-Za-z0-9./_-]+\n+(go [0-9.]+\n+)?require [A-Za-z0-9./_-]+ v[0-9.]+\n?$`)

@@ -376,7 +376,8 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
     if(fix){
       panel.append(group(el('h3','Recommended remediation'),badge(fix.status,true)),
         note(fix.package+' '+fix.installed+(fix.target?' → '+fix.target:'')),note(fix.basis),
-        note(fix.change),details('Implementation and rollback',
+        ...(response.hold?[note(response.hold)]:[]),
+        note(fix.status==='Change on hold'?'After review · '+fix.change:fix.change),details('Implementation and rollback',
           el('strong','Build inputs'),note(fix.definition),note(fix.impact),
           ...(fix.preview?[preview(fix.preview)]:[note('Manual review only. No authorized, unambiguous source edit is available.')]),
           el('strong','Validate the candidate'),note(fix.test),note(q.verification),

@@ -13,6 +13,7 @@ func TestSourcePreviews(t *testing.T) {
 		{"package.json", "npm", "test", `{"dependencies":{"test": "1.0.0"}}`},
 		{"go.mod", "golang", "example.org/test", "module example.org/x\n\ngo 1.25\n\nrequire example.org/test v1.0.0\n"},
 		{"pom.xml", "maven", "org.example:test", "<project><dependencies><dependency><groupId>org.example</groupId><artifactId>test</artifactId><version>1.0.0</version></dependency></dependencies></project>"},
+		{"pom.xml", "maven", "org.example:test", "<project><modelVersion>4.0.0</modelVersion><groupId>org.billing</groupId><artifactId>checkout</artifactId><version>1.0.0</version><dependencies><dependency><groupId>org.example</groupId><artifactId>test</artifactId><version>1.0.0</version></dependency></dependencies></project>"},
 		{"build.gradle", "maven", "org.example:test", "dependencies { implementation 'org.example:test:1.0.0' }"},
 		{"Containerfile", "deb", "test", base + "RUN apt-get update && apt-get install -y --no-install-recommends test=1.0.0\n"},
 		{"Containerfile", "apk", "test", base + "RUN apk add --no-cache test=1.0.0\n"},
@@ -27,8 +28,9 @@ func TestSourcePreviews(t *testing.T) {
 			input := []byte(v.content)
 			src := SourceInput{v.file, fingerprint(input)}
 			e := src.Preview(input, v.eco, v.name, before, after)
-			want := strings.Replace(v.content, before, after, 1)
-			if e == nil || e.Before != before || e.After != after || e.Offset != strings.Index(v.content, before) || e.Candidate != fingerprint([]byte(want)) || fingerprint(input) != src.SHA256 {
+			at := strings.LastIndex(v.content, before)
+			want := v.content[:at] + after + v.content[at+len(before):]
+			if e == nil || e.Before != before || e.After != after || e.Offset != at || e.Candidate != fingerprint([]byte(want)) || fingerprint(input) != src.SHA256 {
 				t.Fatal(e)
 			}
 			for _, bad := range []string{before, "0.1.0", "1.2.3\nother", "1.2.3; bad"} {

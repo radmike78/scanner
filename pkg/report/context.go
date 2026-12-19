@@ -199,11 +199,31 @@ func (p *Portfolio) ApplyWorkload(scope ContextScope, current string, input, key
 	}
 	ctx := &WorkloadEvidence{Safeguards: safeguards(d), WorkloadReview: d, Application: policy.App, Cluster: policy.Cluster, Namespace: policy.Namespace,
 		HostAccess: *pod.HostAccess, Operator: policy.Producer, Key: fp, Digest: contextHash(doc), Captured: pods.Captured, Checked: now.UTC(), Until: until}
+	// The registry UI uses Until to retire an open review. Shorten it at
+	// evidence transitions, even when the signed pod observation lasts longer.
+	// An already expired claim is rendered as a hold by explain.
+	capAt := func(deadline time.Time) {
+		if now.Before(deadline) && deadline.Before(ctx.Until) {
+			ctx.Until = deadline
+		}
+	}
+	capAt(p.Captured.Add(24 * time.Hour))
+	if p.workerUntil != nil {
+		capAt(*p.workerUntil)
+	}
+	if p.Research != nil {
+		capAt(p.Research.Expires)
+	}
 	type subject struct{ component, version, advisory string }
 	indices := map[subject]int{}
 	for i, f := range p.Findings {
 		if f.Asset != scope.Manifest || f.Package != nil && f.Package.Platform != scope.Platform {
 			return errContext
+		}
+		for _, e := range f.Evidence {
+			if c := e.Context; c != nil && c.Advisory != nil {
+				capAt(c.Advisory.Observed.Add(24 * time.Hour))
+			}
 		}
 		indices[subject{f.Component, f.Installed, f.Advisory}] = i
 	}
@@ -222,6 +242,9 @@ func (p *Portfolio) ApplyWorkload(scope ContextScope, current string, input, key
 					}
 				}
 			}
+		}
+		if r.Support != nil {
+			capAt(r.Support.Until)
 		}
 		reviews[idx] = r
 	}

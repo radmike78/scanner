@@ -176,3 +176,26 @@ func TestIncompatibleReviews(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewDeadline(t *testing.T) {
+	for _, kind := range []string{"support", "research", "worker"} {
+		t.Run(kind, func(t *testing.T) {
+			x := reviewedPin(t)
+			early := x.now.Add(10 * time.Second)
+			switch kind {
+			case "support":
+				x.d.Findings[0].Support.Until = early
+			case "research":
+				x.p.Research = &Research{Expires: early}
+			case "worker":
+				x.p.workerUntil = &early
+			}
+			if err := x.apply(t, x.d.Scope, x.d.Inventory); err != nil {
+				t.Fatal(err)
+			}
+			if !x.p.Workload.Until.Equal(early) || x.p.Findings[0].Response.Correction.Edit == nil {
+				t.Fatal("preview must retire with first expiring evidence")
+			}
+		})
+	}
+}
