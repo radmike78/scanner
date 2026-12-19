@@ -459,6 +459,15 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
       note(s.record.application+' · '+f.component+' '+f.installed+' · '+(response?.applicability||q.applicability)+' · '+basis),
       group(el('strong',response?.direction||q.next_step),badge(active?'Exploitation reported':'Exploitation unknown',!!active)),
       note(x?.summary||q.consequence));
+    const evidence=details('What is established for this application?',
+      note('Technical severity · '+rank.severity+'. This describes potential harm under the reported conditions.'),
+      note(active?'Exploitation has been reported elsewhere. That alone cannot establish an incident here.':'No confirmed exploitation signal in the available evidence. Reports may be incomplete.'),
+      note(record?.epss!=null?'Global estimate · '+(record.epss*100).toFixed(2)+'% over 30 days. This measures reported exploitation across installations, not the chance this application will be compromised.':'No global likelihood estimate in this record.'),
+      note(review?.function_use==='observed'?'A reviewer recorded use of the affected function. The exploitation prerequisites still matter.':
+        q.reachability_reported?'A source reports a path to the component. Actual use of the vulnerable feature remains unconfirmed.':'Application reachability remains unverified. Package presence alone cannot establish a usable path.'),
+      note(review?.tested_control?'Reviewed protection · '+review.tested_control+' · '+review.test_ref+'. Keep checking the control until a repair is verified.':'No tested protective control recorded for this finding. Suggested controls are temporary measures.'),
+      note('Decision · '+rank.level+'. '+(response?.hold||x?.reason||q.next_step)));
+    panel.append(evidence);
     if(scenario)panel.append(describe(scenario));
     if(x)panel.append(el('strong','How this could affect the application'),note(x.application),
       el('strong','Why this priority'),note(x.reason),el('strong','Recommended response'),note(x.next));

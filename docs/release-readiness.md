@@ -120,6 +120,16 @@ state of changes after PR #1, use the repository's linked PR and merge log.
 No test waivers, public distribution, license changes or automatic production
 remediation are authorized.
 
+## Independent qualification follow-up to PR #102
+
+**Engineering trial only · 0/17 external gates closed.** See [administrator decisions](administrator-acceptance.md#current-evidence-and-next-decisions), [storage and reader constraints](grype-storage-review.md) and [two-role build review](image-qualification.md#approve-the-coordinated-python-candidate-in-chromium).
+
+* The public runner exercised 15 nonempty selections in two modes on two controlled images. All 60 executions used synthetic advisory data. The separate authenticated registry exercise used genuine certifi wheels and a single historical native advisory. Coverage was partial. Neither exercise measures independent detection accuracy.
+* The hosted Chromium review released a real coordinated Python build and inspected recorded results. Application success, recovery and lab signatures do not establish security closure. The local tenant path still needs a single approved, current registry and workload association carried through the isolated builder, independent three-phase scans and separate reviewer. No independent qualification, production approval or publication follows from these tests.
+* The offline store enforces existing limits. No live Grype activation. Full cold and warm resource tests, private isolation, authenticated current feeds and EL9 remain pending.
+* **0/200 independently adjudicated here.** [Eleven intake questions](qualification-intake.csv) have no labels. A separate custodian must bind unique artifacts and environments and supply the listed comparators. Freeze expected outcomes with an independent adjudicator before showing operator observations. A distinct blinded reviewer grades all 16 dimensions, retaining incorrect, ambiguous and unanswered cases. Use the existing scanner_benchmark.py --remediation scorer with separately pinned evidence. Intake questions cannot enter the numerator.
+
+
 ## Kubernetes product sequence
 
 This sequence supersedes the prior broad expansion order. The detailed requirement IDs, historical decisions and [17 administrator gates](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates) remain binding. PR numbers follow GitHub allocation. The prior image-verification PR used #88. No work here enables source patch generation, customer publication or production rollout.

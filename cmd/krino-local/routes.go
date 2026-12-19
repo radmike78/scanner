@@ -66,7 +66,7 @@ func routesWithAudit(manager, reviews *platform.Store, root, socket string) http
 	mux.HandleFunc("GET /local/campaigns", s.campaigns)
 	mux.HandleFunc("POST /local/submit", s.enqueue)
 	mux.HandleFunc("POST /local/native", s.enqueue)
-	mux.HandleFunc("/local/build", buildGate())
+	mux.HandleFunc("/local/build", s.buildGate())
 	mux.HandleFunc("POST /local/lab-review", reviewLab)
 	mux.HandleFunc("GET /local/system", s.system)
 	mux.HandleFunc("POST /local/cancel/{job}", s.cancel)

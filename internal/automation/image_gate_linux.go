@@ -2,6 +2,7 @@ package automation
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/json/v2"
@@ -86,7 +87,9 @@ type buildCommand struct{ Action, Identity, Repair string }
 
 // BuildGate serves one provisioned tenant and nonce. The caller must be the
 // authenticated private console proxy. Every mount has a fixed purpose.
-func BuildGate(root, tenant string) http.HandlerFunc {
+type BuildScope func(ctx context.Context, link, original, workload, repair string) bool
+
+func BuildGate(root, tenant string, scope BuildScope) http.HandlerFunc {
 	var mu sync.Mutex
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -115,7 +118,18 @@ func BuildGate(root, tenant string) http.HandlerFunc {
 			w.WriteHeader(204)
 			return
 		}
-		v, err := inspectBuild(root, tenant, role, digest([]byte(actor)), cmd, time.Now().Unix())
+		check := func(p imagePlan, repair string) bool {
+			if tenant == "evaluation" {
+				return scope == nil
+			}
+			if tenant != "local" || scope == nil {
+				return false
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+			defer cancel()
+			return scope(ctx, p.Link, p.Original, p.Workload, repair) && ctx.Err() == nil && time.Now().Unix() < p.Expires
+		}
+		v, err := inspectBuild(root, tenant, role, digest([]byte(actor)), cmd, time.Now().Unix(), check)
 		if err != nil {
 			http.Error(w, "Build unavailable, expired or mismatched. No approval confirmed.", 409)
 			return
@@ -129,7 +143,7 @@ func BuildGate(root, tenant string) http.HandlerFunc {
 	}
 }
 
-func inspectBuild(root, tenant, role, actor string, cmd buildCommand, now int64) (*buildView, error) {
+func inspectBuild(root, tenant, role, actor string, cmd buildCommand, now int64, check func(imagePlan, string) bool) (*buildView, error) {
 	dir, err := fileguard.LocalRoot(root, true)
 	if err != nil {
 		return nil, denied
@@ -187,7 +201,7 @@ func inspectBuild(root, tenant, role, actor string, cmd buildCommand, now int64)
 	}
 	id := o.identity()
 	v := &buildView{Offer: o, Identity: id, Tenant: tenant, Expires: p.Expires, Proposal: replay, Targets: job.Targets, Repair: replay.RepairDigest(tenant, job.Platform, o.Original, job.Targets)}
-	if v.Repair == "" {
+	if v.Repair == "" || (tenant == "local" && (p.Original != o.Original || !hash.MatchString(p.Workload) || p.Link == "")) {
 		return nil, denied
 	}
 	actors := map[string]string{}
@@ -287,7 +301,7 @@ func inspectBuild(root, tenant, role, actor string, cmd buildCommand, now int64)
 	if actors[cmd.Action] == actor {
 		return v, nil
 	}
-	if !allowed[cmd.Action] {
+	if !allowed[cmd.Action] || (cmd.Action != "stop" && cmd.Action != "reject" && !check(p, v.Repair)) {
 		return nil, denied
 	}
 	block, _ := pem.Decode(control.get("console.key", 512))

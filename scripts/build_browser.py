@@ -66,6 +66,8 @@ def check(root, phase):
                 page.get_by_text("Inventory, tests and signed evidence").click()
                 page.get_by_text("Separate failure control · quarantined").click()
                 assert "Unverified" in page.locator("#buildReview").inner_text()
+                page.get_by_text("Before, candidate and recovery evidence").click()
+                assert page.locator("#buildReview").inner_text().count("Independent evidence missing")==12
                 capture(page,"05-receipt")
                 page.get_by_text("Reject candidate",exact=True).click()
                 page.get_by_text("Rejected · quarantined",exact=True).wait_for()

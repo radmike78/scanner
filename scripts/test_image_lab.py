@@ -158,3 +158,21 @@ class OfflineGraph(unittest.TestCase):
             lock.check_graph({"a":"1.0"},{"a":"1.0"},pins)
         with self.assertRaises(ValueError):
             lock.check_graph({"a":"1.0"},{},{})
+
+
+class Approval(unittest.TestCase):
+    def test_interrupted_build(self):
+        sys.path.insert(0,str(LAB))
+        try:
+            import approval
+        finally:
+            sys.path.pop(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            permit={"expires":time.time()+60}
+            approval.active(root,permit)
+            with self.assertRaises(ValueError):
+                approval.active(root,{"expires":time.time()-1})
+            (root/"stop").touch()
+            with self.assertRaises(ValueError):
+                approval.active(root,permit)

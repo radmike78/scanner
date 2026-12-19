@@ -907,6 +907,21 @@
               ...Object.entries(row.tests).map(([k,t])=>note(k+' · '+t.transactions+' transactions · '+(t.passed?'passed':'failed'))),
               ...(result.findings||[]).map(f=>note(f.advisory+' · '+f.state+' · '+f.why)),
               ...(result.holds||[]).map(note)));
+          const comparisons=more('Before, candidate and recovery evidence');
+          for(const phase of ['before','candidate','recovery']){
+            const rows=(result.inventory_comparisons||[]).filter(c=>c.phase===phase);
+            comparisons.append(el('strong',phase==='before'?'Original':phase==='candidate'?'Candidate':'Restored original'));
+            for(const name of ['krino','trivy','grype','clair']){
+              const row=rows.find(c=>c.coverage.engine===name);
+              comparisons.append(note(name+' · '+(row?row.coverage.status+' · '+row.matched_coordinates+' of '+row.syft_coordinates+' inventory entries matched · '+row.coverage.feed:'Independent evidence missing')));
+            }
+          }
+          for(const finding of result.findings||[]){
+            for(const [engine,claims] of Object.entries(finding.claims||{})){
+              comparisons.append(note(finding.advisory+' · '+engine+' · '+claims.join(' · ')));
+            }
+          }
+          root.append(comparisons);
           if(b.negative)root.append(more('Separate failure control · quarantined',
             note('The deliberately broken lab application failed its contract. Original application recovery '+(b.negative.recovery?'passed.':'failed.')),
             note('Control record '+b.negative.record_sha256)));

@@ -237,6 +237,31 @@ Use one private case directory and a single change record for the exercise. The 
 
 Keep the tested source revision, approval IDs, image identities, expiry and evidence hashes together. Return a signed result or a specific missing prerequisite per gate. No production action belongs to this exercise.
 
+
+## Current evidence and next decisions
+
+All 17 gates are open. No recorded simulation, hosted workflow or locally held signing key can supply an independent site approval. Pair each row with the same gate below for the required environment, exact tests, evidence names, permission level and responsible signatory. Each owner must authorize the environment, capture the missing evidence and obtain independent review against the exact tested tree.
+
+| Gate | Available engineering evidence | Owner's next action and missing proof |
+|---|---|---|
+| podman | Hosted rootless evaluation and image trials | Linux operations must prove installed host confinement, reboot persistence and private network limits. |
+| kubernetes | Rendering and policy tests | Cluster security must demonstrate enforced egress and worker disruption recovery on the target cluster. |
+| openshift | Restricted profile design | Platform security must supply actual admission, assigned UID and disruption records. |
+| runtime | Event validation tests | Sensor administrator must prove signed delivery, isolated custody and detection of loss. |
+| database | PostgreSQL queue, isolation and recovery tests | DBA must run site soak, independent restore, rotation and failover. |
+| scanners | Public synthetic matrix and separate partial native package exercise | Detection assessors must provision accepted snapshots, pin per-engine inventories and measure adjudicated paired workloads. See [storage review](grype-storage-review.md). |
+| linux | Disposable APT guest exercises | Patch manager must supply approved EL9 media, vendor mirror, entitlement, package identity and backport evidence. |
+| windows | Servicing model only | Servicing owner must authorize licensed guest and reconcile online and offline records. |
+| vmware | Inventory contract only | vCenter owner must bind guest and snapshot identities and test replacement. |
+| nutanix | Inventory contract only | Prism owner must provide paged live inventory and verify missing and foreign identifiers. |
+| kubevirt | Guest association contract only | Virtualization lead must prove UID continuity and replacement detection. |
+| ai | Inert artifact checks | AI owner must supply licensed device environment, independent runtime measurements and model validation. |
+| compliance | Configuration and policy regression tests | Control assessor must license profiles, compare actual results and document omitted rules. |
+| identity | Local authorization and replay tests | Identity custodians must run real broker, smartcard, revocation and tenant tests. |
+| remediation | Two-role build barrier, signed lab receipts, transaction and recovery tests | Change manager must authorize the same linked workload through isolated identities. Independent assessor must verify all three states, rollback and failure handling. |
+| disconnected | Bounded media and signed activation regressions | Air-gap administrator must prove transfer, upgrade, restore and rollback without egress. |
+| security | Automated static, secret and dependency checks | Independent assessor and counsel must approve scope, review findings and retest residual risk. |
+
 ## One administrator handoff for the 17 outstanding gates
 
 **All 17 external decisions are open.** The classifications below describe

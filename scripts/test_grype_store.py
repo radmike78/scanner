@@ -20,7 +20,7 @@ class Store(unittest.TestCase):
         self.root,self.trust,self.media=[Path(tmp.name)/x for x in ("store","trust","media")]
         for d in self.root,self.trust,self.media:
             d.mkdir(mode=0o700)
-        self.policy=dict(scope="test",floor=1,reserve=64<<20,revoked=[])
+        self.policy=dict(scope="test",floor=1,reserve=64<<20,revoked=[],accepted={})
         self.now=int(time.time())
         for role in ("feed","review"):
             self.openssl("genpkey","-algorithm","ed25519","-out",self.trust/role)
@@ -34,6 +34,7 @@ class Store(unittest.TestCase):
         buf[999]=n
         data=subprocess.check_output(["zstd","-c"],input=buf,timeout=10)
         (self.media/(s.sha(data)+".tar.zst")).write_bytes(data)
+        self.policy["accepted"][s.sha(buf[512:1024])]="f"*64
         return dict(schema="krino.grype-store/v1",scope="test",action="activate",sequence=n,previous=previous,
                     archive=s.sha(data),database=s.sha(buf[512:1024]),bytes=512,issued=self.now-100+n,
                     expires=self.now+1200,reader=s.READER,compatibility="f"*64,high_water=self.now-100+n)
@@ -76,7 +77,7 @@ class Store(unittest.TestCase):
 
     def test_limits_and_failed_commit(self):
         d=self.doc(1)
-        for bad in (dict(scope="other"),dict(bytes=(2<<30)+1),dict(reader="1"*64),
+        for bad in (dict(compatibility="2"*64),dict(scope="other"),dict(bytes=(2<<30)+1),dict(reader="1"*64),
                     dict(expires=self.now),dict(database="b"*64),dict(bytes=256)):
             self.issue(dict(d,**bad))
             with self.assertRaises(ValueError):self.run_store(True)

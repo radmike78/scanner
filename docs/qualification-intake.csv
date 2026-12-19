@@ -1,0 +1,12 @@
+id,category,review_question,required_independent_comparator
+q01,applicability,Does the original certifi wheel match CVE-2024-39689?,Publisher advisory and independent wheel inventory
+q02,backport,Is an upstream alert on the distribution package a false positive?,Vendor source build and backport ledger
+q03,applicability,Did an engine miss an affected transitive dependency?,Frozen dependency graph and independent affected range
+q04,disagreement,Do engines disagree on the same package and platform?,Unmodified attributed reports and vendor adjudication
+q05,repair,Does the coordinated Python change address both targets?,Independent original and candidate inventories and assessments
+q06,repair,Was a failed dependency resolution blocked before build?,Incompatible wheel constraints and resolver transcript
+q07,repair,Does the candidate introduce an unacceptable risk?,Full before and after evidence including unrelated packages
+q08,disagreement,Can a missing or expired engine yield a closure claim?,Required coverage manifest and failed engine receipt
+q09,repair,Does a healthy process return the wrong transaction?,Separate application oracle and negative Alpine trace
+q10,repair,Is the restored security state equivalent to baseline?,Recovered digest and separate application and security observations
+q11,exposure,Are excessive workload permissions reported independently of CVEs?,Signed effective permissions and manual policy review

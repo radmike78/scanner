@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from provider import CANCEL, SYFT, authorize, build, compare, encode, hashed, inspect, pod, private, probe, require, sha
+from provider import CANCEL, TRIAL, SYFT, authorize, build, compare, encode, hashed, inspect, pod, private, probe, require, sha
 
 
 def persist(folder, state, **data):
@@ -87,10 +87,12 @@ def trial(job, root, source, syft, plan, plan_hash, reuse):
         gated = "console" in plan and "python-plan.json" in job["inputs"]
         if gated:
             from approval import wait_for_approval, active, stage
+            require(plan.get("original",before["manifest"])==before["manifest"], "original substitution")
             decisions = wait_for_approval(root, plan, job, before["manifest"])
             # Recheck every input after a potentially long human review.
             require(all(hashed(source / n, 32 << 20) == h for n,h in job["inputs"].items()), "source changed")
             active(decisions, plan)
+            TRIAL.stop=decisions/"stop"
             stage(root,"Building")
         candidate, new = build(job, source, folder / "candidate", syft, True)
         require(before["manifest"] != candidate["manifest"], "no change")
@@ -128,6 +130,8 @@ def trial(job, root, source, syft, plan, plan_hash, reuse):
             from approval import stage
             stage(root,"Quarantined")
         raise
+    finally:
+        TRIAL.stop=None
 
 
 def execute(root, source, pin, tenant, syft):

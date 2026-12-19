@@ -272,3 +272,7 @@ certificate-authenticated platform are separate workflows. All 17
 [administrator gates](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates)
 remain separate, including actual concurrent Trivy, Clair, Grype and native
 Krino workload assessment, detection accuracy and performance evidence.
+
+### Optional build review
+
+Keep the rootless quickstart unchanged for a clean checkout. The demonstration does not provision private feeds, image pull authority or a builder. Use the [disposable two-role Python exercise](image-qualification.md#approve-the-coordinated-python-candidate-in-chromium) separately. Public fixture intelligence exercises orchestration. Unavailable scanners, stale data and absent attestations leave coverage incomplete. Never attach private credentials to the public workflow.

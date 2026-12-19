@@ -84,6 +84,10 @@ def verified(packet, trust, scope):
 
 
 def fresh(doc, policy):
+    # Storage/security administration pins a separately accepted compatibility
+    # review for this reader and database. Two valid feed signatures alone
+    # cannot widen the storage policy or turn regression data into live data.
+    require(policy["accepted"].get(doc["database"])==doc["compatibility"])
     require(doc["sequence"]>=policy["floor"] and doc["database"] not in policy["revoked"]
             and doc["issued"]<=time.time()<doc["expires"])
 
@@ -158,9 +162,11 @@ def maintain(root, trust, media=None):
         stack.callback(os.close,fd)
         fcntl.flock(fd,fcntl.LOCK_EX if media else fcntl.LOCK_SH)
         policy=decode(read_file(trust/"policy.json",8192))
-        require(set(policy)=={"scope","floor","revoked","reserve"} and
+        require(set(policy)=={"scope","floor","revoked","reserve","accepted"} and
                 re.fullmatch("[a-z][a-z0-9-]{0,47}",policy["scope"]) and type(policy["floor"]) is int and
                 policy["floor"]>=1 and type(policy["reserve"]) is int and policy["reserve"]>=64<<20
+                and isinstance(policy["accepted"],dict)
+                and all(pin(k) and pin(v) for k,v in policy["accepted"].items())
                 and isinstance(policy["revoked"],list) and all(pin(x) for x in policy["revoked"]))
         scope=policy["scope"]
         head=root/"active.json"
@@ -197,7 +203,7 @@ def maintain(root, trust, media=None):
             fresh(doc,policy)
             record(head,encode(packet),replace=True)
         fresh(doc,policy)
-        return dict(decision=sha(encode(doc)),scope=scope,sequence=doc["sequence"],expires=doc["expires"],
+        return dict(decision=sha(encode(doc)),scope=scope,sequence=doc["sequence"],issued=doc["issued"],expires=doc["expires"],
                     worker_volume=str(path.parent.parent),evidence_file=str(path),database=doc["database"])
 
 

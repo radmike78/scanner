@@ -13,6 +13,7 @@ import threading
 from collections import Counter
 
 CANCEL = threading.Event()
+TRIAL = threading.local()
 HERE = Path(__file__).resolve().parent
 TOOLS = "/usr/bin:/bin"
 SYFT = "17cc40c1e40dbfdeb8c84b6d9928909bceb793f22e8a8023ef408625f1d96ec5"
@@ -68,7 +69,7 @@ def private(path):
 
 
 def run(*args, timeout=120, diagnostic=False):
-    require(not CANCEL.is_set(), "job cancelled")
+    require(not CANCEL.is_set() and not (getattr(TRIAL,"stop",None) and TRIAL.stop.exists()), "job cancelled")
     env = {k: os.environ[k] for k in ("HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS") if k in os.environ}
     env.update(PATH=TOOLS, LANG="C.UTF-8", SYFT_CHECK_FOR_APP_UPDATE="false",
                SYFT_PARALLELISM="2", GOMAXPROCS="2")
@@ -78,7 +79,7 @@ def run(*args, timeout=120, diagnostic=False):
             end = time.monotonic() + timeout
             try:
                 while child.poll() is None:
-                    require(not CANCEL.is_set(), "job cancelled")
+                    require(not CANCEL.is_set() and not (getattr(TRIAL,"stop",None) and TRIAL.stop.exists()), "job cancelled")
                     require(time.monotonic() < end and out.tell() + err.tell() < 2 << 20, "job limit")
                     time.sleep(.05)
             finally:
@@ -157,6 +158,11 @@ def authorize(root, pin, tenant, now):
         require(DIGEST.fullmatch(plan["console"]) and plan["console"] != pin
                 and sum("python-plan.json" in j["inputs"] for j in plan["jobs"]) == 1, "invalid gate")
         extra.add("console")
+    if tenant=="local":
+        require("console" in plan and len(plan["jobs"])==1 and re.fullmatch("[a-f0-9-]{36}",plan["link"])
+                and DIGEST.fullmatch(plan["workload"]) and re.fullmatch("sha256:[0-9a-f]{64}",plan["original"]),
+                "invalid linked review")
+        extra.update(("link","workload","original"))
     require(set(plan) == extra | {"archive", "schema", "tenant", "owner", "nonce", "issued", "expires", "jobs", "workers", "thresholds"}
             and plan["schema"] == "krino.image-lab/v1" and plan["tenant"] == tenant
             and LABEL.fullmatch(tenant) and LABEL.fullmatch(plan["owner"]) and DIGEST.fullmatch(plan["nonce"])

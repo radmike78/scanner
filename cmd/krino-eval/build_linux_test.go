@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-
 	"os"
 	"path/filepath"
 	"strconv"
@@ -29,7 +28,7 @@ func TestBuildBrowser(t *testing.T) {
 		t.Fatal(e)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/local/build", automation.BuildGate(root, "evaluation"))
+	mux.HandleFunc("/local/build", automation.BuildGate(root, "evaluation", nil))
 	mux.HandleFunc("/local/jobs", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"jobs":[],"limit":48,"sampling":{},"role":%q}`, r.Header.Get("X-Local-Role"))
 	})

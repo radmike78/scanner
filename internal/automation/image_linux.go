@@ -103,6 +103,9 @@ type imageJob struct {
 	Delta       map[string][]string `json:"delta"`
 }
 type imagePlan struct {
+	Link       string            `json:"link,omitempty"`
+	Original   string            `json:"original,omitempty"`
+	Workload   string            `json:"workload,omitempty"`
 	Console    string            `json:"console,omitempty"`
 	Schema     string            `json:"schema"`
 	Tenant     string            `json:"tenant"`
@@ -298,6 +301,9 @@ func ReviewImage(dir, layouts, tenant, authority, recorder, assessor, release, a
 		}
 	}
 	if j.Action == pythonAction {
+		if p.Console != "" && p.Tenant == "local" && (p.Original != r.Original.Manifest || !hash.MatchString(p.Workload) || p.Link == "") {
+			return ImageReview{}, badTrial
+		}
 		if p.Console != "" && (p.Console == authority || !d.approvedBuild(p, buildOffer{r.Job, r.Original.Manifest, r.Plan}, int64(r.At))) {
 			return ImageReview{}, badTrial
 		}
