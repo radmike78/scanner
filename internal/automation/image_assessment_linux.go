@@ -14,6 +14,7 @@ import (
 // An independent assessor signs a binding to three existing coverage-v2
 // exchanges. The builder cannot select this key or assert scanner coverage.
 type imageAssessment struct {
+	Additional  []vendorDecision      `json:"additional_vendor_decisions,omitempty"`
 	Tests       map[string]imageProbe `json:"independent_tests"`
 	Controls    map[string]string     `json:"control_evidence"`
 	Record      string                `json:"record_sha256"`
@@ -53,30 +54,26 @@ func imageClaims(p *report.Portfolio, v vendorDecision, version string) (observa
 	return out, nil
 }
 
-func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, authority string, limits map[string]int, now time.Time, inventories [2]trialInventory) error {
+func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, authority string, limits map[string]int, targets map[string]string, now time.Time, inventories [2]trialInventory) error {
 	var a imageAssessment
 	r := result.Record
 	evidence := d.verify("assessment", assessor, &a)
 	if evidence == nil || a.Record != digest(record) || len(a.Phases) != 3 || !ident.MatchString(a.Application) || a.Issued.After(now) || !now.Before(a.Expires) || a.Expires.Sub(time.Unix(int64(r.At), 0)) > 24*time.Hour {
 		return badTrial
 	}
-	v := a.Vendor
-	delta := r.Changes[v.Scope.Ecosystem+":"+v.Component]
-	if len(delta) != 2 || delta[0] != v.Installed || delta[1] != v.Candidate || v.Installed == v.Candidate || v.CVE == "" || v.Reference == "" || v.Scope.Distribution != r.Family || v.Scope.Platform != r.Platform || v.Scope.Stream != trialStream(r.Family) || v.Issued.IsZero() || v.Issued.After(a.Issued) || !now.Before(v.Expires) {
+	decisions, expires := a.decisions(r, targets, now)
+	if decisions == nil {
 		return badTrial
 	}
 	result.AssessmentDigest = digest(evidence)
 	result.Assessed = a.Issued
-	result.ValidUntil = a.Expires
-	if v.Expires.Before(result.ValidUntil) {
-		result.ValidUntil = v.Expires
-	}
+	result.ValidUntil = expires
 	result.Holds = nil
 	var sets [3]observationSet
 	previous := time.Unix(int64(r.At), 0)
 	var initial []report.RunCoverage
 	baseline := map[string]map[report.Software]bool{}
-	target := v.Scope.Ecosystem + ":" + v.Component
+	fixes := map[issueKey]fixDecision{}
 	for i, name := range phaseNames {
 		phase := a.Phases[name]
 		stage := r.Original
@@ -140,15 +137,28 @@ func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, au
 		if e != nil {
 			return badTrial
 		}
-		scoped := v
-		scoped.Component = target
-		sets[i], err = imageClaims(checked, scoped, []string{v.Installed, v.Candidate, v.Installed}[i])
-		if err != nil {
-			return err
+		for n, v := range decisions {
+			target := issueKey{v.CVE, v.Component}
+			claims, e := imageClaims(checked, v, []string{v.Installed, v.Candidate, v.Installed}[i])
+			if e != nil {
+				return e
+			}
+			if n == 0 {
+				sets[i] = claims
+			} else {
+				// Use only the decisions scoped to this second package, including
+				// any untargeted findings on that same package.
+				for k, m := range claims {
+					if k.component == v.Component {
+						sets[i][k] = m
+					}
+				}
+			}
+			fixes[target] = fixDecision{v.Result == "fixed" && (v.Path == "vendor-update" || v.Path == "vendor-backport"), v.Result == "mitigated"}
 		}
 	}
-	q := Qualification{Recovery: true, Receipt: Receipt{Trial: &TrialInfo{Component: target, Advisory: v.CVE}}}
-	q.classify(sets, 4, v.Result == "fixed" && (v.Path == "vendor-update" || v.Path == "vendor-backport"), v.Result == "mitigated")
+	q := Qualification{Recovery: true}
+	q.classifyIssues(sets, 4, fixes)
 	result.Findings = q.Findings
 	if result.PermitExpired || r.State != "validation pending" || !result.Application || !result.Recovery {
 		result.Holds = append(result.Holds, "Expired build permit or unsuccessful trial.")
@@ -158,7 +168,7 @@ func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, au
 	}
 	for _, name := range []string{"original", "candidate", "restart", "recovery"} {
 		v, ok := a.Tests[name]
-		if !ok || !v.Passed || !v.passes(limits) {
+		if !ok || !v.Passed || !v.passes(limits) || len(targets) > 0 && v.Client == nil {
 			if name == "recovery" {
 				result.Recovery = false
 			} else {
@@ -193,4 +203,28 @@ func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, au
 	result.Recovery = result.Recovery && q.Recovery
 	result.Qualified = result.VerifiedImages && result.ReplayedInventory && len(result.Holds) == 0 && result.Recovery && result.Application && q.Classification == "remediated" && now.Before(result.ValidUntil)
 	return nil
+}
+
+// Preserve legacy single-target receipts. A coordinated job additionally
+// binds every target to a distinct independently signed assessment entry.
+func (a imageAssessment) decisions(r imageReceipt, targets map[string]string, now time.Time) ([]vendorDecision, time.Time) {
+	if len(a.Additional) > 1 || len(targets) == 0 && len(a.Additional) != 0 || len(targets) > 0 && len(targets) != 1+len(a.Additional) {
+		return nil, time.Time{}
+	}
+	out := append([]vendorDecision{a.Vendor}, a.Additional...)
+	expires := a.Expires
+	seen := map[string]bool{}
+	for i, v := range out {
+		key := v.Scope.Ecosystem + ":" + v.Component
+		delta := r.Changes[key]
+		if seen[key] || len(targets) > 0 && targets[key] != v.CVE || len(delta) != 2 || delta[0] != v.Installed || delta[1] != v.Candidate || v.Installed == v.Candidate || v.CVE == "" || v.Reference == "" || v.Scope.Distribution != r.Family || v.Scope.Platform != r.Platform || v.Scope.Stream != trialStream(r.Family) || v.Issued.IsZero() || v.Issued.After(a.Issued) || !now.Before(v.Expires) {
+			return nil, time.Time{}
+		}
+		seen[key] = true
+		out[i].Component = key
+		if v.Expires.Before(expires) {
+			expires = v.Expires
+		}
+	}
+	return out, expires
 }

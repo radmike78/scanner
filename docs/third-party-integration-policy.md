@@ -245,3 +245,7 @@ with this change. Preserve applicable Apache-2.0 notices.
 |---|---|---|
 | [Syft 1.57.2](https://github.com/anchore/syft/releases/tag/v1.57.2) Linux amd64 tar.gz | `ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b` | `17cc40c1e40dbfdeb8c84b6d9928909bceb793f22e8a8023ef408625f1d96ec5` |
 | [Cosign 3.1.6](https://github.com/sigstore/cosign/releases/tag/v3.1.6) Linux amd64 binary for private acceptance | `318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6` | Same as asset |
+
+### Offline Python compatibility trial
+
+Test-only public universal wheels use exact SHA-256 pins in deploy/automation/image/pythonlock.py. Requests 2.32.3 and 2.32.4 use Apache-2.0, charset-normalizer 3.4.2 and urllib3 2.5.0 use MIT, idna 3.10 uses BSD-3-Clause and the two certifi releases retain their CA bundle license notices. The idna wheel includes LICENSE.md even when Syft emits no license assertion. Preserve upstream notices. No wheels are vendored, added to the management runtime or published with the review packet. The pins support isolated historical testing only. Require fresh compatibility, licensing, advisory and vendor-support review before any different use or distribution.

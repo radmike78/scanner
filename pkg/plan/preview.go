@@ -86,7 +86,7 @@ func (i SourceInput) Preview(data []byte, eco, name, from, to string) *Edit {
 	text := string(data)
 	var needle string
 	switch i.Name {
-	case "requirements.txt", "requirements.lock":
+	case "requirements.in", "requirements.txt", "requirements.lock":
 		if eco != "pypi" {
 			return nil
 		}

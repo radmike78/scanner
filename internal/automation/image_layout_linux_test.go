@@ -158,3 +158,36 @@ func TestAuthorizedApplicationLayer(t *testing.T) {
 		})
 	}
 }
+
+func TestLockedWheel(t *testing.T) {
+	h := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	pins := map[string]string{"charset_normalizer-3.4.2-py3-none-any.whl": h}
+	inv := trialInventory{{"python:charset-normalizer", "3.4.2", "license"}: 1}
+	line := "charset-normalizer==3.4.2 --hash=sha256:" + h + "\n"
+	if lockedPackages([]byte(line), pins, inv)["charset-normalizer"] != "3.4.2" {
+		t.Fatal("missing transitive dependency")
+	}
+	for _, bad := range []string{"", line + line, line + "\n", line[:len(line)-2] + "0\n", "--index-url=untrusted\n" + line} {
+		if lockedPackages([]byte(bad), pins, inv) != nil {
+			t.Fatal("accepted altered lock")
+		}
+	}
+	if lockedPackages([]byte(line), nil, inv) != nil || lockedPackages([]byte(line), pins, nil) != nil {
+		t.Fatal("accepted missing evidence")
+	}
+}
+
+func TestTwoPartTransitiveLock(t *testing.T) {
+	// idna is locked as 3.10, not 3.10.0. Do not normalize or prefix-match.
+	h := "946d195a0d259cbba61165e88e65941f16e9b36ea6ddb97f00452bae8b1287d3"
+	pins := map[string]string{"idna-3.10-py3-none-any.whl": h}
+	inv := trialInventory{{"python:idna", "3.10", "license"}: 1}
+	lock := []byte("idna==3.10 --hash=sha256:" + h + "\n")
+	if lockedPackages(lock, pins, inv)["idna"] != "3.10" {
+		t.Fatal("two-part transitive rejected")
+	}
+	inv = trialInventory{{"python:idna", "3.10.0", "license"}: 1}
+	if lockedPackages(lock, pins, inv) != nil {
+		t.Fatal("accepted a different installed release")
+	}
+}

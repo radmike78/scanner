@@ -230,3 +230,31 @@ func TestFileRepair(t *testing.T) {
 		}
 	}
 }
+
+func TestCoordinatedSourceReview(t *testing.T) {
+	for _, hold := range []bool{true, false} {
+		x := reviewedPin(t)
+		f, r := x.p.Findings[0], x.d.Findings[0]
+		f.Component = "other"
+		r.Component = f.Component
+		data := []byte("other==1.0.0\n")
+		if hold {
+			data = append(data, []byte("Widget==1.0.0\n")...)
+		}
+		src := &plan.SourceInput{Name: "requirements.in", SHA256: contextHash(data)}
+		r.Support = &Support{Input: src, Method: "update", Until: x.now.Add(time.Hour)}
+		x.b.PreviewSources[src.SHA256] = data
+		x.d.Findings = append(x.d.Findings, r)
+		x.p.Findings = append(x.p.Findings, f)
+		if err := x.apply(t, x.d.Scope, x.d.Inventory); err != nil {
+			t.Fatal(err)
+		}
+		w := x.p.Workload
+		if len(w.Files) != 2 || (w.PythonHold != "") != hold || (w.Python == nil) != hold {
+			t.Fatal(w.Files, w.PythonHold)
+		}
+		if !hold && (len(w.Python.Files) != 2 || len(w.Python.Direct) != 2) {
+			t.Fatal(w.Python)
+		}
+	}
+}

@@ -205,13 +205,25 @@ func consensus(m map[string]string, expected int) string {
 func (q *Qualification) classify(sets [3]observationSet, expected int, verifiedFix bool, mitigated bool) {
 	t := q.Receipt.Trial
 	target := issueKey{t.Advisory, t.Component}
-	keys := map[issueKey]bool{target: true}
+	q.classifyIssues(sets, expected, map[issueKey]fixDecision{target: {verifiedFix, mitigated}})
+}
+
+type fixDecision struct{ fixed, mitigated bool }
+
+// All signed targets must pass individually. Untargeted observations still
+// participate, including newly introduced and disputed findings.
+func (q *Qualification) classifyIssues(sets [3]observationSet, expected int, targets map[issueKey]fixDecision) {
+	keys := map[issueKey]bool{}
+	for k := range targets {
+		keys[k] = true
+	}
 	for _, s := range sets {
 		for k := range s {
 			keys[k] = true
 		}
 	}
 	for k := range keys {
+		decision, target := targets[k]
 		a, b, c := sets[0][k], sets[1][k], sets[2][k]
 		issue := conclusion{Advisory: k.advisory, Component: k.component, State: "unverified", Why: "Missing or inconclusive evidence. Silence cannot establish a fix.", Claims: map[string][]string{}}
 		for i, s := range sets {
@@ -232,23 +244,31 @@ func (q *Qualification) classify(sets [3]observationSet, expected int, verifiedF
 			issue.State, issue.Why = "newly introduced", "Comparable baseline explicitly excluded this finding. The candidate reports it affected."
 		case after == "affected" && before == "affected":
 			issue.State, issue.Why = "unresolved", "The candidate still reports the affected component."
-			if k == target && mitigated {
+			if target && decision.mitigated {
 				issue.State, issue.Why = "mitigated", "A compensating control was independently tested. Exposure remains open."
 			}
 		case after == "affected":
 			issue.Why = "Newly reported on the candidate. The baseline cannot establish when it appeared."
 		case after == "not_affected":
 			issue.State, issue.Why = "not affected", "All required sources explicitly report the candidate as not affected. This does not prove patch efficacy."
-		case k == target && before == "affected" && after == "fixed" && verifiedFix && len(a) == expected && sameClaims(a, c):
+		case target && before == "affected" && after == "fixed" && decision.fixed && len(a) == expected && sameClaims(a, c):
 			issue.State, issue.Why = "remediated", "The approved vendor fix matches the exact package and stream. Every required source explicitly verifies the fix and the baseline recurs on restore."
 		}
-		if k == target {
+		if target && len(targets) == 1 {
 			q.Classification = issue.State
 		}
-		if issue.State != "remediated" && (k == target || issue.State != "not affected") {
+		if issue.State != "remediated" && (target || issue.State != "not affected") {
 			q.hold("One or more vulnerability conclusions require review")
 		}
 		q.Findings = append(q.Findings, issue)
+	}
+	if len(targets) > 1 {
+		q.Classification = "remediated"
+		for _, issue := range q.Findings {
+			if _, target := targets[issueKey{issue.Advisory, issue.Component}]; target && issue.State != "remediated" {
+				q.Classification = "unverified"
+			}
+		}
 	}
 	slices.SortFunc(q.Findings, func(a, b conclusion) int {
 		return cmp.Or(cmp.Compare(a.Advisory, b.Advisory), cmp.Compare(a.Component, b.Component))

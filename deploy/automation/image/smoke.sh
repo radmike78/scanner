@@ -8,6 +8,9 @@ test "$(uname -m)" = x86_64
 root=${RUNNER_TEMP:?}/image-lab
 mkdir -m700 "$root" "$root/source" "$root/evaluation" "$root/public"
 CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$root/source/probe" ./deploy/automation/image/probe
+go run ./deploy/automation/image/prepare >"$root/source/python-plan.json"
+printf 'requests==2.32.3\n' >"$root/source/requirements.in"
+printf 'certifi==2024.6.2\n' >"$root/source/requirements.txt"
 cd deploy/automation/image
 here=$PWD
 fetch() { curl --proto '=https' --proto-redir '=https' -fsSL --max-time 150 --retry 2 "$1" -o "$2"; }
@@ -32,6 +35,11 @@ PIN
  fetch https://deb.debian.org/debian-security/pool/updates/main/s/shadow/passwd_4.17.5-0+deb13u1_amd64.deb candidate.deb
  fetch https://files.pythonhosted.org/packages/5b/11/1e78951465b4a225519b8c3ad29769c49e0d8d157a070f681d5b6d64737f/certifi-2024.6.2-py3-none-any.whl certifi-2024.6.2-py3-none-any.whl
  fetch https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl certifi-2026.11.20-py3-none-any.whl
+ fetch https://files.pythonhosted.org/packages/20/94/c5790835a017658cbfabd07f3bfb549140c3ac458cfc196323996b10095a/charset_normalizer-3.4.2-py3-none-any.whl charset_normalizer-3.4.2-py3-none-any.whl
+ fetch https://files.pythonhosted.org/packages/76/c6/c88e154df9c4e1a2a66ccf0005a88dfb2650c1dffb6f5ce603dfbd452ce3/idna-3.10-py3-none-any.whl idna-3.10-py3-none-any.whl
+ fetch https://files.pythonhosted.org/packages/f9/9b/335f9764261e915ed497fcdeb11df5dfd6f7bf257d4a6a2a686d80da4d54/requests-2.32.3-py3-none-any.whl requests-2.32.3-py3-none-any.whl
+ fetch https://files.pythonhosted.org/packages/7c/e4/56027c4a6b4ae70ca9de302488c5ca95ad4a39e190093d6c1a8ace08341b/requests-2.32.4-py3-none-any.whl requests-2.32.4-py3-none-any.whl
+ fetch https://files.pythonhosted.org/packages/a7/c2/fe1e52489ae3122415c51f387e221dd0773709bad6c6cdaa599e8a2c5185/urllib3-2.5.0-py3-none-any.whl urllib3-2.5.0-py3-none-any.whl
 )
 python3 -B demo.py "$root/source"
 while read -r ref; do

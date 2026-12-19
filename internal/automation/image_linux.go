@@ -19,6 +19,7 @@ import (
 )
 
 type imageStage struct {
+	Lock       string            `json:"lock_sha256,omitempty"`
 	Recipe     string            `json:"recipe_sha256"`
 	Log        string            `json:"log_sha256"`
 	Manifest   string            `json:"manifest"`
@@ -33,6 +34,7 @@ type imageStage struct {
 	Generation float64           `json:"sbom_s"`
 }
 type imageProbe struct {
+	Client        *bool   `json:"python_client,omitempty"`
 	Release       string  `json:"release"`
 	Prediction    string  `json:"prediction"`
 	Authorization string  `json:"authorization"`
@@ -84,6 +86,7 @@ type ImageReview struct {
 	Holds             []string         `json:"holds"`
 }
 type imageJob struct {
+	Targets     map[string]string   `json:"targets,omitempty"`
 	Family      string              `json:"family"`
 	Platform    string              `json:"platform"`
 	Base        string              `json:"base"`
@@ -114,7 +117,7 @@ func imageDecode(b []byte, out any) bool {
 }
 
 func (p imageProbe) passes(l map[string]int) bool {
-	return p.Release == "1.0" && p.Prediction == "high" && p.UID == 65532 && p.Transactions == 20 && p.Authorization == "401/403" && p.Storage == "ephemeral" && p.Ready > 0 && p.Ready <= l["ready_us"] && p.Latency >= 0 && p.Latency <= l["latency_us"] && p.Rate >= float64(l["min_requests_s"]) && p.Wall > 0 && p.Wall <= float64(l["wall_ms"])
+	return (p.Client == nil || *p.Client) && p.Release == "1.0" && p.Prediction == "high" && p.UID == 65532 && p.Transactions == 20 && p.Authorization == "401/403" && p.Storage == "ephemeral" && p.Ready > 0 && p.Ready <= l["ready_us"] && p.Latency >= 0 && p.Latency <= l["latency_us"] && p.Rate >= float64(l["min_requests_s"]) && p.Wall > 0 && p.Wall <= float64(l["wall_ms"])
 }
 
 func (d packet) checkImage(stage string, s imageStage, key []byte, pin string, job imageJob, images *os.Root) trialInventory {
@@ -252,7 +255,7 @@ func ReviewImage(dir, layouts, tenant, authority, recorder, assessor, release, a
 	}
 	before := d.checkImage("original", r.Original, key, recorder, j, images)
 	after := d.checkImage("candidate", r.Candidate, key, recorder, j, images)
-	if !approvedDelta(before, after, j.Delta) {
+	if !approvedDelta(before, after, j.Delta) || !d.pythonEvidence(j, r, before, after) {
 		return result, badTrial
 	}
 	for _, k := range []string{"ready_us", "latency_us", "min_requests_s", "wall_ms"} {
@@ -282,12 +285,15 @@ func ReviewImage(dir, layouts, tenant, authority, recorder, assessor, release, a
 		result.Holds = append(result.Holds, "Quarantined. Do not promote.")
 	}
 	if assessor != "" {
-		if assessor == recorder || d.checkAssessment(&result, raw, assessor, digest(block.Bytes), p.Thresholds, now, [2]trialInventory{before, after}) != nil {
+		if assessor == recorder || d.checkAssessment(&result, raw, assessor, digest(block.Bytes), p.Thresholds, j.Targets, now, [2]trialInventory{before, after}) != nil {
 			return ImageReview{}, badTrial
 		}
 		if deadline := time.Unix(p.Expires, 0); deadline.Before(result.ValidUntil) {
 			result.ValidUntil = deadline
 		}
+	}
+	if j.Action == pythonAction && assessor == "" {
+		result.Holds = append(result.Holds, "Independent decisions for both dependency repairs are required.")
 	}
 	if images == nil {
 		result.Holds = append(result.Holds, "Original and candidate OCI layers have not been verified.")

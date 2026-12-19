@@ -100,9 +100,11 @@ type FindingReview struct {
 }
 
 type WorkloadEvidence struct {
-	Files      []FileRepair `json:"file_repairs,omitempty"`
-	FilterEdit *plan.Edit   `json:"seccomp_preview,omitempty"`
-	Safeguards []Safeguard  `json:"safeguards,omitempty"`
+	Python     *plan.PythonPlan `json:"python_plan,omitempty"`
+	PythonHold string           `json:"python_hold,omitempty"`
+	Files      []FileRepair     `json:"file_repairs,omitempty"`
+	FilterEdit *plan.Edit       `json:"seccomp_preview,omitempty"`
+	Safeguards []Safeguard      `json:"safeguards,omitempty"`
 	WorkloadReview
 	Application string    `json:"application"`
 	Cluster     string    `json:"cluster"`
@@ -264,6 +266,7 @@ func (p *Portfolio) ApplyWorkload(scope ContextScope, current string, input, key
 	p.previews(b.PreviewSources)
 	p.buildCampaigns()
 	p.groupFileRepairs(b.PreviewSources)
+	p.coordinatePython(b.PreviewSources)
 	return nil
 }
 

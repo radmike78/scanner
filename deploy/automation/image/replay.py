@@ -107,3 +107,21 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copyfile(base/"ubuntu"/"candidate.att",path/"candidate.att")
     verify(path,False)
 print("4 held lab receipts verified, shared original verified, 17 invalid packets rejected")
+
+if len(sys.argv)==4 or (base/"coordinated").exists():
+    row=verify(base/"coordinated",True)
+    if not row["application"] or any(not probe["python_client"] for probe in row["record"]["tests"].values()):
+        raise ValueError("Python client contract failed")
+    if len(sys.argv)==4:
+        verify_layouts("coordinated",row["record"])
+    with tempfile.TemporaryDirectory() as tmp:
+        path=Path(tmp)/"copy"
+        shutil.copytree(base/"coordinated",path)
+        for filename in ("original.requirements.in","candidate.requirements.txt","python-plan.json",
+                         "original.requirements.lock","candidate.requirements.lock"):
+            target=path/filename
+            raw=target.read_bytes()
+            target.write_bytes(raw+b" ")
+            verify(path,False)
+            target.write_bytes(raw)
+    print("Coordinated repair, offline locks and Python client verified. Five substitutions rejected.")

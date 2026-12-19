@@ -9,6 +9,17 @@ Work on the core product precedes P1 and P2 expansion.
 and [external acceptance](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates)
 govern the private evaluation. No production release is authorized.
 
+### Coordinated application trial · 2026-12-19 UTC
+
+| Area | Implemented or exercised | Open |
+| --- | --- | --- |
+| [Application review](repair-plans.md#one-application-multiple-python-inputs) | Authenticated PostgreSQL and Chromium regression with a signed synthetic workload. Two findings in one coordinated Python action, two file edits, matching lab proposal, separate registry isolated | General application repositories, private customer dispatch and wider fleet aggregation |
+| [Offline Python](image-qualification.md#coordinated-python-trial) | Local rootless Docker compatibility check on the pinned Alpine Python base with network disabled. Two five-package pip locks, hash installation, pip check, certificate loading and HTTP request preparation passed. Signed Podman rebuild and replay covered by the separate container workflow | Current vendor support across ecosystems, general lockfiles, Java and Node solver trials |
+| Independent decisions | Two separately scoped vendor decisions within one assessor signature, four-engine coverage and recovery checks. Negative controls for missing, substituted and conflicting evidence | No independent multi-engine results, no verified closure, no independently adjudicated benchmark additions |
+| [Grype](grype-storage-review.md) | Resource and trust review found separate worker and coverage-producer limits | Storage, reader validation and authority blocked. No activation |
+
+S0, EL9, UBI, independent recovery, comprehensive advisory synchronization, the 200-case benchmark and **all 17 external gates** remain open. No automatic publication or production deployment.
+
 ### Independent remediation review · 2026-12-19 UTC
 
 | Area | Engineering evidence | Remaining work |

@@ -9,6 +9,7 @@ import unittest
 LAB = Path(__file__).resolve().parents[1]/"deploy/automation/image"
 sys.path.insert(0, str(LAB))
 import provider as p
+import pythonlock as lock
 import worker
 sys.path.pop(0)
 
@@ -83,3 +84,45 @@ class ImageLab(unittest.TestCase):
             plan.write_bytes(plan.read_bytes()+b" ")
             with self.assertRaisesRegex(ValueError,"openssl"):
                 p.authorize(root,p.hashed(key),"blue",now-10)
+
+class CoordinatedPython(unittest.TestCase):
+    def test_lock_scope(self):
+        from copy import deepcopy
+        for updated in (False, True):
+            report = dict(version="1", install=[])
+            packages = {**lock.TRANSITIVE, **{k: v[int(updated)] for k,v in lock.VERSIONS.items()}}
+            for name, version in packages.items():
+                filename = name.replace("-", "_")+"-"+version+"-py3-none-any.whl"
+                report["install"].append(dict(metadata=dict(name=name,version=version),
+                    requested=name in lock.VERSIONS, download_info=dict(url="file:///approved/"+filename,
+                    archive_info=dict(hashes=dict(sha256=lock.PINS[filename])))))
+            good = lock.lock_bytes(report, updated)
+            report["install"].reverse()
+            self.assertEqual(good, lock.lock_bytes(report,updated))
+            for field in ("origin","digest","extra","missing","version","scope"):
+                altered=deepcopy(report)
+                first=altered["install"][0]
+                if field=="origin":
+                    first["download_info"]["url"]="https://example.invalid"
+                elif field=="digest":
+                    first["download_info"]["archive_info"]["hashes"]["sha256"]="1"*64
+                elif field=="extra":
+                    altered["install"].append(first)
+                elif field=="missing":
+                    altered["install"].pop()
+                elif field=="scope":
+                    first["requested"]=not first["requested"]
+                else:
+                    first["metadata"]["version"]="9.9.9"
+                with self.assertRaises(ValueError):
+                    lock.lock_bytes(altered,updated)
+
+    def test_permit_and_baseline_cache_scope(self):
+        h="1"*64
+        old=p.contract("alpine",h)
+        new=p.contract("alpine",h,coordinated=h)
+        self.assertNotEqual(old["inputs"].get("python-plan.json"),new["inputs"]["python-plan.json"])
+        self.assertEqual(len(new["delta"]),2)
+        for family,negative,pin in (("debian",False,h),("alpine",True,h),("alpine",False,"bad")):
+            with self.assertRaises(ValueError):
+                p.contract(family,h,negative,pin)

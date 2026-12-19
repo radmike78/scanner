@@ -68,3 +68,27 @@ func (p *Portfolio) groupFileRepairs(inputs map[string][]byte) {
 		p.Workload.Files = append(p.Workload.Files, g.FileRepair)
 	}
 }
+
+// Keep the individual reviews available for audit but never present a
+// subset as an application candidate when one of the source edits is held.
+func (p *Portfolio) coordinatePython(inputs map[string][]byte) {
+	var changes []plan.ChangeSet
+	w := p.Workload
+	for _, f := range w.Files {
+		switch f.Input.Name {
+		case "requirements.txt", "requirements.in", "requirements.lock":
+			if f.Candidate == nil || f.Input.Name == "requirements.lock" {
+				w.PythonHold = "A direct edit is unavailable or the reviewed input is a generated lock. Retain the original and resolve all direct pins together."
+				return
+			}
+			changes = append(changes, *f.Candidate)
+		}
+	}
+	if len(changes) == 0 {
+		return
+	}
+	w.Python, _ = plan.CoordinatePython(inputs, changes)
+	if w.Python == nil {
+		w.PythonHold = "The reviewed files contain incompatible or unsupported package declarations. Do not apply the individual edits separately."
+	}
+}
