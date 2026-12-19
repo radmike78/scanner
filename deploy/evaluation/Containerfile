@@ -16,6 +16,12 @@ COPY --from=worker /out/krino-audit /krino-audit
 USER 70:70
 ENTRYPOINT ["/krino-audit"]
 
+FROM scratch AS transfer
+COPY --from=build /out/krino-platform /krino-platform
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+USER 70:70
+ENTRYPOINT ["/krino-platform","registry-transfer"]
+
 FROM scratch AS processor
 COPY --from=build /out/krino-local /krino-local
 USER 70:70

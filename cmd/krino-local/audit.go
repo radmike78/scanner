@@ -9,6 +9,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"time"
@@ -18,7 +20,7 @@ import (
 )
 
 // One interruptible local evaluation at a time. The private socket carries
-// only a pinned selection, bounded status events and a normalized report.
+// a pinned selection, status, normalized report and optional retention frames.
 type auditSession struct {
 	socket string
 	status func(context.Context, string, string, bool) ([]platform.ScanStatus, error)
@@ -34,6 +36,9 @@ func (a *auditSession) call(ctx context.Context, selection *audit.Selection) (io
 	req, e := http.NewRequestWithContext(ctx, method, "http://audit"+path, bytes.NewReader(body))
 	if e != nil {
 		return nil, invalid
+	}
+	if selection != nil && os.Getenv("KRINO_RETAIN") != "" {
+		req.Header.Set("X-Krino-Originals", "v1")
 	}
 	tr := http.Transport{DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 4096, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		d := net.Dialer{Timeout: 2 * time.Second}
@@ -79,7 +84,7 @@ func (s *localService) auditRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" && r.URL.Path == "/local/image-audit" {
 		c, e := a.catalog(r.Context())
 		if e != nil {
-			http.Error(w, "No authorized offline image worker. Ask the operator to stage an approved image and current feeds.", 503)
+			http.Error(w, "No authorized offline image worker. An administrator must approve image sources and current feeds.", 503)
 			return
 		}
 		send(w, 200, c)
@@ -137,7 +142,7 @@ func (s *localService) auditRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, item := range req.Items {
-		if !item.Selection.Valid() {
+		if !item.Selection.Valid() || !item.AuthorizedSource() {
 			http.Error(w, "Invalid selection", 422)
 			return
 		}
@@ -250,7 +255,8 @@ func (a *auditSession) auditRun(ctx context.Context, v audit.Selection, progress
 		return "retry", nil
 	}
 	defer body.Close()
-	dec := jsontext.NewDecoder(io.LimitReader(body, 5<<20))
+	limited := &io.LimitedReader{R: body, N: 5 << 20}
+	dec := jsontext.NewDecoder(limited)
 	for range 24 {
 		var event audit.Event
 		if e = json.UnmarshalDecode(dec, &event, json.RejectUnknownMembers(true)); e == io.EOF {
@@ -259,6 +265,15 @@ func (a *auditSession) auditRun(ctx context.Context, v audit.Selection, progress
 			return "failed", nil
 		}
 		if event.Result == nil {
+			if event.Engine == "" && (event.State == "inventory" || v.Image.Remote() && (event.State == "acquiring" || event.State == "transfer_failed")) {
+				for _, n := range v.Engines {
+					progress[n] = event.State
+				}
+				if event.State == "transfer_failed" || !persist() {
+					return "failed", nil
+				}
+				continue
+			}
 			if !slices.Contains(v.Engines, event.Engine) || !slices.Contains([]string{"queued", "running", "partial", "unavailable", "stale", "unsupported", "failed", "timed_out", "cancelled", "insufficient_resources"}, event.State) {
 				return "failed", nil
 			}
@@ -278,6 +293,13 @@ func (a *auditSession) auditRun(ctx context.Context, v audit.Selection, progress
 				return "failed", nil
 			}
 			progress[run.Engine] = run.Status
+		}
+		if vault := os.Getenv("KRINO_RETAIN"); vault != "" {
+			// Base64 frames for one inventory (4 MiB) and up to four reports (1 MiB each).
+			limited.N += 12 << 20
+			if !persist() || retain(ctx, dec, result, raw, filepath.Join(vault, "store/private"), filepath.Join(vault, "keys/key")) != nil {
+				return "failed", nil
+			}
 		}
 		return "submitted", raw
 	}

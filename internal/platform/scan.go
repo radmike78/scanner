@@ -22,6 +22,23 @@ type ScanRequest struct {
 	Selection imageaudit.Selection `json:"selection"`
 	Links     []ScanLink           `json:"links"`
 }
+
+func (q ScanRequest) AuthorizedSource() bool {
+	img := q.Selection.Image
+	if !img.Remote() {
+		return true
+	}
+	if len(q.Links) == 0 {
+		return false
+	}
+	for _, l := range q.Links {
+		if l.Registry != img.Origin.Registry || l.Authority != img.Origin.Authority || l.Repository != img.Origin.Repository || l.Image.Digest != img.Digest || l.Image.Platform != img.Platform {
+			return false
+		}
+	}
+	return true
+}
+
 type ScanClaim struct {
 	ID      string      `json:"id"`
 	Token   string      `json:"token"`
@@ -45,7 +62,7 @@ func (s *Store) QueueScans(ctx context.Context, owner string, items []ScanReques
 	seen := map[string]bool{}
 	for _, item := range items {
 		v := item.Selection
-		if !v.Valid() || seen[v.Image.Digest] || len(item.Links) > 64 {
+		if !item.AuthorizedSource() || !v.Valid() || seen[v.Image.Digest] || len(item.Links) > 64 {
 			return nil, invalid
 		}
 		seen[v.Image.Digest] = true
@@ -86,7 +103,7 @@ func (s *Store) ClaimScan(ctx context.Context) (*ScanClaim, error) {
 		return nil, e
 	}
 	var c ScanClaim
-	if json.Unmarshal(raw, &c, json.RejectUnknownMembers(true)) != nil || !c.Request.Selection.Valid() {
+	if json.Unmarshal(raw, &c, json.RejectUnknownMembers(true)) != nil || !c.Request.Selection.Valid() || !c.Request.AuthorizedSource() {
 		return nil, invalid
 	}
 	return &c, nil
@@ -119,7 +136,7 @@ func (s *Store) Scans(ctx context.Context, owner, id string, cancel bool) ([]Sca
 			return nil, corrupt
 		}
 		for _, name := range v.Selection.Engines {
-			if state := v.Engines[name]; state == "" || state == "queued" || state == "running" {
+			if state := v.Engines[name]; state == "" || state == "queued" || state == "running" || state == "acquiring" || state == "inventory" {
 				switch v.State {
 				case "running":
 					if state == "" {

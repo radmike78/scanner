@@ -135,7 +135,7 @@ func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time)
 		if len(p.Name) > 128 || len(a.Ranges) != 1 {
 			continue
 		}
-		strict := gh != nil && (p.Ecosystem == "npm" || p.Ecosystem == "Go")
+		strict := gh != nil && (p.Ecosystem == "npm" || p.Ecosystem == "Go" || p.Ecosystem == "crates.io" || p.Ecosystem == "NuGet" || p.Ecosystem == "RubyGems")
 		if kind := a.Ranges[0].Type; kind != "ECOSYSTEM" && !(strict && kind == "SEMVER") {
 			continue
 		}
@@ -166,14 +166,20 @@ func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time)
 			src.Supported++
 			continue
 		}
-		family := map[string]string{"PyPI": "pip", "Maven": "maven", "npm": "npm", "Go": "go"}[p.Ecosystem]
+		family := map[string]string{"PyPI": "pip", "Maven": "maven", "npm": "npm", "Go": "go", "crates.io": "rust", "NuGet": "nuget", "RubyGems": "rubygems"}[p.Ecosystem]
 		kind := strings.ToLower(p.Ecosystem)
 		validName := libraryName.MatchString(p.Name) && (family == "maven") == strings.Contains(p.Name, ":")
 		if family == "go" {
 			kind = "golang"
 			validName = modulePath.MatchString(p.Name)
 		}
-		if family == "npm" {
+		if family == "rust" {
+			kind = "cargo"
+		}
+		if family == "rubygems" {
+			kind = "gem"
+		}
+		if family == "npm" || family == "rust" || family == "rubygems" || family == "nuget" {
 			validName = nodePackage.MatchString(p.Name)
 		}
 		if strict && (!stableRelease.MatchString(fix) || lo != "0" && !stableRelease.MatchString(lo)) {
@@ -337,7 +343,7 @@ func (r Record) observedPackage(f *Instance) *PackageAssessment {
 		return nil
 	}
 	name := strings.TrimSuffix(rest, ":"+f.Installed)
-	kind := map[string]string{"python": "pypi", "java": "maven", "npm": "npm", "golang": "golang"}[typ]
+	kind := map[string]string{"python": "pypi", "java": "maven", "npm": "npm", "golang": "golang", "cargo": "cargo", "gem": "gem", "nuget": "nuget"}[typ]
 	if kind == "" {
 		return nil
 	}

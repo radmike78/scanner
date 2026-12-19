@@ -128,7 +128,7 @@ func TestOfflineAdvisoryBoundary(t *testing.T) {
 	const gh = `[{"ghsa_id":"GHSA-2222-3333-4444","cve_id":"CVE-2099-90001","type":"reviewed","updated_at":"2025-01-01T00:00:00Z","vulnerabilities":[{"package":{"name":"NAME","ecosystem":"FAMILY"},"vulnerable_version_range":"< 3.0.0","first_patched_version":"3.0.0"}]}]`
 	const osv = `{"id":"GHSA-2222-3333-4444","aliases":["CVE-2099-90001"],"modified":"2025-01-01T00:00:00Z","published":"2025-01-01T00:00:00Z","affected":[{"package":{"ecosystem":"ECO","name":"NAME","purl":"pkg:KIND/NAME"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"3.0.0"}]}],"versions":["2.1.2"]}]}`
 	now := time.Now()
-	for _, row := range [][5]string{{"npm", "npm", "npm", "demo", "2.1.2"}, {"go", "Go", "golang", "example.org/demo", "v2.1.2"}} {
+	for _, row := range [][5]string{{"rust", "crates.io", "cargo", "demo", "2.1.2"}, {"rubygems", "RubyGems", "gem", "demo", "2.1.2"}, {"nuget", "NuGet", "nuget", "demo", "2.1.2"}, {"npm", "npm", "npm", "demo", "2.1.2"}, {"go", "Go", "golang", "example.org/demo", "v2.1.2"}} {
 		family, eco, kind, name, v := row[0], row[1], row[2], row[3], row[4]
 		repl := strings.NewReplacer("NAME", name, "FAMILY", family, "ECO", eco, "KIND", kind)
 		var rec Record

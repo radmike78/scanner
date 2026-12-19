@@ -164,3 +164,27 @@ func verifyScanQueue(t *testing.T, s *Store) {
 	}
 	t.Log("Schema 10 staged queue, owner and tenant checks, expiry, cancellation, fenced recovery, bounded retry, unsigned links passed")
 }
+
+func TestOriginBoundToCapture(t *testing.T) {
+	origin := registry.Origin{Registry: "testing", Authority: "registry.example", Repository: "labs/data"}
+	img := imageaudit.Image{Origin: origin, Digest: "sha256:" + strings.Repeat("f", 64), Application: "lab", Platform: "linux/amd64"}
+	q := ScanRequest{Selection: imageaudit.Selection{Image: img}}
+	if q.AuthorizedSource() {
+		t.Fatal("missing scope")
+	}
+	link := ScanLink{Registry: origin.Registry, Authority: origin.Authority, Repository: origin.Repository, Image: registry.Image{Digest: img.Digest, Platform: img.Platform}}
+	q.Links = []ScanLink{link, link}
+	if !q.AuthorizedSource() {
+		t.Fatal("valid scope")
+	}
+	for _, edit := range []func(*ScanLink){
+		func(l *ScanLink) { l.Registry = "other" }, func(l *ScanLink) { l.Authority = "other.example" }, func(l *ScanLink) { l.Repository = "other" },
+		func(l *ScanLink) { l.Image.Platform = "linux/arm64" }, func(l *ScanLink) { l.Image.Digest = "sha256:" + strings.Repeat("a", 64) },
+	} {
+		q.Links[1] = link
+		edit(&q.Links[1])
+		if q.AuthorizedSource() {
+			t.Error("substituted scope")
+		}
+	}
+}

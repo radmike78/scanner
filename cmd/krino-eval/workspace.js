@@ -102,7 +102,7 @@
     $('auditLinks').textContent=list.flatMap(t=>t.links.map(l=>l.registry+' / '+l.repository+':'+l.image.tag)).join(' · ')||'Local history only. Start from Integrations to link results to a registry.';
     const selected=selectedEngines(), delay=Number($('auditDelay').value)*60000;
     const valid=selected.filter(n=>Date.parse(approvals.feeds[n])>Date.now()+delay);
-    $('auditScope').textContent=list.length+(list.length===1?' image':' images')+' · '+valid.length+' of '+selected.length+' selected scanners have current approval for this start time. Coverage is partial. No matches cannot establish safety.';
+    $('auditScope').textContent=(list.some(t=>t.image.origin)?'Registry transfer · Verify approved content before offline inventory. ':'')+list.length+(list.length===1?' image':' images')+' · '+valid.length+' of '+selected.length+' selected scanners have current approval for this start time. Coverage is partial. No matches cannot establish safety.';
     $('auditStart').disabled=!list.length||!valid.length||Date.parse(approvals.expires)<=Date.now()+delay;
     $('auditStart').textContent=list.length===1?'Start image scan':'Queue '+list.length+' scans';
   }
@@ -118,8 +118,8 @@
     for(const img of requested){
       const {registry,authority,repository,capture,due,connected,offline}=scope(img);
       if(offline||!connected||Date.parse(due)<=Date.now())throw Error('Refresh registry access before scanning.');
-      const matches=images.filter(x=>x.digest===img.digest&&x.platform===img.platform);
-      if(matches.length!==1)throw Error('Selection unavailable. Each digest and platform must match one staged image. No images were queued.');
+      const matches=images.filter(x=>x.digest===img.digest&&x.platform===img.platform&&(!x.origin||(x.origin.registry===registry&&x.origin.authority===authority&&x.origin.repository===repository)));
+      if(matches.length!==1)throw Error('Selection unavailable. Each digest and platform must match an approved local image or exact transfer grant. No images were queued.');
       if(!grouped.has(img.digest))grouped.set(img.digest,{image:matches[0],links:[]});
       grouped.get(img.digest).links.push({registry,authority,repository,capture,image:img});
     }
@@ -134,7 +134,8 @@
     try{
       const c=await api('image-audit');
       approvals=c;
-      targets=requested.length?registryTargets(c.images):c.images.map(image=>({image,links:[]}));
+      targets=requested.length?registryTargets(c.images):c.images.filter(i=>!i.origin).map(image=>({image,links:[]}));
+      if(!targets.length)throw Error('Choose an approved repository or image in Integrations to request a registry transfer.');
       const sel=$('auditImage');
       const names=targets.map(({image:i})=>i.application+' · '+i.platform+' · '+i.digest.slice(7,19));
       sel.replaceChildren(...names.map((n,i)=>new Option(n,String(i))));
@@ -203,12 +204,13 @@
           const pending=running||row.job&&job&&!job.captured&&['queued','running'].includes(job.state);
           if(pending)active++;
           if(selected&&!pending)finished++;
-          const status=job?.captured?'Partial coverage':row.job?(job?.state||'Check History'):row.state;
+          const status=job?.captured?'Partial coverage':row.job?(pending?'Analyzing results':job?.state||'Check History'):row.state;
           const card=el('article','','card');
           card.append(el('strong',image.application+' · '+image.platform+' · '+status.replaceAll('_',' ')),
             el('p',new Date(row.created).toLocaleString()+' · '+mode+' · Attempts '+row.attempts),
             el('code',image.digest),
             el('p',engines.map(n=>auditNames[n]+' · '+row.engines[n].replaceAll('_',' ')).join('   /   ')));
+          if(image.origin)card.append(el('p','Registry transfer · '+image.origin.authority+'/'+image.origin.repository));
           if(row.state==='queued'&&Date.parse(row.available)>Date.now())card.append(el('p','Eligible '+new Date(row.available).toLocaleString()));
           if(running){
             const button=el('button','Cancel scan','quiet');

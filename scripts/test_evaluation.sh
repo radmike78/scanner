@@ -2,10 +2,10 @@
 # Only run on a disposable runner. Never print the key, HTTP responses or cookies.
 set -euo pipefail
 test "$(id -u)" != 0
-for resource in krino-eval-audit krino-eval-web krino-eval-processor krino-eval-db; do
+for resource in krino-eval-transfer krino-eval-audit krino-eval-web krino-eval-processor krino-eval-db; do
     if podman container exists "$resource"; then exit 1; fi
 done
-for volume in krino-eval-data krino-eval-exchange krino-eval-peer krino-eval-channel krino-eval-audit-channel krino-audit-approved; do
+for volume in krino-eval-transfer-channel krino-transfer-approved krino-eval-data krino-eval-exchange krino-eval-peer krino-eval-channel krino-eval-audit-channel krino-audit-approved; do
     if podman volume exists "$volume"; then exit 1; fi
 done
 test -z "$(git status --porcelain)"

@@ -2,6 +2,8 @@
 
 **Registry inventories and assessment profiles.** In Integrations, open an authorized inventory export, select repositories or digests and save the expected reports. Import saved results and check missing coverage in My assessments. Follow the [reader setup, resource limits and timer guide](registry-profiles.md). Keep registry credentials outside the browser and evaluation pod.
 
+For authorized package images use the [optional transfer and retention procedure](approved-images.md#transfer-an-authorized-package-image). The default installation has neither registry pull authority nor an archive key.
+
 For **Remediation** and the optional rootless image worker, follow the [container lab and offline verification guide](image-qualification.md). The quickstart has no build or signing authority.
 
 Use the [quickstart](../README.md#try-krino-locally) on a single-user Linux

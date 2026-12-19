@@ -36,7 +36,7 @@ func TestApprovedPair(t *testing.T) {
 		} {
 			v := s
 			change(&v)
-			if _, e := w.prepare(v); e == nil {
+			if _, e := w.prepare(t.Context(), v, func(string) {}); e == nil {
 				t.Fatal("invalid scope")
 			}
 		}

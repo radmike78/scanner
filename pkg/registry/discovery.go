@@ -125,6 +125,9 @@ func (c Connection) connect() (*receiver, error) {
 const incomplete = "incomplete"
 
 func (r *receiver) get(ctx context.Context, path string) ([]byte, http.Header, string) {
+	return r.request(ctx, path, 1<<20, nil)
+}
+func (r *receiver) request(ctx context.Context, path string, limit int64, cached *cachedLayer) ([]byte, http.Header, string) {
 	if r.remaining == 0 {
 		return nil, nil, incomplete
 	}
@@ -147,12 +150,20 @@ func (r *receiver) get(ctx context.Context, path string) ([]byte, http.Header, s
 	} else if r.auth.Username != "" {
 		req.SetBasicAuth(r.auth.Username, r.auth.Password)
 	}
+	if cached != nil {
+		req.Header.Set("If-None-Match", cached.etag)
+	}
 	resp, e := r.client.Do(req)
 	if e != nil {
 		return nil, nil, "unavailable"
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
+	case 304:
+		if cached == nil || !time.Now().Before(cached.until) || resp.Header.Get("ETag") != cached.etag || int64(len(cached.data)) != limit {
+			return nil, nil, incomplete
+		}
+		return cached.data, resp.Header, ""
 	case 401:
 		return nil, nil, "authentication_failed"
 	case 403:
@@ -161,8 +172,11 @@ func (r *receiver) get(ctx context.Context, path string) ([]byte, http.Header, s
 	default:
 		return nil, nil, incomplete
 	}
-	b, e := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
-	if e != nil || len(b) > 1<<20 {
+	if resp.ContentLength > limit || resp.Header.Get("Content-Encoding") != "" {
+		return nil, nil, incomplete
+	}
+	b, e := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if e != nil || int64(len(b)) > limit {
 		return nil, nil, incomplete
 	}
 	return b, resp.Header, ""
