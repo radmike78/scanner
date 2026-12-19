@@ -223,9 +223,7 @@ be issued by the build service or inferred from a green workflow. Do not
 put production credentials, signing keys or restricted content in this
 handoff.
 
-## One administrator handoff for the 17 outstanding gates
-
-### Coordinated assessment and remediation intake
+## Coordinated assessment and remediation intake
 
 Use one private case directory and a single change record for the exercise. The rows below allocate the work. The complete gate table below remains authoritative.
 
@@ -239,6 +237,7 @@ Use one private case directory and a single change record for the exercise. The 
 
 Keep the tested source revision, approval IDs, image identities, expiry and evidence hashes together. Return a signed result or a specific missing prerequisite per gate. No production action belongs to this exercise.
 
+## One administrator handoff for the 17 outstanding gates
 
 **All 17 external decisions are open.** The classifications below describe
 the implementation available for each exercise. Obtain approval and evidence
