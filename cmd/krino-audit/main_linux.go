@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json/v2"
@@ -21,6 +20,7 @@ import (
 	"github.com/radmike78/scanner/internal/evidencebatch"
 	"github.com/radmike78/scanner/internal/fileguard"
 	audit "github.com/radmike78/scanner/internal/imageaudit"
+	"github.com/radmike78/scanner/internal/ocilimits"
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/collect"
 	"github.com/radmike78/scanner/pkg/registry"
@@ -34,12 +34,14 @@ type approval struct {
 	Ecosystem string    `json:"ecosystem,omitempty"`
 }
 type policy struct {
+	Limits  ocilimits.Policy    `json:"limits,omitzero"`
 	Tenant  string              `json:"tenant"`
 	Expires time.Time           `json:"expires"`
 	Images  []audit.Image       `json:"images"`
 	Feeds   map[string]approval `json:"feeds"`
 }
 type worker struct {
+	limits  ocilimits.Policy
 	relay   string
 	root    string
 	catalog audit.Catalog
@@ -78,7 +80,7 @@ func read(path string, limit int64) ([]byte, error) {
 func load(root, pin string, now time.Time) (*worker, error) {
 	raw, e := read(filepath.Join(root, "policy.json"), 64<<10)
 	var p policy
-	if e != nil || hash(raw) != pin || json.Unmarshal(raw, &p, json.RejectUnknownMembers(true)) != nil || p.Tenant != "local" || !now.Before(p.Expires) || p.Expires.After(now.Add(24*time.Hour)) || len(p.Images) < 1 || len(p.Images) > 32 {
+	if e != nil || hash(raw) != pin || json.Unmarshal(raw, &p, json.RejectUnknownMembers(true)) != nil || !p.Limits.Valid() || p.Tenant != "local" || !now.Before(p.Expires) || p.Expires.After(now.Add(24*time.Hour)) || len(p.Images) < 1 || len(p.Images) > 32 {
 		return nil, invalid
 	}
 	cat := audit.Catalog{Policy: pin, Expires: p.Expires, Images: p.Images, Feeds: map[string]time.Time{}}
@@ -95,45 +97,60 @@ func load(root, pin string, now time.Time) (*worker, error) {
 		}
 		cat.Feeds[name] = f.Expires
 	}
-	return &worker{registry.RelaySocket, root, cat, p.Feeds, make(chan struct{}, 1)}, nil
+	return &worker{relay: registry.RelaySocket, root: root, catalog: cat, feeds: p.Feeds, busy: make(chan struct{}, 1), limits: p.Limits}, nil
 }
 func (w *worker) prepare(ctx context.Context, s audit.Selection, notify func(string)) (subject, error) {
 	if !s.Valid() || s.Policy != w.catalog.Policy || !slices.Contains(w.catalog.Images, s.Image) || !time.Now().Before(w.catalog.Expires) {
-		return subject{}, invalid
-	}
-	var raw []byte
-	var e error
-	if s.Image.Remote() {
-		notify("acquiring")
-		raw, e = receiveArchive(ctx, w.relay, s)
-		if e != nil {
-			notify("transfer_failed")
-			return subject{}, invalid
-		}
-	} else {
-		raw, e = read(filepath.Join(w.root, s.Image.Digest[7:]+".tar"), 64<<20)
-	}
-	if ctx.Err() != nil || !time.Now().Before(w.catalog.Expires) {
-		return subject{}, invalid
-	}
-	notify("inventory")
-	if e != nil {
-		return subject{}, invalid
-	}
-	a, c, e := collect.OfflineInventory(bytes.NewReader(raw), s.Image.Digest, s.Image.Platform, 64<<20)
-	if e != nil || ctx.Err() != nil || !time.Now().Before(w.catalog.Expires) || len(a.Packages) == 0 || len(a.Packages) > 10000 {
 		return subject{}, invalid
 	}
 	dir, e := os.MkdirTemp("", "audit-")
 	if e != nil {
 		return subject{}, invalid
 	}
-	file := filepath.Join(dir, "image.tar")
-	if os.WriteFile(file, raw, 0600) != nil {
-		_ = os.RemoveAll(dir)
+	keep := false
+	defer func() {
+		if !keep {
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	root, e := os.OpenRoot(dir)
+	if e != nil {
 		return subject{}, invalid
 	}
-	return subject{s.Image, file, a, c}, nil
+	defer root.Close()
+	f, e := root.OpenFile("image.tar", os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	if e != nil {
+		return subject{}, invalid
+	}
+	defer f.Close()
+	limit := w.limits.Archive()
+	if s.Image.Remote() {
+		notify("acquiring")
+		if receiveArchive(ctx, w.relay, s, f, limit) != nil {
+			notify("transfer_failed")
+			return subject{}, invalid
+		}
+	} else {
+		src, e := fileguard.Open(filepath.Join(w.root, s.Image.Digest[7:]+".tar"), limit, false)
+		if e != nil {
+			return subject{}, invalid
+		}
+		defer src.Close()
+		if copyArchive(ctx, f, src, limit) != nil {
+			return subject{}, invalid
+		}
+	}
+	info, e := f.Stat()
+	if e != nil || ctx.Err() != nil || !time.Now().Before(w.catalog.Expires) {
+		return subject{}, invalid
+	}
+	notify("inventory")
+	a, c, e := collect.OfflineFile(ctx, f, info.Size(), s.Image.Digest, s.Image.Platform, w.limits)
+	if e != nil || ctx.Err() != nil || !time.Now().Before(w.catalog.Expires) || len(a.Packages) == 0 || len(a.Packages) > 10000 {
+		return subject{}, invalid
+	}
+	keep = true
+	return subject{s.Image, filepath.Join(dir, "image.tar"), a, c}, nil
 }
 
 func (w *worker) run(ctx context.Context, s audit.Selection, emit func(audit.Event)) (*audit.Result, error) {
@@ -191,14 +208,15 @@ func (w *worker) run(ctx context.Context, s audit.Selection, emit func(audit.Eve
 		slots = len(tasks)
 	}
 	var batch evidencebatch.Batch
-	maximum := evidencebatch.Budget{CPU: 2000, Memory: 3072, Scratch: 512}
+	info, err := os.Stat(a.file)
+	if err != nil {
+		return nil, invalid
+	}
+	reserved := (info.Size() + (1 << 20) - 1) >> 20
+	maximum := evidencebatch.Budget{CPU: 2000, Memory: 3072, Scratch: 512 - int(max(0, reserved-64))}
 	var outcomes []evidencebatch.Result
 	if s.Mode == "adaptive" {
-		st, err := os.Stat(a.file)
-		if err != nil {
-			return nil, err
-		}
-		outcomes, _, e = batch.RunAdaptive(ctx, maximum, len(tasks), st.Size(), tasks)
+		outcomes, _, e = batch.RunAdaptive(ctx, maximum, len(tasks), info.Size(), tasks)
 	} else {
 		outcomes, e = batch.Run(ctx, maximum, slots, tasks)
 	}

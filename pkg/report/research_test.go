@@ -204,6 +204,35 @@ func TestPublicExplanationCorpus(t *testing.T) {
 		if !ok || brief.Historical(id).Condition == "" || !strings.HasSuffix(x.Source, id) || x.Repair != "Hold for applicability review" || len(x.Summary) > 500 {
 			t.Fatal(id)
 		}
-		t.Log(id, rec.Source, rec.Revision, x.Summary)
+		if x.Advice == nil || x.Advice.Protect == "" || !strings.Contains(x.Advice.Repair, "Hold changes") || x.Verification != x.Advice.Verify {
+			t.Fatal(id, x)
+		}
+		t.Log(id, rec.Source, rec.Revision, x.Summary, *x.Advice)
+	}
+}
+
+func TestScopedRepairAdvice(t *testing.T) {
+	if len(safeguards(WorkloadReview{Seccomp: "runtime-default", AddedCapabilities: []string{"NET_BIND_SERVICE"}})) != 0 {
+		t.Fatal("unknown or restricted controls flagged")
+	}
+	now := time.Now().UTC()
+	for _, id := range []string{"CVE-2021-44228", "CVE-2024-21626", "CVE-2024-39689", "CVE-2025-29927", "CVE-2099-1111"} {
+		for _, mode := range []string{"current", "old", "conflict"} {
+			f := Instance{Identity: Identity{Advisory: id}, Conflict: mode == "conflict"}
+			f.Risk = Rank(f)
+			f.Intelligence = investigate(f)
+			p := Portfolio{Captured: now, Findings: []Instance{f}}
+			if mode == "old" {
+				p.Captured = now.Add(-25 * time.Hour)
+			}
+			p.ExplainAt(now)
+			a := p.Findings[0].Response.Explanation.Advice
+			if (a != nil) != (mode == "current" && id != "CVE-2099-1111") {
+				t.Fatal(mode, id, a)
+			}
+			if a != nil && !strings.Contains(a.Repair, "Hold changes") {
+				t.Fatal("missing coverage cannot release a hold")
+			}
+		}
 	}
 }

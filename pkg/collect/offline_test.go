@@ -4,9 +4,12 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json/v2"
 	"strings"
 	"testing"
+
+	"github.com/radmike78/scanner/internal/ocilimits"
 )
 
 func packed(t *testing.T, entries ...entryT) []byte {
@@ -65,7 +68,28 @@ func layered(t *testing.T, mode string) ([]byte, string) {
 	if mode == "corrupt" {
 		b.Bytes()[b.Len()-5] ^= 1
 	}
-	layers := []blobRef{blob("layer.v1.tar", base), blob("layer.v1.tar+gzip", b.Bytes())}
+	var layers []blobRef
+	media := oci + "manifest.v1+json"
+	if mode == "docker" || mode == "foreign" {
+		var compressed bytes.Buffer
+		gz := gzip.NewWriter(&compressed)
+		if _, err := gz.Write(base); err != nil {
+			t.Fatal(err)
+		}
+		if err := gz.Close(); err != nil {
+			t.Fatal(err)
+		}
+		layers = []blobRef{blob("", compressed.Bytes()), blob("", b.Bytes())}
+		media = ocilimits.DockerManifest
+		for i := range layers {
+			layers[i].Media = ocilimits.DockerLayer
+		}
+		if mode == "foreign" {
+			layers[1].Media = "application/vnd.docker.image.rootfs.foreign.diff.tar.gzip"
+		}
+	} else {
+		layers = []blobRef{blob("layer.v1.tar", base), blob("layer.v1.tar+gzip", b.Bytes())}
+	}
 	diffs := []string{sha(base), sha(upper)}
 	if mode == "wrong-diff" {
 		diffs[1] = diffs[0]
@@ -84,7 +108,9 @@ func layered(t *testing.T, mode string) ([]byte, string) {
 		arch = "arm64"
 	}
 	cfg := blob("config.v1+json", encode(map[string]any{"os": "linux", "architecture": arch, "rootfs": map[string]any{"type": "layers", "diff_ids": diffs}}))
-	manifest := blob("manifest.v1+json", encode(map[string]any{"schemaVersion": 2, "mediaType": oci + "manifest.v1+json", "config": cfg, "layers": layers}))
+	cfg.Media = ocilimits.Config(media)
+	manifest := blob("manifest.v1+json", encode(map[string]any{"schemaVersion": 2, "mediaType": media, "config": cfg, "layers": layers}))
+	manifest.Media = media
 	refs := []string{file(layers[0]), file(layers[1])}
 	if mode == "reordered" {
 		refs[0], refs[1] = refs[1], refs[0]
@@ -149,5 +175,36 @@ func TestInventoryPlatformBoundary(t *testing.T) {
 	}
 	if _, _, err := OfflineImage(bytes.NewReader(data), id); err == nil {
 		t.Fatal("accepted inventory as fixed comparison")
+	}
+}
+
+func TestOfflineSpool(t *testing.T) {
+	for _, mode := range []string{"valid", "docker", "foreign", "reordered", "wrong-diff", "wrong-digest", "wrong-size", "unknown", "extra", "corrupt", "arm64", "cancel", "count", "tail", "short", "overflow"} {
+		t.Run(mode, func(t *testing.T) {
+			data, id := layered(t, mode)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var p ocilimits.Policy
+			switch mode {
+			case "cancel":
+				cancel()
+			case "count":
+				p.Layers = 1
+			case "tail":
+				data[len(data)-1] = 1
+			case "short":
+				data = data[:len(data)-512]
+			case "overflow":
+				p.ArchiveMiB = 193
+			}
+			a, _, err := OfflineFile(ctx, bytes.NewReader(data), int64(len(data)), id, "linux/amd64", p)
+			if mode == "valid" || mode == "docker" {
+				if err != nil || a.ID != id || a.Partial || len(a.Packages) != 1 || a.Packages[0].Name != "after" {
+					t.Fatalf("inventory %+v %v", a, err)
+				}
+			} else if a != nil || err == nil {
+				t.Fatal("invalid spool accepted")
+			}
+		})
 	}
 }

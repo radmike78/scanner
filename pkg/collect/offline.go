@@ -16,6 +16,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/types"
+	"github.com/radmike78/scanner/internal/ocilimits"
 	"github.com/radmike78/scanner/pkg/asset"
 )
 
@@ -77,13 +78,17 @@ func offlineImage(r io.Reader, expected, platform string, limit int64, compariso
 	if err != nil || limited.N <= 0 || len(bytes.Trim(tail, "\x00")) != 0 || len(files) < 5 {
 		return nil, "", errLayout
 	}
-	return verifyLayout(files, expected, platform, limit, comparison, nil)
+	return verifyLayout(files, expected, platform, limit, comparison, nil, nil)
 }
 
 // An archive must account for every byte and member. A local layout can
 // contain other platforms. Only open the pinned manifest and its descendants.
-func verifyLayout(files map[string][]byte, expected, platform string, limit int64, comparison bool, load func(blobRef) []byte) (*asset.Asset, string, error) {
-	const oci = "application/vnd.oci.image."
+func verifyLayout(files map[string][]byte, expected, platform string, limit int64, comparison bool, load func(blobRef) []byte, disk *spool) (*asset.Asset, string, error) {
+	const oci = ocilimits.OCI
+	count := maxLayers
+	if disk != nil {
+		count = disk.policy.Count()
+	}
 	var layout struct {
 		Version string `json:"imageLayoutVersion"`
 	}
@@ -102,10 +107,11 @@ func verifyLayout(files map[string][]byte, expected, platform string, limit int6
 		} `json:"manifests"`
 	}
 	var image struct {
-		Version int       `json:"schemaVersion"`
-		Media   string    `json:"mediaType"`
-		Config  blobRef   `json:"config"`
-		Layers  []blobRef `json:"layers"`
+		Annotations map[string]string `json:"annotations,omitempty"`
+		Version     int               `json:"schemaVersion"`
+		Media       string            `json:"mediaType"`
+		Config      blobRef           `json:"config"`
+		Layers      []blobRef         `json:"layers"`
 	}
 	var legacy []struct {
 		Config           string
@@ -119,10 +125,13 @@ func verifyLayout(files map[string][]byte, expected, platform string, limit int6
 	strict := json.RejectUnknownMembers(true)
 	name := func(b blobRef) string { return "blobs/" + strings.Replace(b.Digest, ":", "/", 1) }
 	blob := func(b blobRef, kind string) []byte {
-		if b.Media != oci+kind || b.Size <= 0 || (kind == "manifest.v1+json" || kind == "config.v1+json") && b.Size > metadataLimit {
+		if b.Media != kind || b.Size <= 0 || (ocilimits.Config(kind) != "" || kind == oci+"config.v1+json" || kind == ocilimits.DockerConfig) && b.Size > metadataLimit {
 			return nil
 		}
 		data := files[name(b)]
+		if disk != nil {
+			data = disk.metadata(b)
+		}
 		if load != nil {
 			data = load(b)
 		}
@@ -149,7 +158,12 @@ func verifyLayout(files map[string][]byte, expected, platform string, limit int6
 		}
 		selected = i
 	}
-	if selected < 0 || json.Unmarshal(blob(index.Manifests[selected].blobRef, "manifest.v1+json"), &image, strict) != nil || image.Version != 2 || image.Media != oci+"manifest.v1+json" || len(image.Layers) == 0 || len(image.Layers) > maxLayers {
+	if selected < 0 {
+		return nil, "", errLayout
+	}
+	media := index.Manifests[selected].Media
+	configMedia := ocilimits.Config(media)
+	if configMedia == "" || disk == nil && media != oci+"manifest.v1+json" || json.Unmarshal(blob(index.Manifests[selected].blobRef, media), &image, strict) != nil || image.Version != 2 || image.Media != media || len(image.Layers) == 0 || len(image.Layers) > count || disk == nil && image.Annotations != nil {
 		return nil, "", errLayout
 	}
 	legacyPresent := len(files["manifest.json"]) > 0
@@ -164,7 +178,7 @@ func verifyLayout(files map[string][]byte, expected, platform string, limit int6
 		return nil, "", errLayout
 	}
 	var cfg v1.ConfigFile
-	if json.Unmarshal(blob(image.Config, "config.v1+json"), &cfg) != nil || cfg.OS != "linux" || cfg.RootFS.Type != "layers" || len(cfg.RootFS.DiffIDs) != len(image.Layers) {
+	if json.Unmarshal(blob(image.Config, configMedia), &cfg) != nil || cfg.OS != "linux" || cfg.RootFS.Type != "layers" || len(cfg.RootFS.DiffIDs) != len(image.Layers) {
 		return nil, "", errLayout
 	}
 	actual := cfg.OS + "/" + cfg.Architecture
@@ -182,21 +196,27 @@ func verifyLayout(files map[string][]byte, expected, platform string, limit int6
 	}
 	remaining := limit
 	layers := make([]v1.Layer, 0, len(image.Layers))
-	seen := map[string]bool{}
+	seen := map[string]bool{expected: true, image.Config.Digest: true}
+	resources := extractionBudget{entries: 65536, retained: 64 << 20}
 	for i, ref := range image.Layers {
 		if seen[ref.Digest] || legacyPresent && legacy[0].Layers[i] != name(ref) {
 			return nil, "", errLayout
 		}
 		seen[ref.Digest] = true
-		kind := "layer.v1.tar"
-		if ref.Media == oci+kind+"+gzip" {
-			kind += "+gzip"
+		if !ocilimits.Layer(media, ref.Media) {
+			return nil, "", errLayout
 		}
-		data := blob(ref, kind)
+		if disk != nil {
+			if !disk.checkLayer(ref, cfg.RootFS.DiffIDs[i].String(), &remaining, &resources) {
+				return nil, "", errLayout
+			}
+			continue
+		}
+		data := blob(ref, ref.Media)
 		if len(data) == 0 {
 			return nil, "", errLayout
 		}
-		if kind == "layer.v1.tar+gzip" {
+		if ref.Media == oci+"layer.v1.tar+gzip" {
 			compressed := bytes.NewReader(data)
 			z, err := gzip.NewReader(compressed)
 			if err != nil {
@@ -215,6 +235,20 @@ func verifyLayout(files map[string][]byte, expected, platform string, limit int6
 		layers = append(layers, static.NewLayer(data, types.OCIUncompressedLayer))
 	}
 	a := &asset.Asset{ID: expected, Kind: asset.KindContainerImage, Name: expected, CollectedAt: time.Now().UTC(), User: cfg.Config.User, Config: imageConfig(&cfg), Platform: asset.Platform{OS: cfg.OS, Architecture: cfg.Architecture}, Source: asset.Source{Collector: "offline-oci", Digest: expected}}
+	if disk != nil {
+		v, err := walkSource(len(image.Layers), func(i int) (io.ReadCloser, error) {
+			layer, e := disk.open(image.Layers[i])
+			return layer, e
+		}, limit)
+		if err != nil {
+			return nil, "", err
+		}
+		result, err := inventoryView(a, v)
+		if err != nil {
+			return nil, "", err
+		}
+		return result, image.Config.Digest, nil
+	}
 	result, err := inventoryLayers(a, layers, limit)
 	if err != nil {
 		return nil, "", err
@@ -228,17 +262,20 @@ func validTarLayer(data []byte) bool {
 	if len(data) < 1024 || len(data)%512 != 0 || len(bytes.Trim(data[len(data)-1024:], "\x00")) != 0 {
 		return false
 	}
-	src := bytes.NewReader(data)
+	return checkTarLayer(&io.LimitedReader{R: bytes.NewReader(data), N: int64(len(data)) + 1}, nil)
+}
+func checkTarLayer(src *io.LimitedReader, budget *extractionBudget) bool {
+	start := src.N
 	tr := tar.NewReader(src)
 	seen := map[string]byte{}
 	dirs := map[string]bool{}
 	for {
+		before := src.N
 		h, err := tr.Next()
 		if err == io.EOF {
-			// archive/tar also accepts a missing terminator at an exact file boundary.
-			return len(bytes.Trim(data[len(data)-src.Len():], "\x00")) == 0
+			return before-src.N >= 1024 && zeroTail(src) && src.N > 0 && (start-src.N)%512 == 0
 		}
-		if err != nil || h.Format != tar.FormatUSTAR || (h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeDir) || h.Linkname != "" || len(seen) >= 32768 || h.Size < 0 || h.Size > int64(src.Len())-1024 {
+		if err != nil || h.Format != tar.FormatUSTAR || (h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeDir) || h.Linkname != "" || len(seen) >= 32768 || h.Size < 0 || h.Size > src.N-1025 {
 			return false
 		}
 		name := path.Clean(h.Name)
@@ -249,6 +286,18 @@ func validTarLayer(data []byte) bool {
 			return false
 		}
 		if strings.HasPrefix(path.Base(name), ".wh.") && (h.Size != 0 || h.Typeflag != tar.TypeReg) {
+			return false
+		}
+		if budget != nil {
+			budget.entries--
+			if h.Typeflag == tar.TypeReg && (interesting(name) || buildinfoFile(name) || h.Mode&0111 != 0 && h.Size >= minBinaryBytes && h.Size <= MaxBinaryBytes) {
+				budget.retained -= h.Size
+			}
+			if budget.entries < 0 || budget.retained < 0 {
+				return false
+			}
+		}
+		if _, e := io.CopyN(io.Discard, tr, h.Size); e != nil {
 			return false
 		}
 		seen[name] = h.Typeflag

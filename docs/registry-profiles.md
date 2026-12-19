@@ -95,6 +95,8 @@ See [Contextual vulnerability review](contextual-review.md) for the signed pod i
 
 ### Select approved images
 
+For an indexed tag, review each architecture separately. An approval can require a specific parent index as well as the immutable child. A moved tag or substituted parent requires a new matching capture. See [worker and relay limits](approved-images.md#larger-images-and-blob-storage) for storage-backed registries. Successful discovery alone does not authorize retrieval.
+
 After a connected read, use **Scan image** or select repositories and tags and choose **Scan selected images**. Review every alias and the matching application, digest and platform. Each manifest requires either a local archive or a separate [private transfer grant](approved-images.md#transfer-an-authorized-package-image) for its exact repository and platform. An imported catalog or permission to list tags cannot authorize acquisition. A changed capture requires a fresh selection. A registry request retains the exact selected rows for association. **Refresh approved images** switches to local-only selection.
 
 Check that the same digest under another registry or unselected alias has no automatic association. Follow the selected row through **Inspect**, the worker mapping and component to the advisory and remediation task. The source download is a normalized worker snapshot. The mapping is unsigned. Optional encrypted originals stay on the processor. Signed coverage and independent closure remain open.

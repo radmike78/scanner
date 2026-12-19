@@ -96,6 +96,7 @@ type FindingReview struct {
 }
 
 type WorkloadEvidence struct {
+	Safeguards []Safeguard `json:"safeguards,omitempty"`
 	WorkloadReview
 	Application string    `json:"application"`
 	Cluster     string    `json:"cluster"`
@@ -191,7 +192,7 @@ func (p *Portfolio) ApplyWorkload(scope ContextScope, current string, input, key
 	if d.Expires.Before(until) {
 		until = d.Expires
 	}
-	ctx := &WorkloadEvidence{WorkloadReview: d, Application: policy.App, Cluster: policy.Cluster, Namespace: policy.Namespace,
+	ctx := &WorkloadEvidence{Safeguards: safeguards(d), WorkloadReview: d, Application: policy.App, Cluster: policy.Cluster, Namespace: policy.Namespace,
 		HostAccess: *pod.HostAccess, Operator: policy.Producer, Key: fp, Digest: contextHash(doc), Captured: pods.Captured, Checked: now.UTC(), Until: until}
 	type subject struct{ component, version, advisory string }
 	indices := map[subject]int{}

@@ -146,6 +146,9 @@ func inventoryLayers(a *asset.Asset, layers []v1.Layer, maxBytes int64) (*asset.
 	if err != nil {
 		return nil, err
 	}
+	return inventoryView(a, v)
+}
+func inventoryView(a *asset.Asset, v *view) (*asset.Asset, error) {
 	for cs := range v.contentSets {
 		a.Platform.ContentSets = append(a.Platform.ContentSets, cs)
 	}
@@ -297,15 +300,18 @@ func flatten(layers []v1.Layer, maxBytes int64) (map[string][]byte, error) {
 // walk is flatten plus what the walk notices on the way past: tools in bin
 // directories, setuid files, file capabilities, and Go programs.
 func walk(layers []v1.Layer, maxBytes int64) (*view, error) {
+	return walkSource(len(layers), func(i int) (io.ReadCloser, error) { return layers[i].Uncompressed() }, maxBytes)
+}
+func walkSource(count int, open func(int) (io.ReadCloser, error), maxBytes int64) (*view, error) {
 	if maxBytes <= 0 {
 		return nil, fmt.Errorf("layer budget must be positive")
 	}
 	lower := newView()
 
-	for _, layer := range layers {
+	for i := range count {
 		v := newView()
 		hidden := map[string]bool{}
-		rc, err := layer.Uncompressed()
+		rc, err := open(i)
 		if err != nil {
 			return nil, err
 		}

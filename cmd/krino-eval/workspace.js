@@ -118,7 +118,7 @@
     for(const img of requested){
       const {registry,authority,repository,capture,due,connected,offline}=scope(img);
       if(offline||!connected||Date.parse(due)<=Date.now())throw Error('Refresh registry access before scanning.');
-      const matches=images.filter(x=>x.digest===img.digest&&x.platform===img.platform&&(!x.origin||(x.origin.registry===registry&&x.origin.authority===authority&&x.origin.repository===repository)));
+      const matches=images.filter(x=>x.digest===img.digest&&x.platform===img.platform&&(!x.origin||(x.origin.registry===registry&&x.origin.authority===authority&&x.origin.repository===repository&&(!x.origin.index||x.origin.index===img.index))));
       if(matches.length!==1)throw Error('Selection unavailable. Each digest and platform must match an approved local image or exact transfer grant. No images were queued.');
       if(!grouped.has(img.digest))grouped.set(img.digest,{image:matches[0],links:[]});
       grouped.get(img.digest).links.push({registry,authority,repository,capture,image:img});
@@ -210,6 +210,7 @@
             el('p',new Date(row.created).toLocaleString()+' · '+mode+' · Attempts '+row.attempts),
             el('code',image.digest),
             el('p',engines.map(n=>auditNames[n]+' · '+row.engines[n].replaceAll('_',' ')).join('   /   ')));
+          if(image.origin?.index)card.append(el('p','Pinned platform index · '+image.origin.index));
           if(image.origin)card.append(el('p','Registry transfer · '+image.origin.authority+'/'+image.origin.repository));
           if(row.state==='queued'&&Date.parse(row.available)>Date.now())card.append(el('p','Eligible '+new Date(row.available).toLocaleString()));
           if(running){

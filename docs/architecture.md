@@ -30,6 +30,8 @@ The [implemented reader and import profiles](registry-profiles.md) use private a
 
 Target OCI Distribution first for Quay, Artifactory, Nexus, Harbor, Docker Hub, GHCR, GitLab, ECR, Azure Container Registry, Google Artifact Registry, OpenShift integrated, self-hosted and disconnected registries. Add adapters only for identity, discovery or event differences. These are interoperability targets. No blanket compatibility claim. Exclude credentials from logs, reports, layers and inference inputs.
 
+The [audit transport](approved-images.md#larger-images-and-blob-storage) accepts exact platform grants. An optional parent pin narrows the grant and is enforced against the saved catalog link and registry bytes. The credentialed relay and network-isolated worker use separate bounded temporary files. Only the worker expands layers. It validates the entire spool before interpreting the inventory and keeps the original platform identity through downstream review. Discovery has no object storage redirect authority.
+
 ### Scanner policy and scheduling
 
 A versioned tenant profile will select a nonempty subset of Krino, Trivy, Grype and Clair or explicitly resolve all available at scheduling time. Record requested, enabled, applicable and completed sets separately. Show disabled and unavailable engines before confirmation. Never silently shrink a requested set on failure. Snapshot the policy and scope with each job. Allow assignments to registry, cluster, namespace and application. Intersect administrator limits, reject ambiguous overrides and require explicit changes for future runs. Existing evidence remains bound to its original policy.

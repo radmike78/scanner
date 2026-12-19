@@ -177,7 +177,17 @@ func TestOriginBoundToCapture(t *testing.T) {
 	if !q.AuthorizedSource() {
 		t.Fatal("valid scope")
 	}
+	q.Selection.Image.Origin.Index = "sha256:" + strings.Repeat("b", 64)
+	if q.AuthorizedSource() {
+		t.Fatal("parent missing")
+	}
+	link.Image.Index = q.Selection.Image.Origin.Index
+	q.Links = []ScanLink{link, link}
+	if !q.AuthorizedSource() {
+		t.Fatal("matching parent")
+	}
 	for _, edit := range []func(*ScanLink){
+		func(l *ScanLink) { l.Image.Index = img.Digest },
 		func(l *ScanLink) { l.Registry = "other" }, func(l *ScanLink) { l.Authority = "other.example" }, func(l *ScanLink) { l.Repository = "other" },
 		func(l *ScanLink) { l.Image.Platform = "linux/arm64" }, func(l *ScanLink) { l.Image.Digest = "sha256:" + strings.Repeat("a", 64) },
 	} {
