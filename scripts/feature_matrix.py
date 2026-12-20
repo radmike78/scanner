@@ -10,6 +10,10 @@ import re
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 FEATURES = ("Feature", "Design", "Backend", "API or interface", "UI", "Execution",
             "Engineering validation", "Remaining development", "External", "Independent")
+DELIVERY = ("Implementation", "Integration", "Development testing")
+VALIDATION = ("External operational validation", "Independent qualification")
+REFERENCES = ("Source", "Check", "Guide")
+INDEX = ("Scope", *DELIVERY, *VALIDATION, *REFERENCES)
 EXITS = ("Exit criterion", "Development status", "Evidence needed for completion", "Features")
 GATES = ("Gate", "Available engineering evidence", "Owner's next action and missing proof")
 
@@ -31,6 +35,34 @@ def read_rows(source, header):
             if not section or not line.endswith("|") or len(cells) != len(header) or not all(cells):
                 raise ValueError(f"Invalid {header[0]} row under {section}")
             yield section, dict(zip(header, cells))
+
+
+def status_index(source):
+    """Resolve local references using a strict subset of Markdown links."""
+    statuses = {}
+    for _, row in read_rows(source, INDEX):
+        feature, _, label = row["Scope"].partition(" · ")
+        if feature in statuses or not label:
+            raise ValueError("Missing or duplicate status scope")
+        if not all(row[key] in {"Complete", "Partial", "Open"} for key in DELIVERY):
+            raise ValueError("Unknown engineering status")
+        if any(row[key] != "Pending" for key in VALIDATION):
+            raise ValueError("Check approval records before updating qualification")
+        for key in REFERENCES:
+            pattern = (r"\[([a-z0-9-]+)\]\(\1\.md\)" if key == "Guide" else
+                       r"\[([a-z0-9_.-]+)\]\(\.\./((?:[a-z0-9_-]+/)*)\1\)")
+            match = re.fullmatch(pattern, row[key])
+            if not match:
+                raise ValueError(f"Invalid {key} link for {feature}")
+            path = "docs/" + match[1] + ".md" if key == "Guide" else match[2] + match[1]
+            target = DOCS.parent / path
+            if not target.resolve().is_relative_to(DOCS.parent) or not target.is_file():
+                raise ValueError(f"Missing {key} reference for {feature}")
+            row[key] = path
+        if row["Check"] == row["Source"]:
+            raise ValueError("Cite separate implementation and development checks")
+        statuses[feature] = row
+    return statuses
 
 
 def build(source, register, revision=None):
@@ -63,6 +95,7 @@ def build(source, register, revision=None):
             if last and int(first) > int(last):
                 raise ValueError("Reversed feature range")
             referenced.update(f"F{i:02}" for i in range(int(first), int(last or first) + 1))
+    statuses = status_index(source)
     ids = set()
     for area, row in read_rows(source, FEATURES):
         feature, directive, *name = row.pop("Feature").split(" · ")
@@ -70,6 +103,8 @@ def build(source, register, revision=None):
                 or not re.fullmatch(r"[0-9]+(, [0-9]+)*", directive)):
             raise ValueError(f"Invalid feature identity {feature}")
         ids.add(feature)
+        if feature not in statuses:
+            raise ValueError(f"Missing status for {feature}")
         if row["Independent"] not in {"Open · "+key for key in gate_names | {"benchmark"}}:
             raise ValueError("Unknown independent review")
         if not re.fullmatch(r"Open · .+", row["External"]):
@@ -80,10 +115,10 @@ def build(source, register, revision=None):
         if mode not in ("Review", "Run", "Trial", "Open"):
             raise ValueError("Unknown execution status")
         cards.append({"Area": area, "Name": feature+" · "+" · ".join(name), "Status": mode,
-                      "Directive": directive, **row})
+                      "Directive": directive, **statuses[feature], **row})
     if not {f"F{i:02}" for i in range(1, 62)} <= ids:
         raise ValueError("Missing baseline features")
-    if referenced != ids:
+    if referenced != ids or ids != set(statuses):
         raise ValueError("Every feature must be referenced by an evaluation criterion")
     return {"schema": "krino.feature-matrix/v1", "revision": revision,
             "features": len(ids), "criteria": 13, "production_gates": len(groups),
@@ -133,7 +168,9 @@ function filter(){
     const scope=!form.area.value||form.area.value===title;
     let visible=0;
     for(const {row,text} of rows){
-      row.hidden=!scope||!!(form.mode.value&&form.mode.value!==row.dataset.mode)||!words.every(word=>text.includes(word));
+      const work=form.work.value;
+      const matches=!work||row.dataset.work.split(',').includes(work);
+      row.hidden=!matches||!scope||!!(form.mode.value&&form.mode.value!==row.dataset.mode)||!words.every(word=>text.includes(word));
       if(!row.hidden)visible++;
     }
     section.hidden=!visible;
@@ -164,9 +201,12 @@ def render(data):
 <header><b>Krino</b> Evaluation · {label}</header><main>
 <h1>What you can evaluate</h1>
 <p>Explore {data['features']} capabilities and {data['criteria']} release criteria. Open a row to see the supported scope, engineering checks and remaining work.</p>
-<p>Review means a proposal or evidence check. Trial means a controlled exercise. Run means the named operation is available. All 17 production gates remain open.</p>
+<p>Review means a proposal or evidence check. Trial means a controlled exercise. Run means the named operation is available. Development status applies to the named scope. All 17 production gates remain open.</p>
 <form hidden><label>Search<input id="q" type="search" maxlength="128" placeholder="Try Python, AI or OIDC"></label>"""]
+    stages = {f"{key} · {record[key]}" for record in data["rows"] if "Scope" in record
+              for key in DELIVERY}
     for label, field, values in (("Area", "area", groups),
+                                 ("Development", "work", sorted(stages)),
                                  ("Status", "mode", sorted({row["Status"] for row in data["rows"]}))):
         out.append(f'<label>{label}<select name="{field}"><option value="">All</option>')
         out.extend(f'<option>{escape(item)}</option>' for item in values)
@@ -176,7 +216,8 @@ def render(data):
         out.append(f"<section><h2>{escape(area)}</h2>")
         for row in entries:
             title, status = escape(row["Name"]), escape(row["Status"])
-            out.append(f'<details data-mode="{status}"><summary>{title} <span>{status}</span></summary><dl>')
+            work = ",".join(f"{key} · {row[key]}" for key in DELIVERY if key in row)
+            out.append(f'<details data-mode="{status}" data-work="{escape(work)}"><summary>{title} <span>{status}</span></summary><dl>')
             for key, value in row.items():
                 if key not in ("Area", "Name", "Status"):
                     out.append(f"<dt>{escape(key)}</dt><dd>{escape(value)}</dd>")

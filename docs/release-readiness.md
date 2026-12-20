@@ -10,6 +10,17 @@ Develop the evaluation product across independent workstreams. Keep all prior co
 and [external acceptance](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates)
 govern the private evaluation. No production release is authorized.
 
+### Customer project workflows · 2026-12-20 UTC
+
+| Exercise | Development evidence | Boundary |
+|---|---|---|
+| [Isolated project resolver](project-resolve.md) | Authenticated PostgreSQL and Chromium runs with separate reviewer sessions. Native pip and npm regenerated locks. Maven compared two module inventories across three POMs. A browser-prepared Python job matched the approved input fingerprints through the signed result. | Local staging harness, engineering research and temporary keys. No general application build, deployment, independent scanner finding or vulnerability closure. |
+| [Image-only construction](image-only.md) | Signed approval, package drift comparison, one-use ledger and replay rejection on controlled OCI archives | Compatible base replacement only. No production registry operations. |
+| [Runtime inventory](kube-inventory.md) | Two cluster aliases, namespace filtering, owner resolution and optional operator record checks on controlled exports | No live cluster qualification. |
+| [Offline recovery](evaluation-recovery.md) | PostgreSQL 17 disposable restore with matching tenant snapshots, audit and checkpoint. Both directions of cross-tenant access rejected. | No production backup access or site failover. |
+
+All 17 external decisions remain open. The 200-case benchmark still has zero independent adjudications. See [development and integration status](feature-completion.md) for each supported subset.
+
 ### Python qualification and Grype sizing · 2026-12-20 UTC
 
 **Hold. All 17 decisions remain open.** [The approval checklist](administrator-acceptance.md#next-site-decisions) distinguishes Krino limits from hosting and independent trust requirements.
