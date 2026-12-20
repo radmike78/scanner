@@ -49,4 +49,5 @@ def projects(page, capture=None):
     assert receipt.value.status == 422
     page.click("#clearProject")
     assert not page.is_checked("#projectConsent")
-    page.click("#guidedLink")
+    page.click("#historyLink")
+    page.locator("#importLink").wait_for()
