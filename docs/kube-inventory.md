@@ -25,3 +25,36 @@ The service replays local tenant evidence under the same authorization and limit
 Authenticated analysts can submit JSON to `POST /local/kube-inventory` with the standard local intent, origin and session protections. Include a DNS-label `cluster`, standard base64 `data`, lowercase hex `sha256` over the exact uploaded bytes and `authorized` set to true. The response contains redacted `rows`, an aligned array of `matches` containing registry link IDs, and `reports` keyed by link ID. The `reviewed` timestamp describes local processing. It cannot establish when the cluster was observed. The supplied fingerprint detects input substitution during transfer and does not authenticate the original exporter.
 
 Run `go test ./pkg/kube ./cmd/krino-local` for input, access and provenance regressions. The Chromium evaluation suite compares two synthetic PodList exports through the actual local API, checks mobile layout and verifies that navigation clears the results. These tests provide no live cluster or independent security qualification.
+
+## Prepare native API lists offline
+
+Use `krino integrate export-runtime` to convert existing authorized JSON responses before sharing them with the console. This command has no network access requirement. Provide files from one cluster and namespace at a time, collected close together. Use a trusted private directory and regular files readable only by their owner, including the public key copy. Choose a new output filename.
+
+```sh
+umask 077
+krino integrate export-runtime --cluster test-west --namespace payments \
+  --input pods.json --input replicasets.json --input deployments.json \
+  --output review.json
+```
+
+A complete v1 PodList is sufficient. Add optional apps/v1 ReplicaSetList, DeploymentList, DaemonSetList and StatefulSetList, batch/v1 JobList and CronJobList, or an already authorized v1 NodeList. A mixed v1 List must identify each item's kind and API version. Use complete lists with UIDs. Pages with a continuation token or remaining item count are rejected. Keep each of up to 16 input files within 8 MiB and their combined size within 16 MiB. Individual native items may be up to 1 MiB. Console bounds still apply after reduction.
+
+The converter strips annotation and label maps, commands, environment variables, controller templates, status messages, tags and node addresses. Opaque image names stay unresolved. Unused nodes are discarded and retained node identifiers replaced with stable pseudonyms. Treat the output as private. It still includes workload and controller names, Pod UIDs, repositories and digests. Review the projected file before upload, use the same cluster alias in the console, and compare the displayed SHA-256 with the command output. Never apply this reduced inventory as a deployment manifest.
+
+### Compare with the signed operator handoff
+
+Use a currently approved operator policy and public key from the administrator, independently of the submitted inventory. Restrict the Pod list to that policy's exact application scope. Supply all four verification options together.
+
+```sh
+krino integrate export-runtime --cluster test-west --namespace payments \
+  --input pods.json --input jobs.json --input cronjobs.json \
+  --policy approved-policy.json --operator-key approved-operator.pem \
+  --snapshot snapshot.json --signature snapshot.sig \
+  --output compared.json
+```
+
+Krino authenticates the original snapshot with its detached Ed25519 signature, enforces policy scope, canonical contents and freshness, then compares Pod UIDs, container counts and distinct image digest sets. It withholds output on mismatch, incomplete evidence or invalid authentication. Waiting or completed containers, missing repository-qualified runtime IDs and unresolved operator records can prevent comparison even when earlier observations include a digest. Review the reported differences and collect a consistent authorized snapshot. A successful comparison prints both snapshot and policy fingerprints and the validity deadline.
+
+The operator signs a per-Pod digest set. A match cannot authenticate the unsigned names, container-to-digest assignments, controller relationships, platform or observation time. It grants no new permission, scanner coverage or remediation approval. Retain the original signed handoff for formal workload review.
+
+Run `go test ./pkg/kube ./cmd/krino -run 'RuntimeList|RuntimeTypedLists|RuntimeExportOperator'` to check redaction, API list handling, signed comparison and refusal on incomplete or mismatched inputs using controlled test data.
