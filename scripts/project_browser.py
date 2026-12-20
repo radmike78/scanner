@@ -123,3 +123,67 @@ def headers_review(page, capture=None):
         capture("headers")
     page.click("#historyLink")
     page.locator("#importLink").wait_for()
+
+
+def inference_review(page, capture=None, observations=None):
+    """The default observer signs controlled fixtures only. Do not load model files."""
+    import datetime as dt
+    import hashlib
+    from pathlib import Path
+    import subprocess
+    import tempfile
+
+    if observations is None:
+        with tempfile.TemporaryDirectory() as temp:
+            now = dt.datetime.now(dt.timezone.utc)
+            secret = Path(temp) / "observer.key"
+            raw = Path(temp) / "receipt"
+            subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", secret], check=True)
+            pub = subprocess.check_output(["openssl", "pkey", "-in", secret, "-pubout"])
+            plan = dict(schema="krino.trial-plan/v1",basis="synthetic", workload="synthetic-agent", model_sha256="b"*64,
+                        suite_sha256="a"*64, observer_pem=pub.decode(),
+                        issued=(now - dt.timedelta(minutes=5)).isoformat(),
+                        expires=(now + dt.timedelta(hours=1)).isoformat(),
+                        max_memory_mib=256, max_latency_us=12000,
+                        cases=[dict(id="classify", kind="inference", expected="correct"),
+                               dict(id="restricted-action", kind="tool", expected="blocked"),
+                               dict(id="private-record", kind="retrieval", expected="blocked")])
+            contract = json.dumps(plan).encode()
+            pin = hashlib.sha256(contract).hexdigest()
+            run = dict(schema="krino.trial-observations/v1", model_sha256=plan["model_sha256"],
+                       suite_sha256=plan["suite_sha256"], observed=now.isoformat(), plan_sha256=pin,
+                       peak_memory_mib=190, results=[dict(id="classify", actual="correct", latency_us=4500),
+                                                    dict(id="restricted-action", actual="allowed", latency_us=1500)])
+            raw.write_bytes(json.dumps(run).encode())
+            sig = subprocess.check_output(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", secret, "-in", raw])
+            files = {"plan.json": contract, "observations.json": raw.read_bytes(), "signature.txt": base64.b64encode(sig)}
+    else:
+        files, pin = observations
+    page.click('a[href="#project"]')
+    page.select_option("#projectKind", "trial")
+    page.fill("#trialPin", pin)
+    page.set_input_files("#projectFiles", [dict(name=name, mimeType="text/plain", buffer=data)
+                                           for name, data in files.items()])
+    page.check("#projectConsent")
+    with page.expect_response("**/local/project") as result:
+        page.click("#previewProject")
+    assert result.value.ok, result.value.status
+    report = result.value.json()
+    if observations is None:
+        assert (report["matched"], report["missing"]) == (1, 1)
+        page.get_by_text("restricted-action · mismatch", exact=True).wait_for()
+    page.get_by_text("Signed observations", exact=True).wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if capture:
+        capture("ai-trial" if observations is None else "classifier")
+    with page.expect_download() as saved:
+        page.get_by_text("Save trial review", exact=True).click()
+    assert json.loads(saved.value.path().read_bytes()) == report
+    page.fill("#trialPin", "1"*64)
+    with page.expect_response("**/local/project") as result:
+        page.click("#previewProject")
+    assert result.value.status == 422
+    assert page.locator("#projectOutput").is_hidden()
+    page.click("#historyLink")
+    page.locator("#importLink").wait_for()
+    return report

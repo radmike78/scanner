@@ -19,6 +19,7 @@ import (
 )
 
 type projectRequest struct {
+	TrialPin   string               `json:"trial_pin,omitempty"`
 	Container  string               `json:"container,omitempty"`
 	Digest     string               `json:"digest,omitempty"`
 	Harden     bool                 `json:"harden,omitempty"`
@@ -92,6 +93,23 @@ func (s *localService) project(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if p.Kind == "trial" {
+		if p.Container != "" || p.Digest != "" || p.Harden || len(p.Targets) != 0 || len(p.Files) != 3 {
+			http.Error(w, "Supply only the plan, observations and signature.", 400)
+			return
+		}
+		review, e := report.ReviewTrial(p.Files["plan.json"], p.Files["observations.json"], p.Files["signature.txt"], p.TrialPin, time.Now().UTC())
+		if e != nil {
+			http.Error(w, "Check the plan fingerprint, approval dates, observer signature and observation scope.", 422)
+			return
+		}
+		send(w, 200, review)
+		return
+	}
+	if p.TrialPin != "" {
+		http.Error(w, "Unexpected trial input", 400)
+		return
+	}
 	if p.Kind == "kubernetes" {
 		p.manifest(w)
 		return

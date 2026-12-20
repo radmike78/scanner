@@ -86,3 +86,22 @@ func TestManifestReviewRoute(t *testing.T) {
 		t.Fatal("unbounded header projection", w.Code)
 	}
 }
+
+func TestTrialAccess(t *testing.T) {
+	p := testSource("trial", "plan.json", "{}", "other")
+	p.Targets = nil
+	if projectCall(t, p, "approver").Code != 403 || projectCall(t, p, "analyst").Code != 400 {
+		t.Fatal("role or missing observations")
+	}
+	for _, n := range []string{"observations.json", "signature.txt"} {
+		p.Files[n] = p.Files["plan.json"]
+		p.Hashes[n] = p.Hashes["plan.json"]
+	}
+	if projectCall(t, p, "analyst").Code != 422 {
+		t.Fatal("invalid signature")
+	}
+	p.Files["plan.json"] = []byte("{ }")
+	if projectCall(t, p, "analyst").Code != 400 {
+		t.Fatal("digest changed")
+	}
+}

@@ -28,17 +28,19 @@
 <form id="projectForm">
 <fieldset id="projectFields">
 <h2 id="projectTitle">Review a change</h2>
-<p>Preview edits to a local copy. Nothing is applied or deployed.</p>
+<p>Review local files. Nothing is applied or deployed.</p>
 <label>Project type<select id="projectKind">
 <option value="maven">Java · Maven or Gradle</option>
 <option value="npm">Node.js · npm</option>
 <option value="pypi">Python · pip</option>
 <option value="linux">Linux · container recipe</option>
 <option value="kubernetes">Kubernetes · workload and AI security</option>
+<option value="trial">AI · signed test results</option>
 <option value="headers">Application · response headers</option>
 </select></label>
 <p id="projectHint"></p>
-<label>Source files<input type="file" id="projectFiles" multiple required></label>
+<label id="planField" hidden>Approved plan SHA-256<input id="trialPin" maxlength="64" autocomplete="off" spellcheck="false" pattern="[a-f0-9]{64}"></label>
+<label>Review files<input type="file" id="projectFiles" multiple required></label>
 <div id="projectNames"></div>
 <details id="manifestOptions" hidden><summary>Preview a workload change</summary>
 <label>Container name<input id="manifestContainer" autocomplete="off" maxlength="63"></label>
