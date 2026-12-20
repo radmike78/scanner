@@ -76,8 +76,50 @@ The comparison uses volume names and literal directory boundaries within one Pod
 | Local media option, or both LoRA support and runtime adapter updating requested | Restrict local file access. Bind approved model adapters to release evidence and check the active set after restart. Flags can vary by server release. |
 | All NVIDIA devices requested by environment variable | Compare scheduler assignment with effective device visibility. A declaration does not establish GPU access or device isolation. |
 
+## Review a model change
+
+This synthetic Pod pins its serving image but loads a separate model from a Kubernetes image volume. The volume is read-only. A tag can still resolve to different contents when the Pod is replaced.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata: {name: serving, namespace: demo}
+spec:
+  automountServiceAccountToken: false
+  volumes:
+  - name: weights
+    image: {reference: example.invalid/models/weights:current}
+  containers:
+  - name: runner
+    image: example.invalid/ai/vllm-openai@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    args: ["--model=/weights/current"]
+    volumeMounts:
+    - {name: weights, mountPath: /weights}
+```
+
+1. In **Project review** choose Kubernetes, load the file and filter by **AI workload**. Expand **Model path uses an unpinned image volume**.
+2. Preview a serving image digest change for `runner`. Switch to **Proposed**. The model warning remains because the proposed patch only targets the container.
+3. In your source copy pin `volumes[].image.reference` separately. Use the repository plus `@sha256:` and the approved OCI artifact digest. For this synthetic example only, use 64 lowercase `b` characters for the digest. Review the copy. The volume warning clears while **Possible model service** still asks for evidence.
+4. Before a real change, confirm the cluster and runtime support [image volumes](https://kubernetes.io/docs/concepts/storage/volumes/#image). Check the approved model file separately using [offline model measurement](collection.md#offline-model-measurement). The OCI digest identifies the packaged artifact. It cannot substitute for a measurement of the model file. Retain the reviewed loader, model and tokenizer together for recovery.
+
+For vLLM and selected text inference images, Krino also checks repository-like model and tokenizer arguments for separate revisions. Model, code and tokenizer options should each specify one consistent 40-character lowercase commit ID when supplied. Different repositories may legitimately use different IDs. It handles argument arrays including `vllm serve`. A relative path can resemble a remote identifier. No lookup occurs and no pin authenticates the producer.
+
+The existing inventory report gives separate advice for missing, unsigned, invalid and measured model evidence. In particular, a signed pickle-like object can still run instructions during loading. Keep it inert and request a reviewed data-only artifact. Saved receipts describe a producer's observation. Use independently approved trust inputs to recheck the original envelope and file. Public serving and disabled authentication together prompt a recommendation to restrict access while checking gateway controls. Missing authentication evidence remains unknown.
+
+## Limit what agents and telemetry can access
+
+| Trigger in one container | Recommended correction and check |
+|---|---|
+| Tool selection or agent indicator combined with privileged mode, an added `SYS_ADMIN` or `ALL` capability, or a host path without a read-only mount | Move tool execution into a separate restricted worker. Enforce allowed actions outside the model. Confirm both permitted and denied actions with disposable data. |
+| An absolute `--allowed-local-media-path` overlaps a Secret or projected token mount | Remove the option or isolate the media directory. Read-only credentials can still be read. Test with inert files. The comparison uses literal path boundaries for up to 16 media roots. Links, masked mounts and effective read permissions require separate evidence. |
+| `LANGSMITH_TRACING` or `LANGCHAIN_TRACING_V2` set to true or 1 | Disable sensitive traces or redact prompts, outputs and tool data before collection. Check tenant isolation and deletion with dummy requests. A literal HTTP `LANGSMITH_ENDPOINT` or `LANGCHAIN_ENDPOINT` adds a separate transport warning. Verify encryption and certificate checks before export. |
+
+These checks use declared options. They cannot establish that the application honors them, that a tool runs, or that a trace was sent. The review never resolves environment references, opens model files, connects to the configured services or applies the recommended edits. Keep approval and validation separate.
+
 ## Guidance and coverage
 
 Krino applies original defensive checks. The [existing catalog](../pkg/report/practice_catalog.go) supplies Pod Security Standards, resource, supply-chain and OWASP guidance references. AI cross-references use the [OWASP 2025 Top 10](https://genai.owasp.org/llm-top-10/), [MITRE ATLAS AML.T0051](https://atlas.mitre.org/techniques/AML.T0051) and [NIST AI RMF 1.0](https://doi.org/10.6028/NIST.AI.100-1) for review context. The GPU visibility check refers to [NVIDIA Container Toolkit device enumeration](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html#gpu-enumeration) and the least privilege principle in NIST SP 800-53 Rev. 5 AC-6. A tool-selection flag cannot establish prompt injection or unrestricted actions. Model behavior, live service configuration, hardware compatibility and formal compliance remain outside static review.
 
-Run `go test ./pkg/report -run TestManifestReview` for local declaration, inheritance, redaction and rejection cases.
+See also [OWASP API2:2023](https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/) for authentication and [OWASP A02:2021](https://owasp.org/Top10/2021/A02_2021-Cryptographic_Failures/) for transport protection.
+
+Run `go test ./pkg/report -run 'TestManifestReview|TestModelEvidenceRemediation|TestInferenceAccessEvidence'` for local declaration, inheritance, redaction, evidence and rejection cases.

@@ -126,8 +126,11 @@ type manifestPod struct {
 	Init            []manifestContainer `json:"initContainers"`
 	Ephemeral       []manifestContainer `json:"ephemeralContainers"`
 	Volumes         []struct {
-		Name string `json:"name"`
-		CSI  *struct {
+		Name  string `json:"name"`
+		Image *struct {
+			Reference string `json:"reference"`
+		} `json:"image"`
+		CSI *struct {
 			ReadOnly bool `json:"readOnly"`
 		} `json:"csi"`
 		Claim *struct {
@@ -217,6 +220,13 @@ func ReviewWorkload(raw []byte) (*ManifestReview, error) {
 					kind = "secret"
 				}
 			}
+		case v.Image != nil:
+			// Kubernetes image volumes are mounted read-only, even if
+			// volumeMounts[].readOnly is absent. Pins do not imply trust.
+			kind = "image"
+			if !immutableArtifact(v.Image.Reference) {
+				kind = "mutable-image"
+			}
 		}
 		volumes[v.Name] = kind
 	}
@@ -301,8 +311,7 @@ func (r *ManifestReview) container(c manifestContainer, pod manifestSecurity, st
 	if s.ReadOnly == nil || !*s.ReadOnly {
 		add("root-write", "Container", "review", "Read-only root filesystem is not required", "An application could change its own files.", "Enable readOnlyRootFilesystem and allocate dedicated scratch paths.", "Test logs, temporary files and caches.", "docker")
 	}
-	name, digest, _ := strings.Cut(c.Image, "@sha256:")
-	if name == "" || !validDigest(digest) {
+	if !immutableArtifact(c.Image) {
 		add("image-pin", "Container", "review", "No immutable SHA-256 image pin", "A later pull may resolve to different software.", "Pin an approved digest after verifying the signature and build evidence.", "Check the running image digest separately. A pin does not prove trust.", "slsa")
 	}
 	if !ephemeral {
@@ -337,8 +346,10 @@ func (r *ManifestReview) application(c manifestContainer, storage manifestStorag
 	add := r.at(c.Name)
 	image, _, _ := strings.Cut(c.Image, "@")
 	image, _, _ = strings.Cut(image[strings.LastIndex(image, "/")+1:], ":")
-	var ai, vector, tools, remote, pickle bool
+	var ai, vector, tools, remote bool
 	var modelFlags modelOptions
+	var trace traceOptions
+	hub := image == "vllm-openai" || image == "text-generation-inference" || image == "text-embeddings-inference"
 	var authOff, insecure, plain, debug, listener, logs, allDevices bool
 	switch image {
 	case "vllm-openai", "ollama", "tritonserver", "text-generation-inference", "text-embeddings-inference", "open-webui", "torchserve", "tensorflow-serving":
@@ -357,8 +368,22 @@ func (r *ManifestReview) application(c manifestContainer, storage manifestStorag
 		switch flag {
 		case "vllm", "ollama", "tritonserver", "vllm.entrypoints.openai.api_server":
 			ai = true
+			if flag == "vllm" || flag == "vllm.entrypoints.openai.api_server" {
+				hub = true
+				if v == "serve" && i+2 < len(argv) {
+					modelFlags.model(argv[i+2])
+				}
+			}
 		case "--allowed-local-media-path":
-			modelFlags.localMedia = modelFlags.localMedia || v != "" && !strings.HasPrefix(v, "--")
+			modelFlags.media(v)
+		case "--revision":
+			modelFlags.revision.record(v)
+		case "--code-revision":
+			modelFlags.code.record(v)
+		case "--tokenizer":
+			modelFlags.tokenizerRepository = modelFlags.tokenizerRepository || hubModel.MatchString(v)
+		case "--tokenizer-revision":
+			modelFlags.tokenizer.record(v)
 		case "--enable-lora":
 			modelFlags.lora = modelFlags.lora || !eq || strings.EqualFold(v, "true")
 		case "--trust-remote-code":
@@ -370,9 +395,7 @@ func (r *ManifestReview) application(c manifestContainer, storage manifestStorag
 		case "--api-key", "--password":
 			plain = plain || v != "" && !strings.HasPrefix(v, "$(") && (eq || !strings.HasPrefix(v, "--"))
 		case "--model", "--model-id", "--model-path", "--model-repository":
-			modelFlags.path(v)
-			path := strings.ToLower(v)
-			pickle = pickle || strings.HasSuffix(path, ".pkl") || strings.HasSuffix(path, ".pickle") || strings.HasSuffix(path, ".joblib")
+			modelFlags.model(v)
 		case "--enable-log-requests":
 			logs = logs || !eq || v == "true"
 		}
@@ -384,13 +407,14 @@ func (r *ManifestReview) application(c manifestContainer, storage manifestStorag
 		key := strings.ToUpper(e.Name)
 		v := strings.ToLower(e.Value)
 		on, off := v == "true" || v == "1", v == "false" || v == "0"
+		trace.observe(e.Name, v, on)
 		switch key {
 		case "NVIDIA_VISIBLE_DEVICES":
 			allDevices = allDevices || v == "all"
 		case "VLLM_ALLOW_RUNTIME_LORA_UPDATING":
 			modelFlags.mutable = modelFlags.mutable || on
 		case "MODEL_PATH", "MODEL_ID", "MODEL_DIR":
-			modelFlags.path(e.Value)
+			modelFlags.model(e.Value)
 		case "WEBUI_AUTH", "REQUIRE_AUTH":
 			authOff = authOff || off
 		case "AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED", "ALLOW_ANONYMOUS":
@@ -423,7 +447,8 @@ func (r *ManifestReview) application(c manifestContainer, storage manifestStorag
 		add("gpu-visibility", "Container", "review", "All NVIDIA devices requested", "If the runtime honors this variable, the process may see more devices than intended. Scheduling and effective device access remain unknown.", "Delegate device selection to the approved device plugin and remove unrestricted overrides.", "Compare assigned and visible device identifiers in an isolated test job. Check tenant boundaries.", "NVIDIA Container Toolkit · GPU enumeration · NIST SP 800-53 Rev. 5 AC-6")
 	}
 	ai = ai || modelFlags.localMedia || modelFlags.lora || modelFlags.mutable
-	if !ai && !vector && !tools && !remote && !pickle {
+	trace.findings(add)
+	if !ai && !vector && !tools && !remote && !modelFlags.pickle && !trace.enabled {
 		return
 	}
 	r.AI = true
@@ -436,10 +461,11 @@ func (r *ManifestReview) application(c manifestContainer, storage manifestStorag
 	if remote {
 		add("loader", "AI", "high", "Remote model code trust requested", "The loader may run repository code with the service's permissions.", "Disable remote code trust. Use a reviewed local loader and pin the artifact digest.", "Verify provenance and check that the signed model loads without network access.", "OWASP LLM03:2025 · Supply Chain")
 	}
-	if pickle {
+	if modelFlags.pickle {
 		add("serialization", "AI", "high", "Model option references a pickle-like file", "If a loader deserializes an untrusted object, instructions may run under the workload identity.", "Keep the file inert. Require approved provenance and a reviewed data-only format.", "Verify the digest, signature, format and loader policy before any load.", "OWASP LLM03:2025 · Supply Chain")
 	}
 	modelWrite, shared := storage.modelAccess(c, &modelFlags)
+	modelFlags.boundaries(add, c, storage, hub, tools)
 	modelFlags.findings(add, tools, access, shared)
 	if modelWrite {
 		add("model-storage", "AI", "review", "Model directory not mounted read-only", "A process with write permission could replace the files used on restart.", "Mount approved models read-only and separate generated caches.", "Check the mounted digest before startup and after restart.", "OWASP LLM03:2025 · Supply Chain")
