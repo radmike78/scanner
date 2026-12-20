@@ -90,6 +90,7 @@ func send(w http.ResponseWriter, status int, v any) {
 }
 
 type entry struct {
+	Manifest  string     `json:"manifest,omitempty"`
 	Profile   string     `json:"profile_id,omitempty"`
 	Kinds     []string   `json:"kinds,omitempty"`
 	Revision  string     `json:"revision"`
@@ -144,6 +145,9 @@ func (s *localService) jobs(w http.ResponseWriter, r *http.Request) {
 		jobs[i].Scope = fmt.Sprintf("%x", sha256.Sum256(inventory))
 		id := items[0].Asset
 		if len(id) == 71 && id[:7] == "sha256:" {
+			if len(items) == 1 && items[0].Kind == "container" && imageaudit.Pin.MatchString(id[7:]) && r.Header.Get("X-Local-Role") == "analyst" {
+				jobs[i].Manifest = id
+			}
 			id = id[:19] + "…"
 		}
 		jobs[i].Label = items[0].Application + " · " + id

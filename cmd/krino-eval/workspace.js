@@ -91,7 +91,18 @@
   }});
   const exercise=buildExercise({el,api,$});
   let approvals, auditBusy=false, requested=[], targets=[], watching=[], queueTimer, queueGeneration=0;
-  let collection=null,expiryTimer;
+  let collection=null,expiryTimer,scanTarget=null;
+  function scanManifest(digest,platform,source){
+    if(auditBusy||!inventoryAnalyst)return;
+    scanTarget={digest,platform,source};
+    requested=[];collection=null;pair=pairBatch=null;
+    if(location.hash==='#scan')auditCatalog();
+    else location.hash='scan';
+  }
+  $('findManifestForm').onsubmit=e=>{
+    e.preventDefault();
+    scanManifest($('lookupManifest').value,'','Entered digest');
+  };
   const auditNames={krino:'Krino',trivy:'Trivy',grype:'Grype',clair:'Clair'};
   function feedBasis(f){
     return ({historical:'Historical regression',synthetic:'Synthetic data',evaluation:'Evaluation feed'})[f?.basis]||'Origin unspecified';
@@ -122,7 +133,7 @@
   const auditNote=text=>{$('auditMessage').textContent=text;};
   function auditLock(busy){
     auditBusy=busy;
-    $('auditInputs').disabled=$('auditRefresh').disabled=$('exitPair').disabled=$('batchNext').disabled=busy;
+    $('auditInputs').disabled=$('auditRefresh').disabled=$('exitPair').disabled=$('batchNext').disabled=$('lookupButton').disabled=busy;
 
   }
   function chosen(){
@@ -174,14 +185,19 @@
     $('auditRefresh').hidden=!!collection;
     clearInterval(expiryTimer);
     batchNotice(0);
-    $('exitPair').hidden=!pair;
+    $('exitPair').hidden=!pair&&!scanTarget;
+    $('findManifest').hidden=!!(pair||requested.length||scanTarget);
+    $('reviewManifest').hidden=!scanTarget;
+    $('manifestIdentity').textContent=scanTarget?.digest||'';
+    $('manifestSource').textContent=scanTarget?scanTarget.source+' · Check the current application and platform. A local scan does not reassess the cluster or update registry links.':'';
+    $('lookupManifest').value='';
     auditNote('Checking worker and approvals…');
     try{
       const selection=requested;
       const c=await api('image-audit');
       if(selection!==requested||$('auditPanel').hidden)return;
       approvals=c;
-      targets=pair?heldPairTargets(c.images,pair):requested.length?registryReview(requested,scope,c.images,Date.now(),!!collection):c.images.filter(i=>!i.origin).map(image=>({image,links:[]}));
+      targets=scanTarget?reviewedManifest(c.images,scanTarget):pair?heldPairTargets(c.images,pair):requested.length?registryReview(requested,scope,c.images,Date.now(),!!collection):c.images.filter(i=>!i.origin).map(image=>({image,links:[]}));
       if(!targets.length)throw Error('Choose an approved repository or image in Integrations to request a registry transfer.');
       const sel=$('auditImage');
       const names=targets.map(({image:i})=>i.application+' · '+i.platform+' · '+i.digest.slice(7,19));
@@ -191,7 +207,7 @@
         collection={total:new Set(requested.map(i=>i.digest)).size};
       batchNotice(targets.length);
       $('auditDetails').open=targets.length<=3;
-      sel.disabled=!!pair||!!collection;
+      sel.disabled=!!scanTarget||!!pair||!!collection;
       if(pair||requested.length&&names.length>1)sel.value='all';
       $('additional').hidden=!!pair||requested.length>0||names.length<2;
       $('extraImages').replaceChildren(...names.map((name,i)=>{
@@ -217,8 +233,8 @@
     }catch(e){approvals=null;auditNote(e.message);}
     finally{auditLock(false);}
   }
-  $('exitPair').onclick=()=>{pair=null;requested=[];auditCatalog();watchQueue();};
-  $('auditRefresh').onclick=()=>{requested=[];auditCatalog();watchQueue();};
+  $('exitPair').onclick=()=>{scanTarget=null;pair=null;requested=[];auditCatalog();watchQueue();};
+  $('auditRefresh').onclick=()=>{auditCatalog();watchQueue();};
   $('auditImage').onchange=()=>{
     $('additional').hidden=!!requested.length||targets.length<2||$('auditImage').value==='all';
     for(const box of $('extraImages').querySelectorAll('input'))box.checked=false;
@@ -365,7 +381,7 @@
   const subjects=new WeakMap();
   const scope=img=>subjects.get(img);
   const uniquePins=()=>new Set([...selected].map(img=>img.digest));
-  clusterInventory({el,api,$});
+  clusterInventory({el,api,$,scanManifest});
   const projects=projectReview({el,api,$});
   const images=imageReview({el,api,projects,taskCard,box:$('registryBody'),redraw,scope,
     back:()=>{activeRepo='';redraw();},
@@ -653,6 +669,12 @@
       const view = el('a', 'Open assessment →');
       view.href = '/local/report/' + job.id + '/view';
       actions.append(view);
+      if(analyst&&job.manifest){
+        const scan=el('button','Review for a new scan','quiet');
+        scan.type='button';
+        scan.onclick=()=>scanManifest(job.manifest,'','Assessment '+job.id.slice(0,8));
+        actions.append(scan);
+      }
       const earlier = jobs.filter(other => other.captured && other.scope === job.scope && Date.parse(other.captured) < Date.parse(job.captured));
       if (earlier.length) {
         const select = el('select');
@@ -1344,7 +1366,7 @@
     $('wizard').hidden=!guided;
     $('auditPanel').hidden=tab!=='scan';
     if(tab==='scan'){auditCatalog();watchQueue();}
-    else{clearInterval(expiryTimer);collection=null;pair=null;pairBatch=null;requested=[];queueGeneration++;clearTimeout(queueTimer);}
+    else{clearInterval(expiryTimer);scanTarget=null;collection=null;pair=null;pairBatch=null;requested=[];queueGeneration++;clearTimeout(queueTimer);}
     $('intake').hidden=!['import','native'].includes(tab);
     $('nativeForm').hidden=tab!=='native';
     $('submit').hidden=tab!=='import';

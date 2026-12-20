@@ -58,3 +58,13 @@ function scannerAvailability(catalog,name,now){
   }
   return {until,valid,issue};
 }
+
+// A prior assessment or Pod export can nominate an image but cannot grant
+// registry access. Only dispatch the worker's current, exact local identity.
+function reviewedManifest(images,review){
+  const matches=images.filter(i=>!i.origin&&i.digest===review.digest&&
+    (!review.platform||i.platform===review.platform));
+  if(!/^sha256:[a-f0-9]{64}$/.test(review.digest)||matches.length!==1)
+    throw Error('No single staged image matches this manifest and platform. Check the approved media or select the repository in Integrations.');
+  return [{image:matches[0],links:[]}];
+}

@@ -9,6 +9,12 @@ In the Linux evaluation, sign in as the analyst. Choose **New assessment → Sca
 
 **Import saved reports** remains a separate operation. The default quickstart needs no scanner software. Neither imports nor the inventory wizard launch this worker. The isolated synthetic comparison is unchanged.
 
+## Request a fresh assessment
+
+In **History**, choose **Review for a new scan** for a saved single-container assessment with an immutable manifest. For a running Pod export, expand its row in **Kubernetes** and choose **Review for a local scan**. A known platform and matching repository identity are required for this shortcut. To enter the digest directly, use **Scan approved images → Find by manifest digest**.
+
+These actions only select an image. The analyst must review the current local approval, choose engines and start a new assessment. A missing or ambiguous match stops the handoff. The worker never treats an import as a transfer grant. For a registry association use **Integrations**. A local scan does not prove which image is currently running in a cluster.
+
 ## Operator procedure
 
 Use an isolated rootless Linux evaluation account with delegated cgroup v2 CPU, memory and PID limits. Keep the normal quickstart prerequisites and reserve an additional 4 GiB worker memory, two CPUs and storage for approved data. Use only reviewed, non-executable release archives. No registry pulls, arbitrary executables, container socket, production credentials or image execution. Only the processor and worker share a private Unix socket.

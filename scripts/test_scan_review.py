@@ -42,6 +42,12 @@ const now=Date.now(),soon=new Date(now+100000),late=new Date(now+9000000);
 const scope=()=>({...origin,connected:true,due:soon});
 const images=rows.map(r=>({...r,index:'index'}));
 const one=images.slice(0,1);
+const target={digest:'sha256:'+'c'.repeat(64),platform:'linux/amd64'};
+assert.deepEqual(reviewedManifest([target],target),[{image:target,links:[]}]);
+for(const invalid of [[],[target,target],[{...target,origin}],[{...target,platform:'linux/arm64'}],
+                      [{...target,digest:'sha256:'+'a'.repeat(64)}]]){
+  assert.throws(()=>reviewedManifest(invalid,target));
+}
 assert.equal(registryReview(images,scope,catalog,now).length,32);
 assert.equal(registryReview(images,scope,catalog.slice(32),now)[0].image.digest,'32');
 assert.equal(registryReview([one[0],{...one[0],tag:'also'}],scope,catalog,now)[0].links.length,2);
@@ -130,6 +136,26 @@ assert.equal(scannerAvailability({...c,expires:soon},'trivy',now+100000).issue,'
             self.assertEqual([len(a) for a in requests], [32, 2])
             self.assertEqual([a[0]['selection']['policy'] for a in requests], ['a'*64, 'b'*64])
             self.assertEqual([s['links'][0]['image'] for batch in requests for s in batch], rows)
+            page.goto("http://localhost/local/#history")
+            page.wait_for_selector('#jobs')
+            page.goto("http://localhost/local/#scan")
+            page.locator('#findManifest summary').click()
+            page.fill('#lookupManifest', rows[0]['digest'])
+            page.click('#lookupButton')
+            page.locator('#auditMessage', has_text='No single staged').wait_for()
+            self.assertTrue(page.is_hidden('#auditForm'))
+            page.click('#exitPair')
+            page.wait_for_selector('#lookupManifest')
+            page.fill('#lookupManifest', rows[-1]['digest'])
+            page.click('#lookupButton')
+            page.wait_for_selector('#auditForm')
+            self.assertTrue(page.is_disabled('#auditImage'))
+            self.assertEqual(page.inner_text('#auditDigest'), rows[-1]['digest'])
+            self.assertEqual(len(requests), 2)
+            page.click('#auditStart')
+            page.wait_for_function("document.querySelector('#auditStart').disabled===false")
+            self.assertEqual(requests[-1][0]['links'], [])
+            self.assertEqual(requests[-1][0]['selection']['image']['digest'], rows[-1]['digest'])
             page.locator('#toolsMenu summary').click()
             page.get_by_role('link', name='AI workload inventory').click()
             page.wait_for_selector('#workloadType')
