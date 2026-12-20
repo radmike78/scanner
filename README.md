@@ -4,6 +4,8 @@
 
 [Run a controlled application trial](docs/application-trials.md) · Optional offline worker and separate reviewer login.
 
+[Prepare an offline console](docs/offline-console.md) · [Build and compare a held application](docs/project-build.md)
+
 [Evaluation changes and operator guides](docs/evaluation-notes.md)
 
 [Review a dependency change](docs/project-review.md) · [Feature status and limitations](docs/feature-completion.md)

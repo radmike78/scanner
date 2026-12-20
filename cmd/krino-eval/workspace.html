@@ -145,6 +145,7 @@
 <section id="auditPanel" hidden aria-labelledby="auditTitle">
 <h2 id="auditTitle">Scan approved images</h2>
 <p>Choose a local image or select approved images in <a href="#integrations">Integrations</a>. Package checks run offline without starting the application.</p>
+<button id="exitPair" type="button" class="quiet" hidden>Choose other approved images</button>
 <p id="auditMessage" role="status"></p>
 <form id="auditForm" hidden>
 <fieldset id="auditInputs">
@@ -161,6 +162,7 @@
 </fieldset>
 </form>
 <div id="auditProgress" aria-live="polite"></div>
+<div id="pairReceipt" class="actions"></div>
 <div class="actions">
 <a id="auditResult" hidden>Review assessment →</a>
 <button id="auditRefresh" class="quiet" type="button">Refresh approved images</button>
