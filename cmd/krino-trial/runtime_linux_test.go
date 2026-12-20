@@ -127,10 +127,10 @@ func TestHeldRuntime(t *testing.T) {
 		r = call("approver", "", "", "")
 	}
 	var receipt apptrial.BuildReceipt
-	if r.State != "held" || json.Unmarshal(r.Output, &receipt) != nil || receipt.Pin != pin || receipt.Approval != r.Ticket {
+	if r.State != "held" || json.Unmarshal(r.Output, &receipt) != nil || receipt.Pin != pin || receipt.Approval != r.Ticket || receipt.Observed["certifi"] != "observed" {
 		t.Fatal("invalid outcome", r.State)
 	}
-	for name, h := range map[string]string{"held.tar": receipt.Archive, "inventory.json": receipt.Inventory, "resolution.json": receipt.Resolution} {
+	for name, h := range map[string]string{"components.json": receipt.Components, "held.tar": receipt.Archive, "inventory.json": receipt.Inventory, "resolution.json": receipt.Resolution} {
 		b, e := os.ReadFile("candidates/" + pin + "/" + name)
 		if e != nil || checksum(b) != h {
 			t.Fatal("unbound file", name)

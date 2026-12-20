@@ -50,6 +50,11 @@ def exercise(analyst, reviewer, scenarios, save):
             assert record["build"]==pending["build"] and raw["files"]>0
             assert raw["manifest"]!=pending["build"]["base_manifest"]
             b.get_by_text("Image built · Validation pending").wait_for()
+            assert set(raw["observed"])==set(record["project"]["targets"])
+            assert len(raw["components_sha256"])==64
+            b.get_by_text("target versions found in the application layer",exact=False).click()
+            b.get_by_text("This check excludes the base image.",exact=False).wait_for()
+            save(scenario,"components",reviewer,None)
         if scenario=="resolve":
             import base64
             import hashlib

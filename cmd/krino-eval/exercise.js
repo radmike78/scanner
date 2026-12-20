@@ -57,8 +57,16 @@ function buildExercise({el,api,$}){
       box.append(note(raw.files+' application files · '+raw.bytes.toLocaleString()+' bytes in held.tar'),
         note('Candidate image'),el('code',raw.manifest),
         note('Private worker storage only. Test the application and reassess this digest before any release decision.'));
+      const changes=el('details'), targets=Object.entries(record.project.targets);
+      const seen=targets.filter(([name])=>raw.observed[name]==='observed').length;
+      changes.append(el('summary',seen+' of '+targets.length+' target versions found in the application layer'));
+      const labels={observed:'Target present',different:'Different version present',unknown:'No conclusive evidence'};
+      for(const [name,pair] of targets)changes.append(note(name+' '+pair.join(' → ')+' · '+labels[raw.observed[name]]));
+      changes.append(note('Compared package metadata or approved JAR hashes. This check excludes the base image. It cannot prove a vulnerability is fixed.'));
+      if(raw.unattributed)changes.append(note(raw.unattributed+' files could not be attributed.'));
+      box.append(changes);
       const d=el('details');
-      d.append(el('summary','Verify the saved files'),note('Archive · '+raw.archive_sha256),
+      d.append(el('summary','Verify the saved files'),note('Components · '+raw.components_sha256),note('Archive · '+raw.archive_sha256),
         note('Inventory · '+raw.inventory_sha256),note('Resolution · '+raw.resolution_sha256));
       box.append(d);
       return;

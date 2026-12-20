@@ -32,7 +32,7 @@ func TestCandidateAuthorization(t *testing.T) {
 				if outcome == "failed" {
 					ticket = b
 				}
-				return BuildReceipt{ticket, hash(raw), a, "sha256:" + b, "sha256:" + a, a, b, 5, 1}, func() error { committed = true; return nil }, nil
+				return BuildReceipt{b, nil, 0, ticket, hash(raw), a, "sha256:" + b, "sha256:" + a, a, b, 5, 1}, func() error { committed = true; return nil }, nil
 			}
 			bad := scope
 			bad.Job = a

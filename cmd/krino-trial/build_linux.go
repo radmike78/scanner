@@ -44,8 +44,9 @@ func sealed(root *os.Root, name, pin string, limit int64) ([]byte, error) {
 }
 
 type construction struct {
-	scope     apptrial.BuildScope
-	pin, tool string
+	targets, approved map[string][2]string
+	scope             apptrial.BuildScope
+	pin, tool         string
 }
 
 func (c construction) inputs() ([]byte, []byte, []string, error) {
@@ -84,8 +85,10 @@ func enable(w *apptrial.Worker, pin string, job []byte) error {
 		return refused
 	}
 	var j struct {
-		Review struct {
-			Tool string `json:"tool"`
+		Approved map[string][2]string `json:"approved"`
+		Review   struct {
+			Targets map[string][2]string `json:"targets"`
+			Tool    string               `json:"tool"`
 		} `json:"review"`
 	}
 	c := construction{pin: pin}
@@ -93,6 +96,7 @@ func enable(w *apptrial.Worker, pin string, job []byte) error {
 		return refused
 	}
 	c.tool = j.Review.Tool
+	c.targets, c.approved = j.Review.Targets, j.Approved
 	if err := w.EnableBuild(pin, raw, c.run); err != nil {
 		return err
 	}
@@ -142,6 +146,14 @@ func (c construction) run(ctx context.Context, ticket string, validate func([]by
 	if err != nil || ctx.Err() != nil {
 		return r, nil, refused
 	}
+	graph, err := image.Compare(c.tool, output.Files, c.targets, c.approved)
+	if err != nil {
+		return r, nil, refused
+	}
+	components, err := json.Marshal(graph, json.Deterministic(true))
+	if err != nil {
+		return r, nil, refused
+	}
 	inventory := map[string]string{}
 	for file, data := range output.Files {
 		inventory[file] = checksum(data)
@@ -150,14 +162,14 @@ func (c construction) run(ctx context.Context, ticket string, validate func([]by
 	if err != nil {
 		return r, nil, refused
 	}
-	r = apptrial.BuildReceipt{Pin: c.pin, Approval: ticket, Manifest: image.Manifest, Layer: image.Layer,
+	r = apptrial.BuildReceipt{Components: checksum(components), Observed: graph.Targets, Unknown: graph.Unknown, Pin: c.pin, Approval: ticket, Manifest: image.Manifest, Layer: image.Layer,
 		Count: len(inventory), Bytes: len(image.Archive), Archive: checksum(image.Archive), Inventory: checksum(index), Resolution: checksum(output.Resolution)}
 	dir, err := os.OpenRoot("candidates/" + c.pin)
 	if err != nil {
 		return r, nil, refused
 	}
 	defer dir.Close()
-	for name, data := range map[string][]byte{"resolution.json": output.Resolution, "inventory.json": index, "unverified.tmp": image.Archive} {
+	for name, data := range map[string][]byte{"components.json": components, "resolution.json": output.Resolution, "inventory.json": index, "unverified.tmp": image.Archive} {
 		if ctx.Err() != nil || storeFile(dir, name, data) != nil {
 			return r, nil, refused
 		}
