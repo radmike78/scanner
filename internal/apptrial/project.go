@@ -14,6 +14,7 @@ import (
 // Project is safe for the two local project reviewers. Never send package
 // tarballs or source bytes back to the browser or the signed event stream.
 type Project struct {
+	Modules  map[string]string    `json:"modules,omitempty"`
 	Job      string               `json:"job_sha256"`
 	Tool     string               `json:"tool"`
 	Research string               `json:"research"`
@@ -23,12 +24,13 @@ type Project struct {
 }
 
 type resolution struct {
-	Job     string            `json:"job_sha256"`
-	Tool    string            `json:"tool"`
-	Version string            `json:"version"`
-	Lock    []byte            `json:"lock"`
-	SHA     string            `json:"lock_sha256"`
-	Files   map[string]string `json:"files"`
+	Modules map[string][2]string `json:"modules,omitempty"`
+	Job     string               `json:"job_sha256"`
+	Tool    string               `json:"tool"`
+	Version string               `json:"version"`
+	Lock    []byte               `json:"lock"`
+	SHA     string               `json:"lock_sha256"`
+	Files   map[string]string    `json:"files"`
 }
 
 var refusedProject = errors.New("invalid or expired project authorization")
@@ -43,6 +45,8 @@ func NewProject(image, rev string, run Execute, pin string, raw []byte) (*Worker
 	var job struct {
 		Files  map[string][]byte `json:"files"`
 		Review struct {
+			Maven    []string             `json:"maven_requests"`
+			Modules  map[string][2]string `json:"maven_modules"`
 			Kind     string               `json:"kind"`
 			Tool     string               `json:"tool"`
 			Inputs   map[string]string    `json:"inputs"`
@@ -76,10 +80,36 @@ func NewProject(image, rev string, run Execute, pin string, raw []byte) (*Worker
 			return nil, refusedProject
 		}
 	}
-	var inputs map[string]string
+	var inputs, modules map[string]string
 	var changes []plan.ChangeSet
 	var indirect map[string][2]string
 	switch {
+	case r.Kind == "maven" && r.Tool == "Maven":
+		p, _, err := plan.CoordinateJava(job.Files, r.Targets)
+		if err != nil || p.Tool != "Maven" || !maps.Equal(p.MavenModules, r.Modules) {
+			return nil, refusedProject
+		}
+		modules = make(map[string]string)
+		if len(p.MavenModules) == 0 {
+			before, e1 := p.MavenRequest(false)
+			after, e2 := p.MavenRequest(true)
+			if e1 != nil || e2 != nil || len(r.Maven) != 2 || r.Maven[0] != string(before) || r.Maven[1] != string(after) {
+				return nil, refusedProject
+			}
+			modules[hash([]byte("pom.xml"))] = "pom.xml"
+		} else {
+			if len(r.Maven) > 0 {
+				return nil, refusedProject
+			}
+			for n := range p.MavenModules {
+				modules[hash([]byte(n))] = n
+			}
+		}
+		inputs = make(map[string]string)
+		for _, item := range p.Inputs {
+			inputs[item.Name] = item.SHA256
+		}
+		changes = p.Files
 	case r.Kind == "npm" && r.Tool == "npm":
 		p, _, err := plan.CoordinateNode(job.Files, r.Targets)
 		if err != nil {
@@ -109,7 +139,14 @@ func NewProject(image, rev string, run Execute, pin string, raw []byte) (*Worker
 	if err != nil {
 		return nil, err
 	}
-	w.project = &Project{pin, r.Tool, r.Research, r.Expires, r.Targets, inputs}
+	w.project = &Project{Modules: modules, Job: pin, Tool: r.Tool, Research: r.Research, Expires: r.Expires, Targets: r.Targets, Inputs: inputs}
+	if r.Tool == "Maven" {
+		hashed := make(map[string]string)
+		for n, h := range expected {
+			hashed[hash([]byte(n))] = h
+		}
+		expected = hashed
+	}
 	w.expected = expected
 	w.reset()
 	return w, nil
@@ -123,7 +160,22 @@ func (w *Worker) accepted(data []byte, example string) bool {
 	}
 	p := w.project
 	var r resolution
-	if p == nil || !time.Now().Before(p.Expires) || len(data) > 160<<10 || json.Unmarshal(data, &r, json.RejectUnknownMembers(true)) != nil || r.Job != p.Job || r.Tool != p.Tool || !toolVersion.MatchString(r.Version) || len(r.Lock) == 0 || len(r.Lock) > 96<<10 || hash(r.Lock) != r.SHA {
+	if p == nil || !time.Now().Before(p.Expires) || len(data) > 160<<10 || json.Unmarshal(data, &r, json.RejectUnknownMembers(true)) != nil || r.Job != p.Job || r.Tool != p.Tool || !toolVersion.MatchString(r.Version) {
+		return false
+	}
+	if p.Tool == "Maven" {
+		if r.Version != "3.9.11" || len(r.Lock) != 0 || r.SHA != "" || len(p.Modules) == 0 || len(r.Modules) != len(p.Modules) || !maps.Equal(r.Files, w.expected) {
+			return false
+		}
+		for id := range p.Modules {
+			pair := r.Modules[id]
+			if !hex.MatchString(pair[0]) || !hex.MatchString(pair[1]) {
+				return false
+			}
+		}
+		return true
+	}
+	if len(r.Modules) != 0 || len(r.Lock) == 0 || len(r.Lock) > 96<<10 || hash(r.Lock) != r.SHA {
 		return false
 	}
 	lock := "package-lock.json"

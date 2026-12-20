@@ -4,7 +4,7 @@
 // this route. Never turn an uploaded project into an executable input.
 function buildExercise({el,api,$}){
   const samples={
-    resolve:['Approved project · Offline lock','Resolve the operator-pinned dependency graph. No application code runs and no deployment changes.'],
+    resolve:['Approved project · Offline resolution','Resolve the operator-pinned dependency graph. No application code runs and no deployment changes.'],
     node:['Node.js · npm workspace','Update pricing 1.0.0 → 1.0.1 and scale 1.0.0 → 1.1.0. Rebuild the lock, install offline and check four totals.'],
     regression:['Node.js · broken checkout','Use pricing 1.0.2 with a deliberate one-cent error. The application must fail its checks.'],
     java:['Java · Maven ledger','Update client 1.0.0 → 1.2.0 and lib 1.1.0 → 1.3.0. Build the JAR twice and test a broken control.'],
@@ -44,6 +44,17 @@ function buildExercise({el,api,$}){
   function results(record){
     const raw=read(record.output);
     if(record.example==='resolve'){
+      if(raw.tool==='Maven'){
+        box.append(note('Maven '+raw.version+' · '+Object.keys(raw.modules).length+' resolved modules'));
+        for(const [id,hashes] of Object.entries(raw.modules)){
+          const panel=el('details');
+          panel.append(el('summary',record.project.modules[id]+(hashes[0]===hashes[1]?' · Unchanged graph':' · Changed graph')),
+            note('Original inventory · '+hashes[0]),note('Candidate inventory · '+hashes[1]));
+          box.append(panel);
+        }
+        box.append(note('Compare the inventories with the approved artifacts. Build, application tests and security reassessment remain pending.'));
+        return;
+      }
       const lock=raw.tool==='pip'?'requirements.lock':'package-lock.json';
       box.append(note(raw.tool+' '+raw.version+' · '+lock),note('SHA-256 · '+raw.lock_sha256));
       const files=el('details');
@@ -103,7 +114,7 @@ function buildExercise({el,api,$}){
       if(solving)projectScope(box,r.project);
       if(r.state==='pending'){
         box.append(note('Waiting for reviewer approval until '+new Date(r.until).toLocaleTimeString()+(solving?'. Compare the job fingerprint to the separate authorization.':'. The trial includes restoration of the original fixture.')));
-        if(!analyst){act(solving?'Approve lock resolution':'Approve trial and recovery','approve');act('Reject','reject',true);}
+        if(!analyst){act(solving?'Approve dependency resolution':'Approve trial and recovery','approve');act('Reject','reject',true);}
         else{
           box.append(note('In a separate browser profile, sign in with the reviewer key and open Remediation.'));
           act('Withdraw request','cancel',true);
@@ -114,7 +125,7 @@ function buildExercise({el,api,$}){
       }else{
         const state={held:'Checks passed · Security review pending',quarantined:'Quarantined · Application regression',expired:'Approval window expired',failed:'Trial incomplete · Check worker tools and approved inputs',cancelled:'Cancelled · Recovery unconfirmed',rejected:'Rejected before execution'};
         if(solving){
-          state.held='Lock regenerated · Build pending';
+          state.held=r.project.tool==='Maven'?'Dependencies resolved · Build pending':'Lock regenerated · Build pending';
           state.cancelled='Resolution cancelled';
         }
         box.append(el('strong',state[r.state]||'Unknown outcome'));

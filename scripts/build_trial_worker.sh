@@ -18,18 +18,19 @@ cd "$work/source"
 export GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=0 GOPROXY=off GOOS=linux GOARCH=amd64
 go mod verify
 go build -mod=readonly -trimpath -o ../context/worker ./cmd/krino-trial
+go build -mod=readonly -trimpath -o ../context/java-replay ./scripts/java_replay
 go test -mod=readonly -trimpath -c -o ../context/plan.test ./pkg/plan
 go test -mod=readonly -trimpath -c -o ../context/kube.test ./pkg/kube
 mkdir -p ../context/{scripts,deploy/automation/image}
-cp scripts/{project_resolve.py,java_trial.py,java_compile.java,java_resolve.java,node_isolation.py,node_trial.py,node_resolve.py,node_content.cjs,node_cache.cjs,pep621.py,pep621_trial.py} ../context/scripts/
+cp scripts/{project_resolve.py,java_project.py,maven_project_worker.py,java_trial.py,java_compile.java,java_resolve.java,node_isolation.py,node_trial.py,node_resolve.py,node_content.cjs,node_cache.cjs,pep621.py,pep621_trial.py} ../context/scripts/
 cp deploy/automation/image/{provider,pythonlock}.py ../context/deploy/automation/image/
 cd ../context
-chmod 0555 worker *.test
+chmod 0555 java-replay worker *.test
 chmod -R a+rX scripts deploy
 cat >Containerfile <<'CONTAINER'
 FROM scratch
 WORKDIR /opt/krino
-COPY worker plan.test kube.test ./
+COPY worker java-replay plan.test kube.test ./
 COPY scripts ./scripts
 COPY deploy ./deploy
 USER 70:70

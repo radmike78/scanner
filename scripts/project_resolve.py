@@ -133,6 +133,12 @@ def resolve(pin):
     job = json.loads(raw.decode("utf8"), object_pairs_hook=unique, parse_constant=invalid_number)
     require(isinstance(job, dict) and isinstance(job["files"], dict))
     kind = job["review"]["kind"]
+    if kind == "maven":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from maven_project_worker import resolve_maven
+        result = resolve_maven(raw, job, pin, sealed)
+        read_job(pin)
+        return result
     require(kind in ("pypi", "npm"))
     tool, version, lock, files = python_lock(job) if kind == "pypi" else npm_lock(raw, job)
     lock_name = "requirements.lock" if tool == "pip" else "package-lock.json"
