@@ -78,7 +78,7 @@ spec:
 """.replace("IMAGE", "a" * 64)
     page.set_input_files("#projectFiles", {"name": "deployment.yaml", "mimeType": "text/plain",
                                            "buffer": data.encode()})
-    page.locator("#manifestOptions summary").click()
+    page.locator("#manifestOptions > summary").click()
     page.fill("#manifestContainer", "server")
     page.check("#manifestHarden")
     page.check("#projectConsent")

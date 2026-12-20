@@ -27,6 +27,20 @@ function showManifest({r,el,details,download,output,note}) {
   metric('For review',original.findings.length-high(original));
   if(linked)metric('High after proposed edits',high(candidate));
   output.append(stats,note('Only declared settings were checked. Live exposure, vulnerability status and compliance remain unverified.'));
+  if(linked && r.rollout){
+    const run=r.rollout;
+    const states={
+      'recovery-required':'Recovery unconfirmed. Escalate to the staging operator.',
+      'dry-run-failed':'Admission check failed. No change attempted.',
+      'failed-recovered':'Trial failed. Original restored.',
+      'passed-recovered':'Trial passed. Original restored.'
+    };
+    output.append(el('h3','Signed staging result'),el('strong',states[run.state]||'Unknown result','hold'),
+      note('Recorded '+new Date(run.finished_at).toLocaleString()+'. Signature and change match the supplied public key and proposal. This is historical evidence only.'),
+      details('Recorder and approval',note('Public key'),el('pre',r.recorder),note('Decision SHA-256'),el('pre',run.decision_sha256),
+        note('Proposal SHA-256'),el('pre',run.proposal_sha256),note('This check does not establish independent trust or current workload health.')));
+    output.append(download('Save comparison JSON',r,'krino-rollout-review.json'));
+  }
   if(hold || (change && !linked)){
     output.append(el('strong','Change on hold','hold'),note(hold||'The proposal does not match the reviewed files.'));
   }
@@ -106,7 +120,7 @@ function showManifest({r,el,details,download,output,note}) {
   const identifiers=[note('Original SHA-256 · '+original.sha256)];
   if(linked){
     identifiers.push(note('Proposed SHA-256 · '+candidate.sha256),note('Proposal ID · '+change.proposal_sha256),
-      note('Review both patches against the exact source and obtain approval separately. No rollout has started.'));
+      note('Review both patches against the exact source and obtain approval separately. This review never starts a rollout.'));
   }
   output.append(details('Evidence and downloads',...identifiers,note('Exports include all findings regardless of filters.'),exports));
 }

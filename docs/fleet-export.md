@@ -21,3 +21,20 @@ Run the offline data tests with Node.js available.
 ```sh
 python3 -B -m unittest discover -s scripts -p 'test_fleet_export.py'
 ```
+
+## Set deadlines
+
+In **Remediation**, filter by owner, application or component and choose a sort
+order. As the analyst, expand **Set deadlines**. Select up to 20 visible tasks,
+enter a UTC deadline and a short non-sensitive note. Confirm the count before
+assigning the tasks to the local analyst. Changing the list clears selections.
+Use **Review task** to inspect individual decisions. The reviewer cannot assign
+or schedule from this view.
+
+Each eligible row from `GET /local/campaigns` includes an assignment reference
+with the snapshot digest, subject hash and observed ledger revision. The client
+posts one `assign` decision per task to `/local/report/{job}/decision`, advancing
+that job's expected revision only after a matching acknowledgement. The server
+rechecks session, workflow and revision. A stale or unconfirmed result stops
+the batch. Earlier writes persist. Check history before a retry. This records
+deadlines only and grants no build, exception or release authorization.

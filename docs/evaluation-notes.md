@@ -22,3 +22,17 @@ requirements still apply.
 
 See the [implementation matrix](feature-completion.md) for tested boundaries,
 remaining integration work and separate qualification criteria.
+
+## Execution and evidence review
+
+Start with `./quickstart.sh demo` for the existing sample dashboard. To run
+[controlled trials](application-trials.md), follow the optional worker installation
+on that page. Install the separately reviewed toolchain before launching the
+profile. Run a trial on the Remediation page with the two local roles. The
+examples use disposable projects and produce signed observations. They never
+build from an uploaded customer project or authorize a production release.
+
+The same workspace can now verify a [signed staging result](kube-rollout.md#compare-a-receipt-in-the-console)
+and [schedule multiple local tasks](fleet-export.md#set-deadlines). See the
+[feature register](feature-completion.md) for execution limits and qualification
+status. The release has no new production approvals.

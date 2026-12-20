@@ -1,12 +1,17 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"encoding/hex"
+	"net/http"
+
 	"github.com/radmike78/scanner/pkg/kube"
 	"github.com/radmike78/scanner/pkg/report"
-	"net/http"
 )
 
 type manifestComparison struct {
+	Rollout   *kube.RolloutResult    `json:"rollout,omitempty"`
+	Recorder  string                 `json:"recorder,omitempty"`
 	Original  *report.ManifestReview `json:"original"`
 	Change    *kube.ChangeReview     `json:"change,omitempty"`
 	Candidate *report.ManifestReview `json:"candidate,omitempty"`
@@ -40,6 +45,16 @@ func (p *projectRequest) manifest(w http.ResponseWriter) {
 				}
 			}
 		}
+	}
+	if len(p.Receipt) > 0 {
+		key, err := hex.DecodeString(p.Recorder)
+		change := result.Change
+		r, verifyErr := kube.VerifyRollout(p.Receipt, ed25519.PublicKey(key))
+		if err != nil || verifyErr != nil || change == nil || r.Tenant != "local" || r.Workload != change.Workload || r.Container != change.Container || r.SourceSHA256 != change.SourceSHA256 || r.ProposalSHA256 != change.ProposalSHA256 || r.CandidateSHA256 != change.CandidateSHA256 {
+			http.Error(w, "The staging receipt could not be verified against this recorder and exact change. Remove both inputs for a static review.", 422)
+			return
+		}
+		result.Rollout, result.Recorder = &r, p.Recorder
 	}
 	send(w, 200, result)
 }

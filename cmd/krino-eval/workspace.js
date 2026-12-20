@@ -857,7 +857,56 @@
     card.append(links);
     return card;
   }
+  let assigning=false, deskAnalyst=false;
   function campaignTable({rows,saved,other,as_of}) {
+    const request=deskRequest;
+    const schedule=$('scheduleTasks'), submit=$('scheduleSubmit'), form=$('scheduleForm');
+    const selected=new Set();
+    function count(){
+      submit.disabled=assigning||!selected.size||selected.size>20;
+      submit.textContent=selected.size>20?'Limit selection to 20':selected.size?'Assign '+selected.size+(selected.size===1?' task':' tasks'):'Choose tasks';
+    }
+    function entry(t){
+      const card=taskCard(t);
+      if(schedule.open && deskAnalyst && t.assignment && !assigning){
+        const label=el('label','','agree'),input=el('input');
+        input.type='checkbox';
+        input.onchange=()=>{if(input.checked)selected.add(t);else selected.delete(t);count();};
+        label.append(input,document.createTextNode('Set deadline for '+t.advisory+' · '+t.component));
+        card.prepend(label);
+      }
+      return card;
+    }
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(assigning||!deskAnalyst||request!==deskRequest||!schedule.open||!selected.size||selected.size>20)return;
+      const reason=$('scheduleReason').value.trim(),due=$('scheduleDate').value, status=$('scheduleStatus');
+      if(!reason||new TextEncoder().encode(reason).length>256||!due||due<new Date().toISOString().slice(0,10)){
+        status.textContent='Enter a note up to 256 bytes and a current or future date.';return;
+      }
+      const tasks=[...selected], offsets=new Map();
+      assigning=true;
+      count();
+      let recorded=0;
+      try{
+        for(const task of tasks){
+          if(request!==deskRequest||!deskAnalyst)break;
+          const {job,index,assignment}=task, offset=offsets.get(job)||0;
+          status.textContent='Recording '+(recorded+1)+' of '+tasks.length+'…';
+          const receipt=await api('report/'+encodeURIComponent(job)+'/decision',{
+            ...assignment,index,action:'assign',owner:'local-analyst',reason,due,revision:assignment.revision+offset
+          });
+          if(receipt?.action!=='assign'||receipt.index!==index||receipt.subject!==assignment.subject||receipt.due!==due)break;
+          recorded++;
+          offsets.set(job,offset+1);
+        }
+      }catch{ /* No retry after an ambiguous or stale decision. */ }
+      finally{
+        assigning=false;
+        status.textContent=recorded+' of '+tasks.length+' assignments confirmed.'+(recorded<tasks.length?' Stopped. Check the refreshed history before retrying.':'');
+        if(!$('desk').hidden)await loadCampaigns();
+      }
+    };
     rows=rows||[];
     $('deskSummary').textContent=saved+' saved assessments · '+other+' jobs without results · '+rows.length+
       ' tasks · '+rows.filter(t=>t.overdue).length+' overdue · '+rows.filter(t=>t.recurrence).length+
@@ -877,13 +926,18 @@
           default:return true;
         }
       });
+      if($('taskOrder').value==='date')matches.sort((a,b)=>!a.due-!b.due||(a.due||'').localeCompare(b.due||''));
+      if($('taskOrder').value==='captured')matches.sort((a,b)=>Date.parse(b.captured)-Date.parse(a.captured));
+      selected.clear();
+      count();
       $('taskCount').textContent=matches.length?matches.length+(matches.length===1?' matching task':' matching tasks'):'No matching tasks. Check History for assessment coverage.';
       $('fleetReport').replaceChildren(fleetExport({el,rows:matches,as_of,saved,other,total:rows.length}));
-      $('taskList').replaceChildren(...matches.slice(0,limit).map(taskCard));
+      $('taskList').replaceChildren(...matches.slice(0,limit).map(entry));
       $('moreTasks').hidden=matches.length<=limit;
       $('moreTasks').onclick=()=>draw(limit+20);
     }
-    $('taskQuery').oninput=$('taskFilter').onchange=()=>draw();
+    schedule.hidden=!deskAnalyst||!rows.some(t=>t.assignment);
+    schedule.ontoggle=$('taskQuery').oninput=$('taskOrder').onchange=$('taskFilter').onchange=()=>draw();
     draw();
   }
   // This panel exists only for an administrator-provisioned, signed lab plan.
@@ -1036,6 +1090,11 @@
   let deskRequest=0;
   async function loadCampaigns(){
     loadBuild();
+    $('scheduleForm').reset();
+    $('scheduleTasks').ontoggle=null;
+    $('scheduleTasks').open=false;
+    $('scheduleTasks').hidden=true;
+    $('taskOrder').onchange=null;
     const request=++deskRequest;
     $('deskSummary').textContent='Checking saved evidence and review history…';
     $('taskCount').textContent='';
@@ -1086,6 +1145,7 @@
     else $('jobs').hidden=true;
     $('desk').hidden=tab!=='campaigns';
     exercise(tab==='campaigns',analyst);
+    deskAnalyst=analyst;
     if(tab==='campaigns')loadCampaigns();
     else {
       deskRequest++;

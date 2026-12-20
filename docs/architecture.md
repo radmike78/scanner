@@ -185,3 +185,12 @@ Native resolvers operate separately against authorized local inputs. The registr
 reader and pull worker each require their own explicit token service policy.
 Managed directory assertions can only narrow an existing identity grant.
 See the [evaluation changes](evaluation-notes.md) for interfaces and operator guides.
+
+## Evaluation worker and decision boundaries
+
+[Controlled execution](application-trials.md) uses a separate local socket and
+an allowlist of fixed exercises. Uploaded projects are reviewed as data. They
+cannot supply worker commands. The [campaign desk](fleet-export.md) uses the
+existing tenant ledger with per-event optimistic concurrency. The
+[staging receipt viewer](kube-rollout.md) verifies evidence independently of
+the staging API client. Neither review endpoint can publish or deploy.

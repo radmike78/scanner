@@ -2549,3 +2549,14 @@ activated binary on loopback with disposable Ed25519 certificates.
   The release engineer checks artifact identity. The identity owner, DBA
   and independent security assessor must repeat applicable tests with the
   target IdP, recovery objectives and deployment boundary.
+
+## Evaluation execution update
+
+The [feature register](feature-completion.md) separates source review, native
+tool execution on fixed applications, operator staging and independently
+qualified results. Console trials cover controlled Java, Node.js and Python
+projects and a Kubernetes API test double. The existing image qualification
+path remains separate. Real customer project builds, the trial worker image
+on a clean evaluator host, a live disposable cluster and independent scanner
+closure remain unqualified. Bulk scheduling changes local ledger deadlines only.
+No production acceptance decision has changed. All 17 gates remain open.

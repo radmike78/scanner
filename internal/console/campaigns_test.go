@@ -90,6 +90,9 @@ func TestCampaignReplay(t *testing.T) {
 		t.Fatal("unexpected case count", len(rows))
 	}
 	for _, r := range rows {
+		if r.Index == 0 && (r.Assignment == nil || r.Assignment.Digest != p.Digest || r.Assignment.Subject != subject(p.Findings[0]) || r.Assignment.Revision != 3) {
+			t.Fatal("missing ledger binding")
+		}
 		if r.Index == 0 && (!r.Overdue || r.State != "expired" || r.Owner != "local-analyst") {
 			t.Fatalf("bad expiry %+v", r)
 		}

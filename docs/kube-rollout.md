@@ -69,3 +69,21 @@ Use `kube.VerifyRollout(receipt, recorderPublicKey)` with a separately pinned ke
 Missing receipts are inconclusive. Controller availability cannot establish application transactions, image contents, vulnerability closure, independent qualification or release authorization.
 
 Run `go test -count=1 -run 'TestDisposableRollout|TestControlledDeployment' ./pkg/kube` to reproduce the local checks. Add `-artifacts -outputdir=/absolute/private/path` to retain the controlled fixture, public verification key and receipt. No private key is exported.
+
+## Compare a receipt in the console
+
+As the local analyst choose the Kubernetes project type. Submit the original
+deployment, expand **Preview a workload change** and repeat the exact container,
+digest and hardening choices. Under **Check a signed staging receipt** choose
+the original signed JSON and enter the Ed25519 **public** key in hex from a
+separate trusted source. For a 32-byte raw recorder public key use
+`od -An -tx1 -v recorder.pub | tr -d ' \n'`. Never supply a signing key.
+
+The optional fields of `POST /local/project` are `receipt` (base64, at most
+8192 decoded bytes) and `recorder` (64 hex digits). Both require an authorized
+change review. Success adds the signed result fields and the supplied key to
+the comparison. Keep the original envelope for reverification. A malformed
+request returns 400. A bad signature, tenant other than local, or mismatch of
+workload, container, source, proposal or candidate returns 422. A signed failure
+is still a failure. A valid historical receipt makes no assertion about present
+cluster state. This endpoint has no cluster credentials or deployment authority.
