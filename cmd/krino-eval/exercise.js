@@ -227,7 +227,7 @@ function buildExercise({el,api,$}){
 
 // Validate against the signed payload and the fingerprint from a separate
 // channel. The downloaded archive is only hashed, never opened or uploaded.
-async function verifiedReceipt(evidence,pin){
+async function verifyLocalEnvelope(evidence,pin){
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const decode=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
   const parse=bytes=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
@@ -241,11 +241,16 @@ async function verifiedReceipt(evidence,pin){
     verified=await crypto.subtle.verify('Ed25519',key,signature,payload);
   }catch{throw Error('Unable to verify the Ed25519 signature in this browser.');}
   check(verified,'Invalid worker signature.');
-  const r=parse(payload);
+  return parse(payload);
+}
+
+async function verifiedReceipt(evidence,pin){
+  const r=await verifyLocalEnvelope(evidence,pin);
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
   check(r.schema==='krino.exercise/v1'&&r.tenant==='local'&&r.example==='build'&&r.state==='held'&&
     r.build?.job_sha256===r.project?.job_sha256&&r.events?.map(e=>e.action).join('/')==='request/approve/held'&&
     r.events[2].actor===pin,'The record does not match the current held build.');
-  const out=parse(decode(r.output));
+  const out=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(r.output),c=>c.charCodeAt(0))));
   check(out.build_sha256===r.build_sha256&&out.ticket===r.ticket&&/^sha256:[0-9a-f]{64}$/.test(out.manifest),
     'The outcome does not match the approval.');
   return {r,out};
