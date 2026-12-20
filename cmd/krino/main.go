@@ -60,6 +60,8 @@ func run(args []string) error {
 		return fmt.Errorf("a subcommand is required")
 	}
 	switch args[0] {
+	case "stage-workload":
+		return rolloutCmd(args[1:])
 	case "sbom":
 		return sbomCmd(os.Stdout, args[1:])
 	case "capture-dpkg":
@@ -183,6 +185,7 @@ func writeUsage(w io.Writer) {
   krino capture-dpkg --root ABSOLUTE_GUEST_ROOT --output NEW_FILE (Linux)
   krino rehearse [--mode assisted --state PRIVATE_DIR | --observations FILE] [--format json|before|after|recovery|dashboard]
   krino package-lab --state PRIVATE_DIR
+  krino stage-workload --config PRIVATE_FILE --request PRIVATE_FILE [--messages]
   krino image-review --evidence DIR --tenant NAME --authority-sha256 HEX --recorder-sha256 HEX [--images DIR] [--expected-repair-sha256 HEX] [--format json|dashboard]
   krino qualify-guest (--evidence DIR --profile FILE | --observations FILE) [--format json|dashboard]
   krino lab-preflight --state PRIVATE_DIR
