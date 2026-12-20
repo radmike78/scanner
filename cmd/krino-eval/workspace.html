@@ -34,10 +34,18 @@
 <option value="npm">Node.js · npm</option>
 <option value="pypi">Python · pip</option>
 <option value="linux">Linux · container recipe</option>
+<option value="kubernetes">Kubernetes · workload and AI security</option>
+<option value="headers">Application · response headers</option>
 </select></label>
 <p id="projectHint"></p>
 <label>Source files<input type="file" id="projectFiles" multiple required></label>
 <div id="projectNames"></div>
+<details id="manifestOptions" hidden><summary>Preview a workload change</summary>
+<label>Container name<input id="manifestContainer" autocomplete="off" maxlength="63"></label>
+<label>Replacement image digest (optional)<input id="manifestDigest" placeholder="sha256:…" autocomplete="off" maxlength="71"></label>
+<label class="agree"><input id="manifestHarden" type="checkbox">Propose restricted container permissions</label>
+<p>Only the selected container can change. Previewing an edit also compares the proposed settings and shows recovery risks.</p>
+</details>
 <div id="projectPackages">
 <div class="row"><h3>Version changes</h3><button id="addPin" type="button" class="quiet">Add package</button></div>
 <div id="projectPins"></div>
@@ -64,6 +72,7 @@
 </select></label>
 </div>
 <p role="status" id="taskCount"></p>
+<div id="fleetReport"></div>
 <div id="taskList"></div>
 <button id="moreTasks" class="quiet" hidden>Show more tasks</button>
 </section>

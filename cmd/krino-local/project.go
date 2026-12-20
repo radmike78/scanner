@@ -19,6 +19,9 @@ import (
 )
 
 type projectRequest struct {
+	Container  string               `json:"container,omitempty"`
+	Digest     string               `json:"digest,omitempty"`
+	Harden     bool                 `json:"harden,omitempty"`
 	Kind       string               `json:"kind"`
 	Files      map[string][]byte    `json:"files"`
 	Hashes     map[string]string    `json:"hashes"`
@@ -89,6 +92,29 @@ func (s *localService) project(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if p.Kind == "kubernetes" {
+		p.manifest(w)
+		return
+	}
+	if p.Container != "" || p.Digest != "" || p.Harden {
+		http.Error(w, "Workload options are unavailable for package changes.", 400)
+		return
+	}
+	if p.Kind == "headers" {
+		if len(p.Files) != 1 || len(p.Targets) != 0 {
+			http.Error(w, "Select a single sanitized header capture.", 400)
+			return
+		}
+		for _, raw := range p.Files {
+			review, e := report.ReviewHeaders(raw)
+			if e != nil {
+				http.Error(w, "Use sanitized krino.headers/v1 JSON and only supported header names. Exclude credentials.", 422)
+				return
+			}
+			send(w, 200, review)
+		}
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	now := time.Now().UTC()

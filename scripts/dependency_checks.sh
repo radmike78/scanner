@@ -27,6 +27,7 @@ python3 -B scripts/advisories.py "$tmp/db.zip" "$tmp/db"
 )
 git diff --exit-code -- scripts/helm/go.mod scripts/helm/go.sum
 export GOPROXY=off GOFLAGS=-mod=readonly
+PATH="$tmp:$PATH" KRINO_TEST_KUSTOMIZE=1 go test -count=1 -run '^TestKustomizeReviewRoundTrip$' ./pkg/kube
 "$tmp/govulncheck" -db "file://$tmp/db" -show version -C cmd/krino -scan=module
 "$tmp/govulncheck" -db "file://$tmp/db" -show version -scan=package -test ./...
 git diff --exit-code -- go.mod go.sum

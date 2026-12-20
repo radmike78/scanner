@@ -6,6 +6,8 @@ function projectReview({el,api,$}) {
   const names=$('projectNames'), pins=$('projectPins'), consent=$('projectConsent');
   const message=$('projectMessage'), output=$('projectOutput');
   const hints={
+    headers:['Select one sanitized krino.headers/v1 capture. Exclude URLs, bodies and credentials. No request goes to the application.'],
+    kubernetes:['Select one rendered YAML or JSON workload to check container, application and AI settings. No cluster access is needed.'],
     maven:['Select pom.xml files or Gradle dependency declarations and their supported locks. Give modules distinct relative names.','group:artifact'],
     npm:['Select package.json and package-lock.json (v3). Include each workspace manifest under its relative name.','Package'],
     pypi:['Select requirements.in or requirements.txt with exact pins. Include both when they share a change.','Package'],
@@ -52,8 +54,23 @@ function projectReview({el,api,$}) {
     names.replaceChildren();
     pins.replaceChildren();
     $('projectHint').textContent=hints[kind.value][0];
-    add();
+    const workload=kind.value==='kubernetes';
+    const headers=kind.value==='headers';
+    $('projectPackages').hidden=workload||headers;
+    $('manifestOptions').hidden=!workload;
+    $('manifestOptions').open=false;
+    $('manifestContainer').value=$('manifestDigest').value='';
+    $('manifestHarden').checked=false;
+    files.multiple=!workload&&!headers;
+    $('previewProject').textContent=workload?'Check workload':'Review changes';
+    $('projectTitle').textContent=workload?'Review a workload':'Review a change';
+    if(headers){
+      $('previewProject').textContent='Review response';
+      $('projectTitle').textContent='Review application headers';
+    }
+    if(!workload&&!headers)add();
   }
+  $('manifestOptions').ontoggle=resetResult;
   kind.onchange=clear;
   $('addPin').onclick=()=>{resetResult();add().focus();};
   $('clearProject').onclick=()=>{clear();kind.focus();};
@@ -83,6 +100,16 @@ function projectReview({el,api,$}) {
     box.append(el('summary',label),...nodes);
     return box;
   };
+  function headers(r){
+    output.append(el('span','Static review','badge'),el('h2',r.application),
+      note([r.audience,r.transport.toUpperCase(),r.status,r.headers+' supplied headers'].join(' · ')),
+      note(r.complete?'The sender marked this capture complete. Other routes may behave differently.':'Partial capture. Missing headers cannot be assessed.'));
+    for(const f of r.findings)output.append(details((f.priority==='high'?'High':'Review')+' · '+f.title,
+      note(f.why),el('strong','Recommended action'),note(f.action),el('strong','How to check'),note(f.verify),note(f.reference)));
+    if(!r.findings.length)output.append(note('No warning matched these supplied settings. This does not establish application security.'));
+    output.append(details('Evidence',note(r.captured_at||'Capture time unavailable'),note('SHA-256 · '+r.sha256),
+      download('Save review JSON',r,'krino-headers.json')));
+  }
   function show(r){
     const edits=r.files||[];
     output.append(el('span','Preview only · No build approval','badge warn'),el('h2',r.tool+' change review'));
@@ -114,6 +141,11 @@ function projectReview({el,api,$}) {
     $('projectFields').disabled=true;
     try{
       const body={kind:kind.value,files:Object.create(null),hashes:Object.create(null),targets:Object.create(null),authorized:consent.checked};
+      if(body.kind==='kubernetes' && $('manifestOptions').open){
+        body.container=$('manifestContainer').value.trim();
+        body.harden=$('manifestHarden').checked;
+        body.digest=$('manifestDigest').value.trim();
+      }
       let total=0;
       const paths=names.querySelectorAll('input');
       for(const [i,file] of Array.from(files.files).entries()){
@@ -137,7 +169,9 @@ function projectReview({el,api,$}) {
       if(turn!==epoch)return;
       const result=await api('project',body);
       if(turn!==epoch)return;
-      show(result);
+      if(body.kind==='kubernetes')showManifest({r:result,el,details,download,output,note});
+      else if(body.kind==='headers')headers(result);
+      else show(result);
       message.textContent='';
       output.hidden=false;
       output.focus();

@@ -1,0 +1,11 @@
+.fleetOwners {padding:0;list-style:none}
+.fleetOwners li {display:flex;justify-content:space-between;gap:.25rem 1rem;flex-wrap:wrap;padding:.5rem 0;overflow-wrap:anywhere}
+.fleetExport .fleetOwners {max-height:16rem;overflow:auto}
+.fleetExport p {overflow-wrap:anywhere}
+.fleetPrint {display:none}
+@media print {
+  body:has(> .fleetPrint)>:not(.fleetPrint) {display:none!important}
+  body:has(> .fleetPrint),body>.fleetPrint {background:white;color:black}
+  body>.fleetPrint {display:block;border:0}
+  .fleetPrint li {break-inside:avoid;border-bottom:1px solid #ccc}
+}

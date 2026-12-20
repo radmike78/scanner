@@ -37,6 +37,7 @@ func clusterScan(args []string) error {
 	path := fs.String("file", "", "integrations file")
 	dbDir := fs.String("db", defaultDBDir(), "directory holding the advisory archives")
 	offline := fs.Bool("offline", false, "use only cached advisory data")
+	includePolicies := fs.Bool("include-network-policies", false, "include separately authorized read-only NetworkPolicy selectors")
 	maxImages := fs.Int("max-images", 0, "scan at most this many images (0 for all)")
 	skipNS := multiFlag{}
 	fs.Var(&skipNS, "skip-namespace", "do not scan images that only run in this namespace (repeatable)")
@@ -83,7 +84,11 @@ func clusterScan(args []string) error {
 		return fmt.Errorf("not scanning %s: required permissions are missing (krino integrate check %s shows which; krino integrate grant %s shows the fix)", in.Name, in.Name, in.Name)
 	}
 
-	inv, err := integrate.Collect(ctx, conn.Client)
+	collectInventory := integrate.Collect
+	if *includePolicies {
+		collectInventory = integrate.CollectWithPolicies
+	}
+	inv, err := collectInventory(ctx, conn.Client)
 	if err != nil {
 		return err
 	}

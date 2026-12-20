@@ -58,3 +58,31 @@ func TestProjectReview(t *testing.T) {
 		t.Fatal("changed bytes")
 	}
 }
+
+func TestManifestReviewRoute(t *testing.T) {
+	original := "apiVersion: v1\nkind: Pod\nmetadata: {name: ai, namespace: lab}\nspec:\n  containers:\n  - name: api\n    image: registry.example/models/vllm-openai@sha256:" + strings.Repeat("2", 64) + "\n    env: [{name: TEST, value: withheld}]\n    securityContext: {privileged: true}\n"
+	p := testSource("kubernetes", "workload.yaml", original, "unused")
+	p.Targets = nil
+	p.Harden = true
+	p.Container = "api"
+	w := projectCall(t, p, "analyst")
+	var result manifestComparison
+	if w.Code != 200 || strings.Contains(w.Body.String(), "withheld") || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Candidate == nil || !result.Original.AI || result.Candidate.SHA256 != result.Change.CandidateSHA256 || len(result.Change.RollbackPatch) == 0 {
+		t.Fatal("missing bound comparison", w.Code)
+	}
+	p.Container = "other"
+	w = projectCall(t, p, "analyst")
+	result = manifestComparison{}
+	if json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Hold == "" || result.Candidate != nil || result.Change != nil || result.Original == nil {
+		t.Fatal("missing change hold")
+	}
+	if projectCall(t, p, "approver").Code != 403 {
+		t.Fatal("unauthorized manifest")
+	}
+	p = testSource("headers", "capture.json", `{"schema":"krino.headers/v1","application":"payments","transport":"https","status":200,"audience":"browser","complete":true,"headers":[{"name":"Content-Type","value":"text/html"}]}`, "unused")
+	p.Targets = nil
+	w = projectCall(t, p, "analyst")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "payments") || strings.Contains(w.Body.String(), "text/html") {
+		t.Fatal("unbounded header projection", w.Code)
+	}
+}

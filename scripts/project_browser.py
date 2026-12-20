@@ -51,3 +51,75 @@ def projects(page, capture=None):
     assert not page.is_checked("#projectConsent")
     page.click("#historyLink")
     page.locator("#importLink").wait_for()
+
+
+def manifest_review(page, capture=None):
+    page.click('a[href="#project"]')
+    page.select_option("#projectKind", "kubernetes")
+    data = """apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference
+  namespace: evaluation
+spec:
+  selector:
+    matchLabels: {app: inference}
+  template:
+    metadata:
+      labels: {app: inference}
+    spec:
+      containers:
+      - name: server
+        image: registry.example/lab/vllm-openai@sha256:IMAGE
+        args: ["--trust-remote-code", "--log-requests"]
+        securityContext:
+          privileged: true
+          runAsUser: 10001
+""".replace("IMAGE", "a" * 64)
+    page.set_input_files("#projectFiles", {"name": "deployment.yaml", "mimeType": "text/plain",
+                                           "buffer": data.encode()})
+    page.locator("#manifestOptions summary").click()
+    page.fill("#manifestContainer", "server")
+    page.check("#manifestHarden")
+    page.check("#projectConsent")
+    with page.expect_response("**/local/project") as result:
+        page.click("#previewProject")
+    review = result.value.json()
+    assert review["original"]["ai"] and review["change"]["patch"]
+    assert review["candidate"]["sha256"] == review["change"]["candidate_sha256"]
+    output = page.locator("#projectOutput")
+    output.get_by_text("Static review", exact=True).wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if capture:
+        capture("manifest")
+    page.get_by_label("Manifest version").select_option("candidate")
+    page.get_by_label("Filter checks").select_option("AI")
+    output.get_by_text("Evidence and downloads").click()
+    with page.expect_download() as saved:
+        output.get_by_text("Recovery patch", exact=True).click()
+    assert json.loads(saved.value.path().read_bytes()) == review["change"]["rollback_patch"]
+    page.fill("#manifestContainer", "missing")
+    page.click("#previewProject")
+    output.get_by_text("Change on hold", exact=True).wait_for()
+    assert not output.get_by_text("Recovery patch", exact=True).count()
+    page.click("#historyLink")
+    page.locator("#importLink").wait_for()
+
+
+def headers_review(page, capture=None):
+    page.click('a[href="#project"]')
+    page.select_option("#projectKind", "headers")
+    doc = dict(schema="krino.headers/v1", application="shop", transport="https", status=200,
+               audience="browser", complete=True, headers=[dict(name="Content-Type", value="text/html")])
+    page.set_input_files("#projectFiles", {"name": "response.json", "mimeType": "application/json",
+                                           "buffer": json.dumps(doc).encode()})
+    page.check("#projectConsent")
+    with page.expect_response("**/local/project") as result:
+        page.click("#previewProject")
+    assert result.value.ok and len(result.value.json()["findings"]) > 0
+    page.locator("#projectOutput").get_by_text("shop", exact=True).wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if capture:
+        capture("headers")
+    page.click("#historyLink")
+    page.locator("#importLink").wait_for()

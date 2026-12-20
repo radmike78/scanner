@@ -235,6 +235,8 @@ def workspace(browser, port, key, reviewer, capture=False):
     import pathlib
     project_checks = runpy.run_path(str(pathlib.Path(__file__).with_name("project_browser.py")))
     project_checks["projects"](analyst)
+    project_checks["manifest_review"](analyst)
+    project_checks["headers_review"](analyst)
 
     def submit(kind, path, expected):
         if not analyst.locator("#format").is_visible():
@@ -307,6 +309,12 @@ def workspace(browser, port, key, reviewer, capture=False):
     analyst.locator("#taskList article").filter(has_text="Testing approved").first.wait_for()
     analyst.fill("#taskQuery", "DEMO-123")
     assert analyst.locator("#taskList article").count()==2
+    analyst.locator("#fleetReport summary").click()
+    with analyst.expect_download() as report_file:
+        analyst.get_by_text("Save report JSON").click()
+    report_rows = json.loads(report_file.value.path().read_bytes())
+    assert report_rows["summary"]["tasks"] == len(report_rows["tasks"]) == 2
+    assert all("DEMO-123" in task["advisory"] for task in report_rows["tasks"])
     analyst.locator("#taskList article").filter(has_text="Testing approved").get_by_role("link").click()
     assert analyst.url.startswith(target+"#task-")
     analyst.get_by_label("Next step").wait_for()

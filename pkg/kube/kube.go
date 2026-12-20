@@ -31,6 +31,7 @@ import (
 type Objects struct {
 	objects      int
 	policies     []networkPolicy
+	Namespaces   []string
 	Pods         []Pod
 	Workloads    []Workload
 	Services     []Service
@@ -254,6 +255,14 @@ func (o *Objects) readObject(raw []byte, depth int) error {
 
 func (o *Objects) object(kind string, raw []byte) error {
 	switch kind {
+	case "Namespace":
+		var ns struct {
+			Metadata meta `json:"metadata"`
+		}
+		if json.Unmarshal(raw, &ns) != nil || ns.Metadata.Name == "" || ns.Metadata.Namespace != "" {
+			return errors.New("invalid Namespace")
+		}
+		o.Namespaces = append(o.Namespaces, ns.Metadata.Name)
 	case "NetworkPolicy":
 		return o.addPolicy(raw)
 	case "Pod":

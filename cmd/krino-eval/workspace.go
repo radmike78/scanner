@@ -35,13 +35,22 @@ var imageReviewScript string
 //go:embed project.js
 var projectScript string
 
+//go:embed fleet-export.js
+var fleetScript string
+
+//go:embed fleet-export.css
+var fleetStyles string
+
+//go:embed manifest.js
+var manifestScript string
+
 //go:embed workspace.js
 var workspaceScript string
 
 var resources = map[string]struct{ kind, content string }{
 	"/local/":              {"text/html; charset=utf-8", workspaceHTML},
-	"/local/workspace.css": {"text/css", workspaceStyle},
-	"/local/workspace.js":  {"text/javascript", projectScript + "\n" + imageReviewScript + "\n" + workspaceScript},
+	"/local/workspace.css": {"text/css", workspaceStyle + "\n" + fleetStyles},
+	"/local/workspace.js":  {"text/javascript", fleetScript + "\n" + manifestScript + "\n" + projectScript + "\n" + imageReviewScript + "\n" + workspaceScript},
 }
 
 func forward(w http.ResponseWriter, r *http.Request, transport *http.Transport, path, role, credential string) {
