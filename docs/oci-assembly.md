@@ -61,3 +61,25 @@ A partial inventory can return a nonzero status and still write a report. Preser
 ## Development checks
 
 Run `go test -race -count=1 ./internal/rebuild -run '^TestOCI'`. Tests cover archive readback, deterministic output, content and startup binding, untouched base layers, runtime isolation and refused inputs. They use inert bytes and do not measure application or vulnerability outcomes.
+
+## Check a one-shot application offline
+
+Use this optional check only on a disposable, non-production Linux amd64 worker. It executes reviewed application code. A build approval does not grant execution permission. Never use a shared developer machine, mount personal data, reuse an operator across tenants or put secrets into test output. Keep the original and held image private. The web server never runs either image.
+
+1. Use **Campaigns** to compare the signed build record with the original and candidate Syft inventories. Open **Check application behavior offline**. Enter the lowercase SHA-256 of each expected standard output, including the final newline if present. Use an independently specified test response. For example, use `printf '%s\n' 'order total 42' | sha256sum` for a program expected to print that line. Do not use secrets or sensitive identifiers.
+2. **Save test request** creates a 30-minute request for the displayed image pair. Transfer it to the designated test operator. The operator must separately authenticate the original manifest and build observer fingerprint, review the complete program, runtime, inputs, expected outputs and trial of the original twice, and explicitly approve the exact request SHA-256. Keep this decision in the change record. An automatically computed digest from an incoming file does not establish approval.
+3. On a dedicated offline worker use a non-root account, Python 3.11+, OpenSSL 3, libseccomp 2.5+, bubblewrap 0.8+ with unprivileged user namespaces and a private persistent ledger. Reserve 2 CPUs, 2 GiB memory and at least 512 MiB of private temporary space. Use a supervisor with hard memory, task and time limits. Keep the same ledger across upgrades. Create it once with `install -d -m 0700 "$HOME/krino-checks"`. Run from the matching trusted source revision with the two fingerprints obtained separately.
+
+```sh
+./quickstart.sh check-build --request transaction.json --approval "$APPROVED_SHA256" \
+  --record record.json --worker-pin "$BUILD_OBSERVER" \
+  --original original.tar --candidate held.tar --ledger "$HOME/krino-checks"
+```
+
+The operator receives the state, single-use request ID and temporary signer fingerprint. Return `$HOME/krino-checks/ID/result.json` with the fingerprint via a separate trusted channel. Keep the request, decision and result together. An interrupted check consumes its reservation. A new run needs new authorization. Never clear the ledger to retry.
+
+4. Under **Review a signed run** select the saved request, signed result and trusted test fingerprint. Choose **Verify test result**. Save the comparison again to retain this proof. The paired findings JSON also carries the proof if attached before opening the scan. An expired execution request can still be checked as historical evidence.
+
+Both archives must have the same immutable base, working directory, runtime and approved entrypoint. This check accepts only the builder's uncompressed two-layer profile with ordinary USTAR files, at most 64 MiB per archive and 8,192 records per layer. Each start has a fresh read-only root, no host credentials, network, writable volume or child processes, a 1 GiB address space limit, six CPU seconds, twelve elapsed seconds and at most 4 KiB of nonempty output. The input programs must exit on their own. Long-running servers, JVMs requiring larger reservations, native modules needing extra system mounts and arbitrary test scripts are outside this profile.
+
+A failing baseline blocks the trial. A failed candidate skips its second start and triggers a fresh run of the original. Any later failure requires quarantine. Exit 2 indicates a blocked or quarantined trial. Exit 1 indicates refusal or incomplete evidence. Exit 0 means four matching responses and a held candidate. The test records no raw output. The test operator's ephemeral signature authenticates a local observation only. The result neither changes the builder's storage state nor authorizes deployment or live recovery. A fresh original run cannot establish restoration of customer data or independent vulnerability closure.

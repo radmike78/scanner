@@ -64,6 +64,25 @@ const b64=obj=>Buffer.from(JSON.stringify(obj)).toString('base64');
   const args={receipt:file(envelope(held).evidence),pin,baseline:original.source.metadata.manifestDigest,
               original:file(original),candidate:file(candidate),recovered:file(original)};
   const report=await compareBuildInventory(args);
+  const operator=generateKeyPairSync('ed25519'),der=operator.publicKey.export({format:'der',type:'spki'});
+  const tx={schema:'krino.transaction/v1',receipt_sha256:report.receipt_sha256,original:report.inputs.original.manifest,
+    candidate:report.inputs.candidate.manifest,nonce:ticket,original_stdout:job,candidate_stdout:build,expires:100};
+  const bytes=Buffer.from(JSON.stringify(tx)),opPin=await materialDigest(der);
+  const attest=async(events,state='held')=>{
+    const payload=Buffer.from(JSON.stringify({worker:pin,approval:await materialDigest(bytes),request:tx,
+      archives:{original:job,candidate:build},schema:'krino.transaction-result/v1',state,events}));
+    return {payload:payload.toString('base64'),public_der:der.toString('base64'),signature:sign(null,payload,operator.privateKey).toString('base64')};
+  };
+  const steps=['original','candidate','restart','restored'].map((phase,i)=>({phase,result:'matched',elapsed_ms:23,
+    manifest:i===1||i===2?tx.candidate:tx.original}));
+  const proof=await attest(steps);
+  assert.equal((await checkTransaction(report,bytes,proof,opPin)).state,'held');
+  await assert.rejects(checkTransaction(report,bytes,proof,pin),/key/);
+  await assert.rejects(checkTransaction(report,Buffer.from('{}'),proof,opPin),/must match/);
+  await assert.rejects(checkTransaction(report,bytes,await attest(steps.slice(0,3)),opPin),/must match/);
+  steps[2].result='failed';
+  await assert.rejects(checkTransaction(report,bytes,await attest(steps),opPin),/must match/);
+  assert.equal((await checkTransaction(report,bytes,await attest(steps,'quarantined'),opPin)).state,'quarantined');
   assert.equal(report.state,'held');assert(report.requested[0].match);
   assert.equal(report.recovery,'matching package records');
   assert.equal(report.changes.length,0);

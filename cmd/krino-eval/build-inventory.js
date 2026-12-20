@@ -187,9 +187,81 @@ function inventoryReview({el,$,onScan,canScan}){
         buttons.append(scan);
         result.append(el('p','Scanning requires separate approval for both local images. Choose scanners and confirm on the next screen.'));
       }
-      result.append(buttons);
+      result.append(buttons,transactionPanel(el,report));
     }catch(e){if(epoch===turn)result.textContent=e.message;}
     finally{if(epoch===turn)run.disabled=fields.disabled=false;}
   };
   return reset;
+}
+
+async function checkTransaction(inventory,requestBytes,envelope,pin){
+  const proof=await verifyLocalEnvelope(envelope,pin);
+  const q=proof.request;
+  const hash=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+  const check=ok=>{if(!ok)throw Error('The result, request and build must match.');};
+  check(proof.schema==='krino.transaction-result/v1'&&proof.worker===inventory.worker_key_sha256&&pin!==proof.worker&&
+    proof.approval===await materialDigest(requestBytes)&&q.schema==='krino.transaction/v1'&&
+    JSON.stringify(q)===JSON.stringify(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(requestBytes)))&&
+    hash(q.original_stdout)&&hash(q.candidate_stdout)&&hash(q.nonce)&&Number.isSafeInteger(q.expires)&&
+    q.receipt_sha256===inventory.receipt_sha256&&q.original===inventory.inputs.original.manifest&&
+    q.candidate===inventory.inputs.candidate.manifest&&hash(proof.archives.original)&&hash(proof.archives.candidate));
+  const events=proof.events;
+  const pass=i=>events[i]?.result==='matched';
+  const expected=!pass(0)?['original']:pass(1)?['original','candidate','restart','restored']:['original','candidate','restored'];
+  check(Array.isArray(events)&&events.length===expected.length&&events.every((e,i)=>e.phase===expected[i]&&
+    e.manifest===q[i===0||e.phase==='restored'?'original':'candidate']&&Number.isSafeInteger(e.elapsed_ms)&&e.elapsed_ms>=0&&
+    ['matched','failed','mismatch','timeout','overflow'].includes(e.result)));
+  check(proof.state===(!pass(0)?'blocked':events.every((e,i)=>pass(i))?'held':'quarantined'));
+  return proof;
+}
+
+function transactionPanel(el,report){
+  const box=el('details'),form=el('fieldset'),status=el('div');
+  box.append(el('summary','Check application behavior offline'),form,status);
+  status.setAttribute('aria-live','polite');
+  const input=(title,file=false)=>{
+    const node=el('input'),label=el('label',title);
+    if(file){node.type='file';node.accept='.json';}
+    else{node.maxLength=64;node.spellcheck=false;node.autocomplete='off';}
+    label.append(node);form.append(label);return node;
+  };
+  const button=(label,action)=>{
+    const b=el('button',label,'quiet');b.type='button';form.append(b);
+    b.onclick=async()=>{
+      form.disabled=true;status.textContent='Checking…';delete report.transaction;
+      try{await action();}catch(err){status.textContent=err.message;}
+      finally{form.disabled=false;}
+    };
+  };
+  form.oninput=()=>{status.replaceChildren();delete report.transaction;};
+  form.append(el('p','For one-shot applications, enter the SHA-256 of each expected output including line breaks. A separate operator must approve the run on a disposable Linux host.'));
+  const original=input('Expected original output digest'),candidate=input('Expected candidate output digest');
+  button('Save test request',async()=>{
+    if(![original,candidate].every(n=>/^[a-f0-9]{64}$/.test(n.value.trim())))throw Error('Enter two lowercase SHA-256 values.');
+    const q={schema:'krino.transaction/v1',receipt_sha256:report.receipt_sha256,original:report.inputs.original.manifest,
+      candidate:report.inputs.candidate.manifest,original_stdout:original.value.trim(),candidate_stdout:candidate.value.trim(),
+      nonce:Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join(''),
+      expires:Math.floor(Date.now()/1000)+1800};
+    const bytes=new TextEncoder().encode(JSON.stringify(q,null,2)),digest=await materialDigest(bytes);
+    const a=el('a'),url=URL.createObjectURL(new Blob([bytes],{type:'application/json'}));
+    a.download='transaction.json';a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    status.replaceChildren(el('p','Expires in 30 minutes. Give the operator the file and compare this request digest separately.'),el('code',digest));
+  });
+  form.append(el('h4','Review a signed run'),el('p','Select the saved request and the operator’s result. These files stay on this device.'));
+  const request=input('Saved test request',true),record=input('Signed transaction result',true),pin=input('Test operator fingerprint');
+  button('Verify test result',async()=>{
+    const req=request.files[0],res=record.files[0],key=pin.value.trim();
+    if(!req||!res||req.size>4096||res.size>16384)throw Error('Select the original request and signed result files.');
+    let result;
+    try{result=JSON.parse(await res.text());}catch{throw Error('Cannot read the result file.');}
+    const proof=await checkTransaction(report,await req.arrayBuffer(),result,key);
+    const title={held:'Outputs matched · Candidate held',blocked:'Baseline failed · Candidate skipped',
+      quarantined:'Test failed · Quarantine required'}[proof.state];
+    status.replaceChildren(el('h4',title));
+    const names={original:'Original',candidate:'Candidate',restart:'Fresh candidate start',restored:'Original run again'};
+    for(const e of proof.events)status.append(el('p',names[e.phase]+' · '+e.result+' · '+e.elapsed_ms+' ms'));
+    status.append(el('p','Signature verified. This local test cannot change release status, prove vulnerability closure or confirm a live rollback.'));
+    report.transaction={result,operator_key_sha256:key,request:await req.text()};
+  });
+  return box;
 }
