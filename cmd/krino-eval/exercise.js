@@ -1,9 +1,10 @@
 'use strict';
 
-// The operator pins a dedicated offline worker. Only closed examples cross
+// The operator pins a dedicated offline worker. Only fixed choices cross
 // this route. Never turn an uploaded project into an executable input.
 function buildExercise({el,api,$}){
   const samples={
+    resolve:['Approved project · Offline lock','Resolve the operator-pinned dependency graph. No application code runs and no deployment changes.'],
     node:['Node.js · npm workspace','Update pricing 1.0.0 → 1.0.1 and scale 1.0.0 → 1.1.0. Rebuild the lock, install offline and check four totals.'],
     regression:['Node.js · broken checkout','Use pricing 1.0.2 with a deliberate one-cent error. The application must fail its checks.'],
     java:['Java · Maven ledger','Update client 1.0.0 → 1.2.0 and lib 1.1.0 → 1.3.0. Build the JAR twice and test a broken control.'],
@@ -31,8 +32,32 @@ function buildExercise({el,api,$}){
     }));
     return info;
   }
+  function projectScope(target,p){
+    target.append(el('strong',p.tool+' · '+Object.keys(p.targets).length+' requested changes'));
+    for(const [name,pair] of Object.entries(p.targets))target.append(note(name+' '+pair.join(' → ')));
+    target.append(note('Job SHA-256 · '+p.job_sha256),note('Operator-supplied research expires '+new Date(p.expires).toLocaleString()));
+    const evidence=el('details');
+    evidence.append(el('summary','Input fingerprints'),note('Research · '+p.research));
+    for(const [file,digest] of Object.entries(p.inputs))evidence.append(note(file+' · '+digest));
+    target.append(evidence);
+  }
   function results(record){
     const raw=read(record.output);
+    if(record.example==='resolve'){
+      const lock=raw.tool==='pip'?'requirements.lock':'package-lock.json';
+      box.append(note(raw.tool+' '+raw.version+' · '+lock),note('SHA-256 · '+raw.lock_sha256));
+      const files=el('details');
+      files.append(el('summary','Resolved file fingerprints'));
+      for(const [file,digest] of Object.entries(raw.files))files.append(note(file+' · '+digest));
+      box.append(files,note('Keep the lock private. Match all file hashes before building. Application tests and security reassessment are still required.'));
+      box.append(button('Save candidate lock',()=>{
+        const bytes=Uint8Array.from(atob(raw.lock),c=>c.charCodeAt(0));
+        const a=el('a'),url=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+        a.download=lock;
+        a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+      }));
+      return;
+    }
     if(record.example==='kubernetes'){
       const r=raw.receipt.result;
       box.append(el('strong',r.workload),note('Staging and recovery dry runs passed. The test API reported a healthy canary and restored the original settings.'));
@@ -60,10 +85,13 @@ function buildExercise({el,api,$}){
     const act=(label,op,secondary=false)=>actions.append(button(label,()=>refresh({op,ticket:r.ticket}),secondary));
     if(r.state==='idle'){
       if(analyst){
-        const select=el('select'), help=el('p');
+        const select=el('select'), help=el('div');
         select.setAttribute('aria-label','Exercise application');
         for(const name of r.examples)select.add(new Option(samples[name][0],name));
-        select.onchange=()=>{help.textContent=samples[select.value][1];};
+        select.onchange=()=>{
+          help.replaceChildren(note(samples[select.value][1]));
+          if(select.value==='resolve')projectScope(help,r.project);
+        };
         select.onchange();
         actions.append(button('Request trial',()=>refresh({op:'request',ticket:r.ticket,example:select.value}),false));
         box.append(select,help);
@@ -71,9 +99,11 @@ function buildExercise({el,api,$}){
     }else{
       const [title,description]=samples[r.example];
       box.append(el('h3',title),note(description));
+      const solving=r.example==='resolve';
+      if(solving)projectScope(box,r.project);
       if(r.state==='pending'){
-        box.append(note('Waiting for reviewer approval until '+new Date(r.until).toLocaleTimeString()+'. The trial includes restoration of the original fixture.'));
-        if(!analyst){act('Approve trial and recovery','approve');act('Reject','reject',true);}
+        box.append(note('Waiting for reviewer approval until '+new Date(r.until).toLocaleTimeString()+(solving?'. Compare the job fingerprint to the separate authorization.':'. The trial includes restoration of the original fixture.')));
+        if(!analyst){act(solving?'Approve lock resolution':'Approve trial and recovery','approve');act('Reject','reject',true);}
         else{
           box.append(note('In a separate browser profile, sign in with the reviewer key and open Remediation.'));
           act('Withdraw request','cancel',true);
@@ -83,6 +113,10 @@ function buildExercise({el,api,$}){
         if(r.state==='running')act('Cancel trial','cancel',true);
       }else{
         const state={held:'Checks passed · Security review pending',quarantined:'Quarantined · Application regression',expired:'Approval window expired',failed:'Trial incomplete · Check worker tools and approved inputs',cancelled:'Cancelled · Recovery unconfirmed',rejected:'Rejected before execution'};
+        if(solving){
+          state.held='Lock regenerated · Build pending';
+          state.cancelled='Resolution cancelled';
+        }
         box.append(el('strong',state[r.state]||'Unknown outcome'));
         if(r.output) results(r);
         if(!analyst)act('Clear this trial','clear',true);

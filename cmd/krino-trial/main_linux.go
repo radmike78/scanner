@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -29,8 +30,18 @@ func (b *limited) Write(p []byte) (int, error) {
 }
 
 func run(ctx context.Context, example string) ([]byte, error) {
+	return execute(ctx, example, "")
+}
+
+func execute(ctx context.Context, example, projectPin string) ([]byte, error) {
 	var cmd *exec.Cmd
 	switch example {
+	case "resolve":
+		if len(projectPin) != 64 {
+			return nil, refused
+		}
+		cmd = exec.CommandContext(ctx, "python3", "-IB", "scripts/project_resolve.py")
+		cmd.Stdin = bytes.NewBufferString(projectPin)
 	case "java":
 		cmd = exec.CommandContext(ctx, "python3", "-IB", "scripts/java_trial.py", "apache-maven-3.9.11")
 	case "node":
@@ -78,11 +89,40 @@ func main() {
 	}
 }
 
+func configuredWorker() (*apptrial.Worker, error) {
+	image, revision := os.Getenv("KRINO_TRIAL_IMAGE"), os.Getenv("KRINO_TRIAL_REVISION")
+	pin := os.Getenv("KRINO_PROJECT_PIN")
+	if pin == "" {
+		return apptrial.New(image, revision, run)
+	}
+	dir, err := os.Lstat("approved-project")
+	if err != nil || !dir.IsDir() || dir.Mode().Perm() != 0500 {
+		return nil, refused
+	}
+	f, err := os.OpenFile("approved-project/job.json", os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, refused
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0400 || info.Size() > 32<<20 {
+		return nil, refused
+	}
+	data, err := io.ReadAll(io.LimitReader(f, (32<<20)+1))
+	if err != nil {
+		return nil, refused
+	}
+	// Bind the exact startup authorization in memory. No environment
+	// changes, socket arguments or approval request can substitute a new pin.
+	approved := func(ctx context.Context, example string) ([]byte, error) { return execute(ctx, example, pin) }
+	return apptrial.NewProject(image, revision, approved, pin, data)
+}
+
 func serve() error {
 	if os.Geteuid() == 0 {
 		return refused
 	}
-	w, err := apptrial.New(os.Getenv("KRINO_TRIAL_IMAGE"), os.Getenv("KRINO_TRIAL_REVISION"), run)
+	w, err := configuredWorker()
 	if err != nil {
 		return err
 	}

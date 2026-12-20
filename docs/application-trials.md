@@ -2,8 +2,8 @@
 
 **Remediation → Run a controlled remediation trial** is available to local
 analysts and reviewers. The standard demo stays small and shows a disconnected
-state until an operator attaches an exercise worker. This worker runs only the
-fixed examples below. It cannot take uploaded projects, commands, registry
+state until an operator attaches an exercise worker. By default this worker runs the
+fixed examples below. Operators can also preload a [reviewed offline dependency job](project-resolve.md). It cannot take uploaded projects, commands, registry
 credentials, Kubernetes contexts or external targets.
 
 | Selection | Actual exercise | Limit |

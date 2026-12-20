@@ -23,6 +23,23 @@ class TrialLauncher(unittest.TestCase):
                 with patch.object(launch,"owned",return_value={**image,**wrong}),self.assertRaises(RuntimeError):
                     launch.trial_image(pin,rev)
 
+    def test_project_volume(self):
+        spec=importlib.util.spec_from_file_location("launcher",ROOT/"deploy/evaluation/start.py")
+        launch=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(launch)
+        pin="a"*64
+        volume={"Driver":"local","Labels":{"io.krino.project":pin}}
+        self.assertEqual(launch.project_mount(None),[])
+        with patch.object(launch,"owned",return_value=volume):
+            args=launch.project_mount(pin)
+            self.assertIn("KRINO_PROJECT_PIN="+pin,args)
+            self.assertIn("krino-eval-project:/opt/krino/approved-project:ro,Z,nocopy,nodev,nosuid,noexec",args)
+        for other in (None,{},dict(volume,Options={"type":"bind"}),dict(volume,Labels={}),dict(volume,Driver="remote")):
+            with patch.object(launch,"owned",return_value=other),self.assertRaises(RuntimeError):
+                launch.project_mount(pin)
+        result=subprocess.run([ROOT/"quickstart.sh","demo","--project-pin",pin],capture_output=True,timeout=10)
+        self.assertIn(b"with --trial-image",result.stderr)
+
     def test_reject_foreign(self):
         with self.assertRaises(ValueError):
             verify(b'{"payload":"","payload":""}',"x")
