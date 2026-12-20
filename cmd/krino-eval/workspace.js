@@ -83,7 +83,7 @@
     if (cls) node.className = cls;
     return node;
   };
-  let pair=null,pairBatch=null,inventoryAnalyst=false;
+  let pair=null,pairBatch=null,inventoryAnalyst=false,renderedPair='';
   const buildInventory=inventoryReview({el,$,canScan:()=>inventoryAnalyst,onScan:selection=>{
     if(!inventoryAnalyst)return;
     if(auditBusy){notice('Wait for the active scanner request to finish.');return;}
@@ -153,7 +153,7 @@
     $('auditResult').hidden=true;
     $('auditResult').removeAttribute('href');
     $('auditProgress').replaceChildren();
-    $('pairReceipt').replaceChildren();pairBatch=null;
+    $('pairReceipt').replaceChildren();pairBatch=null;renderedPair='';
     auditNote('Check the platform and digest before starting.');
   }
   function batchNotice(count){
@@ -257,6 +257,23 @@
     }catch(err){auditNote(err.message+' Check the queue before retrying.');}
     finally{auditLock(false);}
   };
+  async function repeatOriginal(original,batch){
+    if(auditBusy||batch!==pairBatch||batch.repeat)throw Error('Review the current selection.');
+    auditLock(true);
+    try{
+      const c=await api('image-audit');
+      if(batch!==pairBatch||batch.repeat||c.policy!==batch.policy||Date.parse(c.expires)<=Date.now())
+        throw Error('The current policy changed or expired.');
+      const {image}=heldPairTargets(c.images,original)[0];
+      const selection={image,policy:c.policy,mode:batch.mode,engines:batch.engines};
+      const ids=await api('scan-queue',{items:[{selection,links:[]}],delay_seconds:0});
+      if(batch!==pairBatch)return;
+      if(!Array.isArray(ids)||ids.length!==1)throw Error('Unable to confirm reservation.');
+      batch.repeat=ids[0];watching=[...batch.ids,batch.repeat];
+      auditNote('Repeat assessment requested. The original image remains unchanged.');
+      watchQueue();
+    }finally{auditLock(false);}
+  }
   function watchQueue(){
     clearTimeout(queueTimer);
     const current=++queueGeneration;
@@ -277,7 +294,8 @@
           const status=job?.captured?'Partial coverage':row.job?(pending?'Analyzing results':job?.state||'Check History'):row.state;
           const card=el('article','','card');
           const phase=pairBatch?.ids.includes(row.id)?pair.digests.indexOf(image.digest):-1;
-          if(phase>=0)card.append(el('strong',phase?'Held candidate':'Original image'));
+          if(pairBatch?.repeat===row.id)card.append(el('strong','Original image · repeat'));
+          else if(phase>=0)card.append(el('strong',phase?'Held candidate':'Original image'));
           card.append(el('strong',image.application+' · '+image.platform+' · '+status.replaceAll('_',' ')),
             el('p',new Date(row.created).toLocaleString()+' · '+mode+' · Attempts '+row.attempts),
             el('code',image.digest),
@@ -303,19 +321,29 @@
           return card;
         });
         $('scanHistory').replaceChildren(...cards);
-        $('pairReceipt').replaceChildren();
         if(pair&&pairBatch){
           const snapshot=pairedScanReport(pair,pairBatch,rows);
-          if(snapshot){
-            const save=el('button','Save paired scan status','quiet');
-            save.type='button';
-            save.onclick=()=>{
-              const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}));
-              const link=el('a');link.href=url;link.download='paired-scan.json';link.click();
-              setTimeout(()=>URL.revokeObjectURL(url),30000);
-            };
-            $('pairReceipt').append(save);
-          }else $('pairReceipt').textContent='Both queue records are required for this comparison.';
+          const ready=snapshot?.phases.every(p=>p.job&&jobs.some(j=>j.id===p.job&&j.captured));
+          const key=JSON.stringify([snapshot?.phases,ready]);
+          if(key!==renderedPair){
+            renderedPair=key;
+            $('pairReceipt').replaceChildren();
+            if(snapshot){
+              const save=el('button','Save paired scan status','quiet');
+              save.type='button';
+              save.onclick=()=>{
+                const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}));
+                const link=el('a');link.href=url;link.download='paired-scan.json';link.click();
+                setTimeout(()=>URL.revokeObjectURL(url),30000);
+              };
+              $('pairReceipt').append(save);
+              if(ready){
+                const original=pair,batch=pairBatch;
+                pairedFindingsPanel({el,api,panel:$('pairReceipt'),snapshot,inventory:pair.inventory,
+                  repeat:batch.repeat?null:()=>repeatOriginal(original,batch)});
+              }else $('pairReceipt').append(el('p','Each phase needs a captured assessment. Missing reports cannot confirm a fix.'));
+            }else $('pairReceipt').textContent='All selected queue records are required for this comparison.';
+          }
         }
         $('queueMessage').textContent=rows.length?active+' active · '+rows.length+' requests':'No scan requests for this analyst key.';
         if(watching.length){

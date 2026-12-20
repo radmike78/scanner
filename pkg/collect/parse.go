@@ -12,7 +12,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/radmike78/scanner/pkg/asset"
@@ -171,7 +173,8 @@ func nodeLockfile(r io.Reader, at string) ([]asset.Package, error) {
 		out = append(out, p)
 	}
 
-	for key, v := range lock.Packages {
+	for _, key := range slices.Sorted(maps.Keys(lock.Packages)) {
+		v := lock.Packages[key]
 		if key == "" {
 			continue // the root project itself
 		}
@@ -188,7 +191,8 @@ func nodeLockfile(r io.Reader, at string) ([]asset.Package, error) {
 		add(name, v.Version, v.Dev)
 	}
 	if len(out) == 0 {
-		for name, v := range lock.Dependencies {
+		for _, name := range slices.Sorted(maps.Keys(lock.Dependencies)) {
+			v := lock.Dependencies[name]
 			add(name, v.Version, v.Dev)
 		}
 	}

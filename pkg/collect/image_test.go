@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/json/v2"
 	"io"
 	"os"
 	"sort"
@@ -252,5 +253,31 @@ func TestTheFullestRpmDatabaseIsUsed(t *testing.T) {
 	}
 	if !empty.Partial || len(empty.Gaps) == 0 {
 		t.Fatalf("empty database read as a clean image: %v", empty.Gaps)
+	}
+}
+
+func TestRepeatInventoryOrder(t *testing.T) {
+	files := map[string][]byte{
+		"z/python.dist-info/METADATA": []byte("Name: example\nVersion: 1.1\n"),
+		"a/python.dist-info/METADATA": []byte("Name: example\nVersion: 1.1\n"),
+		"x/package-lock.json":         []byte(`{"packages":{"node_modules/z":{"version":"1"},"node_modules/a":{"version":"2"}}}`),
+		"y/package-lock.json":         []byte(`{"dependencies":{"z":{"version":"3"},"a":{"version":"4"}}}`),
+	}
+	var first []byte
+	for i := 0; i < 128; i++ {
+		var a asset.Asset
+		if err := inventory(&a, files); err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(a.Packages, json.Deterministic(true))
+		if err != nil || len(a.Packages) != 6 {
+			t.Fatal(err, string(b))
+		}
+		if i == 0 {
+			first = b
+		}
+		if !bytes.Equal(first, b) {
+			t.Fatal("same inputs produced different inventory")
+		}
 	}
 }

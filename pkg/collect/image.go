@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -465,7 +467,11 @@ func inventoryOwners(a *asset.Asset, files map[string][]byte) (ownersOut map[str
 		a.Packages = append(a.Packages, located(pkgs, "lib/apk/db/installed")...)
 	}
 
-	for p, b := range files {
+	// Scanner readers hash the package list, so ordering map keys inside
+	// the JSON encoder alone cannot make repeat inventories comparable.
+	paths := slices.Sorted(maps.Keys(files))
+	for _, p := range paths {
+		b := files[p]
 		switch {
 		case strings.HasSuffix(p, "package-lock.json"):
 			pkgs, err := nodeLockfile(strings.NewReader(string(b)), p)
@@ -489,7 +495,8 @@ func inventoryOwners(a *asset.Asset, files map[string][]byte) (ownersOut map[str
 	}
 
 	rpm, owners := readRPM(a, files)
-	for p, b := range files {
+	for _, p := range paths {
+		b := files[p]
 		if strings.HasPrefix(p, "var/lib/dpkg/info/") && strings.HasSuffix(p, ".list") {
 			name, _, _ := strings.Cut(strings.TrimSuffix(path.Base(p), ".list"), ":")
 			for _, line := range strings.Split(string(b), "\n") {
