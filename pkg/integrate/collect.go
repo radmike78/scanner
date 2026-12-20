@@ -18,8 +18,8 @@ type Inventory struct {
 	Images []RunningImage
 	// Objects are the cluster objects, in the form krino plan --k8s reads.
 	Objects *kube.Objects
-	// Raw holds every object read, so it can be written beside the bundle
-	// and the plan reproduced later without cluster access.
+	// Raw holds replay records, including reduced controller and namespace
+	// projections. Treat exports as private inventory, never apply them.
 	Raw []json.RawMessage
 	// Gaps are what could not be read, and why.
 	Gaps []string
@@ -56,11 +56,14 @@ type source struct {
 
 var sources = []source{
 	{"/api/v1/pods", "", "pods", true},
+	{"/api/v1/namespaces", "", "namespaces", false},
 	{"/api/v1/services", "", "services", true},
 	{"/api/v1/serviceaccounts", "", "service accounts", true},
 	{"/apis/apps/v1/deployments", "apps", "deployments", false},
 	{"/apis/apps/v1/statefulsets", "apps", "statefulsets", false},
 	{"/apis/apps/v1/daemonsets", "apps", "daemonsets", false},
+	{"/apis/apps/v1/replicasets", "apps", "replicasets", false},
+	{"/apis/batch/v1/jobs", "batch", "jobs", false},
 	{"/apis/batch/v1/cronjobs", "batch", "cronjobs", false},
 	{"/apis/networking.k8s.io/v1/ingresses", "networking.k8s.io", "ingresses", false},
 	{"/apis/route.openshift.io/v1/routes", "route.openshift.io", "routes", false},
@@ -75,6 +78,17 @@ var sources = []source{
 // It only ever lists; it never reads Secrets. A list that is refused is a
 // gap in the inventory, reported as one, and a required one stops the scan.
 func Collect(ctx context.Context, c *kubeclient.Client) (*Inventory, error) {
+	return collectInventory(ctx, c, false)
+}
+
+// CollectWithPolicies additionally requests the optional read-only policy
+// inventory. The normal reader grant is unchanged. Never infer absence or
+// effective enforcement from a denied, malformed, or partial policy list.
+func CollectWithPolicies(ctx context.Context, c *kubeclient.Client) (*Inventory, error) {
+	return collectInventory(ctx, c, true)
+}
+
+func collectInventory(ctx context.Context, c *kubeclient.Client, policies bool) (*Inventory, error) {
 	inv := &Inventory{Objects: kube.NewObjects()}
 	groups, err := c.Groups(ctx)
 	if err != nil {
@@ -92,16 +106,22 @@ func Collect(ctx context.Context, c *kubeclient.Client) (*Inventory, error) {
 			if kubeclient.IsForbidden(err) {
 				inv.Gaps = append(inv.Gaps, "not permitted to list "+s.what+": that part of the plan is missing")
 			} else {
-				inv.Gaps = append(inv.Gaps, "could not list "+s.what+": "+err.Error())
+				inv.Gaps = append(inv.Gaps, "could not list "+s.what)
 			}
 			continue
 		}
 		for _, it := range items {
-			if err := inv.Objects.AddObject(it); err != nil {
-				inv.Gaps = append(inv.Gaps, fmt.Sprintf("could not read one of the %s: %v", s.what, err))
+			it, err = reduceObject(s.path, it)
+			if err != nil || inv.Objects.AddObject(it) != nil {
+				inv.Gaps = append(inv.Gaps, "could not read one of the "+s.what)
 				continue
 			}
 			inv.Raw = append(inv.Raw, it)
+		}
+	}
+	if policies {
+		if !groups["networking.k8s.io"] || !collectPolicies(ctx, c, inv) {
+			inv.Gaps = append(inv.Gaps, "network policy coverage unavailable or incomplete")
 		}
 	}
 	inv.Images = images(inv.Objects)

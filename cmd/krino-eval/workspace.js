@@ -852,6 +852,7 @@
         }
       });
       $('taskCount').textContent=matches.length?matches.length+(matches.length===1?' matching task':' matching tasks'):'No matching tasks. Check History for assessment coverage.';
+      $('fleetReport').replaceChildren(fleetExport({el,rows:matches,as_of,saved,other,total:rows.length}));
       $('taskList').replaceChildren(...matches.slice(0,limit).map(taskCard));
       $('moreTasks').hidden=matches.length<=limit;
       $('moreTasks').onclick=()=>draw(limit+20);
@@ -1013,6 +1014,7 @@
     $('deskSummary').textContent='Checking saved evidence and review history…';
     $('taskCount').textContent='';
     $('taskList').replaceChildren();
+    $('fleetReport').replaceChildren();
     $('moreTasks').hidden=$('taskSearch').hidden=true;
     $('reloadDesk').disabled=true;
     $('taskQuery').oninput=$('taskFilter').onchange=$('moreTasks').onclick=null;
@@ -1062,6 +1064,7 @@
       deskRequest++;
       buildGeneration++; clearTimeout(buildTimer);
       $('taskList').replaceChildren();
+      $('fleetReport').replaceChildren();
       $('taskQuery').oninput=$('taskFilter').onchange=$('moreTasks').onclick=null;
     }
     $('shortcuts').hidden=!analyst;
