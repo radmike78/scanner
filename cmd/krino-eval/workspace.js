@@ -91,6 +91,7 @@
   }});
   const exercise=buildExercise({el,api,$});
   let approvals, auditBusy=false, requested=[], targets=[], watching=[], queueTimer, queueGeneration=0;
+  let collection=null,expiryTimer;
   const auditNames={krino:'Krino',trivy:'Trivy',grype:'Grype',clair:'Clair'};
   function feedBasis(f){
     return ({historical:'Historical regression',synthetic:'Synthetic data',evaluation:'Evaluation feed'})[f?.basis]||'Origin unspecified';
@@ -105,11 +106,11 @@
       box.replaceChildren(el('p','Policy as of '+new Date().toLocaleTimeString()+'. The worker rechecks each database when a scan runs.'));
       for(const [key,label] of Object.entries(auditNames)){
         const expiry=c.feeds[key], item=c.identities?.[key];
-        const until=Math.min(Date.parse(expiry),Date.parse(c.expires));
-        const state=!expiry?'Unavailable':until<=Date.now()?'Expired':feedBasis(item);
+        const {until,issue,valid}=scannerAvailability(c,key,Date.now());
+        const state=[valid?feedBasis(item):'',issue].filter(Boolean).join(' · ');
         const line=el('details');
         line.append(el('summary',label+' · '+state));
-        if(expiry)line.append(el('p','Policy access ends '+new Date(until).toLocaleString()));
+        if(Number.isFinite(until))line.append(el('p','Policy access ends '+new Date(until).toLocaleString()));
         else line.append(el('p','No feed approved for this engine.'));
         if(item)line.append(el('p','Reader '+item.reader+' · Issued '+new Date(item.issued).toLocaleString()),el('code',item.sha256));
         box.append(line);
@@ -121,7 +122,7 @@
   const auditNote=text=>{$('auditMessage').textContent=text;};
   function auditLock(busy){
     auditBusy=busy;
-    $('auditInputs').disabled=$('auditRefresh').disabled=$('exitPair').disabled=busy;
+    $('auditInputs').disabled=$('auditRefresh').disabled=$('exitPair').disabled=$('batchNext').disabled=busy;
 
   }
   function chosen(){
@@ -133,9 +134,17 @@
     $('auditDigest').textContent=list.map(t=>t.image.digest).join(' · ');
     $('auditLinks').textContent=pair?'Original then held candidate · Build '+pair.build.slice(0,12)+' · Local inventory only':list.flatMap(t=>t.links.map(l=>l.registry+' / '+l.repository+':'+l.image.tag)).join(' · ')||'Local history only. Start from Integrations to link results to a registry.';
     const selected=selectedEngines(), delay=Number($('auditDelay').value)*60000;
-    const valid=selected.filter(n=>Math.min(Date.parse(approvals.feeds[n]),Date.parse(approvals.expires))>Date.now()+delay);
+    const now=Date.now();
+    const valid=selected.filter(n=>scannerAvailability(approvals,n,now+delay).valid);
+    const warnings=selected.flatMap(name=>{
+      const {issue}=scannerAvailability(approvals,name,now+delay);
+      return issue?[auditNames[name]+' · '+issue.toLowerCase()]:[];
+    });
+    const stale=list.some(t=>t.links.some(l=>!(Date.parse(scope(l.image)?.due)>now+delay)));
     $('auditScope').textContent=(list.some(t=>t.image.origin)?'Registry transfer · Verify approved content before offline inventory. ':'')+list.length+(list.length===1?' image':' images')+' · '+valid.length+' of '+selected.length+' selected scanners have current approval for this start time. Coverage is partial. No matches cannot establish safety.';
-    $('auditStart').disabled=!list.length||!valid.length||Date.parse(approvals.expires)<=Date.now()+delay||
+    if(warnings.length)$('auditScope').textContent+=' At scheduled start · '+warnings.join(' / ');
+    if(stale)$('auditScope').textContent+=' Registry access must cover the scheduled start.';
+    $('auditStart').disabled=stale||!list.length||!valid.length||Date.parse(approvals.expires)<=Date.now()+delay||
       !!pair&&(list.length!==2||list.some((t,i)=>t.image.digest!==pair.digests[i]));
     $('auditStart').textContent=list.length===1?'Start image scan':'Queue '+list.length+' scans';
   }
@@ -147,35 +156,42 @@
     $('pairReceipt').replaceChildren();pairBatch=null;
     auditNote('Check the platform and digest before starting.');
   }
-  function registryTargets(images){
-    const grouped=new Map();
-    for(const img of requested){
-      const {registry,authority,repository,capture,due,connected,offline}=scope(img);
-      if(offline||!connected||Date.parse(due)<=Date.now())throw Error('Refresh registry access before scanning.');
-      const matches=images.filter(x=>x.digest===img.digest&&x.platform===img.platform&&(!x.origin||(x.origin.registry===registry&&x.origin.authority===authority&&x.origin.repository===repository&&(!x.origin.index||x.origin.index===img.index))));
-      if(matches.length!==1)throw Error('Selection unavailable. Each digest and platform must match an approved local image or exact transfer grant. No images were queued.');
-      if(!grouped.has(img.digest))grouped.set(img.digest,{image:matches[0],links:[]});
-      grouped.get(img.digest).links.push({registry,authority,repository,capture,image:img});
-    }
-    return [...grouped.values()];
+  function batchNotice(count){
+    $('continuation').hidden=!collection;
+    if(!collection)return;
+    const remaining=new Set(requested.map(img=>img.digest)).size;
+    $('batchScope').textContent=(collection.total-remaining)+' of '+collection.total+' queued. '+
+      (count?count+' ready for review. ':'')+(remaining?'Confirm each approved batch separately.':'Review coverage below.');
+    $('batchNext').hidden=!remaining||!!count;
+    $('auditRefresh').hidden=true;
   }
+  $('batchNext').onclick=()=>{if(collection&&requested.length)auditCatalog();};
   async function auditCatalog(){
     if(auditBusy)return;
     auditLock(true);
     clearAudit();
     $('auditForm').hidden=true;
+    $('auditRefresh').hidden=!!collection;
+    clearInterval(expiryTimer);
+    batchNotice(0);
     $('exitPair').hidden=!pair;
     auditNote('Checking worker and approvals…');
     try{
+      const selection=requested;
       const c=await api('image-audit');
+      if(selection!==requested||$('auditPanel').hidden)return;
       approvals=c;
-      targets=pair?heldPairTargets(c.images,pair):requested.length?registryTargets(c.images):c.images.filter(i=>!i.origin).map(image=>({image,links:[]}));
+      targets=pair?heldPairTargets(c.images,pair):requested.length?registryReview(requested,scope,c.images,Date.now(),!!collection):c.images.filter(i=>!i.origin).map(image=>({image,links:[]}));
       if(!targets.length)throw Error('Choose an approved repository or image in Integrations to request a registry transfer.');
       const sel=$('auditImage');
       const names=targets.map(({image:i})=>i.application+' · '+i.platform+' · '+i.digest.slice(7,19));
       sel.replaceChildren(...names.map((n,i)=>new Option(n,String(i))));
       if(names.length>1)sel.add(new Option('All '+names.length+' images in this selection','all'));
-      sel.disabled=!!pair;
+      if(!collection&&requested.length&&targets.length<new Set(requested.map(i=>i.digest)).size)
+        collection={total:new Set(requested.map(i=>i.digest)).size};
+      batchNotice(targets.length);
+      $('auditDetails').open=targets.length<=3;
+      sel.disabled=!!pair||!!collection;
       if(pair||requested.length&&names.length>1)sel.value='all';
       $('additional').hidden=!!pair||requested.length>0||names.length<2;
       $('extraImages').replaceChildren(...names.map((name,i)=>{
@@ -187,14 +203,16 @@
       $('auditChecks').replaceChildren();
       for(const [name,label] of Object.entries(auditNames)){
         const input=el('input'),row=el('label','','agree'),until=c.feeds[name];
-        input.type='checkbox';input.value=name;input.checked=!!until&&Date.parse(until)>Date.now();
-        const status=!until?'unavailable':!input.checked?'expired':feedBasis(c.identities?.[name])+' · until '+new Date(Math.min(Date.parse(until),Date.parse(c.expires))).toLocaleString();
+        input.type='checkbox';input.value=name;const state=scannerAvailability(c,name,Date.now());
+        input.checked=state.valid;
+        const status=!state.valid?state.issue.toLowerCase():feedBasis(c.identities?.[name])+' · until '+new Date(state.until).toLocaleString();
         row.append(input,label+' · '+status);
         $('auditChecks').append(row);
       }
       $('auditForm').hidden=false;
       auditNote('Check the platform and digest before starting.');
       reviewAudit();
+      expiryTimer=setInterval(()=>{if(!auditBusy&&approvals)reviewAudit();},30000);
       redraw();
     }catch(e){approvals=null;auditNote(e.message);}
     finally{auditLock(false);}
@@ -214,12 +232,21 @@
     if($('auditStart').disabled)return;
     auditLock(true);
     clearAudit();
-    const scopePair=pair;
+    const scopePair=pair,submitted=collection;
     const items=chosen().map(({image,links})=>({links,selection:{
       policy:approvals.policy,image,engines:selectedEngines(),mode:$('auditMode').value
     }}));
     try{
       watching=await api('scan-queue',{items,delay_seconds:Number($('auditDelay').value)*60});
+      if(submitted&&submitted===collection){
+        if(!Array.isArray(watching)||watching.length!==items.length||new Set(watching).size!==items.length)
+          throw Error('Could not confirm the complete reservation.');
+        const sent=new Set(items.map(i=>i.selection.image.digest));
+        requested=requested.filter(img=>!sent.has(img.digest));
+        $('auditForm').hidden=true;
+        clearInterval(expiryTimer);
+        batchNotice(0);
+      }
       if(scopePair&&scopePair===pair){
         const {engines,mode,policy}=items[0].selection;
         pairBatch={ids:watching,engines,mode,policy,
@@ -360,6 +387,8 @@
   }
   function startSelected(rows){
     if(auditBusy)return;
+    const total=new Set(rows.map(img=>img.digest)).size;
+    collection=total>32?{total}:null;
     requested=rows;
     location.hash='scan';
   }
@@ -367,9 +396,9 @@
   function showCounts(){
     const n=uniquePins().size;
     $('selectedScope').textContent=n+' unique image digests selected · '+selected.size+' tag and platform rows'+
-      (n>32?' · Limit exceeded. Choose up to 32 digests for a pinned profile.':'');
+      (n>32?' · Limit exceeded for a single profile. Scan in separately approved batches of up to 32.':'');
     $('scanSelected').hidden=!n||offline;
-    $('scanSelected').disabled=n>32||[...selected].some(img=>!scope(img).connected||Date.parse(scope(img).due)<=Date.now());
+    $('scanSelected').disabled=[...selected].some(img=>!scope(img).connected||Date.parse(scope(img).due)<=Date.now());
     const review=$('reviewSelection');
     review.hidden=!n;
     const page=$('selectionPage');
@@ -505,8 +534,7 @@
       status.textContent=rows.length+' new or changed tag and platform rows since '+new Date(pair[1].at).toLocaleString()+
         '. '+missing+' no longer observed. Permissions and repository scope can change between syncs.';
       if(!rows.length)return;
-      const pins=new Set(rows.map(t=>t.img.digest));
-      if(pins.size<=32 && rows.length<=32){
+      {
         const select=el('button','Select these '+rows.length+' rows instead','quiet');
         select.type='button';
         select.onclick=()=>{
@@ -519,7 +547,7 @@
           $('reviewSelection').querySelector('summary').focus();
         };
         changes.append(select);
-      }else changes.append(el('p','Select a smaller scope in the repository list.'));
+      }
       const list=el('div');
       changes.append(list);
       function page(start){
@@ -1241,7 +1269,7 @@
     $('wizard').hidden=!guided;
     $('auditPanel').hidden=tab!=='scan';
     if(tab==='scan'){auditCatalog();watchQueue();}
-    else{pair=null;pairBatch=null;requested=[];queueGeneration++;clearTimeout(queueTimer);}
+    else{clearInterval(expiryTimer);collection=null;pair=null;pairBatch=null;requested=[];queueGeneration++;clearTimeout(queueTimer);}
     $('intake').hidden=!['import','native'].includes(tab);
     $('nativeForm').hidden=tab!=='native';
     $('submit').hidden=tab!=='import';

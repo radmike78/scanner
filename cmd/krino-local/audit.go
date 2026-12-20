@@ -79,6 +79,21 @@ func (a *auditSession) catalog(parent context.Context) (audit.Catalog, error) {
 	}
 	return c, nil
 }
+
+// Schedule only when at least one requested feed and its policy outlive
+// the requested delay. Keep the other engines in scope for gap reporting.
+func canSchedule(c audit.Catalog, engines []string, start time.Time) bool {
+	if !start.Before(c.Expires) {
+		return false
+	}
+	for _, engine := range engines {
+		if start.Before(c.Feeds[engine]) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *localService) auditRoute(w http.ResponseWriter, r *http.Request) {
 	a := &s.audit
 	owner := r.Header.Get("X-Local-Key")
@@ -153,10 +168,15 @@ func (s *localService) auditRoute(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	c, e := a.catalog(r.Context())
+	start := time.Now().Add(time.Duration(req.Delay) * time.Second)
 	for _, item := range req.Items {
 		v := item.Selection
 		if e != nil || v.Policy != c.Policy || !slices.Contains(c.Images, v.Image) {
 			http.Error(w, "Image approval unavailable. Refresh the image list.", 403)
+			return
+		}
+		if !canSchedule(c, v.Engines, start) {
+			http.Error(w, "No selected feed approved for this start time. Refresh or choose an earlier start.", 409)
 			return
 		}
 	}
