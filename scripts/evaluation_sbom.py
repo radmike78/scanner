@@ -42,7 +42,7 @@ def combined(boms, revision):
 def documents(root, paths):
     copies = {}
     for path in sorted(paths | {root}):
-        if not path.resolve().is_relative_to(root.resolve()):
+        if not path.is_relative_to(root) or not path.resolve().is_relative_to(root.resolve()):
             raise ValueError("Unexpected package directory")
         while True:
             for f in sorted(path.iterdir()):

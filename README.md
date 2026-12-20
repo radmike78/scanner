@@ -6,7 +6,7 @@
 
 [Prepare an offline console](docs/offline-console.md) · [Build and compare a held application](docs/project-build.md)
 
-[Evaluation changes and operator guides](docs/evaluation-notes.md)
+[Evaluation changes and operator guides](docs/evaluation-notes.md) · [Verify the package and test your installation](docs/evaluation-distribution.md)
 
 [Review a dependency change](docs/project-review.md) · [Feature status and limitations](docs/feature-completion.md)
 
