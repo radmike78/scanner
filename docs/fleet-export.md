@@ -10,18 +10,39 @@ The authenticated campaign snapshot supplies the reference time. Dates include t
 
 | Measure | Interpretation |
 |---|---|
-| Deadline status | Overdue, due today, due one through seven days from today, later, undated, unclear or closed. The original deadline still applies during an exception. |
+| Deadline status | Overdue, due today, due one through seven days from today, later, undated, unclear or closed. An exception alone never moves a deadline. |
 | Exceptions | Pending requests, active grants, expired requests or grants, and declines reflect the latest recorded state per task. Expiring grants end today or in the next seven days. An overdue task may have an expiring grant. |
 | Owner workload | Active includes every state except closure by human review. Urgent, overdue, held and undated counts can overlap. Unassigned tasks stay visible. |
-| Assessment history | Current workload grouped by the original capture month in UTC. Missing or invalid timestamps appear as unknown. Future captures stay separate. The report has no month-end decision snapshots or time of closure, so it cannot establish historical SLA attainment. |
+| Assessment history | Current workload grouped by the original capture month in UTC. Missing or invalid timestamps appear as unknown. Future captures stay separate. |
+| Closure history | Currently closed tasks grouped by the month of their most recent review closure in UTC. Compare each closure with both its initial deadline and its deadline at closure. Unknown timing remains a separate count. |
 | Reported after closure | The ledger links a later affected observation to an earlier closed task. Check the sources before drawing conclusions about the cause or the effectiveness of a fix. |
 
 The same finding may appear in multiple assessments. Saved assessments and jobs without results always refer to the full authorized local history. A missing result cannot establish absence. Check individual assessments for scanner coverage. Counts alone cannot establish distinct vulnerabilities or independently verified fixes.
 
+## Check whether an extension changed the outcome
+
+Choose **All tasks**, then expand **Campaign report**. Select **Extended after due date** to find tasks that were overdue when an extension was recorded. This includes tasks that have since closed. For a comparison across the whole filtered list choose **All matches**.
+
+1. Open **Deadline changes and closures**. The counts refer to tasks, so a task with three extensions contributes once to the extension count.
+2. Open **History by closure month · UTC** to compare original and final deadlines for currently closed tasks. The **Assessment month** filter still selects by capture. An assessment from January can have a February closure.
+3. In **Source tasks**, expand **Deadline history**. Follow the finding link to review its full decision record.
+
+For example, suppose a task was due on February 13. On February 14 an analyst moved the deadline to February 29. A reviewer closed the task later that month on February 29. The report records an extension after the due date, a late closure against the original commitment, and an on-time closure against the final date. Changing only the owner leaves both commitments intact.
+
+**Reopened after review closure** identifies a task whose own closure was reversed. It stays in the active workload until closed again. Withdrawing a request or exception does not count as reversing a closure. **Reported after closure** instead links a later assessment to a different task. Neither measure establishes an independently verified regression.
+
+These groups describe the ledger at the report snapshot. They cannot reconstruct an entire month-end backlog or establish contractual SLA compliance. Refresh after a concurrent decision. Timing remains unknown if the latest ledger event arrived after the snapshot or the history was unavailable.
+
+## Read the API fields
+
+The authenticated `GET /local/campaigns` response includes an optional `deadline_history` for each assigned task. Each history uses the verified ledger of that assessment and finding. It includes counts of date changes, extensions, late extensions and reopenings. The `points` array retains the first assignment and up to seven most recent deadline changes, closures or reopenings. The `omitted` count identifies intermediate events left out of this view. Counters include them. Identifiers for participants, credentials, evidence hashes and reasons are excluded from these points.
+
+Each point contains the UTC event time, change type and due date. A late extension carries `late_extension: true`. A closure includes `original_outcome` and `outcome` against the initial and then-current dates. Values are `on_time` or `late`. No closure timestamp is inferred from a capture, an approval or an application test.
+
 ## Export the current report
 
-* **Save tasks CSV** downloads one row per selected task, including job, finding index, prior references, capture month, deadline status and signed days until due. Negative days indicate time past the deadline. Formula-like text receives a protective apostrophe. Use JSON for exact strings. This option requires at least one match.
-* **Save report JSON** includes the snapshot time, scope, counts, owner groups, monthly groups, deadlines, exceptions, caveat and task fields. The schema remains `krino.campaign-report/v1` with additive fields. `scope.before_focus` counts the campaign matches. `scope.matching_tasks` counts rows after applying report filters.
+* **Save tasks CSV** downloads one row per selected task, including original and latest deadlines, closure outcomes and timestamps. The `deadline_events` cell contains a JSON array when available. Negative days until due indicate time past the deadline. Formula-like text receives a protective apostrophe. Use JSON for exact strings. This option requires at least one match.
+* **Save report JSON** includes the snapshot time, scope, counts, owner groups, monthly groups, deadlines, exceptions, caveat and task fields. The schema remains `krino.campaign-report/v1` with additive `deadlines` and `closure_months` fields. `scope.before_focus` counts the campaign matches. `scope.matching_tasks` counts rows after applying report filters.
 * **Print summary** opens the browser print dialog. Choose **Save as PDF** where available. Check the preview. The summary includes all selected owner and monthly groups and omits task-level detail.
 
 The browser creates each view from the authenticated response to `GET /local/campaigns`. No search terms, credentials or files go to external services. Exports omit assignment handles and can still contain sensitive names and findings. Protect downloaded reports according to local retention and access policies. These unsigned exports confer no authority.

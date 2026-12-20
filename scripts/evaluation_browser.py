@@ -338,6 +338,28 @@ def workspace(browser, port, key, reviewer, capture=False):
     approval.locator("#taskList").get_by_text("Closure under review",exact=False).wait_for()
     approval.goto(target)
     decide(approval, "close")
+    # The approver can inspect both scheduling decisions without acquiring
+    # assignment rights. Review closure is deliberately separate from a fix.
+    with approval.expect_response("**/campaigns") as campaigns_response:
+        approval.goto(desk)
+    campaign_data = campaigns_response.value.json()
+    closed = [r for r in campaign_data["rows"] if r["state"] == "close"]
+    assert len(closed) == 1
+    points = closed[0]["deadline_history"]["points"]
+    assert [p["change"] for p in points] == ["assigned", "shortened", "closed"]
+    assert points[0]["due"] == deadline
+    assert points[2]["due"] == points[1]["due"] == closed[0]["due"]
+    assert points[2]["outcome"] == points[2]["original_outcome"] == "on_time"
+    assert all(not {"actor", "reason", "key", "evidence"}.intersection(p) for p in points)
+    approval.select_option("#taskFilter", "closed")
+    approval.locator("#fleetReport .fleetExport > summary").click()
+    approval.get_by_label("Report focus").select_option("changed")
+    with approval.expect_download() as closed_file:
+        approval.get_by_text("Save report JSON").click()
+    exported = json.loads(closed_file.value.path().read_bytes())
+    assert [t["closed_at"] for t in exported["tasks"]] == [points[2]["at"]]
+    assert exported["deadlines"]["latest"]["on_time"] == 1
+    assert not approval.locator("#scheduleTasks").is_visible()
     # Compare an earlier assessment against a changed capture of the same scope.
     analyst.goto(f"http://localhost:{port}/local/#import")
     later = json.loads(Path("testdata/coordination.json").read_bytes())
