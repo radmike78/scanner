@@ -16,6 +16,7 @@ import time
 DB, WEB = "krino-eval-db", "krino-eval-web"
 DATA, EXCHANGE = "krino-eval-data", "krino-eval-exchange"
 PROCESSOR = "krino-eval-processor"
+TRIAL, TRIAL_CHANNEL = "krino-eval-trial", "krino-eval-trial-channel"
 PEER, CHANNEL = "krino-eval-peer", "krino-eval-channel"
 AUDIT, SOCKET, INPUT = "krino-eval-audit", "krino-eval-audit-channel", "krino-audit-approved"
 TRANSFER, RELAY = "krino-eval-transfer", "krino-eval-transfer-channel"
@@ -90,6 +91,16 @@ def prerequisites():
         if sum(int(line.split()[2]) for line in ranges) < 65536:
             raise RuntimeError("Configure at least 65536 subordinate UIDs and GIDs for this user.")
     return info
+
+
+def trial_image(pin, revision):
+    image = owned("image", pin)
+    if (not image or image.get("Id", "").removeprefix("sha256:") != pin
+            or (image.get("Labels") or {}).get("io.krino.trial") != revision
+            or image.get("Config", {}).get("Volumes")
+            or image.get("Config", {}).get("Entrypoint") != ["/opt/krino/worker"]):
+        raise RuntimeError("Expected a pinned trial worker built for this checkout, with no declared volumes.")
+    return pin
 
 
 def build(info, revision, *, check_only=False):
@@ -205,7 +216,10 @@ def main():
     parser.add_argument("--transfer-pin", help="enable a separate restricted OCI transfer relay")
     parser.add_argument("--audit-clair", action="store_true", help="join the dedicated offline Clair network namespace")
     parser.add_argument("--review-build", action="store_true", help="attach provisioned isolated review volumes during live evaluation")
+    parser.add_argument("--trial-image", help="exact local SHA-256 of the optional disposable application worker")
     args = parser.parse_args()
+    if args.trial_image is not None and (args.action != "demo" or not re.fullmatch("[a-f0-9]{64}", args.trial_image)):
+        parser.error("Supply a full lowercase trial image ID with demo only.")
     if args.review_build and (args.action != "live" or not args.retain_originals):
         parser.error("Private build review requires live evaluation with original evidence retention.")
     requested = args.action
@@ -241,6 +255,9 @@ def main():
             parser.error("Provision both private retention volumes before enabling capture.")
         retention += ["-e", "KRINO_RETAIN=/capture", "-v", "krino-originals-key:/capture/keys:ro,Z",
                      "-v", "krino-originals:/capture/store:Z"]
+    trial = owned("container", TRIAL)
+    if trial:
+        containers[TRIAL] = trial
     worker = owned("container", AUDIT)
     if worker:
         containers[AUDIT] = worker
@@ -287,6 +304,8 @@ def main():
     if args.action == "status":
         if running and db_ready() and ready(actual):
             print(f"Ready at http://localhost:{actual}")
+            if trial:
+                print("Isolated exercise worker running." if trial["State"]["Running"] else "Exercise worker stopped.")
             if worker:
                 print("Scanner worker running. Check approvals and feed dates in New assessment."
                       if worker["State"]["Running"] else "Scanner worker stopped. Live coverage unavailable.")
@@ -320,7 +339,9 @@ def main():
             return
         volumes = dict.fromkeys(volumes)
     revision = run("git", "rev-parse", "HEAD").stdout.strip()
-    if running and not transfer and not args.audit_pin and all(c["Config"]["Labels"].get("io.krino.revision")==revision for c in containers.values()):
+    if args.trial_image:
+        trial_image(args.trial_image, revision)
+    if running and not trial and not args.trial_image and not transfer and not args.audit_pin and all(c["Config"]["Labels"].get("io.krino.revision")==revision for c in containers.values()):
         if actual == port and db_ready() and ready(port):
             access(port)
             return
@@ -349,11 +370,23 @@ def main():
         launch(AUDIT, "4g", "--network=" + network, "-e", "KRINO_AUDIT_PIN=" + args.audit_pin,
                "-e", "GOMAXPROCS=2", "-e", "GOMEMLIMIT=1GiB",
                "-v", SOCKET+":/audit:z,U", "-v", INPUT+":/approved:ro,z", *link)
+    if args.trial_image:
+        # The worker has no manager, database, scanner, registry or Podman socket.
+        pod("run", "-d", "--pull=never", "--name", TRIAL, "--label", RESOURCE,
+            "--user", "70:70", "--network=none", "--read-only", "--cap-drop=all",
+            "--security-opt=no-new-privileges", "--pids-limit=192", "--cpus=2", "--memory=1536m",
+            "--tmpfs", "/tmp:rw,nodev,nosuid,noexec,size=384m,mode=1777",
+            "-v", TRIAL_CHANNEL + ":/trials:rw,z,U,nocopy,nodev,nosuid,noexec",
+            "-e", "KRINO_TRIAL_IMAGE=" + args.trial_image, "-e", "KRINO_TRIAL_REVISION=" + revision,
+            args.trial_image)
+        retention.extend(["-v", TRIAL_CHANNEL + ":/trials:ro,z,nocopy,nodev,nosuid,noexec"])
     launch(PROCESSOR, "512m", "--network=none", "-v", SOCKET+":/audit:ro,z", "-e", "GOMEMLIMIT=384MiB",
            "-v", PEER+":/peer:ro,z", "-v", CHANNEL+":/channel:z,U", *retention)
     launch(WEB, "128m", "--tmpfs", "/run/evaluation:rw,nosuid,nodev,noexec,size=1m,mode=1777", "-v", CHANNEL+":/channel:ro,z", "-v", EXCHANGE+":/exchange:ro,z", "-e", f"LOCAL_PORT={port}",
            "-p", f"127.0.0.1:{port}:8080")
     def stack_ready():
+        if args.trial_image and not owned("container", TRIAL)["State"]["Running"]:
+            raise RuntimeError("Trial worker stopped. Inspect the approved worker and runtime.")
         if args.audit_pin and not owned("container", AUDIT)["State"]["Running"]:
             raise RuntimeError("Scanner stopped. No live coverage. Check worker policy and approved media.")
         if args.transfer_pin and not owned("container", TRANSFER)["State"]["Running"]:

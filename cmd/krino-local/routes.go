@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/radmike78/scanner/internal/apptrial"
 	"github.com/radmike78/scanner/internal/console"
 	"github.com/radmike78/scanner/internal/imageaudit"
 	"github.com/radmike78/scanner/internal/platform"
@@ -66,6 +67,7 @@ func routesWithAudit(manager, reviews *platform.Store, root, socket string) http
 	mux.HandleFunc("GET /local/campaigns", s.campaigns)
 	mux.HandleFunc("POST /local/submit", s.enqueue)
 	mux.HandleFunc("POST /local/project", s.project)
+	mux.HandleFunc("/local/exercise", exerciseRoute(apptrial.Socket))
 	mux.HandleFunc("POST /local/native", s.enqueue)
 	mux.HandleFunc("/local/build", s.buildGate())
 	mux.HandleFunc("POST /local/lab-review", reviewLab)

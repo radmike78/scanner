@@ -83,6 +83,7 @@
     if (cls) node.className = cls;
     return node;
   };
+  const exercise=buildExercise({el,api,$});
   let approvals, auditBusy=false, requested=[], targets=[], watching=[], queueTimer, queueGeneration=0;
   const auditNames={krino:'Krino',trivy:'Trivy',grype:'Grype',clair:'Clair'};
   function feedBasis(f){
@@ -1084,6 +1085,7 @@
     if(tab!=='project')projects.clear();
     else $('jobs').hidden=true;
     $('desk').hidden=tab!=='campaigns';
+    exercise(tab==='campaigns',analyst);
     if(tab==='campaigns')loadCampaigns();
     else {
       deskRequest++;

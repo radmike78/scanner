@@ -147,7 +147,7 @@ def resolve(work, home, repo, rows):
     env.update(GOPROXY='off', GOTOOLCHAIN='local', GOWORK='off', GOENV='off', KRINO_MAVEN_TRIAL=json.dumps(results))
     if 'KRINO_JAVA_CHECK' in os.environ:
         require(os.environ['KRINO_JAVA_CHECK'] == '/opt/krino/plan.test')
-        check = ['/opt/krino/plan.test', '-test.run', '^TestJavaNativeTrial$', '-test.v']
+        check = [str(HERE.parent / 'plan.test'), '-test.run', '^TestJavaNativeTrial$', '-test.v']
         cwd = work
     else:
         check = ['go', 'test', '-count=1', './pkg/plan', '-run', '^TestJavaNativeTrial$', '-v']
