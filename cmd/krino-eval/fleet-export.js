@@ -15,6 +15,47 @@ function fleetInstant(text) {
   return Number.isFinite(ms)?ms:null;
 }
 
+// A task may close several times. Count the latest review only while closed,
+// but retain prior transitions for inspection. Never infer a date of closure
+// from a scan or treat expired approvals as extensions.
+function fleetHistory(row,snapshot){
+  const h=row.deadline_history, closed=row.state==='close';
+  const missing={
+    original_due:null,deadline_changes:null,extensions:null,late_extensions:null,reopens:null,
+    closure_month:closed?'unknown':null,
+    closed_at:null,original_outcome:closed?'unknown':null,latest_outcome:closed?'unknown':null,
+    omitted_events:null,deadline_events:null
+  };
+  if(!h||snapshot===null||!Array.isArray(h.points)||h.points.length<1||h.points.length>8||
+     h.points[0]?.change!=='assigned'||![h.changes,h.extensions,h.late_extensions,h.reopens,h.omitted].every(
+       n=>Number.isSafeInteger(n)&&n>=0&&n<=4096)||h.extensions>h.changes||h.late_extensions>h.extensions||
+     h.points.length+h.omitted!==1+h.changes+h.reopens*2+(closed?1:0))return missing;
+  const points=[];
+  let last=-Infinity;
+  for(const p of h.points){
+    const at=fleetInstant(p?.at);
+    if(at===null||at<last||at>snapshot||fleetDay(p.due)===null||
+       !['assigned','extended','shortened','closed','reopened'].includes(p.change))return missing;
+    last=at;
+    const point={at:p.at,change:p.change,due:p.due};
+    if(p.change==='extended')point.late_extension=p.late_extension===true;
+    if(p.change==='closed'){
+      if(![p.outcome,p.original_outcome].every(value=>value==='on_time'||value==='late'))return missing;
+      point.outcome=p.outcome;
+      point.original_outcome=p.original_outcome;
+    }
+    points.push(point);
+  }
+  const end=points[points.length-1];
+  if(end.due!==row.due||(end.change==='closed')!==closed)return missing;
+  return {
+    original_due:points[0].due,deadline_changes:h.changes,extensions:h.extensions,late_extensions:h.late_extensions,reopens:h.reopens,
+    closure_month:closed?new Date(last).toISOString().slice(0,7):null,
+    closed_at:closed?end.at:null,original_outcome:end.original_outcome||null,latest_outcome:end.outcome||null,
+    omitted_events:h.omitted,deadline_events:points
+  };
+}
+
 function fleetTiming(row,snapshot) {
   const captured=fleetInstant(row.captured);
   const capture_month=captured===null||snapshot===null?'unknown':
@@ -36,7 +77,7 @@ function fleetTiming(row,snapshot) {
   if(row.state==='decline')exception='declined';
   const until=days(row.until);
   const expiring=exception==='granted'&&until!==null&&until>=0&&until<=7;
-  return {capture_month,sla,days_to_due:sla==='closed'||sla==='unknown'?null:left,exception,expiring};
+  return {capture_month,sla,days_to_due:sla==='closed'||sla==='unknown'?null:left,exception,expiring,...fleetHistory(row,snapshot)};
 }
 
 const fleetViews=[
@@ -49,17 +90,27 @@ const fleetViews=[
   ['expiring','Grant ending within seven days',t=>t.expiring],
   ['expired','Exception expired',t=>t.exception==='expired'],
   ['declined','Exception declined',t=>t.exception==='declined'],
-  ['repeat','Reported after closure',t=>t.recurrence]
+  ['repeat','Reported after closure',t=>t.recurrence],
+  ['changed','Deadline changed',t=>t.deadline_changes>0],
+  ['extended','Deadline extended',t=>t.extensions>0],
+  ['extended_late','Extended after due date',t=>t.late_extensions>0],
+  ['reopened','Reopened after review closure',t=>t.reopens>0],
+  ['original_late','Closed after original deadline',t=>t.original_outcome==='late'],
+  ['latest_late','Closed after final deadline',t=>t.latest_outcome==='late'],
+  ['met','Closed by final deadline',t=>t.latest_outcome==='on_time']
 ];
 
 // Keep each historical task separate. A capture month groups observations,
-// never transitions. The campaign response contains current states only.
+// never transitions. A changed deadline does not move the assessment month.
 function fleetReport({rows,as_of,saved,other,total,focus='all',month=''}) {
   const owners=new Map(), months=new Map(), tasks=[];
   const totals=()=>({tasks:0,active:0,overdue:0,urgent:0,on_hold:0,undated:0});
   const summary=totals(), snapshot=fleetInstant(as_of);
   const sla={overdue:0,today:0,next_week:0,later:0,undated:0,unknown:0,closed:0};
   const exceptions={requested:0,granted:0,expired:0,declined:0,expiring:0,granted_overdue:0};
+  const outcome=()=>({on_time:0,late:0,unknown:0});
+  const deadlines={changed:0,extended:0,extended_late:0,reopened:0,original:outcome(),latest:outcome()};
+  const closureMonths=new Map();
   const [,label,include]=fleetViews.find(([key])=>key===focus);
   for(const row of rows){
     const owner=row.owner||null;
@@ -79,6 +130,18 @@ function fleetReport({rows,as_of,saved,other,total,focus='all',month=''}) {
       if(!row.due)item.undated++;
     }
     sla[timing.sla]++;
+    if(timing.deadline_changes>0)deadlines.changed++;
+    if(timing.extensions>0)deadlines.extended++;
+    if(timing.late_extensions>0)deadlines.extended_late++;
+    if(timing.reopens>0)deadlines.reopened++;
+    if(row.state==='close'){
+      const key=timing.closure_month;
+      if(!closureMonths.has(key))closureMonths.set(key,{closure_month:key,original:outcome(),latest:outcome()});
+      for(const counts of [deadlines,closureMonths.get(key)]){
+        counts.original[timing.original_outcome]++;
+        counts.latest[timing.latest_outcome]++;
+      }
+    }
     if(timing.exception!=='none')exceptions[timing.exception]++;
     if(timing.expiring)exceptions.expiring++;
     if(timing.exception==='granted'){
@@ -103,8 +166,9 @@ function fleetReport({rows,as_of,saved,other,total,focus='all',month=''}) {
     schema:'krino.campaign-report/v1',as_of,
     scope:{saved_assessments:saved,jobs_without_results:other,all_tasks:total,matching_tasks:tasks.length,
       before_focus:rows.length,focus:label,capture_month_filter:month||'all'},
-    coverage:'Tasks can repeat across assessments. Counts use current decisions grouped by capture month. Exceptions keep original deadlines. Closure does not prove a fix. Check each assessment for scanner coverage.',
-    summary,sla,exceptions,months:[...months.values()].sort((a,b)=>b.capture_month.localeCompare(a.capture_month)),
+    coverage:'Tasks can repeat across assessments. Exceptions do not extend deadlines. Only the latest closure of a currently closed task counts. A review decision cannot prove a fix. Check each assessment for scanner coverage.',
+    summary,sla,exceptions,deadlines,months:[...months.values()].sort((a,b)=>b.capture_month.localeCompare(a.capture_month)),
+    closure_months:[...closureMonths.values()].sort((a,b)=>b.closure_month.localeCompare(a.closure_month)),
     owners:[...owners.values()].sort((a,b)=>b.overdue-a.overdue||b.active-a.active||(a.owner||'').localeCompare(b.owner||'')),
     tasks
   };
@@ -113,7 +177,7 @@ function fleetReport({rows,as_of,saved,other,total,focus='all',month=''}) {
 function fleetCSV(report) {
   // Quoted fields still need protection against spreadsheet formulas.
   function cell(value) {
-    let text=String(value??'');
+    let text=Array.isArray(value)?JSON.stringify(value):String(value??'');
     if(typeof value==='string'&&(/^[\s\p{Cc}\p{Cf}]*[=+@＝＋－＠-]/u.test(text)||/^[\t\r\n]/.test(text)))text="'"+text;
     return '"'+text.replaceAll('"','""')+'"';
   }
@@ -134,6 +198,11 @@ function fleetTaskPath(job,index) {
 function fleetExport({el,rows,as_of,saved,other,total}) {
   const panel=el('details','','fleetExport');
   panel.append(el('summary','Campaign report'));
+  function utc(value){
+    const at=fleetInstant(value);
+    return at===null?'Time unclear':new Date(at).toISOString().slice(0,19).replace('T',' ')+' UTC';
+  }
+  const taskCount=n=>n+(n===1?' task':' tasks');
   // Rendering on demand keeps search responsive even for large histories.
   panel.ontoggle=()=>{
     if(!panel.open||panel.children.length>1)return;
@@ -174,6 +243,24 @@ function fleetExport({el,rows,as_of,saved,other,total}) {
       b.onclick=run;
       return b;
     }
+    function timeline(t){
+      const section=el('details');
+      const label={assigned:'First deadline',shortened:'Deadline shortened',extended:'Deadline extended',
+        closed:'Closed by review',reopened:'Reopened'};
+      const outcome=value=>value==='on_time'?'on time':'late';
+      section.append(el('summary','Deadline history'+(t.original_due!==t.due?' · '+t.original_due+' → '+t.due:'')));
+      const list=el('ol');
+      for(const [i,p] of t.deadline_events.entries()){
+        if(i===1&&t.omitted_events)list.append(el('li',t.omitted_events+' intermediate events omitted. Open the source task for the full record.'));
+        const line=el('li');
+        line.append(el('strong',label[p.change]+' · due '+p.due),el('span',utc(p.at)));
+        if(p.late_extension)line.append(el('span','Already overdue when extended'));
+        if(p.change==='closed')line.append(el('span','Original deadline · '+outcome(p.original_outcome)+' · Deadline at closure · '+outcome(p.outcome)));
+        list.append(line);
+      }
+      section.append(list);
+      return section;
+    }
     function taskList(){
       const review=el('details');
       const list=el('ol','','fleetSources');
@@ -189,8 +276,10 @@ function fleetExport({el,rows,as_of,saved,other,total}) {
           const link=fleetTaskPath(t.job,t.index);
           const title=el(link?'a':'strong',heading||'Source task');
           if(link)title.href=link;
-          entry.append(title,el('span',[t.owner||'Unassigned',t.state,t.due&&'Due '+t.due,
-            t.exception_end&&'Exception end '+t.exception_end,t.captured,t.origin].filter(Boolean).join(' · ')));
+          entry.append(title,el('span',[t.owner||'Unassigned',t.state==='close'?'Closed by review':t.state,t.due&&'Due '+t.due,
+            t.exception_end&&'Exception end '+t.exception_end,'Captured '+utc(t.captured),t.origin].filter(Boolean).join(' · ')));
+          if(t.deadline_events)entry.append(timeline(t));
+          else if(t.due||t.state==='close')entry.append(el('span','Deadline history unavailable. Refresh tasks or open the source record.'));
           const prior=fleetTaskPath(t.prior_job,t.prior_index);
           if(prior){
             const a=el('a','Earlier closure');
@@ -213,7 +302,7 @@ function fleetExport({el,rows,as_of,saved,other,total}) {
     function draw(){
       output.replaceChildren();
       const {summary:s,sla:d,exceptions:x,scope}=report;
-      status.textContent=s.tasks+(s.tasks===1?' task':' tasks')+' in report · '+rows.length+' match the campaign filters · '+total+' total';
+      status.textContent=taskCount(s.tasks)+' in report · '+rows.length+' after campaign filters · '+total+' total';
       const overview=el('div','','fleetSummary');
       const groups=[];
       if(s.tasks){
@@ -238,14 +327,26 @@ function fleetExport({el,rows,as_of,saved,other,total}) {
           groups.push(section);
         }
         group('Owners',report.owners,i=>i.owner?'Owner · '+i.owner:'Unassigned',
-          i=>i.tasks+' tasks · '+i.active+' active · '+i.overdue+' overdue · '+i.urgent+' urgent');
+          i=>taskCount(i.tasks)+' · '+i.active+' active · '+i.overdue+' overdue · '+i.urgent+' urgent');
+        const h=report.deadlines;
+        if(d.closed||h.changed||h.reopened){
+          const results=x=>x.on_time+' on time · '+x.late+' late · '+x.unknown+' unknown';
+          group('Deadline changes and closures',[
+            ['Selected tasks',h.changed+' with date changes · '+h.extended+' with extensions · '+h.reopened+' reopened after closure'],
+            ['Extended after due date',taskCount(h.extended_late)],
+            ['Closed tasks · original date',results(h.original)],
+            ['Closed tasks · final date',results(h.latest)]
+          ],i=>i[0],i=>i[1]);
+          if(d.closed)group('History by closure month · UTC',report.closure_months,
+            i=>i.closure_month,i=>'Original · '+results(i.original)+' / Final · '+results(i.latest));
+        }
         group('History by assessment month',report.months,i=>i.capture_month,
-          i=>i.tasks+' tasks · '+i.active+' active · '+i.overdue+' overdue · '+i.granted+' grants · '+i.reported_again+' reported after closure');
+          i=>taskCount(i.tasks)+' · '+i.active+' active · '+i.overdue+' overdue · '+i.granted+' grants · '+i.reported_again+' reported after closure');
       }else{
         overview.append(el('p','No matching tasks. Check your filters and assessment coverage.'));
       }
       overview.append(el('p',report.coverage),
-        el('p',saved+' saved assessments · '+other+' jobs without results in history · Snapshot '+as_of));
+        el('p',saved+' saved assessments · '+other+' jobs without results in history · Snapshot '+utc(as_of)));
       const actions=el('div','','actions');
       if(s.tasks)actions.append(button('Save tasks CSV',()=>save(fleetCSV(report),'csv')));
       actions.append(button('Save report JSON',()=>save(JSON.stringify(report),'json')),

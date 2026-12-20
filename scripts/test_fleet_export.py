@@ -39,8 +39,64 @@ def fixture():
     return dict(as_of="2028-02-29T23:59:59.999999999Z", saved=4, other=2, total=42, rows=rows)
 
 
+def with_deadlines():
+    data = fixture()
+    data["rows"][6].update(
+        due="2028-02-29", captured="2028-01-31T12:00:00Z",
+        deadline_history=dict(changes=1, extensions=1, late_extensions=1, reopens=0, omitted=0, points=[
+            dict(change="assigned", at="2028-02-01T09:00:00Z", due="2028-02-13", reason="private text"),
+            dict(change="extended", at="2028-02-14T00:00:00Z", due="2028-02-29", late_extension=True),
+            dict(change="closed", at="2028-03-01T00:59:59+01:00", due="2028-02-29",
+                 outcome="on_time", original_outcome="late", key="private hash"),
+        ]))
+    return data
+
+
 @unittest.skipUnless(shutil.which("node"), "Node required for browser data transformations")
 class FleetExport(unittest.TestCase):
+    def test_change_and_closure_dates(self):
+        data = with_deadlines()
+        for focus in ["changed", "extended", "extended_late", "original_late", "met"]:
+            source = "fleetReport(" + json.dumps(dict(data, focus=focus, month="2028-01")) + ")"
+            report, text = evaluate("[" + source + ",fleetCSV(" + source + ")]")
+            self.assertNotIn("private", text)
+            self.assertNotIn("private", json.dumps(report))
+            self.assertEqual(report["deadlines"]["extended_late"], 1)
+            self.assertEqual(report["deadlines"]["original"]["late"], 1)
+            self.assertEqual(report["deadlines"]["latest"]["on_time"], 1)
+            self.assertEqual(report["closure_months"][0]["closure_month"], "2028-02")
+            self.assertEqual(report["months"][0]["capture_month"], "2028-01")
+            rows = list(csv.DictReader(io.StringIO(text)))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["original_due"], "2028-02-13")
+            self.assertEqual(rows[0]["latest_outcome"], "on_time")
+            self.assertEqual(json.loads(rows[0]["deadline_events"]), report["tasks"][0]["deadline_events"])
+        closed = data["rows"][6]
+        closed["state"] = "reopen"
+        closed["deadline_history"]["reopens"] = 1
+        closed["deadline_history"]["points"].append(
+            dict(change="reopened", due=closed["due"], at="2028-02-29T23:59:59.900Z"))
+        report = evaluate("fleetReport(" + json.dumps(dict(data, focus="reopened")) + ")")
+        self.assertEqual([row["index"] for row in report["tasks"]], [6])
+        self.assertEqual(report["deadlines"]["reopened"], 1)
+        self.assertEqual(report["sla"]["closed"], 0)
+        self.assertIsNone(report["tasks"][0]["closed_at"])
+        self.assertIsNone(report["tasks"][0]["latest_outcome"])
+        self.assertEqual(report["closure_months"], [])
+
+    def test_unusable_history_cannot_establish_timing(self):
+        data = fixture()
+        rows = [data["rows"][6]]
+        for field, value in [("outcome", "__proto__"), ("due", "2028-02-11"),
+                             ("at", "2028-03-01T00:00:01Z"), ("at", "2028-02-01T10:00:00Z")]:
+            row = with_deadlines()["rows"][6]
+            row["deadline_history"]["points"][-1][field] = value
+            rows.append(row)
+        report = evaluate("fleetReport(" + json.dumps(dict(data, rows=rows)) + ")")
+        self.assertEqual(report["deadlines"]["latest"], dict(unknown=5, on_time=0, late=0))
+        self.assertEqual(report["closure_months"][0]["closure_month"], "unknown")
+        self.assertTrue(all(row["deadline_events"] is None for row in report["tasks"]))
+
     def test_filtered_history(self):
         rows = [
             dict(job="j1", index=0, owner="a", state="close", priority="Urgent", due="2026-01-01"),
@@ -127,7 +183,7 @@ class Browser(unittest.TestCase):
     def test_interaction(self):
         from playwright.sync_api import sync_playwright
 
-        request = fixture()
+        request = with_deadlines()
         request["rows"][0]["component"] = "<img src=x onerror=alert(1)>"
         request["rows"].extend([dict(request["rows"][4], index=i) for i in range(8, 12)])
         with sync_playwright() as p:
@@ -148,11 +204,25 @@ class Browser(unittest.TestCase):
                     page.locator(".fleetExport>summary").press("Enter")
                     page.get_by_text("Source tasks", exact=False).click()
                     page.get_by_role("button", name="Show more sources").click()
-                    self.assertEqual(page.locator(".fleetSources li").count(), 12)
+                    self.assertEqual(page.locator(".fleetSources > li").count(), 12)
                     self.assertEqual(page.locator("img").count(), 0)
                     self.assertEqual(page.get_by_text("Earlier closure").get_attribute("href"),
                                      "/local/report/" + JOB + "/view#task-8")
                     self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+                    page.get_by_label("Report focus").select_option("extended_late")
+                    page.get_by_text("Deadline changes and closures", exact=True).press("Enter")
+                    self.assertTrue(page.get_by_text("Closed tasks · original date", exact=True).is_visible())
+                    page.get_by_text("History by closure month · UTC", exact=True).press("Enter")
+                    page.get_by_text("Source tasks", exact=False).press("Enter")
+                    page.locator(".fleetSources summary").press("Enter")
+                    self.assertTrue(page.get_by_text("Already overdue when extended", exact=True).is_visible())
+                    self.assertTrue(page.get_by_text("Original deadline · late", exact=False).is_visible())
+                    self.assertNotIn("private", page.locator(".fleetSources").inner_text())
+                    self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+                    with page.expect_download() as calendar:
+                        page.get_by_role("button", name="Save tasks CSV").click()
+                    rows = list(csv.DictReader(io.StringIO(calendar.value.path().read_text())))
+                    self.assertEqual([row["latest_outcome"] for row in rows], ["on_time"])
                     page.get_by_label("Report focus").select_option("expiring")
                     page.get_by_role("combobox", name="Assessment month").select_option("2028-02")
                     with page.expect_download() as download:

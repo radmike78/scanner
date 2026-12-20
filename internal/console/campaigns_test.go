@@ -154,3 +154,120 @@ func TestCampaignRecurrence(t *testing.T) {
 		})
 	}
 }
+
+func TestCampaignDeadlineReplay(t *testing.T) {
+	raw, err := os.ReadFile("../../testdata/coordination.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := report.ReadPortfolio(bytes.NewReader(raw), false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := campaignLedger{tenant: "local", raw: raw, digest: p.Digest}
+	day := time.Date(2028, 2, 27, 15, 0, 0, 0, time.UTC)
+	midnight := time.Date(2028, 3, 1, 0, 0, 0, 0, time.UTC)
+	record := func(at time.Time, action string, extra fields) {
+		t.Helper()
+		e := Event{Index: 0, At: at, Action: action, Subject: subject(p.Findings[0]), Key: strings.Repeat("a", 64), Actor: "local-analyst", Reason: "sensitive", fields: extra}
+		if roleFor(e) == "approver" {
+			e.Actor = "local-approver"
+			e.Key = strings.Repeat("b", 64)
+		}
+		data, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.events = append(l.events, data)
+	}
+	read := func(at time.Time) CampaignRow {
+		t.Helper()
+		var d LocalCampaigns
+		if err := d.Add(t.Context(), l, "job", "Saved observation", at); err != nil {
+			t.Fatal(err)
+		}
+		var row CampaignRow
+		for _, r := range d.Rows() {
+			if r.Index == 0 {
+				row = r
+			} else if r.Deadline != nil {
+				t.Fatal("cross-task deadline")
+			}
+		}
+		return row
+	}
+	assign := func(due string) { record(day, "assign", fields{Owner: "local-analyst", Due: due}) }
+	closeTask := func(at time.Time) {
+		record(at, "request", fields{})
+		record(at, "approve", fields{})
+		change := fields{Evidence: strings.Repeat("c", 64)}
+		record(at, "evidence", change)
+		record(at, "close", change)
+	}
+	assign("2028-02-28")
+	assign("2028-02-28")
+	record(day, "exception", fields{Until: "2028-03-12"})
+	record(day, "reopen", fields{})
+	assign("2028-03-12")
+	assign("2028-02-29")
+	end := midnight.Add(-time.Nanosecond).In(time.FixedZone("offset", 3600))
+	closeTask(end)
+	r := read(midnight)
+	h := r.Deadline
+	if r.State != "close" || r.Due != "2028-02-29" || r.Overdue || h == nil || h.Changes != 2 || h.Extensions != 1 || h.Reopens != 0 || len(h.Points) != 4 || h.Omitted != 0 {
+		t.Fatalf("bad closure projection %+v", h)
+	}
+	for i, want := range []string{"assigned", "extended", "shortened", "closed"} {
+		if h.Points[i].Change != want {
+			t.Fatal("wrong order", i)
+		}
+	}
+	last := h.Points[3]
+	if last.Original != "late" || last.Outcome != "on_time" || !last.At.Equal(end) || last.At.Location() != time.UTC {
+		t.Fatal(last)
+	}
+	data, err := json.Marshal(h)
+	if err != nil || bytes.Contains(data, []byte("sensitive")) || bytes.Contains(data, []byte("local-")) || bytes.Contains(data, []byte(strings.Repeat("c", 64))) || bytes.Contains(data, []byte("key")) {
+		t.Fatal("private event fields projected")
+	}
+	record(midnight, "reopen", fields{})
+	r = read(midnight)
+	if r.State != "reopen" || !r.Overdue || r.Deadline.Reopens != 1 || r.Deadline.Points[4].Change != "reopened" {
+		t.Fatal("reopened state lost")
+	}
+	closeTask(midnight)
+	if r := read(end); r.Deadline != nil {
+		t.Fatal("returned history from after as_of")
+	}
+	r = read(midnight)
+	if h := r.Deadline; h.Points[len(h.Points)-1].Outcome != "late" || h.Reopens != 1 {
+		t.Fatal("reclosure at UTC boundary misclassified")
+	}
+	record(midnight, "reopen", fields{})
+	record(midnight, "assign", fields{Owner: "local-analyst", Due: "2028-03-03"})
+	r = read(midnight)
+	h = r.Deadline
+	if r.Overdue || h.LateExtensions != 1 || h.Extensions != 2 || h.Reopens != 2 || !h.Points[len(h.Points)-1].LateExtension {
+		t.Fatal("post-deadline extension lost")
+	}
+}
+
+func TestCampaignDeadlineLimit(t *testing.T) {
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	var events []Event
+	for i := range maxEvents {
+		events = append(events, Event{Action: "assign", At: now, fields: fields{Due: now.AddDate(0, 0, i).Format(time.DateOnly)}})
+	}
+	h := deadlineHistories(events, now)[0]
+	if h == nil || len(h.Points) != maxDeadlinePoints || h.Changes != maxEvents-1 || h.Changes != h.Extensions || h.Omitted != maxEvents-maxDeadlinePoints {
+		t.Fatal("deadline window inconsistent")
+	}
+	for i, p := range h.Points {
+		if i > 0 {
+			i += h.Omitted
+		}
+		if p.Due != events[i].Due {
+			t.Fatal("lost original or latest deadline")
+		}
+	}
+}
