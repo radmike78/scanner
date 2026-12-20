@@ -1,0 +1,63 @@
+# Assemble an offline application image
+
+The isolated [trial worker](application-trials.md) can package an approved Python, Node.js or Java project into a **held OCI candidate**. The original image and application sources remain unchanged. Assembly makes no network requests and never runs the application, package hooks or image commands. It grants no publication, testing or deployment rights.
+
+For a separate OS update that retains existing application layers, see [base replacement](image-only.md).
+
+## Authorize one construction
+
+1. Follow the [reviewed project procedure](project-resolve.md). Record independent approval of the complete dependency job, source revision, application entry, base publisher, supported version, platform and permitted recipients. Keep signing keys, credentials and unrelated source files out of both archives. Check package origins, signatures, licenses and runtime compatibility independently.
+2. Obtain a private, single-platform OCI runtime tar and the corresponding **manifest** digest from trusted records. Keep both pins. The archived runtime SHA-256 covers the exact transfer bytes. The platform manifest digest covers the config and layer descriptors. A tag, image configuration ID or index digest cannot substitute for that manifest.
+3. Bind the reviewed inputs to the separate construction approval. The worker uses `approved-project/source.tar`, `runtime.tar` and `build.json` alongside the job. Use the worker's read-only, owner-private staging rules. Pin the exact build JSON externally. Keep the candidate directory private and persistent across restarts so the same scope cannot be consumed twice. The console should receive the scope and receipt only.
+4. Request and approve construction separately from dependency resolution. Inspect the resulting signed worker record before using any archive. A failed or cancelled attempt supplies no candidate for use. Preserve the reservation and quarantine any incomplete files.
+
+| Field in build.json | Required value |
+|---|---|
+| schema | `krino.build/v1` |
+| job_sha256, source_sha256, runtime_sha256 | Lowercase SHA-256 hex of each exact byte stream |
+| base_manifest | Trusted platform digest with `sha256:` prefix |
+| entry | Logical Python or Node source entry, or the reviewed fully qualified Java main class |
+| nonce | Fresh 32-byte random value encoded as 64 lowercase hex characters |
+| expires | UTC RFC 3339 timestamp no later than project expiry |
+
+Use a separate non-root worker for each tenant and authorized job. Enforce network isolation, read-only inputs, disk quotas, memory and CPU ceilings, and an external timeout. Assembly runs in memory. Budget for the original runtime, validated files, generated application layer, finished archive, inventories and temporary buffers. The archive limits alone do not cap total memory.
+
+## Runtime requirements
+
+| Project | Fixed executable | Argument example |
+|---|---|---|
+| Python | `/usr/local/bin/python3` | `src/app.py` |
+| Node.js | `/usr/local/bin/node` | `index.js` |
+| Java | `/usr/bin/java` | `-jar application.jar` |
+
+The interpreter path must be a nonempty regular file on a layered runtime. The assembly check verifies the path and ownership, **not executability or compatibility**. Python accepts .py entries, Node accepts .js, .mjs or .cjs and Java uses the generated executable JAR. Each entry must exist in the supplied file map. There are no arbitrary arguments, shell strings or inherited container commands.
+
+The output uses UID and GID **65532**, working directory **/opt/krino-app** and a fixed PATH of `/usr/local/bin:/usr/bin:/bin`. Python additionally sets `PYTHONPATH=/opt/krino-app` and `PYTHONDONTWRITEBYTECODE=1`. Runtime history, users, volumes, labels, environment and startup settings are discarded. Use a purpose-built slim runtime compatible with these settings. Review embedded base files separately, since base layer bytes remain unchanged.
+
+- Supported platforms are linux/amd64, linux/arm64 and linux/arm64/v8. Use a single-descriptor OCI index and a pinned OCI image manifest. Each layout and layer uses USTAR. Layers can be raw tar or gzip. The default ceilings are 64 MiB per archive, 64 MiB total expanded layer bytes, 256 KiB per metadata member and 16 layers including the new layer.
+- The entire base must be free of links, special files, whiteouts and existing entries at or below the application directory. Unsafe runtime ancestry or a writable or set-ID interpreter stops construction. Many general-purpose images contain symlinks and are outside this profile. Never rewrite a signed base to force acceptance.
+- A zero-layer scratch manifest is accepted for **static packaging fixtures only**. It has no interpreter. Non-executable runtime markers also qualify only as static tests. No assembled image is automatically runnable.
+- Supply up to 2,048 approved files, 16 MiB each and 24 MiB combined. Use relative ASCII paths up to 200 bytes and 24 components, each at most 90 bytes. USTAR field limits also apply. The layer includes at most 4,096 application directories. Hidden components, file and directory aliases, case collisions, traversal and selected credential or startup-hook filenames are rejected. These checks cannot detect arbitrary secrets or inspect nested archives.
+
+## Verify held output
+
+`internal/rebuild.Assemble` accepts immutable runtime bytes, the independent manifest pin, validated regular-file bytes and the fixed startup vector. It preserves base layer order and digests, appends a deterministic uncompressed application layer and checks the final archive with the same offline OCI reader used for assessment. Generated directories are root-owned mode 0555 and files are root-owned mode 0444. This protects the application tree from the configured user. It does not make all inherited filesystem paths read-only.
+
+On a protected workstation match the worker identity to its independently retained fingerprint. Verify the signed receipt and its construction scope, approval ticket, runtime, source, dependency solution, file inventory, application layer and candidate manifest. Treat verification failures as a hold. Recheck the private files before downstream review.
+
+```sh
+set -eu
+umask 077
+cd "$PRIVATE_CANDIDATE"
+printf '%s  held.tar\n' "$APPROVED_ARCHIVE_SHA256" | sha256sum --check
+printf '%s  inventory.json\n' "$APPROVED_INVENTORY_SHA256" | sha256sum --check
+printf '%s  resolution.json\n' "$APPROVED_RESOLUTION_SHA256" | sha256sum --check
+"$KRINO/bin/krino" inventory-oci --input held.tar --manifest "$CANDIDATE_MANIFEST" \
+  --platform "$PLATFORM" --output "$PRIVATE_RESULTS/candidate.json"
+```
+
+A partial inventory can return a nonzero status and still write a report. Preserve coverage gaps. A file inventory hash is distinct from an independent SBOM. Compare the actual installed graph, original and candidate findings and test application behavior, restart, failure handling and recovery under separate authorization. A local exercise key cannot establish independent security closure.
+
+## Development checks
+
+Run `go test -race -count=1 ./internal/rebuild -run '^TestOCI'`. Tests cover archive readback, deterministic output, content and startup binding, untouched base layers, runtime isolation and refused inputs. They use inert bytes and do not measure application or vulnerability outcomes.
