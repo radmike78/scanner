@@ -105,4 +105,22 @@ python3 -IB scripts/java_project.py "$MAVEN_HOME" "$APPROVED_REPOSITORY" "$RESUL
 
 Reject any nonzero exit or incomplete response. The worker recomputes every edit and solver request with the Go planner. It stages only hash-matched artifacts and regenerates normalized original and candidate inventories with Apache Maven Resolver. Undeclared version changes, missing or new transitives and changed artifact hashes hold the job. The output includes the job digest, base64 candidate POMs, changed coordinates and per-module original and candidate inventories with POM and JAR hashes. Use those inventories for comparison only. Maven build locking requires separate tooling.
 
-Keep original signed inputs. Rebuild, test the application, compare independent inventories and reassess security before a separate release approval. Restore the previous image and lock set on regression, accounting for returning exposure. The console previews changes only. Automated customer Java image dispatch, native Gradle execution, application-specific tests and independent remediation qualification remain open.
+Keep original signed inputs. Rebuild, test the application, compare independent inventories and reassess security before a separate release approval. Restore the previous image and lock set on regression, accounting for returning exposure. Project review previews changes. The separate worker can resolve approved Maven graphs. Automated customer Java image dispatch, native Gradle execution, application-specific tests and independent remediation qualification remain open.
+
+## Dispatch the approved project from the console
+
+Use the [isolated project worker](project-resolve.md) when the analyst and reviewer need a shared decision record. The trusted working directory supplies `java-replay` and `apache-maven-3.9.11/`. Retain JDK 21, Python 3.11 or later, libseccomp and the verified classpath above. The operator supplies the reviewed job at `approved-project/job.json` and its selected local artifacts under `approved-project/repository/`. The project volume must contain no executables, toolchain or credentials. Restrict files to mode 0400 and directories to 0500. Reject links and other writable copies. Never derive a tool path from the project.
+
+The isolated worker applies stricter limits than the separate resolver.
+
+| Limit | Worker |
+| --- | --- |
+| Approved job | 4 MiB of JSON including base64 inputs |
+| Source | Up to 16 POMs, 128 KiB per file, 1 MiB combined in the console |
+| Reviewed changes | Up to 32 package targets |
+| Repository | Up to 512 approved coordinates, 24 group name segments, 128 KiB per POM, 4 MiB per JAR, 48 MiB total |
+| Native resolution | 30 seconds per distinct request, 110 seconds for the job, 128 open descriptors and a 128 MiB JVM heap |
+
+Every job authenticates all 51 Maven libraries against their pinned hashes. Only the subset needed for offline resolution enters the Java classpath. The worker accepts compile graphs, replays the approved edits and checks the original and proposed inventory of each supported module. Keep unsupported graphs on hold. No network, customer build script or package lifecycle hook is needed.
+
+The Maven result exposes only the job fingerprint, tool and version, candidate file fingerprints and paired module inventory fingerprints. The keys in `files` and `modules` are SHA-256 of the reviewed UTF-8 POM labels without a trailing newline. Each module value is the SHA-256 of the original inventory followed by the SHA-256 of the candidate inventory. To cross-check privately, hash the exact ASCII inventory strings from the separately approved resolver above, including each final newline. Compare the corresponding hashes and job identity. No source, JAR, package list or replacement lock is returned through this result. Keep the signed record tenant-scoped. The candidate still requires compilation, functional testing and separate security review.

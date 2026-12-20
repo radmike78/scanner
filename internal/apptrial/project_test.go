@@ -92,3 +92,44 @@ func TestPinnedProject(t *testing.T) {
 		}
 	}
 }
+
+func TestMavenModuleScope(t *testing.T) {
+	doc := []byte("<project><dependencies><dependency><groupId>lab</groupId><artifactId>client</artifactId><version>1.0.0</version></dependency></dependencies></project>")
+	files := map[string][]byte{"pom.xml": doc}
+	targets := map[string][2]string{"lab:client": {"1.0.0", "1.2.0"}}
+	p, _, err := plan.CoordinateJava(files, targets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, e1 := p.MavenRequest(false)
+	after, e2 := p.MavenRequest(true)
+	if e1 != nil || e2 != nil {
+		t.Fatal(e1, e2)
+	}
+	review := map[string]any{"kind": "maven", "tool": "Maven", "files": p.Files, "targets": targets, "inputs": map[string]string{"pom.xml": hash(doc)}, "research": hash(doc), "expires": time.Now().UTC().Add(time.Hour), "maven_requests": []string{string(before), string(after)}}
+	create := func() (*Worker, error) {
+		data, err := json.Marshal(map[string]any{"review": review, "files": files})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return NewProject(hash(doc), strings.Repeat("a", 40), func(context.Context, string) ([]byte, error) { return nil, nil }, hash(data), data)
+	}
+	w, err := create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := hash([]byte("pom.xml"))
+	output := map[string]any{"job_sha256": w.project.Job, "tool": "Maven", "version": "3.9.11", "files": map[string]string{id: p.Files[0].Candidate}, "modules": map[string][2]string{id: {hash(before), hash(after)}}}
+	accept := func() bool { b, _ := json.Marshal(output); return w.accepted(b, "resolve") }
+	if !accept() {
+		t.Fatal("expected module rejected")
+	}
+	output["modules"] = map[string][2]string{hash(doc): {hash(before), hash(after)}}
+	if accept() {
+		t.Fatal("substituted module")
+	}
+	review["maven_requests"] = []string{string(after), string(before)}
+	if _, err := create(); err == nil {
+		t.Fatal("swapped Maven graphs")
+	}
+}

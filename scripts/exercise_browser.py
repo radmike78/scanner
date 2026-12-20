@@ -9,7 +9,7 @@ def exercise(analyst, reviewer, scenarios, save):
     a=analyst.locator("#exerciseBody")
     b=reviewer.locator("#exerciseBody")
     for scenario in scenarios:
-        approval="Approve lock resolution" if scenario=="resolve" else "Approve trial and recovery"
+        approval="Approve dependency resolution" if scenario=="resolve" else "Approve trial and recovery"
         a.get_by_role("button",name="Refresh trial").click()
         a.get_by_label("Exercise application").select_option(scenario)
         with analyst.expect_response("**/local/exercise") as request:
@@ -45,10 +45,13 @@ def exercise(analyst, reviewer, scenarios, save):
         if scenario=="resolve":
             import base64
             import hashlib
-            with reviewer.expect_download() as download:
-                b.get_by_text("Save candidate lock").click()
             raw=json.loads(base64.b64decode(record["output"],validate=True))
             assert raw["job_sha256"]==pending["project"]["job_sha256"]
-            assert hashlib.sha256(download.value.path().read_bytes()).hexdigest()==raw["lock_sha256"]
+            if raw["tool"]=="Maven":
+                assert set(raw["modules"])==set(record["project"]["modules"])
+            else:
+                with reviewer.expect_download() as download:
+                    b.get_by_text("Save candidate lock").click()
+                assert hashlib.sha256(download.value.path().read_bytes()).hexdigest()==raw["lock_sha256"]
         b.get_by_role("button",name="Clear this trial").click()
         b.get_by_text("No request waiting.",exact=False).wait_for()

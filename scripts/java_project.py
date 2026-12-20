@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from java_trial import JAVA, classpath, read, require, run, sha, write
+sys.path.pop(0)
 
 GAV = re.compile(r'([a-zA-Z0-9][a-zA-Z0-9._-]*):([a-zA-Z0-9][a-zA-Z0-9._-]*):([0-9]{1,8}(?:\.[0-9]{1,8}){2})')
 POM = '{http://maven.apache.org/POM/4.0.0}'
@@ -88,6 +89,18 @@ def compare(request, raw, approved):
     return versions
 
 
+def offline_classpath(home):
+    # Authenticate the complete Maven distribution first. JDK source launch
+    # can open each JAR repeatedly. Keep only the offline resolver subset to
+    # stay inside the worker's existing 128-descriptor ceiling.
+    paths = classpath(home).split(os.pathsep)
+    needed = ("maven-artifact-", "maven-builder-support-", "maven-model-", "maven-repository-metadata-",
+              "maven-resolver-api-", "maven-resolver-impl-", "maven-resolver-named-locks-",
+              "maven-resolver-provider-", "maven-resolver-spi-", "maven-resolver-util-", "maven-slf4j-provider-",
+              "javax.inject-", "plexus-utils-", "plexus-interpolation-", "slf4j-api-")
+    return os.pathsep.join(path for path in paths if Path(path).name.startswith(needed))
+
+
 def resolve(payload, pin, checker, home, source):
     require(len(payload) <= 4 << 20 and sha(payload) == pin)
     with tempfile.TemporaryDirectory() as folder:
@@ -96,7 +109,7 @@ def resolve(payload, pin, checker, home, source):
         expires = dt.datetime.fromisoformat(job['expires'].replace('Z', '+00:00'))
         repo = scratch / 'repo'
         stage(source, repo, job['approved'])
-        cmd = [*JAVA, '-cp', classpath(home), HERE / 'java_resolve.java', repo]
+        cmd = [*JAVA, '-cp', offline_classpath(home), HERE / 'java_resolve.java', repo]
         changes, inventories, cache = {}, {}, {}
         for name, requests in sorted(job['requests'].items()):
             graphs, locks = [], []
