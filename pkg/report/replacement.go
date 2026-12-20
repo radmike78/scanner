@@ -82,3 +82,29 @@ func (r *Research) indexReplacement(k coordinate, id string) {
 		r.replacements[key] = slices.Insert(ids, i, id)
 	}
 }
+
+// PinComparison reports only positive evidence from the current local index.
+// An unlisted version has unknown coverage. A historical boundary is not a
+// current vendor support recommendation.
+type PinComparison struct {
+	Package   string   `json:"package"`
+	Installed string   `json:"installed"`
+	Target    string   `json:"target"`
+	Affected  []string `json:"affected,omitempty"`
+	Conflicts []string `json:"conflicts,omitempty"`
+}
+
+func (r *Research) ComparePins(kind string, pins map[string][2]string, now time.Time) []PinComparison {
+	if r == nil || now.Before(r.Retrieved) || !now.Before(r.Expires) {
+		return nil
+	}
+	ids := func(name, version string) []string {
+		return slices.Clone(r.replacements[replacementKey(coordinate{kind, name, version})])
+	}
+	var out []PinComparison
+	for name, pair := range pins {
+		out = append(out, PinComparison{name, pair[0], pair[1], ids(name, pair[0]), ids(name, pair[1])})
+	}
+	slices.SortFunc(out, func(a, b PinComparison) int { return strings.Compare(a.Package, b.Package) })
+	return out
+}

@@ -1,7 +1,7 @@
 'use strict';
 // Uses only authenticated local report endpoints. Registry exports stay in
 // this page. No registry string is ever used as a URL or an authorization.
-function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
+function imageReview({el, api, projects, taskCard, box, redraw, back, combine, scope}) {
   const stamp = value => new Date(value).toLocaleString();
   const levels = ['','Reviewed','Routine','Review','High','Urgent'];
   const short = digest => digest.slice(0,19)+'…';
@@ -486,6 +486,9 @@ function imageReview({el, api, taskCard, box, redraw, back, combine, scope}) {
           el('strong','Validate the candidate'),note(fix.test),note(q.verification),
           el('strong','Recovery'),note(fix.recovery)));
       const replacement=response.replacement_check;
+      if(projects && ['npm','maven','pypi'].includes(fix.ecosystem) && fix.package && fix.installed && !response.hold && !crossHold && !f.conflicting_proposals && !replacement?.total){
+        panel.append(button('Open project review',()=>projects.start(fix.ecosystem,fix.package,fix.installed,review?.support && fix.status!=='Change on hold'?fix.target:'',f.advisory)));
+      }
       if(replacement){
         const conflicts=replacement.conflicts||[];
         panel.append(details('Replacement review · '+replacement.version,

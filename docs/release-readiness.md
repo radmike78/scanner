@@ -2,10 +2,9 @@
 
 [Evaluation track decisions](evaluation-readiness.md) · The four evaluation levels do not change any of the 17 external gates.
 
-2026-12-20 · **Hold for commercial and government use.** This is the sole
-delivery backlog for Krino. Design documents provide detail.
-The priority of each parent requirement also applies to its extensions.
-Work on the core product precedes P1 and P2 expansion.
+2026-12-20 · **Hold for commercial and government use.** This register retains delivery history, requirements and acceptance decisions. The [feature completion matrix](feature-completion.md) tracks engineering work by backend, API, console, tests and operational evidence. The [current roadmap](roadmap.md#evaluation-engineering) supersedes older sequencing and priority labels.
+
+Develop the evaluation product across independent workstreams. Keep all prior controls and run applicable development and integration checks for each change. Independent scanner accuracy, the 200-case benchmark, verified remediation and production approval have their own [qualification backlog](feature-completion.md#separate-qualification-backlog). They constrain claims and deployment, without blocking unrelated implementation.
 
 [Prior integration evidence](#private-evaluation-integration-from-0d19f2d3773784f73ecc7e06f1e1ac74eb2a67be)
 and [external acceptance](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates)
@@ -142,7 +141,7 @@ remediation are authorized.
 
 ## Kubernetes product sequence
 
-This sequence supersedes the prior broad expansion order. The detailed requirement IDs, historical decisions and [17 administrator gates](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates) remain binding. PR numbers follow GitHub allocation. The prior image-verification PR used #88. No work here enables source patch generation, customer publication or production rollout.
+The following table records the earlier Kubernetes priorities and acceptance targets. Use the [current workstreams](roadmap.md#evaluation-engineering) for development order. The detailed requirement IDs, historical decisions and [17 administrator gates](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates) remain binding. PR numbers follow GitHub allocation. The prior image-verification PR used #88. No work here enables source patch generation, customer publication or production rollout.
 
 **Core** covers Kubernetes, container applications, OCI registries and AI/ML workloads including GPU infrastructure. **Platform integrations** cover OpenShift, Tanzu, NKP, Rancher and managed Kubernetes. **Future** covers KubeVirt and containerized VMs. **Deferred** covers further standalone VM, Windows and physical server expansion. Preserve implemented capabilities, tests, pending EL9 qualification and constrained guest limits. Maintain standalone Podman evaluation, disconnected operation and the existing license.
 

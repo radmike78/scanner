@@ -231,6 +231,10 @@ def workspace(browser, port, key, reviewer, capture=False):
     navigate(analyst,"My assessments")
     analyst.get_by_text("Worker connected").wait_for()
     assert analyst.locator("article").count() == 0
+    import runpy
+    import pathlib
+    project_checks = runpy.run_path(str(pathlib.Path(__file__).with_name("project_browser.py")))
+    project_checks["projects"](analyst)
 
     def submit(kind, path, expected):
         if not analyst.locator("#format").is_visible():
