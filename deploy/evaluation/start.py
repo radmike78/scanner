@@ -231,6 +231,10 @@ def access(port):
 
 
 def main():
+    if sys.argv[1:2] == ["project-media"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import project_media
+        return project_media.main(sys.argv[2:], prerequisites, owned, pod, RESOURCE)
     if sys.argv[1:2] == ["scanner-media"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import scanner_media
@@ -243,7 +247,7 @@ def main():
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import clair_service
         return clair_service.main(sys.argv[2:], prerequisites, owned, run, pod, stop, wait, RESOURCE)
-    parser = argparse.ArgumentParser(description="Krino local evaluation", epilog="Use scanner-media --help to inspect or install approved offline media.")
+    parser = argparse.ArgumentParser(description="Krino local evaluation", epilog="Use project-media --help or scanner-media --help to inspect or install approved offline media.")
     parser.add_argument("action", nargs="?", default="start",
                         choices=["export-images","start","doctor","demo","live","stop","logs","status","reviewer","reset","uninstall"])
     parser.add_argument("--port", type=int, help="localhost port (default 8080 or KRINO_PORT)")

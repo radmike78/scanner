@@ -22,7 +22,21 @@ The worker reads relative regular files from uncompressed tar without filesystem
 4. In **Prepare a candidate build**, select source.tar and the approved runtime.tar. Enter the trusted platform manifest digest and entry file or Java main class. Choose **Save build request**. The browser computes fingerprints locally and saves build.json. The file picker does no remote upload. An accepted request format alone does not prove the archive is usable.
 5. Pass the private inputs and fingerprints through your approved channel. The operator must verify job.json, source.tar, runtime.tar and build.json against the review, including each hash inside build.json. Verify the entry, dependencies, manifest, source revision, tenant, toolchain and expiry. Each authorization needs a unique nonce. A digest supplied by the uploader cannot authorize construction.
 
-## Stage one approved request
+## Install reviewed material
+
+Use one private directory per approved job, outside the checkout. Place the saved job.json, build.json, source.tar and runtime.tar there. For Python add the approved files under wheels. For Maven use the original repository layout under repository. npm archives are embedded in job.json. Use mode 0700 for the directories, 0600 for local files and no links. Keep at least 256 MiB free for temporary staging, plus the input size and 256 MiB in Podman storage. Enforce a private host quota.
+
+Stop the previous evaluation. Check both fingerprints against the authenticated decision, never just the same download. From the checkout run the inspection first. The operator adds `--install` only after accepting the exact inputs. Installation requires rootless Podman and fresh project and candidate volume names. It never replaces an existing reservation.
+
+```sh
+./quickstart.sh project-media --from-dir "$STAGED" --project-pin "$APPROVED_JOB_SHA256" --build-pin "$APPROVED_BUILD_SHA256"
+./quickstart.sh project-media --from-dir "$STAGED" --project-pin "$APPROVED_JOB_SHA256" --build-pin "$APPROVED_BUILD_SHA256" --install
+./quickstart.sh demo --trial-image "$TRIAL_ID" --project-pin "$APPROVED_JOB_SHA256" --build-pin "$APPROVED_BUILD_SHA256"
+```
+
+Omit both build pin options for a resolution-only job. The installer opens only approved relative paths, compares the source, runtime and package bytes and checks review expiry and holds. The isolated worker still rederives the edits, resolves the graphs and validates image construction. Installation does not authorize execution. If interrupted, keep the volumes offline until reconciled by the operator. Never repair or reuse a consumed build slot.
+
+## Alternative manual staging procedure
 
 Use fresh operator-owned local volumes in a dedicated evaluation account. Keep at least 256 MiB free for a held result plus storage for the project and toolchain. Apply a host volume quota. Never share these volumes between tenants. First follow the project volume creation steps in [offline resolution](project-resolve.md), stopping before starting the console. Run the following in the private staging directory. Set APPROVED_BUILD_SHA256 from the authenticated operator decision.
 

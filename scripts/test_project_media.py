@@ -1,0 +1,86 @@
+"""Exercise checked private project imports without executing inputs."""
+import base64
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import Mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"deploy/evaluation"))
+import project_media as media
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class ProjectMedia(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dest = Path(tmp.name)
+        self.root = self.dest/"in"
+        self.root.mkdir(mode=0o700)
+        self.fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, self.fd)
+        self.expiry = (dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=5)).isoformat()
+
+    def write(self, name, data):
+        f = self.root/name
+        for d in reversed(f.relative_to(self.root).parents[:-1]):
+            (self.root/d).mkdir(mode=0o700, exist_ok=True)
+        f.write_bytes(data)
+        f.chmod(0o600)
+        return sha(data)
+
+    def job(self, tool, **extras):
+        review = dict(research="a"*64, expires=self.expiry, targets={"one": ["1", "2"]},
+                      kind={"pip": "pypi", "Maven": "maven", "npm": "npm"}[tool],
+                      tool=tool, inputs={"manifest": sha(b"data")})
+        return self.write("job.json", json.dumps(dict(review=review, files={"manifest": "ZGF0YQ=="}, **extras)).encode())
+
+    def test_private_build(self):
+        wheel = "example-1.0-py3-none-any.whl"
+        pin = self.job("pip", pins={wheel: self.write("wheels/"+wheel, b"wheel")})
+        build = dict(schema="krino.build/v1", nonce="a"*64, expires=self.expiry, job_sha256=pin,
+                     source_sha256=self.write("source.tar", b"source"), entry="app.py",
+                     runtime_sha256=self.write("runtime.tar", b"runtime"), base_manifest="sha256:"+"b"*64)
+        self.write("unselected", b"omit")
+        grant = self.write("build.json", json.dumps(build).encode())
+        out = self.dest/"out.tar"
+        media.stage(self.fd, pin, grant, out)
+        with tarfile.open(out) as archive:
+            self.assertEqual(set(archive.getnames()), {"job.json", "build.json", "wheels", "wheels/"+wheel,
+                                                       "runtime.tar", "source.tar"})
+            for item in archive:
+                self.assertEqual((item.uid, item.gid, item.mode), (70, 70, 0o500 if item.isdir() else 0o400))
+        self.write("source.tar", b"substitute")
+        with self.assertRaises(RuntimeError):
+            media.stage(self.fd, pin, grant, self.dest/"bad.tar")
+        with self.assertRaises(RuntimeError):
+            media.stage(self.fd, "0"*64, grant, self.dest/"job.tar")
+        call = Mock()
+        with self.assertRaises(RuntimeError):
+            media.provision(call, lambda *_: {}, "test", out, pin, grant)
+        call.assert_not_called()
+
+    def test_java_and_npm(self):
+        stem = "repository/example/domain/api/1.2.3/api-1.2.3."
+        pins = [self.write(stem+kind, kind.encode()) for kind in ("pom", "jar")]
+        j = self.job("Maven", approved={"example.domain:api:1.2.3": pins})
+        self.assertEqual(media.stage(self.fd, j, None, self.dest/"java.tar")[0], "Maven")
+        invalid = self.job("Maven", approved={"../other:api:1.2.3": pins})
+        with self.assertRaises(RuntimeError):
+            media.stage(self.fd, invalid, None, self.dest/"bad.tar")
+        pkg = [base64.b64encode(b"\x1f\x8bdata").decode()]
+        n = self.job("npm", original=pkg, candidate=pkg)
+        self.assertEqual(media.stage(self.fd, n, None, self.dest/"node.tar")[0], "npm")
+        self.expiry = "2001-01-01T00:00:00Z"
+        expired = self.job("npm", original=pkg, candidate=pkg)
+        with self.assertRaises(RuntimeError):
+            media.stage(self.fd, expired, None, self.dest/"old.tar")

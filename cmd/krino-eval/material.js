@@ -155,7 +155,10 @@ function constructionPanel({review,digest,current,el,details,note}){
       const link=el('a'),url=URL.createObjectURL(new Blob([request.bytes],{type:'application/json'}));
       link.href=url;link.download='build.json';link.click();
       setTimeout(()=>URL.revokeObjectURL(url),30000);
-      status.replaceChildren(note('Build fingerprint · Obtain separate approval before staging.'),el('code',request.digest));
+      status.replaceChildren(note('Build fingerprint · Obtain separate approval before staging.'),el('code',request.digest),
+        note('Send the fingerprints separately. The operator can check the private directory offline with'),
+        el('code','./quickstart.sh project-media --from-dir "$STAGED" --project-pin '+digest+' --build-pin '+request.digest),
+        note('This checks the handoff only. A separate reviewer still approves construction under Remediation.'));
     }catch(error){status.textContent=error.message;}
     finally{fields.disabled=false;}
   };
