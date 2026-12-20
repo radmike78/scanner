@@ -227,13 +227,13 @@ function buildExercise({el,api,$}){
 
 // Validate against the signed payload and the fingerprint from a separate
 // channel. The downloaded archive is only hashed, never opened or uploaded.
-async function verifyHeldBuild(data,pin,files){
+async function verifiedReceipt(evidence,pin){
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const decode=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
   const parse=bytes=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
   check(globalThis.crypto?.subtle,'Use a supported browser on localhost to verify this signature.');
   check(/^[a-f0-9]{64}$/.test(pin),'Enter the full lowercase observer fingerprint.');
-  const der=decode(data.evidence.public_der),payload=decode(data.evidence.payload),signature=decode(data.evidence.signature);
+  const der=decode(evidence.public_der),payload=decode(evidence.payload),signature=decode(evidence.signature);
   check(der.length===44&&await materialDigest(der)===pin,'The worker key does not match the supplied fingerprint.');
   let verified=false;
   try{
@@ -243,12 +243,18 @@ async function verifyHeldBuild(data,pin,files){
   check(verified,'Invalid worker signature.');
   const r=parse(payload);
   check(r.schema==='krino.exercise/v1'&&r.tenant==='local'&&r.example==='build'&&r.state==='held'&&
-    r.ticket===data.record.ticket&&r.output===data.record.output&&r.build_sha256===data.record.build_sha256&&
     r.build?.job_sha256===r.project?.job_sha256&&r.events?.map(e=>e.action).join('/')==='request/approve/held'&&
     r.events[2].actor===pin,'The record does not match the current held build.');
   const out=parse(decode(r.output));
   check(out.build_sha256===r.build_sha256&&out.ticket===r.ticket&&/^sha256:[0-9a-f]{64}$/.test(out.manifest),
     'The outcome does not match the approval.');
+  return {r,out};
+}
+async function verifyHeldBuild(data,pin,files){
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
+  const {r,out}=await verifiedReceipt(data.evidence,pin);
+  check(r.ticket===data.record.ticket&&r.output===data.record.output&&r.build_sha256===data.record.build_sha256,
+    'The record does not match the current held build.');
   const input=new Map(files.map(file=>[file.name,file]));
   const expected=[['inventory.json',out.inventory_sha256,1024*1024],['resolution.json',out.resolution_sha256,160*1024],
     ['components.json',out.components_sha256,4*1024*1024],['held.tar',out.archive_sha256,64*1024*1024]];

@@ -9,7 +9,7 @@ import unittest
 class CandidateFiles(unittest.TestCase):
     def test_signed_outputs(self):
         folder = Path(__file__).resolve().parents[1] / "cmd/krino-eval"
-        source = "\n".join((folder / f).read_text() for f in ["exercise.js", "material.js"])
+        source = "\n".join((folder / f).read_text() for f in ["exercise.js", "material.js", "build-inventory.js"])
         checks = r"""
 const assert=require('node:assert/strict');
 globalThis.crypto??=require('node:crypto').webcrypto;
@@ -48,6 +48,36 @@ const b64=obj=>Buffer.from(JSON.stringify(obj)).toString('base64');
   await assert.rejects(verifyHeldBuild(envelope({...record,tenant:'remote'}),pin,files),/record/);
   await assert.rejects(verifyHeldBuild({...data,record:{...record,ticket:'other'}},pin,files),/record/);
   await assert.rejects(verifyHeldBuild(envelope({...record,output:b64({...out,ticket:'other'})}),pin,files),/approval/);
+  const file=obj=>{const raw=Buffer.from(JSON.stringify(obj));return {size:raw.length,arrayBuffer:async()=>raw}};
+  const layer='sha256:'+'9'.repeat(64);
+  async function image(phase,v){
+    const manifest=b64({schemaVersion:2,phase,layers:[{digest:layer}]});
+    const manifestDigest='sha256:'+await materialDigest(Buffer.from(manifest,'base64'));
+    return {descriptor:{name:'syft',version:'1.0'},source:{type:'image',metadata:{manifest,manifestDigest}},
+      artifacts:[{name:'Sample',type:'python',version:v}]};
+  }
+  const original=await image('old','1'),candidate=await image('new','2');
+  const held={...record,build:{job_sha256:job,source_sha256:'4'.repeat(64)},
+     events:record.events.map((e,i)=>({...e,actor:i===2?pin:String(i).repeat(64)})),
+     project:{job_sha256:job,tool:'pip',targets:{sample:['1','2']}},
+     output:b64({...out,manifest:candidate.source.metadata.manifestDigest,observed:{sample:'observed'},layer})};
+  const args={receipt:file(envelope(held).evidence),pin,baseline:original.source.metadata.manifestDigest,
+              original:file(original),candidate:file(candidate),recovered:file(original)};
+  const report=await compareBuildInventory(args);
+  assert.equal(report.state,'held');assert(report.requested[0].match);
+  assert.equal(report.recovery,'matching package records');
+  assert.equal(report.changes.length,0);
+  await assert.rejects(compareBuildInventory({...args,recovered:file(candidate)}),/recovered/);
+  await assert.rejects(compareBuildInventory({...args,receipt:file(envelope({...held,events:record.events}).evidence)}),/distinct/);
+  await assert.rejects(compareBuildInventory({...args,candidate:file({...candidate,descriptor:{name:'syft',version:'2'}})}),/same Syft/);
+  candidate.artifacts.push(original.artifacts[0]);
+  let diff=await compareBuildInventory({...args,candidate:file(candidate),recovered:undefined});
+  assert(!diff.requested[0].match);assert.equal(diff.changes.length,1);assert.equal(diff.recovery,'not supplied');
+  original.artifacts.push({name:'unplanned',version:'1',type:'npm'});
+  diff=await compareBuildInventory({...args,recovered:file(original)});
+  assert.equal(diff.recovery,'different');assert.equal(diff.recoveryDifferences.length,1);
+  candidate.source.metadata.manifest=original.source.metadata.manifest;
+  await assert.rejects(compareBuildInventory({...args,candidate:file(candidate)}),/manifest bytes/);
   data.evidence.payload=b64({...record,state:'quarantined'});
   await assert.rejects(verifyHeldBuild(data,pin,files),/signature/);
 })().catch(err=>{console.error(err);process.exitCode=1});
