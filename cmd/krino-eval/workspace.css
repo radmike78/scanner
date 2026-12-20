@@ -238,3 +238,10 @@ select,input {max-width:100%;min-width:0}
  #project .reviewItem strong {flex-basis:100%}
 }
 #project pre {white-space:pre-wrap;overflow-wrap:anywhere}
+#buildInventoryForm .actions {justify-content:flex-start;margin-top:16px}
+#buildInventoryForm [role=status]:not(:empty) {margin-top:20px;padding:18px;border-radius:12px;background:#f5f8fa}
+#buildInventoryForm label {min-width:0}
+@media(min-width:820px) {
+ #buildInventoryForm fieldset {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+ #buildInventoryForm label {margin:0}
+}

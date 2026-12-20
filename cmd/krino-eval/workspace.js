@@ -83,6 +83,7 @@
     if (cls) node.className = cls;
     return node;
   };
+  const buildInventory=inventoryReview({el,$});
   const exercise=buildExercise({el,api,$});
   let approvals, auditBusy=false, requested=[], targets=[], watching=[], queueTimer, queueGeneration=0;
   const auditNames={krino:'Krino',trivy:'Trivy',grype:'Grype',clair:'Clair'};
@@ -1218,6 +1219,7 @@
     $('clusters').hidden=tab!=='clusters';
     if(tab==='clusters')$('jobs').hidden=true;
     $('desk').hidden=tab!=='campaigns';
+    if(tab!=='campaigns')buildInventory();
     exercise(tab==='campaigns',analyst);
     deskAnalyst=analyst;
     if(tab==='campaigns')loadCampaigns();
