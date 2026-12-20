@@ -147,3 +147,22 @@ if __name__ == "__main__":
         check()
         subprocess.run(["./quickstart.sh", "stop"], check=True)
         subprocess.run(["podman", "volume", "rm", volume], check=True)
+
+        # Separate custody rehearsal. Keep the two historical image inputs
+        # and use ephemeral test-only approval for this disposable runner.
+        dest = root.parent/"signed"
+        opts = [str(dest), "--recipient", "local-ci", "--audit-pin", pin, "--media-pin", media]
+        transfer = ["./quickstart.sh", "delivery"]
+        subprocess.run([*transfer, "export", *opts, "--scanner-dir", str(root)], check=True)
+        key = root.parent/"test-key"
+        subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", key], check=True)
+        subprocess.run(["openssl", "pkey", "-in", key, "-pubout", "-outform", "DER",
+                        "-out", dest/"signer.der"], check=True)
+        subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", key,
+                        "-in", dest/"inputs.json", "-out", dest/"inputs.sig"], check=True)
+        opts += ["--manifest-pin", sha((dest/"inputs.json").read_bytes()),
+                 "--signer-pin", sha((dest/"signer.der").read_bytes())]
+        for action in ("verify", "install"):
+            subprocess.run([*transfer, action, *opts], check=True)
+        assert subprocess.run([*transfer, "install", *opts], capture_output=True).returncode != 0
+        subprocess.run(["podman", "volume", "rm", volume], check=True)

@@ -70,7 +70,7 @@ func (image *Image) Compare(tool string, files map[string][]byte, targets, appro
 				name = pythonName.ReplaceAllString(strings.ToLower(m.Header.Get("Name")), "-")
 				version = m.Header.Get("Version")
 			}
-		case "npm":
+		case "npm", "pnpm", "yarn":
 			if !strings.Contains("/"+path, "/node_modules/") || !strings.HasSuffix(path, "/package.json") {
 				continue
 			}
@@ -81,7 +81,7 @@ func (image *Image) Compare(tool string, files map[string][]byte, targets, appro
 			if json.Unmarshal(data, &meta) == nil && strings.HasSuffix("/"+path, "/node_modules/"+meta.Name+"/package.json") {
 				name, version = meta.Name, meta.Version
 			}
-		case "Maven":
+		case "Maven", "Gradle":
 			if !strings.HasPrefix(path, "lib/") || !strings.HasSuffix(path, ".jar") {
 				continue
 			}

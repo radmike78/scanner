@@ -19,6 +19,7 @@ var researchDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 // One immutable public index per processor. Paths and trust anchors are
 // administrator-owned. No request can select a key, origin, revision or file.
 type ResearchCache struct {
+	changes  []ResearchTransition
 	mu       sync.Mutex
 	index    *report.Research
 	key, sig []byte
@@ -98,6 +99,17 @@ func (c *ResearchCache) Load(ctx context.Context, db *Store, dir string, now tim
 		}
 		maps.Copy(c.floor, stamps)
 	}
+	if c.index != nil && c.index.Digest != next.Digest {
+		delta, err := report.ResearchChanges(c.index, next, now)
+		if err != nil {
+			c.changes = nil
+		} else {
+			c.changes = append(c.changes, ResearchTransition{Previous: delta.Previous, Current: delta.Next, Retrieved: next.Retrieved, Updated: len(delta.Updated), Omitted: len(delta.Omitted), Reassess: delta.Reassess, KEV: next.KEV, EPSS: next.EPSS})
+			if len(c.changes) > 12 {
+				c.changes = c.changes[1:]
+			}
+		}
+	}
 	c.index, c.key, c.sig = next, key, sig
 	return next, ""
 }
@@ -137,4 +149,85 @@ func (s *Store) acceptResearch(ctx context.Context, r *report.Research, write bo
 	}
 	err = s.db.QueryRowContext(ctx, "SELECT krino.research_accept($1,$2,$3,$4,$5)", r.Digest, r.Signer, r.Retrieved, r.Expires, string(raw)).Scan(&ok)
 	return err == nil && ok
+}
+
+// ResearchTransition contains public metadata only. The database, not this
+// bounded process view, owns the persistent publisher anti-rollback floors.
+type ResearchTransition struct {
+	Previous  string                 `json:"previous"`
+	Current   string                 `json:"current"`
+	Retrieved time.Time              `json:"retrieved"`
+	Updated   int                    `json:"updated"`
+	Omitted   int                    `json:"omitted"`
+	Reassess  []string               `json:"reassess"`
+	KEV       *report.SignalRevision `json:"kev"`
+	EPSS      *report.SignalRevision `json:"epss"`
+}
+
+func (c *ResearchCache) Transitions(active string) []ResearchTransition {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.index == nil || c.index.Digest != active {
+		return nil
+	}
+	return append([]ResearchTransition(nil), c.changes...)
+}
+
+// AcceptedRevision identifies an accepted public release. It does not authorize
+// a prior revision for reuse, even if it has not reached its expiry date.
+type AcceptedRevision struct {
+	Digest    string                 `json:"sha256"`
+	Signer    string                 `json:"signer_sha256"`
+	Retrieved time.Time              `json:"retrieved"`
+	Expires   time.Time              `json:"expires"`
+	Accepted  time.Time              `json:"accepted"`
+	KEV       *report.SignalRevision `json:"kev"`
+	EPSS      *report.SignalRevision `json:"epss"`
+}
+
+// AcceptedRevisions returns a bounded, newest-first ledger view. Refuse to
+// combine a stale index with a newer release accepted by a different process.
+func (s *Store) AcceptedRevisions(ctx context.Context, active string) ([]AcceptedRevision, error) {
+	if s == nil || !researchDigest.MatchString(active) {
+		return nil, invalid
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT pin,signer_hash,fetched,deadline,recorded,kev,epss FROM krino.research_revisions()")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var revisions []AcceptedRevision
+	for rows.Next() {
+		var item AcceptedRevision
+		var kev, epss []byte
+		if err := rows.Scan(&item.Digest, &item.Signer, &item.Retrieved, &item.Expires, &item.Accepted, &kev, &epss); err != nil {
+			return nil, err
+		}
+		n := len(revisions)
+		if n >= 12 || n == 0 && item.Digest != active || n > 0 && !item.Retrieved.Before(revisions[n-1].Retrieved) || !researchDigest.MatchString(item.Digest) || !researchDigest.MatchString(item.Signer) {
+			return nil, invalid
+		}
+		for i, b := range [][]byte{kev, epss} {
+			if b == nil {
+				continue
+			}
+			var signal report.SignalRevision
+			if len(b) > 512 || json.Unmarshal(b, &signal) != nil || !researchDigest.MatchString(signal.Digest) || signal.Published.IsZero() {
+				return nil, invalid
+			}
+			if i == 0 {
+				item.KEV = &signal
+			} else {
+				item.EPSS = &signal
+			}
+		}
+		revisions = append(revisions, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(revisions) == 0 {
+		return nil, invalid
+	}
+	return revisions, nil
 }

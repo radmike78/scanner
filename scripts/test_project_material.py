@@ -52,10 +52,22 @@ const f=(name,data,webkitRelativePath='')=>({name,size:data.length,webkitRelativ
  const node=JSON.parse(new TextDecoder().decode((await make(npm,[[tgz],[tgz]])).bytes));
  assert.deepEqual(node.original,['H4sB']);
  assert.deepEqual(node.candidate,node.original);
+ for(const tool of ['pnpm','yarn']){
+   const sealed=await make({...npm,tool},[[tgz],[tgz]]);
+   assert.deepEqual(JSON.parse(new TextDecoder().decode(sealed.bytes)).candidate,node.original);
+   const scope=await constructionScope({...r,...npm,tool},sealed.digest,tar,runtime,manifest,'lib/test.cjs');
+   assert.equal(JSON.parse(new TextDecoder().decode(scope.bytes)).entry,'lib/test.cjs');
+ }
  const m={kind:'maven',tool:'Maven',maven_requests:['a','b']};
  const pair=['pom','jar'].map(ext=>f('app-1.2.3.'+ext,bytes(ext),'repo/org/lab/app/1.2.3/app-1.2.3.'+ext));
  await assert.rejects(make(m,[[pair[0]]]));
  await assert.rejects(make(m,[[...pair,pair[1]]]));
+ const gradle={kind:'maven',tool:'Gradle',gradle_import:true};
+ const lock=f('gradle.lockfile',bytes('external'));
+ const imported=await make(gradle,[pair,[lock]]);
+ assert.equal(JSON.parse(new TextDecoder().decode(imported.bytes)).candidate_lock,btoa('external'));
+ await assert.rejects(make(gradle,[pair]));
+ await assert.rejects(make(gradle,[pair,[lock,lock]]));
  const j=JSON.parse(new TextDecoder().decode((await make(m,[pair])).bytes));
  assert.deepEqual(j.approved['org.lab:app:1.2.3'],await Promise.all(['pom','jar'].map(s=>materialDigest(bytes(s)))));
  for(const path of ['../a','/tmp/pom.xml','a/.git/config','NUL.txt','a\\a'])assert(!sourceName(path));

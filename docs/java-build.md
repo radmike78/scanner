@@ -1,5 +1,7 @@
 # Build a reviewed Java application offline
 
+For a single Gradle implementation graph use [the operator-approved lock import](java-projects.md#build-from-a-separately-resolved-gradle-lock) and the same isolated JDK compilation and JAR checks below.
+
 The isolated Java builder compiles authorized sources with the corrected dependencies and returns a runnable application JAR plus the original dependency JARs. It never starts the submitted application. Keep the result on hold until application and security tests succeed under separate authorization.
 
 ## Prepare a build

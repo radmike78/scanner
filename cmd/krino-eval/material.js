@@ -6,7 +6,8 @@ function resolutionSupported(r) {
   return (r.kind==='pypi'&&r.tool==='pip'&&(Object.hasOwn(r.inputs,'pyproject.toml')||
     (r.compared_packages>0&&Object.hasOwn(r.inputs,'requirements.in')&&
       (Object.hasOwn(r.inputs,'requirements.lock')||Object.hasOwn(r.inputs,'requirements.txt')))))||
-    (r.kind==='npm'&&r.tool==='npm')||
+    (r.kind==='npm'&&['npm','pnpm','yarn'].includes(r.tool))||
+    (r.kind==='maven'&&r.tool==='Gradle'&&r.gradle_import===true)||
     (r.kind==='maven'&&r.tool==='Maven'&&(r.maven_requests?.length===2||Object.keys(r.maven_modules||{}).length>0));
 }
 function resolutionCurrent(r) {
@@ -26,13 +27,23 @@ async function resolutionJob(review,files,groups,current){
     check(Object.hasOwn(files,name)&&sourceName(name)&&await materialDigest(Uint8Array.from(atob(files[name]),c=>c.charCodeAt(0)))===sha,'Original file fingerprint mismatch.');
   }
   const job={review,files};
-  const npm=review.tool==='npm',java=review.tool==='Maven';
+  const npm=['npm','pnpm','yarn'].includes(review.tool),java=['Maven','Gradle'].includes(review.tool),gradle=review.tool==='Gradle';
   const budget=(npm?22:java?48:128)*1024*1024;
   const limit=java?1024:npm?256:128;
   let total=0;
-  check(groups.length===(npm?2:1),'Select the required material.');
+  check(groups.length===(npm||gradle?2:1),'Select the required material.');
   for(const [i,list] of groups.entries()){
     check(list.length&&list.length<=limit,'Select between one and '+limit+' files in each group.');
+    if(gradle&&i===1){
+      const [lock]=list;
+      check(list.length===1&&lock.name==='gradle.lockfile'&&lock.size>0&&lock.size<=96*1024,'Select the regenerated gradle.lockfile up to 96 KiB.');
+      const bytes=new Uint8Array(await lock.arrayBuffer());
+      let raw='';
+      for(let j=0;j<bytes.length;j+=8192)raw+=String.fromCharCode(...bytes.subarray(j,j+8192));
+      job.candidate_lock=btoa(raw);
+      guard();
+      continue;
+    }
     const graph=i===0?'original':'candidate';
     if(npm)job[graph]=[];
     else if(java)job.approved=Object.create(null);
@@ -77,16 +88,17 @@ async function resolutionJob(review,files,groups,current){
 function resolutionPanel({review,files,current,el,details,note}){
   if(!resolutionSupported(review))return null;
   if(!resolutionCurrent(review))return details('Offline resolution unavailable',note('A current signed research review with no holds is required. No worker job was created.'));
-  const names=review.tool==='npm'?['Original package tarballs','Candidate package tarballs']:
-    review.tool==='pip'?['Wheels for both graphs']:['Approved local Maven repository'];
-  const panel=details('Prepare offline resolution',note('Select only approved material. The browser saves a private job with the original manifests and review. npm also includes the package archives. Keep the job in protected storage.'));
+  const names=['npm','pnpm','yarn'].includes(review.tool)?['Original package tarballs','Candidate package tarballs']:
+    review.tool==='pip'?['Wheels for both graphs']:review.tool==='Gradle'?['Approved local Maven repository','Separately regenerated gradle.lockfile']:['Approved local Maven repository'];
+  const panel=details(review.tool==='Gradle'?'Verify an external Gradle lock':'Prepare offline resolution',note('Select only approved material. The browser saves a private job with the original manifests and review. Node.js also includes the package archives. Keep the job in protected storage.'));
   const status=note(''),save=el('button','Prepare private job','quiet'),fields=el('fieldset');
   status.setAttribute('role','status');
-  const inputs=names.map(name=>{
+  const inputs=names.map((name,index)=>{
     const label=el('label',name),input=el('input');
     input.type='file';
-    if(review.tool==='Maven')input.webkitdirectory=true;
-    else{input.multiple=true;input.accept=review.tool==='npm'?'.tgz':'.whl';}
+    if(review.tool==='Gradle'&&index===1)input.accept='.lockfile';
+    else if(['Maven','Gradle'].includes(review.tool))input.webkitdirectory=true;
+    else{input.multiple=true;input.accept=['npm','pnpm','yarn'].includes(review.tool)?'.tgz':'.whl';}
     input.onchange=()=>{status.replaceChildren();};
     label.append(input);
     fields.append(label);
@@ -119,7 +131,7 @@ async function constructionScope(review,digest,source,runtime,base,entry){
   if(!/^sha256:[a-f0-9]{64}$/.test(base))throw Error('Enter the approved platform manifest digest including sha256:.');
   if(!(source?.size>=1536&&source.size<=5*1024*1024&&runtime?.size>=1536&&runtime.size<=64*1024*1024)||
      source.size%512||runtime.size%512)throw Error('Select both uncompressed tar archives within the stated limits.');
-  const main=review.tool==='Maven',ext=review.tool==='npm'?/\.(?:js|mjs|cjs)$/:/\.py$/;
+  const main=['Maven','Gradle'].includes(review.tool),ext=['npm','pnpm','yarn'].includes(review.tool)?/\.(?:js|mjs|cjs)$/:/\.py$/;
   if(entry.length>180||!(main?/^[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*$/.test(entry):
     entry.split('/').every(part=>/^[a-zA-Z0-9_][\w.-]{0,89}$/.test(part))&&ext.test(entry)))throw Error('Enter a supported application entry.');
   const data={schema:'krino.build/v1',job_sha256:digest,source_sha256:await materialDigest(await source.arrayBuffer()),
@@ -141,7 +153,7 @@ function constructionPanel({review,digest,current,el,details,note}){
     return input;
   };
   const source=field('Source tar · 5 MiB maximum',true),runtime=field('OCI runtime tar · 64 MiB maximum',true),
-    base=field('Base image manifest digest'),entry=field(review.tool==='Maven'?'Fully qualified main class':'Relative application entry file');
+    base=field('Base image manifest digest'),entry=field(['Maven','Gradle'].includes(review.tool)?'Fully qualified main class':'Relative application entry file');
   const validateFolder=localSources({el,note,details,review,current,source,entry,fields,status});
   save.type='button';
   status.setAttribute('role','status');
@@ -169,7 +181,7 @@ function constructionPanel({review,digest,current,el,details,note}){
 // Only inspect names and sizes until the operator has reviewed the selection.
 // The root folder, ignored files and credentials never enter a build request.
 function projectSourceList(files,tool){
-  const ext={pip:/\.py$/,npm:/\.(js|mjs|cjs)$/,Maven:/\.java$/}[tool];
+  const ext={pip:/\.py$/,npm:/\.(js|mjs|cjs)$/,pnpm:/\.(js|mjs|cjs)$/,yarn:/\.(js|mjs|cjs)$/,Maven:/\.java$/,Gradle:/\.java$/}[tool];
   if(!ext||!files.length||files.length>10000)throw Error('Choose a project folder with up to 10,000 entries.');
   const skip=new Set(['node_modules','__pycache__','venv','target','build','dist','vendor','coverage','out','site-packages']);
   const seen=new Set(),list=[];
@@ -261,7 +273,7 @@ function localSources({el,note,details,review,current,source,entry,fields,status
       if(!valid())return;
       const transfer=new DataTransfer();
       transfer.items.add(file);source.files=transfer.files;
-      if(review.tool!=='Maven'&&!entry.value&&selected.length===1)entry.value=selected[0].path;
+      if(!['Maven','Gradle'].includes(review.tool)&&!entry.value&&selected.length===1)entry.value=selected[0].path;
       const link=el('a'),url=URL.createObjectURL(file);
       link.href=url;link.download=file.name;link.click();
       setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -276,7 +288,7 @@ function localSources({el,note,details,review,current,source,entry,fields,status
   return ()=>{
     if(!folder.files.length)return;
     if(!source.files.length)throw Error('Save your selected source files before preparing the request.');
-    if(review.tool!=='Maven'&&!rows.some(r=>r.input.checked&&r.path===entry.value.trim()&&r.file.size))
+    if(!['Maven','Gradle'].includes(review.tool)&&!rows.some(r=>r.input.checked&&r.path===entry.value.trim()&&r.file.size))
       throw Error('Choose a nonempty application entry in the saved source files.');
   };
 }

@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/radmike78/scanner/internal/console"
+	"github.com/radmike78/scanner/pkg/kube"
 	"github.com/radmike78/scanner/pkg/plan"
 	"github.com/radmike78/scanner/pkg/report"
 )
@@ -34,6 +35,7 @@ type projectRequest struct {
 }
 
 type projectReview struct {
+	GradleImport bool                   `json:"gradle_import,omitempty"`
 	Kind         string                 `json:"kind"`
 	MavenModules map[string][2]string   `json:"maven_modules,omitempty"`
 	Maven        []string               `json:"maven_requests,omitempty"`
@@ -102,12 +104,19 @@ func (s *localService) project(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if p.Kind == "trial" {
+	if p.Kind == "trial" || p.Kind == "routes" {
 		if p.Container != "" || p.Digest != "" || p.Harden || len(p.Targets) != 0 || len(p.Files) != 3 {
 			http.Error(w, "Supply only the plan, observations and signature.", 400)
 			return
 		}
-		review, e := report.ReviewTrial(p.Files["plan.json"], p.Files["observations.json"], p.Files["signature.txt"], p.TrialPin, time.Now().UTC())
+		var review any
+		var e error
+		plan, observations, signature := p.Files["plan.json"], p.Files["observations.json"], p.Files["signature.txt"]
+		if p.Kind == "routes" {
+			review, e = report.ReviewRoutes(plan, observations, signature, p.TrialPin, time.Now().UTC())
+		} else {
+			review, e = report.ReviewTrial(plan, observations, signature, p.TrialPin, time.Now().UTC())
+		}
 		if e != nil {
 			http.Error(w, "Check the plan fingerprint, approval dates, observer signature and observation scope.", 422)
 			return
@@ -125,6 +134,19 @@ func (s *localService) project(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Container != "" || p.Digest != "" || p.Harden {
 		http.Error(w, "Workload options are unavailable for package changes.", 400)
+		return
+	}
+	if mode, found := strings.CutPrefix(p.Kind, "kube-policy-"); found {
+		if len(p.Targets) != 0 || len(p.Files) > 16 {
+			http.Error(w, "Select one policy and supporting namespace files.", 400)
+			return
+		}
+		edit, e := kube.PreviewPolicy(p.Files, mode)
+		if e != nil {
+			http.Error(w, "No narrow change identified. Check the policy type, namespace, selector, role inputs and workload identity.", 422)
+			return
+		}
+		send(w, 200, edit)
 		return
 	}
 	if p.Kind == "headers" {
@@ -163,12 +185,15 @@ func (p *projectRequest) review(index *report.Research, now time.Time) (*project
 	case "npm":
 		result, _, err := plan.CoordinateNode(p.Files, p.Targets)
 		if err != nil {
-			return nil, errors.New("Check exact package pins, workspace names and the matching npm v3 lock.")
+			return nil, errors.New("Check exact package pins and provide one supported lock. Use npm v3 for workspaces, or pnpm v9 or Yarn Classic for a single manifest.")
 		}
 		view.Files = result.Files
 		view.LockOnly = result.Transitive
-		view.Tool = "npm"
+		view.Tool = result.Tool
 		view.Checks = []string{"Resolve the full lock offline and reject unplanned dependency changes. Test every affected workspace."}
+		if result.Tool != "npm" {
+			view.Checks = []string{"Reproduce the native lock offline and verify each archive with SHA-512. Test the hoisted npm installation against the native dependency graph."}
+		}
 	case "maven":
 		result, _, err := plan.CoordinateJava(p.Files, p.Targets)
 		if err != nil {
@@ -177,6 +202,10 @@ func (p *projectRequest) review(index *report.Research, now time.Time) (*project
 		view.Files = result.Files
 		view.Tool, view.Checks = result.Tool, result.Checks
 		view.MavenModules = result.MavenModules
+		view.GradleImport = result.GradleImportReady(p.Files)
+		if view.GradleImport {
+			view.Checks = append(view.Checks, "Supply a separately regenerated and approved Gradle lock for this direct-only project. The builder verifies both graphs and compiles with JDK 21 without executing Gradle scripts.")
+		}
 		if result.ResolverReady && result.Tool == "Maven" {
 			before, e1 := result.MavenRequest(false)
 			after, e2 := result.MavenRequest(true)
@@ -224,7 +253,7 @@ func (p *projectRequest) review(index *report.Research, now time.Time) (*project
 		view.Matches = index.ComparePins(p.Kind, p.Targets, now)
 		for _, m := range view.Matches {
 			if len(m.Conflicts) > 0 {
-				view.Holds = append(view.Holds, "Do not use "+m.Package+" "+m.Target+". The proposed version is listed as affected.")
+				view.Holds = append(view.Holds, "Do not use "+m.Package+" "+m.Target+". The replacement conflicts with an advisory version list or a corroborated affected range.")
 			}
 		}
 	}

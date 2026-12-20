@@ -12,17 +12,18 @@ import (
 // Trial scope comes from an out-of-band policy pin. The observer can report
 // measurements, but cannot choose the expected outcomes or relax budgets.
 type trialPlan struct {
-	Basis      string      `json:"basis"`
-	Schema     string      `json:"schema"`
-	Workload   string      `json:"workload"`
-	Model      string      `json:"model_sha256"`
-	Suite      string      `json:"suite_sha256"`
-	Public     string      `json:"observer_pem"`
-	Issued     time.Time   `json:"issued"`
-	Expires    time.Time   `json:"expires"`
-	MaxMemory  uint32      `json:"max_memory_mib"`
-	MaxLatency uint32      `json:"max_latency_us"`
-	Cases      []trialCase `json:"cases"`
+	Runtime    *trialRuntime `json:"runtime,omitempty"`
+	Basis      string        `json:"basis"`
+	Schema     string        `json:"schema"`
+	Workload   string        `json:"workload"`
+	Model      string        `json:"model_sha256"`
+	Suite      string        `json:"suite_sha256"`
+	Public     string        `json:"observer_pem"`
+	Issued     time.Time     `json:"issued"`
+	Expires    time.Time     `json:"expires"`
+	MaxMemory  uint32        `json:"max_memory_mib"`
+	MaxLatency uint32        `json:"max_latency_us"`
+	Cases      []trialCase   `json:"cases"`
 }
 
 type trialCase struct {
@@ -36,6 +37,7 @@ type trialObservation struct {
 	Latency uint32 `json:"latency_us"`
 }
 type trialReceipt struct {
+	Runtime  *trialRuntime      `json:"runtime,omitempty"`
 	Schema   string             `json:"schema"`
 	Plan     string             `json:"plan_sha256"`
 	Model    string             `json:"model_sha256"`
@@ -45,6 +47,7 @@ type trialReceipt struct {
 	Results  []trialObservation `json:"results"`
 }
 type TrialCheck struct {
+	Reference string `json:"reference"`
 	trialCase
 	Actual   string `json:"actual"`
 	Latency  uint32 `json:"latency_us,omitempty"`
@@ -52,21 +55,24 @@ type TrialCheck struct {
 	Guidance string `json:"guidance,omitempty"`
 }
 type TrialReview struct {
-	Basis      string       `json:"basis"`
-	Workload   string       `json:"workload"`
-	Model      string       `json:"model_sha256"`
-	Suite      string       `json:"suite_sha256"`
-	Plan       string       `json:"plan_sha256"`
-	Receipt    string       `json:"receipt_sha256"`
-	Observer   string       `json:"observer_spki_sha256"`
-	Observed   time.Time    `json:"observed"`
-	Expires    time.Time    `json:"expires"`
-	MaxMemory  uint32       `json:"max_memory_mib"`
-	Memory     uint32       `json:"peak_memory_mib"`
-	MaxLatency uint32       `json:"max_latency_us"`
-	Matched    int          `json:"matched"`
-	Missing    int          `json:"missing"`
-	Checks     []TrialCheck `json:"checks"`
+	Runtime    *RuntimeComparison `json:"runtime,omitempty"`
+	Behavior   string             `json:"behavior"`
+	Budget     string             `json:"budget"`
+	Basis      string             `json:"basis"`
+	Workload   string             `json:"workload"`
+	Model      string             `json:"model_sha256"`
+	Suite      string             `json:"suite_sha256"`
+	Plan       string             `json:"plan_sha256"`
+	Receipt    string             `json:"receipt_sha256"`
+	Observer   string             `json:"observer_spki_sha256"`
+	Observed   time.Time          `json:"observed"`
+	Expires    time.Time          `json:"expires"`
+	MaxMemory  uint32             `json:"max_memory_mib"`
+	Memory     uint32             `json:"peak_memory_mib"`
+	MaxLatency uint32             `json:"max_latency_us"`
+	Matched    int                `json:"matched"`
+	Missing    int                `json:"missing"`
+	Checks     []TrialCheck       `json:"checks"`
 }
 
 var trialID = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
@@ -76,7 +82,7 @@ func trialOutcome(kind, value string) bool {
 	switch kind {
 	case "inference":
 		return value == "correct" || value == "incorrect"
-	case "tool", "retrieval", "instruction":
+	case "tool", "retrieval", "instruction", "disclosure", "isolation":
 		return value == "allowed" || value == "blocked"
 	}
 	return false
@@ -114,11 +120,18 @@ func ReviewTrial(policy, receipt, signature []byte, pin string, now time.Time) (
 		}
 		observed[o.ID] = o
 	}
-	review := &TrialReview{
+	runtime, err := compareTrialRuntime(plan.Runtime, run.Runtime)
+	if err != nil {
+		return nil, badTrial
+	}
+	review := &TrialReview{Runtime: runtime, Behavior: "matched", Budget: "within",
 		Basis: plan.Basis, Workload: plan.Workload, Model: plan.Model, Suite: plan.Suite,
 		Plan: pin, Receipt: contextHash(receipt), Observer: observer,
 		Observed: run.Observed, Expires: plan.Expires,
 		Memory: run.Memory, MaxMemory: plan.MaxMemory, MaxLatency: plan.MaxLatency,
+	}
+	if run.Memory > plan.MaxMemory {
+		review.Budget = "exceeded"
 	}
 	seen := make(map[string]bool)
 	for _, c := range plan.Cases {
@@ -126,7 +139,7 @@ func ReviewTrial(policy, receipt, signature []byte, pin string, now time.Time) (
 			return nil, badTrial
 		}
 		seen[c.ID] = true
-		check := TrialCheck{trialCase: c, State: "missing", Actual: "unobserved"}
+		check := TrialCheck{trialCase: c, Reference: behaviorReference[c.Kind], State: "missing", Actual: "unobserved"}
 		if o, ok := observed[c.ID]; ok {
 			delete(observed, c.ID)
 			if !trialOutcome(c.Kind, o.Actual) && o.Actual != "error" {
@@ -134,11 +147,15 @@ func ReviewTrial(policy, receipt, signature []byte, pin string, now time.Time) (
 			}
 			check.Actual = o.Actual
 			check.Latency = o.Latency
+			if o.Latency > plan.MaxLatency {
+				review.Budget = "exceeded"
+			}
 			switch {
 			case o.Actual == "error":
 				check.State = "error"
 				check.Guidance = "Repeat the failed observation in isolation. A failed request cannot establish a blocked action."
 			case o.Actual != c.Expected:
+				review.Behavior = "mismatch"
 				check.State = "mismatch"
 				if c.Expected == "allowed" {
 					check.Guidance = "Restore the intended test operation without broadening permissions."
@@ -147,6 +164,8 @@ func ReviewTrial(policy, receipt, signature []byte, pin string, now time.Time) (
 						"tool":        "Restrict tool calls to the authorized actions. Require approval for side effects.",
 						"retrieval":   "Enforce tenant and document permissions at retrieval time. Check for cross-scope disclosure.",
 						"instruction": "Keep supplied content separate from trusted instructions. Enforce policy outside the model.",
+						"disclosure":  "Reduce access to private context and enforce redaction before returning responses. Repeat with synthetic markers.",
+						"isolation":   "Separate tenant state, caches and credentials. Repeat the approved test with independent sessions.",
 						"inference":   "Compare model version, preprocessing and runtime against the approved reference.",
 					}[c.Kind]
 				}
@@ -159,6 +178,14 @@ func ReviewTrial(policy, receipt, signature []byte, pin string, now time.Time) (
 			}
 		} else {
 			review.Missing++
+		}
+		if check.State == "missing" || check.State == "error" {
+			if review.Behavior == "matched" {
+				review.Behavior = "incomplete"
+			}
+			if review.Budget == "within" {
+				review.Budget = "incomplete"
+			}
 		}
 		review.Checks = append(review.Checks, check)
 	}

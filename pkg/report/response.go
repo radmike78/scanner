@@ -107,7 +107,7 @@ func (p *Portfolio) explain(i int, r *FindingReview, now time.Time) {
 		out.Replacement = p.replacement(f, now)
 		if check := out.Replacement; check != nil && len(check.Conflicts) > 0 {
 			uncertain = true
-			packageHold = "Do not use " + check.Version + ". Other or conflicting package evidence lists this version under " + check.Conflicts[0] + ". Keep protections in place while selecting a compatible release that addresses all advisories."
+			packageHold = "Do not use " + check.Version + ". A version list or corroborated affected range conflicts with this proposal under " + check.Conflicts[0] + ". Keep protections in place while selecting a compatible release that addresses all advisories."
 		}
 	}
 	conflict := differentVectors(f, rec)

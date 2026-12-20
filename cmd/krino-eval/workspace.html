@@ -33,9 +33,14 @@
 <a href="#campaigns" data-focus="buildInventory">Candidate evidence</a>
 <a href="#history" data-focus="historyTools">Assessment reports</a>
 <a href="#campaigns" data-focus="taskQuery">Campaigns and deadlines</a>
+<a href="#history" data-focus="briefingPanel">Signed report and coverage</a></div>
+<div><h3>Administration</h3>
 <a href="#health" data-focus="system">Worker health</a>
+<a href="#health" data-focus="researchPanel">Intelligence updates</a>
+<a href="#integrations" data-focus="newProfile" id="profileTask">Set up assessment profiles</a>
 <a href="#health" data-focus="inspectFeeds" id="feedTask">Scanner databases</a></div>
 </div></details>
+<p id="feedReminder" role="status" hidden><span></span> <a href="#health">Check scanner status</a></p>
 <p id="notice" role="alert"></p>
 <button type="button" id="retry" class="quiet" hidden>Retry connection</button>
 <div id="sampling" hidden>
@@ -57,12 +62,13 @@
 </details>
 <label>Project type<select id="projectKind">
 <option value="maven">Java · Maven or Gradle</option>
-<option value="npm">Node.js · npm</option>
+<option value="npm">Node.js · npm, pnpm or Yarn Classic</option>
 <option value="pypi">Python · pip</option>
 <option value="linux">Linux · container recipe</option>
 <option value="kubernetes">Kubernetes · workload and AI security</option>
 <option value="trial">AI · signed test results</option>
 <option value="headers">Application · response headers</option>
+<option value="routes">Application · signed route checks</option>
 </select></label>
 <p id="projectHint"></p>
 <label id="planField" hidden>Approved plan SHA-256<input id="trialPin" maxlength="64" autocomplete="off" spellcheck="false" pattern="[a-f0-9]{64}"></label>
@@ -174,6 +180,8 @@
 <button id="exitPair" type="button" class="quiet" hidden>Choose other approved images</button>
 <section id="continuation" hidden>
 <p id="batchScope" role="status"></p>
+<button type="button" id="saveRemaining" class="quiet">Save remaining selection</button>
+<p id="saveStatus" role="status"></p>
 <button type="button" id="batchNext" class="quiet">Review remaining images</button>
 <a href="#integrations">Back to selection</a>
 </section>
@@ -218,6 +226,11 @@
 <p id="registryBasis">Only explicitly linked observations count. Latest capture per application and repository digest. Aliases count once. Disputed claims remain visible. Feed currency and runtime exposure are unverified.</p>
 <p id="selectedScope" role="status"></p>
 <button id="scanSelected" type="button" hidden>Scan selected images</button>
+<details id="selectionFiles" hidden><summary>Save or restore a selection</summary>
+<p>Store privately. This file contains repository names, tags and digests. It grants no access. Restoring replaces this selection only after every image matches the current registry.</p>
+<button class="quiet" id="saveSelection" type="button">Save selected images</button>
+<label>Restore for review<input type="file" accept=".json" id="restoreSelection"></label>
+<p id="selectionStatus" role="status"></p></details>
 <details id="reviewSelection" hidden><summary>Review selected scope</summary><ol id="selectionPage"></ol></details>
 <details><summary>Connect a registry or open an offline inventory</summary>
 <p>Administrators run <code>krino-platform registry-sync</code> from a trusted reader. This page has no registry credentials. For an isolated evaluation, open the sanitized JSON from <code>registry-list</code>. Local files remain unverified and disappear on reload.</p>
@@ -387,6 +400,13 @@
 <section id="system" hidden>
 <h2>System health</h2>
 <p id="metrics" role="status"></p>
+<details id="researchPanel">
+<summary>Vulnerability intelligence</summary>
+<p id="researchSummary" role="status"></p>
+<div id="researchChanges"></div>
+<button id="refreshResearch" type="button" class="quiet">Check approved revision</button>
+<a href="#history" id="reviewResearch">Review saved assessments</a>
+</details>
 <div id="feedPanel" hidden><h3>Image scanners</h3>
 <div id="feedStatus" role="status"></div>
 <button type="button" id="inspectFeeds" class="quiet">Refresh feed status</button></div>
@@ -413,6 +433,13 @@
 <div class="actions"><button id="historyCSV" class="quiet">Export history CSV</button>
 <button id="historyJSON" class="quiet">Export history JSON</button>
 <button id="historyPrint" class="quiet">Print history</button></div></div></details>
+<details id="briefingPanel">
+<summary>Signed report and coverage</summary>
+<p>Summarize the jobs shown in History. Include coverage, priorities, configuration checks and review deadlines. Names, credentials and customer notes stay out of the export.</p>
+<button id="briefingRun" type="button">Prepare signed report</button>
+<p id="briefingStatus" role="status"></p>
+<div id="briefingView"></div>
+</details>
 <details id="software" hidden><summary>Search software inventory</summary>
 <form id="softwareForm"><label>Application, package, version, license or digest
 <input type="search" id="softwareQuery" maxlength="150" placeholder="e.g. certifi"></label>

@@ -128,10 +128,12 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 	config := fs.String("config", "", "private database login")
 	var planPath, inbox, pubPath, pin, researchDir string
 	var after int64
+	var relayPath string
 	var interval int
 	var dashboard bool
 	var trialDir, trialPin, profile string
 	if op == "software-notices" {
+		fs.StringVar(&relayPath, "relay-policy", "", "private approved local relay configuration")
 		fs.Int64Var(&after, "after", 0, "last processed notification batch sequence")
 	} else {
 		fs.StringVar(&researchDir, "research-dir", "", "read-only signed public research directory")
@@ -192,6 +194,24 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 		batches, err := db.FleetNotices(ctx, after)
 		if err != nil {
 			return err
+		}
+		if relayPath != "" {
+			tenant, role, err := db.Ready(ctx)
+			if err != nil {
+				return badRelay
+			}
+			raw, err := platform.Private(relayPath, 16<<10)
+			var relay relayPolicy
+			if err != nil || json.Unmarshal(raw, &relay, json.RejectUnknownMembers(true)) != nil {
+				return badRelay
+			}
+			window, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			result, err := relay.forward(window, tenant, role, after, batches)
+			if err != nil {
+				return err
+			}
+			return write(result)
 		}
 		return write(batches)
 	}

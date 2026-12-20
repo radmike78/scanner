@@ -9,11 +9,25 @@ In the Linux evaluation, sign in as the analyst. Choose **New assessment → Sca
 
 **Import saved reports** remains a separate operation. The default quickstart needs no scanner software. Neither imports nor the inventory wizard launch this worker. The isolated synthetic comparison is unchanged.
 
+### Worker diagnostics
+
+The isolated worker checks pinned Trivy and Grype reader hashes at startup, then hashes again before use. Restart after replacing media under a fresh approval. Clair checks its pinned state, reader version, issue time, intersection with approved manifests and the local listener on port 6060. A listening service does not establish matcher readiness. An authenticated response for the selected image remains mandatory. The processor checks each returned partial run against the approved database hash, reader version and expiry. A mismatch invalidates the assessment.
+
+After inspecting a policy, a reminder follows you across the workspace when a grant is within one hour of expiry or has expired. This uses the last observed times, without background service requests. Refresh **System health** to check changes or revocation. For a selection larger than one batch use [save and restore](registry-profiles.md#select-and-review).
+
 ## Request a fresh assessment
 
 In **History**, choose **Review for a new scan** for a saved single-container assessment with an immutable manifest. For a running Pod export, expand its row in **Kubernetes** and choose **Review for a local scan**. A known platform and matching repository identity are required for this shortcut. To enter the digest directly, use **Scan approved images → Find by manifest digest**.
 
 These actions only select an image. The analyst must review the current local approval, choose engines and start a new assessment. A missing or ambiguous match stops the handoff. The worker never treats an import as a transfer grant. For a registry association use **Integrations**. A local scan does not prove which image is currently running in a cluster.
+
+## Check a saved inventory
+
+In **History**, choose **Check saved packages** on a native OCI inventory or the original software inventory. A linked registry inventory offers the same action. The analyst session calls `GET /local/inventory-review/{job}` without downloading an image. Open **Evidence and limits → Save signed review** to retain the result privately. It includes the snapshot, research and signer hashes, package versions, prior observations and expiry. The browser checks the local evaluation signature against the session key. The signature does not establish independent qualification.
+
+Install current signed research first. Native archive review accepts one verified inventory of at most 2,000 packages. It matches exact Python, npm and Go package versions and omits unsupported coordinates. For a signed software inventory, complete the [software review](software-assurance.md) with `software-context` and `software-watch`. In the processor’s read-only context mount supply the trusted reviewer public key as `software.pem` and its independently pinned DER SHA-256 as `software.pin` (64 lowercase hexadecimal digits and one newline). The server verifies the current decision, original subject, source hashes and capture time. Stale or missing approvals block that review.
+
+These matches guide investigation. They never replace scanner findings or count as new scans, proof of exposure or evidence of a fix.
 
 ## Operator procedure
 

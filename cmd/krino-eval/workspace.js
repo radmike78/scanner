@@ -107,6 +107,25 @@
   function feedBasis(f){
     return ({historical:'Historical regression',synthetic:'Synthetic data',evaluation:'Evaluation feed'})[f?.basis]||'Origin unspecified';
   }
+  // Update only from the last inspected policy. Do not extend the session
+  // by polling for credentials or worker state while the operator is idle.
+  let feedTimer;
+  function watchPolicy(policy){
+    clearTimeout(feedTimer);
+    const bar=$('feedReminder');
+    bar.hidden=true;
+    if(!policy||!inventoryAnalyst)return;
+    const warn=()=>{
+      if(!inventoryAnalyst){bar.hidden=true;return;}
+      const now=Date.now();
+      const names=Object.keys(auditNames).filter(k=>policy.feeds[k]&&
+        scannerAvailability(policy,k,now).until-now<=3600000);
+      bar.hidden=!names.length;
+      if(names.length)bar.querySelector('span').textContent='Last checked approvals expired or due within an hour · '+names.map(k=>auditNames[k]).join(', ')+'.';
+      feedTimer=setTimeout(warn,30000);
+    };
+    warn();
+  }
   let feedRequest=0;
   async function feedStatus(){
     const current=++feedRequest, box=$('feedStatus');
@@ -114,6 +133,7 @@
     try{
       const c=await api('image-audit');
       if(current!==feedRequest)return;
+      watchPolicy(c);
       box.replaceChildren(el('p','Policy as of '+new Date().toLocaleTimeString()+'. The worker rechecks each database when a scan runs.'));
       for(const [key,label] of Object.entries(auditNames)){
         const expiry=c.feeds[key], item=c.identities?.[key];
@@ -133,7 +153,7 @@
   const auditNote=text=>{$('auditMessage').textContent=text;};
   function auditLock(busy){
     auditBusy=busy;
-    $('auditInputs').disabled=$('auditRefresh').disabled=$('exitPair').disabled=$('batchNext').disabled=$('lookupButton').disabled=busy;
+    $('auditInputs').disabled=$('auditRefresh').disabled=$('exitPair').disabled=$('batchNext').disabled=$('saveRemaining').disabled=$('lookupButton').disabled=busy;
 
   }
   function chosen(){
@@ -174,6 +194,8 @@
     $('batchScope').textContent=(collection.total-remaining)+' of '+collection.total+' queued. '+
       (count?count+' ready for review. ':'')+(remaining?'Confirm each approved batch separately.':'Review coverage below.');
     $('batchNext').hidden=!remaining||!!count;
+    $('saveRemaining').hidden=!remaining;
+    $('saveStatus').textContent='';
     $('auditRefresh').hidden=true;
   }
   $('batchNext').onclick=()=>{if(collection&&requested.length)auditCatalog();};
@@ -197,6 +219,7 @@
       const c=await api('image-audit');
       if(selection!==requested||$('auditPanel').hidden)return;
       approvals=c;
+      watchPolicy(c);
       targets=scanTarget?reviewedManifest(c.images,scanTarget):pair?heldPairTargets(c.images,pair):requested.length?registryReview(requested,scope,c.images,Date.now(),!!collection):c.images.filter(i=>!i.origin).map(image=>({image,links:[]}));
       if(!targets.length)throw Error('Choose an approved repository or image in Integrations to request a registry transfer.');
       const sel=$('auditImage');
@@ -437,11 +460,41 @@
     location.hash='scan';
   }
   $('scanSelected').onclick=()=>startSelected([...selected]);
+  function downloadDraft(rows,message){
+    if(!inventoryAnalyst||offline||auditBusy)return;
+    try{
+      const file=new Blob([saveRegistryDraft(rows,scope)],{type:'application/json'});
+      const url=URL.createObjectURL(file);
+      const link=el('a');link.href=url;link.download='krino-image-selection.json';link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      message.textContent='Keep this file private. Restore in Integrations under the same registry. Check queue history before submitting again.';
+    }catch(e){message.textContent=e.message;}
+  }
+  $('saveRemaining').onclick=()=>downloadDraft(requested,$('saveStatus'));
+  $('saveSelection').onclick=()=>downloadDraft([...selected],$('selectionStatus'));
+  $('restoreSelection').onchange=async e=>{
+    const file=e.target.files[0];
+    e.target.value='';
+    if(!file||offline||!inventoryAnalyst)return;
+    const selectedCatalog=()=>inventories[$('registryChoice').selectedIndex];
+    const before=selectedCatalog(),note=$('selectionStatus');
+    try{
+      if(file.size>4194304)throw Error();
+      const text=await file.text();
+      if(before!==selectedCatalog()||offline||!inventoryAnalyst||$('catalog').hidden)return;
+      selected=restoreRegistryDraft(text,before,scope,Date.now());
+      images.reset();activeRepo='';hubPage=0;$('repoQuery').value='';
+      redraw();
+      note.textContent='Restored for review. No images queued. Check queue history before submitting again.';
+    }catch{note.textContent='Cannot restore. Check the file, registry, current approvals and unchanged tag digests. Previous selection retained.';}
+  };
   function showCounts(){
     const n=uniquePins().size;
     $('selectedScope').textContent=n+' unique image digests selected · '+selected.size+' tag and platform rows'+
       (n>32?' · Limit exceeded for a single profile. Scan in separately approved batches of up to 32.':'');
     $('scanSelected').hidden=!n||offline;
+    $('selectionFiles').hidden=offline||!inventories.length;
+    $('saveSelection').disabled=!n;
     $('scanSelected').disabled=[...selected].some(img=>!scope(img).connected||Date.parse(scope(img).due)<=Date.now());
     const review=$('reviewSelection');
     review.hidden=!n;
@@ -617,7 +670,7 @@
       if(comparison===generation)status.textContent='Inventory comparison unavailable. Refresh assessments before selecting changes.';
     }
   };
-  $('registryChoice').onchange=()=>{resetComparison();images.reset();selected.clear();activeRepo='';hubPage=0;$('repoQuery').value='';redraw();};
+  $('registryChoice').onchange=()=>{$('selectionStatus').textContent='';resetComparison();images.reset();selected.clear();activeRepo='';hubPage=0;$('repoQuery').value='';redraw();};
   $('repoQuery').oninput=()=>{images.reset();activeRepo='';hubPage=0;redraw();};
   $('localCatalog').onchange=async event=>{
     const file=event.target.files[0];if(!file)return;
@@ -669,6 +722,8 @@
       const view = el('a', 'Open assessment →');
       view.href = '/local/report/' + job.id + '/view';
       actions.append(view);
+      if(analyst&&(job.origin==='Native · OCI inventory'||job.kinds?.includes('software_artifact')))
+        actions.append(inventoryRecheck(el,api,job.id));
       if(analyst&&job.manifest){
         const scan=el('button','Review for a new scan','quiet');
         scan.type='button';
@@ -1054,6 +1109,10 @@
       el('p','Wave '+t.wave+' · '+t.change+' change risk'+(t.held?' · Planning hold':'')+' · '+context));
     const links=el('div','','actions');
     links.append(taskLink(t,'Review task →'));
+    if(t.exception_review){
+      card.append(el('p',t.exception_review));
+      if(t.prior_exception)links.append(taskLink(t.prior_exception,'Earlier exception'));
+    }
     if(t.recurrence){
       card.append(el('p','Reported affected after human closure. Confirm recurrence against the original evidence.'));
       links.append(taskLink(t.prior_closure,'Earlier closure'));
@@ -1124,7 +1183,7 @@
         switch(filter){
           case 'active':return t.state!=='close';
           case 'waiting':return ['request','exception','evidence'].includes(t.state);
-          case 'exceptions':return ['exception','grant','expired'].includes(t.state);
+          case 'exceptions':return Boolean(t.exception_review)||['exception','grant','expired','decline'].includes(t.state);
           case 'overdue':return t.overdue;
           case 'recurrence':return t.recurrence;
           case 'closed':return t.state==='close';
@@ -1320,7 +1379,8 @@
     }
   }
   $('reloadDesk').onclick=loadCampaigns;
-  const historyView=historyControls({el,$,render});
+  const researchView=researchControls({el,$,api});
+  const historyView=historyControls({el,$,render,api});
   let shortcut=null;
   function focusTask(analyst){
     const link=shortcut;shortcut=null;
@@ -1349,6 +1409,7 @@
     const [dest,scope,technology]=location.hash.slice(1).split('/');
     const common=['health','history','integrations','campaigns'];
     inventoryAnalyst=analyst;
+    if(!analyst)watchPolicy(null);
     const tab=common.includes(dest)?dest:!analyst?'history':['native','import','scan','project','clusters'].includes(dest)?dest:'assess';
     for(const item of document.querySelectorAll('.switch a')){
       item.hidden=!analyst&&!common.includes(item.hash.slice(1));
@@ -1390,6 +1451,7 @@
     }
     $('shortcuts').hidden=!analyst;
     $('system').hidden=tab!=='health';
+    researchView(tab==='health');
     $('feedPanel').hidden=!analyst;
     if(analyst&&tab==='health')feedStatus();
     else{feedRequest++;$('feedStatus').replaceChildren();}
@@ -1488,7 +1550,7 @@
       $('count').textContent = jobs.length + ' of ' + limit + ' evaluation jobs · Stored on this computer';
       historyView(jobs,analyst);
       $('toolsMenu').hidden=false;
-      $('toolAssess').hidden=$('feedTask').hidden=!analyst;
+      $('toolAssess').hidden=$('profileTask').hidden=$('feedTask').hidden=!analyst;
       focusTask(analyst);
       const pending = jobs.filter(j => ['queued','running'].includes(j.state)).length;
       if (!$('system').hidden) {

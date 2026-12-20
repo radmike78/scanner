@@ -123,3 +123,11 @@ Krino applies original defensive checks. The [existing catalog](../pkg/report/pr
 See also [OWASP API2:2023](https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/) for authentication and [OWASP A02:2021](https://owasp.org/Top10/2021/A02_2021-Cryptographic_Failures/) for transport protection.
 
 Run `go test ./pkg/report -run 'TestManifestReview|TestModelEvidenceRemediation|TestInferenceAccessEvidence'` for local declaration, inheritance, redaction, evidence and rejection cases.
+
+## Inspect a Pod status export
+
+Use the same Kubernetes review with a sanitized Pod export that includes its status. **Coverage and manual checks** shows field availability across regular, init and ephemeral containers. The budget comparison excludes ephemeral containers. Availability includes unsafe supplied settings and does not indicate compliance. Review the remaining items manually, including applicable platform exceptions, node profiles, admission and any licensed controls.
+
+**Reported pod status** separates supplied observations from declarations. Krino associates each status entry with exactly one container name and type. Only reported running entries contribute initial UID, pullable digest or CPU and memory limit comparisons. A missing field or stopped container remains unknown. The v1.33 ContainerStatus user represents the initial Linux identity. Processes can change permissions later. Limits use Kubernetes quantity semantics. A resize or index-to-platform resolution can legitimately cause differences. Confirm this from a current approved inventory before acting. A proposed change never inherits the original status. The JSON export retains the comparison, while CSV covers declaration findings.
+
+Additional warnings identify conflicting privilege escalation settings, unnamed local security profiles and projected service account tokens with an unspecified audience or a requested lifetime outside 600–3600 seconds. This is a review threshold, not a Kubernetes validity guarantee. Audience names, tokens, paths, UID values and private image identifiers are excluded from the result. Submitted evidence cannot attest to the live caller's rights or the actual runtime.

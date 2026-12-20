@@ -81,3 +81,15 @@ Run `go test ./pkg/report ./cmd/krino-local -run 'Test(ReviewTrial|TrialAccess)'
 for scope and rejection checks. The rootless browser test signs synthetic
 observations with a temporary key, exercises a mismatch and an omitted check,
 downloads the report and verifies that an altered plan pin fails.
+
+## Compare a serving runtime
+
+Add an optional `runtime` object to the approved plan and supply an independently measured object with the same fields in the signed observations. Use an immutable platform manifest digest without the algorithm prefix. An example GPU configuration follows.
+
+```json
+{"image_sha256":"<64 lowercase hex characters>","engine":"vllm","version":"0.9.1","accelerator":"nvidia","driver":"535.185.1","cuda":"12.1"}
+```
+
+Supported engine labels are `vllm`, `triton`, `tgi`, `ollama`, `llama.cpp`, `onnxruntime`, `tensorflow` and `pytorch`. Versions contain two to four dot-separated numeric parts. For `cpu` omit driver and CUDA. For `nvidia` measure and supply both. An out-of-plan runtime is rejected. A missing or changed planned runtime requires review even when all behavior checks match. Match describes the supplied fields only. Establish model provenance, loaded driver compatibility, device partitioning and tenant isolation independently.
+
+The signed case kinds also accept `disclosure` for synthetic data boundary tests and `isolation` for authorized session separation tests. Use `blocked` or `allowed` for the approved and observed outcomes. Match the labels to specific test definitions in the pinned suite. The result now separates behavior from the resource budget. A slow but correct response can match behavior and exceed budget. Missing and failed observations leave the affected verdict incomplete unless a mismatch or budget breach is already known. Reference labels link findings to OWASP 2025, MITRE ATLAS AML.T0051, NIST AI RMF 1.0 and NIST SP 800-53 Rev. 5 where applicable.

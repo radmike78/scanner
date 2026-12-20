@@ -24,7 +24,7 @@ The worker reads relative regular files from uncompressed tar without filesystem
 
 ## Install reviewed material
 
-Use one private directory per approved job, outside the checkout. Place the saved job.json, build.json, source.tar and runtime.tar there. For Python add the approved files under wheels. For Maven use the original repository layout under repository. npm archives are embedded in job.json. Use mode 0700 for the directories, 0600 for local files and no links. Keep at least 256 MiB free for temporary staging, plus the input size and 256 MiB in Podman storage. Enforce a private host quota.
+Use one private directory per approved job, outside the checkout. Place the saved job.json, build.json, source.tar and runtime.tar there. For Python add the approved files under wheels. For Maven and [supported Gradle imports](java-projects.md#build-from-a-separately-resolved-gradle-lock) use the original repository layout under repository. [Node.js](node-projects.md#pnpm-and-yarn-classic) archives are embedded in job.json. Use mode 0700 for the directories, 0600 for local files and no links. Keep at least 256 MiB free for temporary staging, plus the input size and 256 MiB in Podman storage. Enforce a private host quota.
 
 Stop the previous evaluation. Check both fingerprints against the authenticated decision, never just the same download. From the checkout run the inspection first. The operator adds `--install` only after accepting the exact inputs. Installation requires rootless Podman and fresh project and candidate volume names. It never replaces an existing reservation.
 

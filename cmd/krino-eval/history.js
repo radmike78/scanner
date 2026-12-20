@@ -31,13 +31,15 @@ function historyReport(jobs,query,filter,order,asOf){
     filter,search_applied:!!text,order,counts,records};
 }
 
-function historyControls({el,$,render}){
+function historyControls({el,$,render,api}){
+  const selectForBriefing=briefingControls({el,$,api});
   const query=$('historySearch'),filter=$('historyFilter'),order=$('historyOrder');
   const list=$('list'),actions=$('historyActions');
   let jobs=[],analyst=false,asOf,report;
   function draw(){
     report=historyReport(jobs,query.value,filter.value,order.value,asOf);
     const {records,counts}=report;
+    selectForBriefing(records);
     const byID=new Map(jobs.map(j=>[j.id,j]));
     $('historyTools').hidden=!jobs.length;
     $('historyTools').querySelector('summary').textContent=report.search_applied||report.filter!=='all'?
@@ -78,4 +80,184 @@ function historyControls({el,$,render}){
     try{window.print();}finally{document.body.classList.remove('fleetPrinting');page.remove();}
   };
   return (rows,allowed)=>{jobs=rows;analyst=allowed;asOf=new Date().toISOString();draw();};
+}
+
+// Only render after checking the exact bytes signed by the current processor.
+// Local exports do not confer scanner, approval or publication authority.
+async function verifyLocalReceipt(envelope,pin){
+  const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+  const bytes=decode(envelope.payload),key=decode(envelope.public_key);
+  const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',key)),v=>v.toString(16).padStart(2,'0')).join('');
+  const invalid='The report, selection or signing key changed. Refresh History and try again.';
+  if(pin!==fingerprint)throw Error(invalid);
+  const pub=await crypto.subtle.importKey('raw',key,'Ed25519',false,['verify']);
+  if(!await crypto.subtle.verify('Ed25519',pub,decode(envelope.signature),bytes))throw Error(invalid);
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+}
+async function readBriefing(envelope,pin,jobs){
+  const invalid='The report, selection or signing key changed. Refresh History and try again.';
+  const value=await verifyLocalReceipt(envelope,pin);
+  if(value.schema!=='krino.local-briefing/v1'||value.jobs.length!==jobs.length||
+      value.jobs.some((j,i)=>j.job!==jobs[i]))throw Error(invalid);
+  return value;
+}
+
+function briefingRows(jobs){
+  return jobs.flatMap(j=>{
+    const checks=Object.entries(j.checks||{}).flatMap(([technology,counts])=>
+      Object.entries(counts).map(([status,n])=>technology+' '+status+' '+n));
+    return (j.engines?.length?j.engines:[null]).map(engine=>({
+      job:j.job,source:j.origin,snapshot:j.snapshot_sha256||null,captured:j.captured,
+      state:j.state,job_coverage:j.coverage,instances:j.reported_instances,urgent:j.urgent,
+      disagreements:j.disagreements,conflicts:j.conflicts,exploitation_reported:j.exploitation_reported,
+      matched_instances:j.matched_instances,listed_instances:j.listed_instances,scored_instances:j.scored_instances,inventory_leads:j.inventory_leads,changed_advisories:j.changed_advisories,
+      tasks:j.tasks,overdue:j.overdue,review_closed:j.review_closed,exceptions:j.exceptions,
+      held:j.held,recurred:j.recurred,checks,engine:engine?.engine??null,
+      status:engine?.status??'unknown',basis_sha256:engine?.basis_sha256??null,
+      runs:engine?.runs??null,observations:engine?.observations??null,
+      report:j.snapshot_sha256?'/local/report/'+j.job+'/view':null
+    }));
+  });
+}
+
+function briefingControls({el,$,api}){
+  const output=$('briefingView'),status=$('briefingStatus'),run=$('briefingRun');
+  let selection=[],signature='',generation=0;
+  function action(title,handler){
+    const a=el('button',title,'quiet');a.type='button';a.onclick=handler;return a;
+  }
+  function save(name,data,type){
+    const a=el('a');a.href=URL.createObjectURL(new Blob([data],{type}));
+    a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+  }
+  function display(report,envelope,pin){
+    const {jobs,research}=report;
+    const page=el('div','','fleetExport'),top=el('div','','fleetSummary');
+    const count=key=>jobs.reduce((n,j)=>n+j[key],0);
+    const missing=jobs.filter(j=>j.coverage!=='reported').length;
+    const tasks=count('tasks');
+    top.append(el('strong',jobs.length+' jobs · '+missing+' without complete vulnerability coverage'),
+      el('p',count('urgent')+' urgent observations · '+count('disagreements')+' disagreements · '+count('conflicts')+' conflicting fixes'),
+      el('p',tasks+' review tasks · '+count('overdue')+' overdue · '+count('held')+' on hold · '+count('exceptions')+' exceptions'),
+      el('p',report.scope));
+    page.append(top,el('h3','Public intelligence at export'));
+    if(!research)page.append(el('p','No current approved public research available. Scanner database freshness is separate.'));
+    else{
+      page.append(el('p','Retrieved '+research.retrieved+' · Expires '+research.expires),
+        el('p','Known exploitation list · '+(research.kev?.published||'Unavailable')+
+          ' · Exploit likelihood · '+(research.epss?.published||'Unavailable')),
+        el('p','Revision '+research.sha256));
+    }
+    for(const j of jobs){
+      const item=el('details'),rows=briefingRows([j]);
+      item.append(el('summary',j.job.slice(0,8)+' · '+j.origin+' · '+j.coverage),
+        el('p',j.job+' · '+j.state+' · '+(j.captured||'No capture')));
+      if(j.snapshot_sha256){
+        const a=el('a','Open assessment');a.href=rows[0].report;
+        item.append(el('p','Reported instances '+(j.reported_instances??'unknown')+
+          ' · Exploitation reported '+j.exploitation_reported+' · Urgent '+j.urgent),
+          el('p','Review closures '+j.review_closed+' · Reported again '+j.recurred+
+          ' · Overdue '+j.overdue+' · On hold '+j.held+' · Exceptions '+j.exceptions),
+          el('p','Evidence '+j.snapshot_sha256),a);
+        if(research){
+          item.append(el('p','Research matched '+j.matched_instances+' instances · On the known exploitation list '+
+            (research.kev?j.listed_instances:'unknown')+' · With EPSS scores '+(research.epss?j.scored_instances:'unknown')),
+            el('p','Inventory leads · '+(j.inventory_leads??'No eligible signed inventory or match limit exceeded')+'. Leads need validation.'));
+          if(j.changed_advisories?.length)item.append(el('p','Reassess after a revision change · '+j.changed_advisories.join(', ')));
+        }
+        if(rows[0].checks.length)item.append(el('p','Checks · '+rows[0].checks.join(' · ')));
+        for(const row of rows)if(row.engine)item.append(el('p',row.engine+' · '+row.status+' · '+
+          row.runs+' runs · '+row.observations+' recorded observations · Input label hash '+row.basis_sha256));
+      }
+      page.append(item);
+    }
+    page.append(el('p','Prepared '+report.as_of+' · Local process key SHA-256 '+pin),
+      el('p','The signature protects the JSON export. CSV repeats job values for each engine group. Print and CSV are unsigned views.'));
+    const buttons=el('div','','actions');
+    buttons.append(action('Save signed JSON',()=>save('krino-briefing.json',JSON.stringify(envelope),'application/json')),
+      action('Save engine CSV',()=>save('krino-engines.csv',fleetCSV({as_of:report.as_of,scope:{
+        research:research?.sha256??null,expires:research?.expires??null,
+        kev:research?.kev?.published??null,epss:research?.epss?.published??null},
+        coverage:'Per engine group. Job values repeat. Missing evidence is unknown.',tasks:briefingRows(jobs)}),'text/csv;charset=utf-8')),
+      action('Print or save PDF',()=>{
+        const print=el('article','','fleetPrint'),copy=page.cloneNode(true);
+        for(const d of copy.querySelectorAll('details'))d.open=true;
+        print.append(el('h1','Assessment and review report'),copy);document.body.append(print);
+        document.body.classList.add('fleetPrinting');
+        try{window.print();}finally{document.body.classList.remove('fleetPrinting');print.remove();}
+      }));
+    output.replaceChildren(page,buttons);
+  }
+  run.onclick=async()=>{
+    const ids=selection,token=++generation;
+    run.disabled=true;output.replaceChildren();status.textContent='Checking saved assessments and decisions…';
+    try{
+      const pin=(await api('briefing-key')).sha256;
+      const envelope=await api('briefing',{jobs:ids});
+      const report=await readBriefing(envelope,pin,ids);
+      if(generation!==token)return;
+      display(report,envelope,pin);
+      status.textContent='Verified against this local processor. No independent assurance.';
+    }catch(e){
+      if(generation===token)status.textContent='Report unavailable. '+e.message;
+    }finally{if(generation===token)run.disabled=false;}
+  };
+  return records=>{
+    const next=JSON.stringify(records);
+    if(next===signature)return;
+    signature=next;generation++;
+    output.replaceChildren();selection=records.map(j=>j.job);
+    run.disabled=!selection.length;
+    status.textContent=selection.length?'Selected jobs · '+selection.length:'Select at least one saved job.';
+  };
+}
+
+function researchControls({el,$,api}){
+  const info=$('researchSummary'),list=$('researchChanges'),update=$('refreshResearch');
+  let current=0,timer;
+  async function check(){
+    const token=++current;
+    clearTimeout(timer);list.replaceChildren();update.disabled=true;
+    info.textContent='Checking signatures and expiry…';
+    try{
+      const {notice,active,count,transitions,accepted_revisions}=await api('research-status');
+      if(token!==current)return;
+      if(!active){info.textContent=notice||'No approved research available.';return;}
+      const remaining=Date.parse(active.expires)-Date.now();
+      if(!(remaining>0)){info.textContent='Research expired. Refresh the approved media.';return;}
+      info.textContent=count+' public records · '+(remaining<86400000?'Refresh soon · ':'')+'Expires '+active.expires;
+      list.append(el('p','CISA exploitation list · '+(active.kev?.published||'Unavailable')+
+        ' · FIRST exploit likelihood · '+(active.epss?.published||'Unavailable')),
+        el('p','Retrieved '+active.retrieved+' · Revision '+active.sha256),
+        el('p','Up to 12 changes seen by this processor since startup. Removed sources need review. This does not update scanner databases.'));
+      if(accepted_revisions?.length){
+        const ledger=el('details');
+        ledger.append(el('summary','Accepted revisions in this workspace ('+accepted_revisions.length+')'),
+          el('p','Newest first. Earlier revisions are historical and cannot be reactivated here.'));
+        for(const r of accepted_revisions){
+          const row=el('details');
+          row.append(el('summary',(r.sha256===active.sha256?'Active · ':'Earlier · ')+r.accepted),
+            el('p','Retrieved '+r.retrieved+' · Expires '+r.expires),
+            el('p','CISA · '+(r.kev?.published||'Unavailable')+' · FIRST · '+(r.epss?.published||'Unavailable')),
+            el('p','Revision '+r.sha256),el('p','Signer '+r.signer_sha256));
+          ledger.append(row);
+        }
+        list.append(ledger);
+      }
+      for(const r of (transitions||[]).slice().reverse()){
+        const row=el('details');
+        row.append(el('summary',r.retrieved+' · '+r.updated+' sources updated · '+r.omitted+' omitted'),
+          el('p','Check again · '+(r.reassess?.join(', ')||'No identified changes to CVEs')),
+          el('p','From '+r.previous+' to '+r.current));
+        list.append(row);
+      }
+    }catch{if(token===current)info.textContent='Could not verify the approved revision. Check processor health.';}
+    finally{if(token===current){
+      update.disabled=false;
+      timer=setTimeout(check,60000);
+    }}
+  }
+  update.onclick=check;
+  $('reviewResearch').onclick=()=>{$('briefingPanel').open=true;};
+  return visible=>{current++;clearTimeout(timer);if(visible)check();};
 }

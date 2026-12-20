@@ -121,10 +121,12 @@ def npm_lock(raw, job):
     require(all(isinstance(job[k], list) for k in ("original", "candidate")))
     require(isinstance(job["files"].get("package.json"), str))
     solved = node_resolve.regenerate(raw)
-    lock = base64.b64decode(solved["candidate"]["package-lock.json"], validate=True)
+    tool = job["review"].get("tool", "npm")
+    lock = base64.b64decode(solved["candidate"][node_resolve.LOCKS[tool]], validate=True)
     require(len(lock) <= MAX_LOCK)
-    public_npm_lock(lock)
-    return "npm", solved["npm"], lock, solved["sha256"]
+    if tool == "npm":
+        public_npm_lock(lock)
+    return tool, solved[tool], lock, solved["sha256"]
 
 
 def invalid_number(_):
@@ -138,13 +140,18 @@ def resolve(pin):
     kind = job["review"]["kind"]
     if kind == "maven":
         sys.path.insert(0, str(Path(__file__).resolve().parent))
+        if job["review"].get("tool") == "Gradle":
+            from gradle_import import checked
+            result, _ = checked(job, pin, sealed)
+            read_job(pin)
+            return result
         from maven_project_worker import resolve_maven
         result = resolve_maven(raw, job, pin, sealed)
         read_job(pin)
         return result
     require(kind in ("pypi", "npm"))
     tool, version, lock, files = python_lock(job) if kind == "pypi" else npm_lock(raw, job)
-    lock_name = pep621.locked_names(job["review"])[1] if tool == "pip" else "package-lock.json"
+    lock_name = pep621.locked_names(job["review"])[1] if tool == "pip" else node_resolve.LOCKS[tool]
     require(0 < len(lock) <= MAX_LOCK and VERSION.fullmatch(version) and files[lock_name] == sha(lock))
     require(set(files) == set(job["files"]) and all(PIN.fullmatch(v) for v in files.values()))
     read_job(pin)

@@ -73,3 +73,20 @@ func TestBlockedMediaPreservesOtherEngines(t *testing.T) {
 		t.Fatal("unavailable scanner should neither count as ready nor prevent another scanner running")
 	}
 }
+func TestBindAssessmentToApprovedFeed(t *testing.T) {
+	now := time.Now()
+	expires := now.Add(time.Hour)
+	id := audit.FeedIdentity{Reader: "osv-v1", Digest: strings.Repeat("a", 64), Issued: now}
+	c := audit.Catalog{Feeds: map[string]time.Time{"krino": expires}, Identities: map[string]audit.FeedIdentity{"krino": id}}
+	good := audit.Run{Engine: "krino", Version: id.Reader, Feed: id.Digest, Status: "partial"}
+	if !acceptedRun(c, good, expires) || !acceptedRun(c, audit.Run{Engine: "clair", Status: "unavailable"}, expires) || acceptedRun(c, good, expires.Add(time.Second)) {
+		t.Fatal("incorrect evidence decision")
+	}
+	for _, change := range []func(*audit.Run){func(r *audit.Run) { r.Engine = "clair" }, func(r *audit.Run) { r.Feed = strings.Repeat("f", 64) }, func(r *audit.Run) { r.Version = "other" }} {
+		bad := good
+		change(&bad)
+		if acceptedRun(c, bad, expires) {
+			t.Fatal("accepted unapproved version or database")
+		}
+	}
+}

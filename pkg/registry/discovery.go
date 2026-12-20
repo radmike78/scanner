@@ -23,6 +23,8 @@ import (
 )
 
 type Connection struct {
+	CatalogHost       string        `json:"catalog_host,omitempty"`
+	CatalogProject    string        `json:"catalog_project,omitempty"`
 	CatalogAPI        string        `json:"catalog_api,omitempty"`
 	CatalogCredential string        `json:"catalog_credential_file,omitempty"`
 	TokenService      *TokenService `json:"token_service,omitempty"`
@@ -98,7 +100,7 @@ func (c Connection) Valid() bool {
 		return false
 	}
 	for i, r := range c.Repositories {
-		if !repoValid(c.Host, r) || slices.Contains(c.Repositories[:i], r) || c.CatalogAPI != "" && !catalogNamespace.MatchString(r) {
+		if !repoValid(c.Host, r) || slices.Contains(c.Repositories[:i], r) || !c.validNamespace(r) {
 			return false
 		}
 	}

@@ -6,11 +6,12 @@ function projectReview({el,api,$}) {
   const names=$('projectNames'), pins=$('projectPins'), consent=$('projectConsent');
   const message=$('projectMessage'), output=$('projectOutput');
   const hints={
+    routes:['Select plan.json, observations.json and signature.txt from an authorized route test. Enter the plan fingerprint from its owner. Only signed records are reviewed here. No requests are sent.'],
     trial:['Enter the fingerprint from the plan owner. Select plan.json, observations.json and signature.txt together. Exclude prompts, outputs and private keys.'],
     headers:['Select one sanitized krino.headers/v1 capture. Exclude URLs, bodies and credentials. No request goes to the application.'],
     kubernetes:['Select one rendered YAML or JSON workload to check container, application and AI settings. No cluster access is needed.'],
     maven:['Select pom.xml files or Gradle dependency declarations and their supported locks. Give modules distinct relative names.','group:artifact'],
-    npm:['Select package.json and package-lock.json (v3). Include every workspace manifest. Use explicit apps or packages folders, or one pattern such as packages/*.','Package'],
+    npm:['Select package.json and one lock. npm v3 supports single projects and workspaces. pnpm 11 with a v9 lock and Yarn Classic support one manifest with exact direct pins.','Package'],
     pypi:['Use pyproject.toml with requirements.lock or requirements.in with a SHA-256 lock in requirements.txt or requirements.lock. Exact pins without a hash lock support preview only. Plain comments and blank lines are allowed in requirements.in.','Package'],
     linux:['Select a digest-pinned Containerfile or Dockerfile. For a base change use FROM and two sha256 digests.','Package or FROM']
   };
@@ -66,7 +67,7 @@ function projectReview({el,api,$}) {
     $('projectHint').textContent=hints[kind.value][0];
     const workload=kind.value==='kubernetes';
     const headers=kind.value==='headers';
-    const trial=kind.value==='trial';
+    const trial=['trial','routes'].includes(kind.value);
     $('trialPin').value='';
     $('trialPin').required=trial;
     $('planField').hidden=!trial;
@@ -86,7 +87,7 @@ function projectReview({el,api,$}) {
     }
     if(trial){
       $('previewProject').textContent='Compare results';
-      $('projectTitle').textContent='Review an AI trial';
+      $('projectTitle').textContent=kind.value==='routes'?'Review route tests':'Review an AI trial';
     }
     if(!workload&&!headers&&!trial)add();
   }
@@ -99,7 +100,7 @@ function projectReview({el,api,$}) {
     names.replaceChildren();
     consent.checked=false;
     if(files.files.length>32){files.value='';message.textContent='Select up to 32 files.';return;}
-    if(kind.value==='trial'){
+    if(['trial','routes'].includes(kind.value)){
       names.append(note(Array.from(files.files,f=>f.name).join(' · ')));
     }else for(const f of files.files)field(names,'Relative name for '+f.name,f.name);
   };
@@ -132,20 +133,55 @@ function projectReview({el,api,$}) {
     output.append(details('Evidence',note(r.captured_at||'Capture time unavailable'),note('SHA-256 · '+r.sha256),
       download('Save review JSON',r,'krino-headers.json')));
   }
+  function routeReview(r){
+    const areas={normal:'Normal operation',ownership:'Record ownership',role:'Role permissions',authentication:'Authentication',validation:'Input validation',budget:'Resource budget'};
+    const other=r.checks.filter(c=>c.state!=='matched');
+    const item=c=>{
+      const observed=c.sample?.status||'No valid response';
+      const audit=c.sample?.audited;
+      return details(c.route+' · '+areas[c.control]+' · '+c.state,
+        note(c.id+' · Expected HTTP '+c.expected_status+' · '+observed),
+        ...(c.require_audit?[note(audit===true?'Audit event observed':audit===false?'Audit event absent':'Audit event unverified')]:[]),
+        ...(c.guidance?[note(c.guidance)]:[]),note(c.reference));
+    };
+    output.append(el('span',r.basis==='lab'?'Signed lab observations':'Signed synthetic exercise','badge warn'),
+      el('h2',r.application),el('h3',other.length?'Review required':'Submitted cases matched'),
+      note(r.matched+' of '+r.checks.length+' matched · '+r.missing+' missing'),
+      note('Only status and requested audit events were compared. No route contents, identity or application safety were verified.'),
+      ...other.map(item));
+    if(r.matched)output.append(details('Matching checks',...r.checks.filter(c=>c.state==='matched').map(item)));
+    output.append(details('Scope and signature',
+      note('No valid observation for '+[...r.untested.map(k=>areas[k]),'other application and API controls'].join(', ')+'.'),
+      note('Plan expires '+r.expires),
+      ...['revision','plan','receipt','observer_spki'].map(k=>note(k.replace('_spki',' key')+' · '+r[k+'_sha256']))),
+      download('Save route review',r,'krino-routes.json'));
+  }
   function trialReview(r){
     const attention=r.checks.filter(c=>c.state!=='matched');
     const over=r.peak_memory_mib>r.max_memory_mib;
+    const runtime=r.runtime;
     const heading=el('div','','trialHeading');
     heading.append(el('h2',r.workload),el('strong','Signed observations'));
-    output.append(heading,el('span',r.basis==='lab'?'Lab evaluation':'Synthetic exercise','badge warn'),el('h3',attention.length||over?'Review required':'Within submitted limits'),
+    output.append(heading,el('span',r.basis==='lab'?'Lab evaluation':'Synthetic exercise','badge warn'),el('h3',attention.length||over||(runtime&&runtime.state!=='matched')?'Review required':'Within submitted limits'),
       note(r.matched+' of '+r.checks.length+' checks matched · '+r.missing+' missing'),
+      note('Behavior · '+r.behavior+' · Budget · '+r.budget),
       note('Peak memory '+r.peak_memory_mib+' MiB of '+r.max_memory_mib+' MiB'+(over?' · Over budget':'')),
       note('The signature matches the supplied plan. These observations alone cannot establish model safety.'));
+    if(runtime){
+      const describe=v=>v?[v.engine,v.version,v.accelerator,v.driver?'Driver '+v.driver:'',v.cuda?'CUDA '+v.cuda:''].filter(Boolean).join(' · '):'No observation';
+      const panel=details('Serving environment · '+runtime.state,
+        note('Approved · '+describe(runtime.approved)),note('Image · '+runtime.approved.image_sha256),
+        note('Observed · '+describe(runtime.observed)),note('Image · '+(runtime.observed?.image_sha256||'Unknown')),
+        note('Reconcile differences before associating results with the intended deployment. A matching record does not verify compatibility, model provenance or device isolation.'));
+      panel.open=runtime.state!=='matched';
+      output.append(panel);
+    }else output.append(note('Serving runtime was outside the submitted plan.'));
     function item(c){
       const row=el('div','','row reviewItem');
       row.append(el('strong',c.id+' · '+c.state),note(c.kind+' · Expected '+c.expected+' · '+c.actual));
       if(c.latency_us)row.append(note(c.latency_us+' µs · limit '+r.max_latency_us+' µs'));
       if(c.guidance)row.append(note(c.guidance));
+      if(c.reference)row.append(note(c.reference));
       return row;
     }
     for(const c of attention)output.append(item(c));
@@ -163,7 +199,7 @@ function projectReview({el,api,$}) {
       if(Object.hasOwn(r.transitive||{},name))row.append(note('Transitive change · Requires lock resolution'));
       const match=r.matches?.find(m=>m.package===name);
       if(match?.affected)row.append(note('Listed against current version · '+match.affected.join(', ')));
-      if(match?.conflicts)row.append(note('Also affects proposed version · '+match.conflicts.join(', ')));
+      if(match?.conflicts)row.append(note('Advisory conflicts with proposed version · '+match.conflicts.join(', ')));
       output.append(row);
     }
     for(const hold of r.holds||[])output.append(note(hold));
@@ -207,7 +243,8 @@ function projectReview({el,api,$}) {
     $('projectFields').disabled=true;
     try{
       const body={kind:kind.value,files:Object.create(null),hashes:Object.create(null),targets:Object.create(null),authorized:consent.checked};
-      if(body.kind==='trial')body.trial_pin=$('trialPin').value;
+      const signed=['trial','routes'].includes(body.kind);
+      if(signed)body.trial_pin=$('trialPin').value;
       if(body.kind==='kubernetes' && $('manifestOptions').open){
         body.container=$('manifestContainer').value.trim();
         body.harden=$('manifestHarden').checked;
@@ -226,8 +263,8 @@ function projectReview({el,api,$}) {
       let total=0;
       const paths=names.querySelectorAll('input');
       for(const [i,file] of Array.from(files.files).entries()){
-        const name=body.kind==='trial'?file.name:paths[i].value.trim();
-        if(body.kind==='trial'&&!['plan.json','observations.json','signature.txt'].includes(name))throw Error('Choose plan.json, observations.json and signature.txt only.');
+        const name=signed?file.name:paths[i].value.trim();
+        if(signed&&!['plan.json','observations.json','signature.txt'].includes(name))throw Error('Choose plan.json, observations.json and signature.txt only.');
         total+=file.size;
         if(!file.size||file.size>256*1024||total>1048576)throw Error('Select nonempty files up to 256 KiB each and 1 MiB combined.');
         if(Object.hasOwn(body.files,name))throw Error('Give each file a distinct project-relative name.');
@@ -249,6 +286,7 @@ function projectReview({el,api,$}) {
       if(turn!==epoch)return;
       if(body.kind==='kubernetes')showManifest({r:result,el,details,download,output,note,body,api,current:()=>epoch===turn&&consent.checked});
       else if(body.kind==='headers')headers(result);
+      else if(body.kind==='routes')routeReview(result);
       else if(body.kind==='trial')trialReview(result);
       else show(result,body,turn);
       message.textContent='';

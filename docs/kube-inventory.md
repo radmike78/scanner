@@ -1,5 +1,7 @@
 # Review exported Kubernetes inventories
 
+For connected evaluation see [Refresh workloads and rehearse a disposable canary](cluster-relay.md).
+
 Open **My assessments → Kubernetes** as the local analyst. Give the export a short cluster alias such as `test-west`. Select a sanitized JSON file, confirm you may share it with the local processor and choose **Review inventory**. Compare up to eight aliases in the same view. Reusing an alias replaces its view. Leaving Kubernetes or clearing the inventories discards the results. No cluster credential, registry pull, deployment, new scan or persistent association is involved.
 
 ## Prepare the input

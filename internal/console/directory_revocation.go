@@ -1,9 +1,11 @@
 package console
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // A local restrictions file may only narrow existing, certificate-bound
@@ -11,6 +13,7 @@ import (
 // running, accept suspensions and later cutoffs, never a restoration of rights.
 type directoryRestrictions struct {
 	mu     sync.Mutex
+	sync   *directorySync
 	path   string
 	digest string
 	states map[string]directoryState
@@ -23,14 +26,22 @@ type directoryState struct {
 
 func openDirectoryRestrictions(p *directoryPolicy) (*directoryRestrictions, error) {
 	var cfg struct {
-		Path string `json:"path"`
-		Pin  string `json:"sha256"`
+		Path   string         `json:"path"`
+		Pin    string         `json:"sha256"`
+		Signed jsontext.Value `json:"signed_sync,omitempty"`
 	}
 	if json.Unmarshal(p.Revocations, &cfg, json.RejectUnknownMembers(true)) != nil ||
 		!filepath.IsAbs(cfg.Path) || filepath.Clean(cfg.Path) != cfg.Path || !keyPattern.MatchString(cfg.Pin) {
 		return nil, errConfig
 	}
 	r := &directoryRestrictions{path: cfg.Path}
+	if cfg.Signed != nil {
+		syncPolicy, err := parseSync(cfg.Signed)
+		if err != nil {
+			return nil, errConfig
+		}
+		r.sync = syncPolicy
+	}
 	if !r.refresh(p) || r.digest != cfg.Pin {
 		return nil, errConfig
 	}
@@ -46,6 +57,9 @@ func (r *directoryRestrictions) refresh(p *directoryPolicy) bool {
 		return false
 	}
 	digest := hashHex(raw)
+	if r.sync != nil {
+		return r.applySigned(p, raw, digest, time.Now().Unix())
+	}
 	if digest == r.digest {
 		return true
 	}

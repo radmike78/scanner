@@ -62,3 +62,44 @@ bash scripts/test_recovery_stage.sh
 ```
 
 The script creates its own peer-only cluster with TCP disabled. It processes the shipped evaluation sample and a separate local fixture. It signs a real dump and evaluation audit checkpoint with a temporary test key, checks wrong-pin and duplicate refusal, stages the valid set, then restores only that generated dump into a second empty database. It checks both tenants' snapshots byte for byte, rejects cross-tenant reads in both directions and compares the evaluation audit and checkpoint. The expected refusals print error messages. Require the final success lines and exit zero. The script removes its disposable cluster. This is a controlled database exercise, with synthetic assessment content and no independent approval or production cutover.
+
+## Back up and rehearse an upgrade from the launcher
+
+The following procedure covers only the local rootless PostgreSQL 17 evaluation. It requires explicit database-wide authorization for both evaluation and local data. Keep the source checkout, approved database image, signed recovery files, all tenants' checkpoints and the independent trust register on protected, encrypted storage. Private keys stay outside the media. An operator-provided confirmation records intent in the command, with approval identity and authorization recorded separately in the site change record.
+
+Use a trusted, unprivileged Linux account. Require an absolute 0700 parent for a new backup and a separate 0700 directory for the trusted public key. Use private scratch with at least 320 MiB free and reserve 576 MiB on the output filesystem. The container is network-isolated, restricted to two CPUs, 96 processes and 1536 MiB memory. The rehearsal uses a fresh 768 MiB database tmpfs, runs no processor and exits after verification. For larger workspaces use [platform recovery](platform-storage.md#verify-an-approved-backup-before-restore). Limits are 192 MiB for the compressed database, 32 MiB for the audit archive, 256 MiB for maintenance scratch and 420 seconds for the container.
+
+### Export
+
+Save reports, finish pending work, drain writers, stop services and verify the current image ID against the approved build for the source checkout. This operation starts a private PostgreSQL maintenance process on the original volume and shuts it down cleanly. Never use an untrusted image, a live volume or a shared host. No external socket is mounted or published.
+
+```sh
+set -eu
+umask 077
+./quickstart.sh stop
+podman image inspect localhost/krino-eval-db:local --format '{{.Id}}'
+./quickstart.sh maintenance backup "$BACKUP" --image "$APPROVED_DB_ID" --authorize-all-tenants
+```
+
+Use the 64 lowercase hexadecimal digits for the image ID. Record the source revision, image ID, schema and printed SHA-256 independently. Review the dump, source, tenant list and audit checkpoints. The manifest covers the whole database and the **evaluation tenant** audit anchor only. Independently preserve and verify the local tenant history. Keep private media, secrets, feed revisions, external evidence and candidate volumes separate. A dump contains executable database content. Verify its provenance and approve restoration before signing or rehearsing it.
+
+```sh
+openssl pkeyutl -sign -rawin -inkey "$CUSTODIAN_KEY" \
+  -in "$BACKUP/manifest.json" -out "$BACKUP/manifest.sig"
+```
+
+### Rehearse recovery, upgrade and fallback
+
+Use a separate isolated account with the approved original checkout and matching prebuilt database image. Verify the recovery manifest digest and independently trusted Ed25519 public key in canonical PEM form. Use files owned by the operator with mode 0400 or 0600 and single links. Run the following command once with the original image, then from the proposed target checkout with its matching approved image. No pull or build occurs.
+
+```sh
+./quickstart.sh maintenance rehearse "$BACKUP" --image "$APPROVED_DB_ID" \
+  --authorize-all-tenants --approved-sha256 "$APPROVED_MANIFEST_SHA256" \
+  --key "$APPROVED_PUBLIC_KEY"
+```
+
+Expect signature verification, a single-transaction restore, schema migration checks, six scoped login readiness checks and matching evaluation audit bytes and checkpoint. A wrong pin, modified data, a wrong signing key or incompatible migration must fail. The rehearsal never mounts the active database or starts workers. An upgrade test cannot authorize cutover. Repeat with the retained original image and backup to rehearse pre-change recovery. New events since backup need separate reconciliation. Do not point an older binary at an upgraded volume.
+
+On failure keep the prior release and backups intact. Quarantine incomplete exports. Check that the image, service state, storage, authorized roles and recovery set match. Use the existing isolated staging and supervised recovery procedure for actual promotion. Repeat installation and authenticated checks after an approved upgrade. Retire disposable data with `./quickstart.sh uninstall --yes` only after separate deletion approval. This does not delete private media, independent records or backups.
+
+For a controlled check without Podman, use `bash scripts/test_maintenance.sh` on a disposable Linux account with PostgreSQL 17 tools, Go and the dependencies listed above. This exercises real PostgreSQL, the launcher's archive handling and recovery script with a generated key. It is separate from the rootless lifecycle test in `scripts/test_evaluation.sh`.

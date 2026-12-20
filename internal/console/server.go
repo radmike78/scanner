@@ -27,17 +27,19 @@ import (
 )
 
 type member struct {
-	Policy  string `json:"certificate_policy_oid,omitempty"`
-	Subject string `json:"federated_subject,omitempty"`
-	URI     string `json:"uri,omitempty"`
-	Next    string `json:"next_spki_sha256,omitempty"`
-	Retire  string `json:"retire_at,omitempty"`
-	ID      string `json:"id"`
-	Role    string `json:"role"`
-	Key     string `json:"spki_sha256"`
+	Delegation *exceptionMandate `json:"exception_delegation,omitempty"`
+	Policy     string            `json:"certificate_policy_oid,omitempty"`
+	Subject    string            `json:"federated_subject,omitempty"`
+	URI        string            `json:"uri,omitempty"`
+	Next       string            `json:"next_spki_sha256,omitempty"`
+	Retire     string            `json:"retire_at,omitempty"`
+	ID         string            `json:"id"`
+	Role       string            `json:"role"`
+	Key        string            `json:"spki_sha256"`
 }
 
 type tenant struct {
+	Exceptions        report.ExceptionPolicy `json:"exception_policy,omitzero"`
 	current           CurrentSource
 	backend           ReviewBackend
 	RequireFederation bool        `json:"require_federation,omitempty"`
@@ -117,10 +119,10 @@ func loadWorkspace(t tenant, state string) (*workspace, error) {
 }
 
 func loadWorkspaceContext(ctx context.Context, t tenant, state string) (*workspace, error) {
-	if !idPattern.MatchString(t.ID) || t.current == nil && t.backend == nil && (t.Results == "") == (t.Snapshot == "") || len(t.Members) == 0 {
+	if !t.Exceptions.Valid() || !idPattern.MatchString(t.ID) || t.current == nil && t.backend == nil && (t.Results == "") == (t.Snapshot == "") || len(t.Members) == 0 {
 		return nil, errConfig
 	}
-	ws := &workspace{id: t.ID, sources: make(map[string][]byte)}
+	ws := &workspace{exceptions: t.Exceptions, id: t.ID, sources: make(map[string][]byte)}
 	if t.current != nil {
 		ws.current = t.current
 		return ws, nil
@@ -280,8 +282,11 @@ func configureState(c config, recoveryTarget string) (*http.Server, error) {
 		}
 		actors := map[string]bool{}
 		for _, m := range tenant.Members {
+			if !m.validMandate(tenant, ws) {
+				return nil, errConfig
+			}
 			switch m.Role {
-			case "analyst", "approver", "viewer", "custodian", "monitor":
+			case "analyst", "approver", "viewer", "custodian", "monitor", "delegate":
 			default:
 				return nil, errConfig
 			}
@@ -501,7 +506,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/decision" {
-		if r.Method != "POST" || user.Role != "analyst" && user.Role != "approver" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != "https://"+s.host || len(r.Header.Values("X-Krino-Intent")) != 1 || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("X-Krino-Intent") != "review" || r.Header.Get("Content-Type") != "application/json" {
+		if r.Method != "POST" || user.Role != "analyst" && user.Role != "approver" && user.Role != "delegate" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != "https://"+s.host || len(r.Header.Values("X-Krino-Intent")) != 1 || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("X-Krino-Intent") != "review" || r.Header.Get("Content-Type") != "application/json" {
 			deny(403)
 			return
 		}
@@ -570,7 +575,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch path {
 	case "/":
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		if err := Render(w, view, Session{Current: ws.current != nil, Originals: len(ws.sources) > 0, Tenant: ws.id, Role: user.Role, Actor: user.ID, History: events, Analysts: ws.analysts, Expires: r.TLS.VerifiedChains[0][0].NotAfter.UTC().Format(time.RFC3339)}); err != nil {
+		if err := Render(w, view, Session{ExceptionDays: ws.exceptionLimits(), Delegation: user.Delegation, Credential: user.credentialSummary(), Current: ws.current != nil, Originals: len(ws.sources) > 0, Tenant: ws.id, Role: user.Role, Actor: user.ID, History: events, Analysts: ws.analysts, Expires: r.TLS.VerifiedChains[0][0].NotAfter.UTC().Format(time.RFC3339)}); err != nil {
 			panic(http.ErrAbortHandler)
 		}
 	case "/history.json":

@@ -44,7 +44,10 @@ def materials(job):
         for name, pin in job["pins"].items():
             check(re.fullmatch(r"[a-z0-9_]{1,96}-[0-9.]{1,30}-py3-none-any\.whl", name))
             files["wheels/"+name] = (16*MIB, pin)
-    elif tool == "Maven":
+    elif tool in ("Maven", "Gradle"):
+        if tool == "Gradle":
+            common.add("candidate_lock")
+            check(0 < len(base64.b64decode(job["candidate_lock"], validate=True)) <= 96 << 10)
         check(review["kind"] == "maven" and set(job) == common | {"approved"} and 1 <= len(job["approved"]) <= 512)
         for coordinate, pair in job["approved"].items():
             group, name, version = coordinate.split(":")
@@ -55,7 +58,8 @@ def materials(job):
             files[stem+".pom"] = (128*1024, pair[0])
             files[stem+".jar"] = (4*MIB, pair[1])
     else:
-        check(tool == review["kind"] == "npm" and set(job) == common | {"original", "candidate"})
+        check(tool in ("npm", "pnpm", "yarn") and review["kind"] == "npm" and
+              {"npm": "package-lock.json", "pnpm": "pnpm-lock.yaml", "yarn": "yarn.lock"}[tool] in job["files"] and set(job) == common | {"original", "candidate"})
         total = 0
         for graph in ("original", "candidate"):
             check(1 <= len(job[graph]) <= 256)
@@ -73,7 +77,7 @@ def stage(root, job_pin, build_pin, target):
     review = job["review"]
     expires = instant(review["expires"])
     check(expires > dt.datetime.now(dt.timezone.utc), "Project approval expired.")
-    check(review["tool"] != "Maven" or len(raw) <= 4*MIB)
+    check(review["tool"] not in ("Maven", "Gradle") or len(raw) <= 4*MIB)
     if build_pin:
         scope, build = document(root, "build.json", build_pin, 4096)
         check(build["schema"] == "krino.build/v1" and build["job_sha256"] == job_pin and

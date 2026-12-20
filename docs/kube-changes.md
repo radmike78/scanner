@@ -50,7 +50,7 @@ resources:
   - deployment.yaml
 ```
 
-Krino appends a targeted JSON patch to the owner file. The patch tests the resource identity, container and image before editing the selected image or security settings. A different base, another resource, generators, plugins, remote paths and existing transformations require separate review. No directories or URLs are loaded by the processor.
+Krino appends a targeted JSON patch to the owner file. The patch tests the resource identity, container and image before editing the selected image or security settings. An overlay with up to 32 distinct local filenames also works when both the proposed and recovered workload renders are supplied. The selected resource must be present exactly once. Render and review all outputs separately. A different base, generators, plugins, remote paths and existing transformations require separate review. No directories or URLs are loaded by the processor.
 
 ### Helm
 
@@ -62,7 +62,7 @@ image:
   digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 ```
 
-Only the unique digest token changes. Unrelated fields and comments stay intact. A separate tag, ambiguous image values, duplicate use of the image in this workload and template expressions require manual review. Chart templates, dependencies and hooks are never executed by the processor. A matching value alone cannot prove the chart uses it or that other workloads are unaffected.
+With both workload renders, the image can also be nested one or two mapping keys below the root. For example, use a component’s own image values. Only the unique digest token changes. Unrelated fields and comments stay intact. A separate tag, ambiguous image values, duplicate use of the image in this workload and template expressions require manual review. Chart templates, dependencies and hooks are never executed by the processor. A matching value alone cannot prove the chart uses it or that other workloads are unaffected.
 
 ### Verify the proposed and reverse changes
 
@@ -74,3 +74,38 @@ Only the unique digest token changes. Unrelated fields and comments stay intact.
 The analyst-only `POST /local/project` route accepts the existing authorized `kubernetes` request with exact file hashes. For owner review include the original manifest, the owner under a supported filename and optional rendered documents named `candidate.rendered.yaml` and `recovered.rendered.yaml`. Recovery requires a candidate. A successful response adds `owner`, including the byte edit, draft digest and linked proposal fingerprint. Recompute the draft against the original bytes and verify its digest before use. A document fingerprint grants no permissions.
 
 Run `go test ./pkg/kube ./cmd/krino-local -run 'TestOwnerReview|TestManifestOwnerRoute'` for source and authorization regressions. With the pinned binaries from `scripts/dependency_checks.sh`, use `KRINO_TEST_KUSTOMIZE=1 KRINO_TEST_HELM=1 go test -count=1 -run '^TestOwnerRenderers$' ./pkg/kube` to render controlled original, candidate and recovered fixtures. The authenticated browser check exercises draft ZIP integrity and comparison against supplied fixtures. None of these checks establishes live deployment or approval.
+
+## Review network or service account access
+
+Open a workload in **Project review → Kubernetes**, then expand **Review network or service account access**. Choose one exact JSON policy source, plus related sanitized JSON or YAML documents from the same namespace. The edit preserves unrelated source bytes. Containers sharing the same selector or service account can be affected.
+
+* **NetworkPolicy**. The target must select the workload's Pod template using nonempty match labels. Require an explicit policy type for the selected direction. Only a single empty rule `{}` can be removed from the chosen ingress or egress list. Retaining the explicit direction avoids accidentally disabling isolation when removing the last rule. Include other NetworkPolicies to count remaining empty rules selecting the same workload. A zero count cannot establish isolation. Other rules can still allow traffic. Test both permitted and blocked connections with the actual network provider, including DNS and health probes.
+* **RoleBinding**. Select a namespaced binding containing explicit in-namespace ServiceAccount subjects and supply its referenced Role. The permission check requires a sensitive rule. Krino removes the workload account from that binding and leaves the shared Role untouched. Include overlapping bindings and their Roles to compare the number of granted rules. Other bindings, cluster-wide access, group membership and admission can affect actual permissions. Review required API transactions for every workload using the account before requesting staging.
+
+Confirm permission, choose **Compare permissions**, inspect impact and reversal, then **Save policy draft**. Only supplied declarations are compared. These results cannot authorize enforcement or provide a compliance verdict. The analyst-only project API accepts `kube-policy-ingress`, `kube-policy-egress` or `kube-policy-access` as the request kind. Provide `workload.yaml`, `policy.json` and up to 14 related documents with their exact file hashes. The response contains the removed span, source and candidate fingerprints and the decision inputs. Names, fields and policy choices that do not match the authorized scope fail closed.
+
+## Prepare a GitOps review
+
+After reviewing a Helm, Kustomize or policy draft choose **Prepare a GitOps review**. Supply the original checkout's full commit hash and the repository-relative path ending with the selected filename. Use UTF-8 text with LF endings and a final newline. The browser verifies the edit against the selected bytes, then builds a private ZIP with two Git patches and a review record including the commit, path and SHA-256 hashes. **Both patches contain full file content.** Keep the archive out of logs and public issue trackers.
+
+From the root of a clean, disposable checkout, verify the commit against the protected repository. Check the path is an ordinary tracked file, without symlinks, and independently verify each hash against the review record. Set the variables below from the reviewed record and the private extracted archive's absolute path.
+
+```sh
+set -eu
+test "$(git rev-parse HEAD)" = "$BASE_COMMIT"
+test -z "$(git status --porcelain)"
+git ls-files --error-unmatch -- "$FILE"
+sha256sum "$FILE" "$REVIEW/forward.patch" "$REVIEW/reverse.patch"
+git apply --check --index "$REVIEW/forward.patch"
+git apply --index "$REVIEW/forward.patch"
+sha256sum "$FILE"
+git diff --cached -- "$FILE"
+git apply --check --index "$REVIEW/reverse.patch"
+git apply --index "$REVIEW/reverse.patch"
+test -z "$(git status --porcelain)"
+sha256sum "$FILE"
+```
+
+Compare the candidate to the recorded hash and check that reversal restores the exact original bytes. Reject drift and regenerate the review. The commit and path are analyst-provided. The service never fetches, commits, pushes or deploys the files. Use protected ownership checks, render verification, admission dry-run, tests and separate staging and recovery approvals. Reversal can restore unrestricted traffic or sensitive access.
+
+Run `go test ./pkg/kube ./cmd/krino-local -run 'TestReversiblePolicy|TestRefuseUnisolated|TestPolicyEditAccess|TestRenderBoundOwner'` and `python3 -B -m unittest scripts.test_gitops` for scoped edits, authorization, source binding and Git round trips. The Chromium controls are exercised with `KRINO_TEST_FLEET_BROWSER=1 python3 -B -m unittest scripts.test_cluster_console`.

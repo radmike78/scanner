@@ -30,7 +30,8 @@ function sourceFolders({el,$,choose,reset}) {
       }else if(/^(build|settings)\.gradle/.test(name)){
         title='Gradle'; kind='maven';accept=/(^|\/)((build|settings)\.gradle(\.kts)?|gradle\.lockfile|gradle\/libs\.versions\.toml)$/;
       }else if(name==='package.json'){
-        title='npm';kind='npm';accept=/^(.*\/)?package(-lock)?\.json$/;
+        title=byPath.has(prefix+'pnpm-lock.yaml')?'pnpm':byPath.has(prefix+'yarn.lock')?'Yarn Classic':'npm';
+        kind='npm';accept=/^(.*\/)?(package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock)$/;
       }else if(/^(requirements\.(in|txt)|pyproject\.toml)$/.test(name)){
         title='Python';kind='pypi';
         accept=byPath.has(prefix+'pyproject.toml')?/^(pyproject\.toml|requirements\.lock|constraints\.txt)$/:/^(requirements\.(in|txt|lock)|constraints\.txt)$/;
@@ -41,8 +42,11 @@ function sourceFolders({el,$,choose,reset}) {
       if(seen.has(label))continue;
       seen.add(label);
       const matched=paths.filter(p=>p.startsWith(prefix)&&accept.test(p.slice(prefix.length)));
-      if(kind==='npm'&&(!byPath.has(prefix+'package-lock.json')||paths.some(p=>p.startsWith(prefix)&&/(^|\/)(yarn\.lock|pnpm-lock\.yaml|npm-shrinkwrap\.json)$/.test(p)))){
-        say(label+' needs a single npm v3 lock.');continue;
+      if(kind==='npm'&&(matched.filter(p=>!p.endsWith('/package.json')&&p!=='package.json').length!==1||
+          !['package-lock.json','pnpm-lock.yaml','yarn.lock'].some(lock=>byPath.has(prefix+lock))||
+          (title!=='npm'&&matched.length!==2)||
+          paths.some(p=>p.startsWith(prefix)&&/(^|\/)npm-shrinkwrap\.json$/.test(p)))){
+        say(label+' needs one supported root lock. Only npm supports multiple manifests.');continue;
       }
       if(kind==='pypi'&&byPath.has(prefix+'pyproject.toml')&&(!byPath.has(prefix+'requirements.lock')||['uv','pdm','poetry'].some(t=>byPath.has(prefix+t+'.lock')))){
         say(label+' needs a supported requirements.lock.');continue;

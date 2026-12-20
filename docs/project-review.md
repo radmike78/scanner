@@ -9,8 +9,8 @@ In the [local evaluation](evaluation-readiness.md), sign in as an analyst. Open 
 
 | Inputs | Supported operation | Limits and procedure |
 |---|---|---|
-| Maven or Gradle | Coordinate reviewed module, managed and direct edits. Compare offline resolution inventories. | [Java](java-projects.md) |
-| Node.js | Check hoisted npm graphs and workspace edits. Generate the lock offline after approval. | [npm](node-projects.md) |
+| Maven or Gradle | Coordinate reviewed module, managed and direct edits. Compare offline resolution inventories and verify supported Gradle lock imports. | [Java](java-projects.md) |
+| Node.js | Check npm workspaces or supported single-manifest pnpm and Yarn Classic projects. Generate the native lock offline after approval. | [Node.js](node-projects.md) |
 | Linux | Preview a pinned base or exact distribution updates. Compare supplied transactions. | [Container recipes](linux-projects.md) |
 | Python | Coordinate exact three-part direct pins across requirements.in and requirements.txt. Each input must participate. | [Python build and recovery](image-qualification.md) |
 

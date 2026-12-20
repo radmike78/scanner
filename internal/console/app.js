@@ -301,7 +301,7 @@
       el('span','sample-chip',icon('inventory'),'Synthetic sample · No live scans'),link('Guided tour',()=>tour(0))));
     if (s.Local) {
       main.append(el('div','context-strip',el('span','sample-chip',icon('lock'),'Local evidence · '+s.LocalOrigin+' · '+s.Actor),
-        s.Role==='analyst'?localLink('New assessment','#assess/all'):null));
+        localLink('Reports','#history'),localLink('Remediation','#campaigns'),s.Role==='analyst'?localLink('New assessment','#assess/all'):null));
       if (p.comparison) {
         const c = p.comparison;
         if (s.BaselineOrigin) main.append(text('Comparison baseline · ' + s.BaselineOrigin));
@@ -318,6 +318,14 @@
           s.Tenant + ' · ' + s.Actor + ' · ' + s.Role + ' · Certificate expires ' + s.Expires,
         ),
       );
+    if (s.Delegation) {
+      const scope=s.Delegation;
+      const target=history.slice(0,scope.revision).findLast(e=>e.subject===scope.subject);
+      const finding=list.find(f=>f.id===target?.index);
+      main.append(el('div','context-strip',
+        text('Exception review for '+scope.sponsor+' · '+(scope.revision===history.length?'Ends '+scope.end:'Authorization used or superseded')),
+        finding ? link('Review exception',()=>detail(finding)) : null));
+    }
     if (s.Current) {
       const proof = p.snapshot_authentication;
       main.append(
@@ -1115,6 +1123,13 @@
       );
     if (status) box.append(kv('Status', labels[status]));
     if (status === 'grant') box.append(kv('Exception through', last.until + ' UTC'));
+    const limit=s.ExceptionDays?.[f.id];
+    const policyEnd=start=>new Date(Date.parse(start+'T00:00:00Z')+(limit-1)*86400000).toISOString().slice(0,10);
+    const requested=events.findLast(e=>e.action==='exception');
+    const outsideLimit=limit!==undefined&&['grant','exception'].includes(status)&&
+      (!limit||!requested||last.until>policyEnd(new Date(requested.at).toISOString().slice(0,10)));
+    if(limit!==undefined)box.append(kv('Exception limit',limit?quantity(limit,'UTC day')+' including the request date':'No new exceptions permitted'));
+    if(outsideLimit)box.append(note('Exception needs review','The recorded period exceeds current policy. Decline a pending request or reopen an existing grant.'));
     if (events.length) {
       const log = el('details', '', el('summary', '', quantity(events.length, 'audit event')));
       for (const e of events.slice().reverse()) {
@@ -1125,6 +1140,7 @@
           text(e.actor + ' · ' + e.at),
           el('p', '', e.reason),
         );
+        if (e.delegated_by) entry.append(kv('Delegated by',e.delegated_by));
         if (e.owner) entry.append(kv('Owner', e.owner), kv('Due', e.due));
         if (e.until) entry.append(kv('Through', e.until));
         if (e.evidence) entry.append(kv('Evidence SHA-256', e.evidence));
@@ -1146,14 +1162,19 @@
       options.push(['assign', 'Set owner and due date']);
     if (analyst && (!assigned || owner) && open)
       options.push(['request', 'Request testing review']);
-    if (analyst && owner && open) options.push(['exception', 'Request a temporary exception']);
+    if (analyst && owner && open && limit!==0) options.push(['exception', 'Request a temporary exception']);
     if (analyst && owner && ['approve', 'return'].includes(status))
       options.push(['evidence', 'Submit closure evidence']);
-    if (reviewer && last?.actor !== s.Actor && !owner) {
+    const delegated=s.Role==='delegate'&&status==='exception'&&history.length===s.Delegation?.revision&&
+      s.Delegation.subject===Subjects[f.id]&&history.findLast(e=>e.subject===s.Delegation.subject)?.index===f.id&&
+      last.actor!==s.Delegation.sponsor&&assigned?.owner!==s.Delegation.sponsor;
+    if ((reviewer||delegated) && last?.actor !== s.Actor && !owner) {
       if (status === 'request')
         options.push(['approve', 'Approve for testing'], ['reject', 'Request changes']);
-      if (status === 'exception')
-        options.push(['grant', 'Grant through ' + last.until], ['decline', 'Decline exception']);
+      if (status === 'exception') {
+        if(!outsideLimit)options.push(['grant','Grant through '+last.until]);
+        options.push(['decline','Decline exception']);
+      }
       if (status === 'evidence')
         options.push(['close', 'Confirm reviewed closure'], ['return', 'Return evidence']);
     }
@@ -1196,7 +1217,10 @@
         ownerField.value = assigned?.owner || s.Actor;
         form.append(field('Owner', ownerField), field('Due date (UTC)', date));
       }
-      if (action === 'exception') form.append(field('Exception through (UTC)', date));
+      if (action === 'exception') {
+        if(limit>0)date.max=policyEnd(today);
+        form.append(field('Exception through (UTC)', date));
+      }
       if (action === 'evidence' || action === 'close')
         form.append(field('Independent evidence SHA-256', evidence));
       const message = el('span', 'warn');
@@ -1219,7 +1243,7 @@
           }
           if (action === 'assign' || action === 'exception') {
             if (!date.value || !date.checkValidity()) {
-              message.textContent = 'Choose today or a future date.';
+              message.textContent = date.max?'Choose a date from today through '+date.max+' UTC.':'Choose today or a future date.';
               date.focus();
               return;
             }
@@ -1377,11 +1401,49 @@
     draw();
     main.append(box);
   }
+  // A local projection of the server-filtered decision history. No new
+  // request or credential fields are needed to inspect authorized events.
+  function decisionSearch(){
+    const box=el('details','box stack',el('summary','','Search decision history'));
+    const query=input('Search by actor, owner, application, advisory or reason');
+    const action=select('All decisions',Object.values(labels));
+    const rows=el('div','stack');
+    const count=text();
+    count.setAttribute('aria-live','polite');
+    const byID=new Map(list.map(f=>[f.id,f]));
+    function draw(limit=20){
+      const term=query.value.trim().toLowerCase();
+      const matches=history.filter(e=>{
+        const f=byID.get(e.index);
+        return (!action.value||labels[e.action]===action.value)&&
+          [e.actor,e.owner,e.delegated_by,e.reason,e.at,e.subject,e.evidence,f?.application,f?.advisory,f?.component]
+            .some(v=>v&&v.toLowerCase().includes(term));
+      }).reverse();
+      count.textContent=quantity(matches.length,'matching event');
+      rows.replaceChildren();
+      for(const e of matches.slice(0,limit)){
+        const f=byID.get(e.index);
+        const row=el('div','audit',el('strong','',labels[e.action]),text(e.actor+' · '+e.at),el('p','',e.reason));
+        if(e.delegated_by)row.append(kv('Delegated by',e.delegated_by));
+        if(e.owner)row.append(kv('Owner',e.owner),kv('Due',e.due));
+        if(e.until)row.append(kv('Through',e.until));
+        if(f)row.append(link(f.application+' · '+f.advisory,()=>detail(f)));
+        rows.append(row);
+      }
+      if(matches.length>limit)rows.append(link('Show more events',()=>draw(limit+20)));
+    }
+    query.oninput=action.onchange=()=>draw();
+    box.append(text('This assessment only. Search stays in this tab.'),query,action,count,rows);
+    draw();
+    return box;
+  }
   function settings(){
     page('Settings','Review access and configure available integrations.');
     const options=el('section','box stack',kv('Access',s.Role||'Read-only export'),
       kv('Evidence',p.snapshot_authentication?'Signed at export':'Unsigned'),
       link('All tools',()=>go('tools')));
+    if(s.Credential) options.append(kv('Authentication',s.Credential));
+    if(s.Role&&!s.Current) options.append(decisionSearch());
     if(local)options.append(localLink('My assessments','#history'),link('Integrations',integrations));
     main.append(options);
   }

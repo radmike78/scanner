@@ -329,6 +329,8 @@ function imageReview({el, api, projects, taskCard, box, redraw, back, combine, s
         }
         if(aged(r))entry.append(note('Historical · approval expired or observation outside the 24 hour window.'));
         if(r.example)entry.prepend(badge('Synthetic evidence',true));
+        if(r.inventory_only&&r.origin==='Native · OCI inventory'&&!scope(img).offline)
+          entry.append(inventoryRecheck(el,api,r.job,r.manifest));
         if(r.link)panel.append(entry);
         else claims.append(entry);
       }

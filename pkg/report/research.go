@@ -34,6 +34,7 @@ type researchFile struct {
 }
 
 type Research struct {
+	limits       map[coordinate][]repairInterval
 	replacements map[coordinate][]string
 	packages     map[string][]advisoryHit
 	count        int
@@ -46,6 +47,7 @@ type Research struct {
 	Records      map[string]Record `json:"records"`
 }
 type Record struct {
+	limits      []repairInterval
 	CVERevision string           `json:"-"`
 	NVDRevision string           `json:"-"`
 	Sources     []AdvisorySource `json:"sources,omitempty"`

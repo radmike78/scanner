@@ -53,3 +53,5 @@ Use a controlled export of one final HTTP response to a request that can carry a
 The result includes only response metadata, the supplied file digest and fixed guidance. **High** marks settings that may warrant prompt action. **Review** identifies deployment-dependent concerns and evidence gaps. Empty findings cannot verify security. No scanner observation, CVE, risk exception or compliance result is created.
 
 References include the [OWASP Secure Headers Project](https://owasp.org/www-project-secure-headers/), [OWASP REST Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html) and [MITRE CWE](https://cwe.mitre.org/). The mappings identify related weakness categories only. Reproduce the engineering checks with `go test ./pkg/report -run TestReviewHeaders`.
+
+For application-owned transaction evidence across routes, use [signed route checks](application-routes.md). Keep the original response review separate from test outcomes.

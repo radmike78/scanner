@@ -23,11 +23,13 @@ var rootID = regexp.MustCompile("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 var priorities = []string{"Urgent", "High", "Review", "Routine", "Reviewed"}
 
 type FleetPlan struct {
-	research *report.Research
-	Tenant   string            `json:"tenant"`
-	Hours    map[string]int    `json:"sla_hours"`
-	Owners   map[string]string `json:"owners"`
-	Targets  []FleetTarget     `json:"targets"`
+	Exceptions report.ExceptionPolicy `json:"exception_policy,omitzero"`
+	Remind     int                    `json:"reminder_hours,omitempty"`
+	research   *report.Research
+	Tenant     string            `json:"tenant"`
+	Hours      map[string]int    `json:"sla_hours"`
+	Owners     map[string]string `json:"owners"`
+	Targets    []FleetTarget     `json:"targets"`
 }
 type FleetTarget struct {
 	Root     string `json:"baseline"`
@@ -39,7 +41,7 @@ func labelOK(v string) bool {
 	return len(v) > 0 && len(v) <= 256 && v == strings.TrimSpace(v) && strings.IndexFunc(v, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }
 func (p FleetPlan) valid(tenant string) bool {
-	if p.Tenant != tenant || len(p.Targets) == 0 || len(p.Targets) > 4096 || len(p.Hours) != 4 {
+	if !p.Exceptions.Valid() || p.Remind < 0 || p.Remind > 168 || p.Tenant != tenant || len(p.Targets) == 0 || len(p.Targets) > 4096 || len(p.Hours) != 4 {
 		return false
 	}
 	last := 0
@@ -61,8 +63,12 @@ func (p FleetPlan) valid(tenant string) bool {
 }
 
 type FleetTask struct {
-	Match    *report.PackageAssessment `json:"package_match,omitempty"`
-	Research string                    `json:"research_sha256,omitempty"`
+	Requested       *time.Time                `json:"exception_requested_at,omitempty"`
+	ExceptionReview string                    `json:"exception_review,omitempty"`
+	DeadlineSoon    bool                      `json:"deadline_soon,omitempty"`
+	ExceptionSoon   bool                      `json:"exception_soon,omitempty"`
+	Match           *report.PackageAssessment `json:"package_match,omitempty"`
+	Research        string                    `json:"research_sha256,omitempty"`
 	report.Identity
 	Job      string    `json:"job"`
 	Campaign string    `json:"campaign"`
@@ -246,6 +252,14 @@ func project(plan FleetPlan, t FleetTarget, prev fleetRecord, p *report.Portfoli
 					v.Due = end
 				}
 				v.Owner = e.Owner
+			case "exception":
+				if _, err := nextDay(e.Until); err != nil || e.At.IsZero() {
+					return r, nil, corrupt
+				}
+				stamp := e.At.UTC()
+				v.Requested = &stamp
+				v.State = "exception"
+				v.Until = e.Until
 			case "grant":
 				if _, err := nextDay(e.Until); err != nil {
 					return r, nil, corrupt
@@ -254,8 +268,10 @@ func project(plan FleetPlan, t FleetTarget, prev fleetRecord, p *report.Portfoli
 				v.Until = e.Until
 			case "close":
 				v.State = "human closure"
+				v.Requested = nil
 				v.Until = ""
-			case "request", "approve", "reject", "exception", "decline", "evidence", "return", "reopen":
+			case "request", "approve", "reject", "decline", "evidence", "return", "reopen":
+				v.Requested = nil
 				v.State = e.Action
 				v.Until = ""
 			default:
@@ -322,19 +338,42 @@ func project(plan FleetPlan, t FleetTarget, prev fleetRecord, p *report.Portfoli
 	for i := range r.Tasks {
 		v := &r.Tasks[i]
 		prior := old[v.Identity]
+		v.ExceptionSoon = false
 		if v.Until != "" {
 			until, err := nextDay(v.Until)
 			if err != nil {
 				return r, nil, corrupt
 			}
+			if now.Before(until) && v.State == "exception granted" && until.Sub(now) <= time.Duration(plan.Remind)*time.Hour {
+				v.ExceptionSoon = true
+				if !prior.ExceptionSoon || prior.Until != v.Until || prior.Owner != v.Owner || prior.Job != v.Job {
+					notify(*v, "exception_expiring", "")
+				}
+			}
 			if !now.Before(until) {
+				requested := v.State == "exception" || v.State == "exception request expired"
 				v.State = "exception expired"
+				if requested {
+					v.State = "exception request expired"
+				}
 				if prior.State != v.State || prior.Until != v.Until || prior.Job != v.Job {
-					notify(*v, "exception_expired", "")
+					if requested {
+						notify(*v, "request_expired", "")
+					} else {
+						notify(*v, "exception_expired", "")
+					}
 				}
 			}
 		}
+		v.ExceptionReview = exceptionCheck(plan.Exceptions, *v, prior, p != nil)
+		if v.ExceptionReview != "" && (prior.ExceptionReview != v.ExceptionReview || prior.Job != v.Job) {
+			notify(*v, "exception_review", "")
+		}
 		v.Overdue = !now.Before(v.Due) && v.State != "human closure"
+		v.DeadlineSoon = v.State != "human closure" && now.Before(v.Due) && v.Due.Sub(now) <= time.Duration(plan.Remind)*time.Hour
+		if v.DeadlineSoon && (!prior.DeadlineSoon || !v.Due.Equal(prior.Due) || prior.Owner != v.Owner || prior.Job != v.Job) {
+			notify(*v, "deadline_approaching", "")
+		}
 		if v.Overdue && !prior.Overdue {
 			notify(*v, "deadline_missed", "")
 		}

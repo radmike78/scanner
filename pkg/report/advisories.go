@@ -282,6 +282,12 @@ func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time)
 		}
 		agreed := gh.confirms(family, p.Name, lo, fix, last)
 		if agreed {
+			// Exact inventory hits still require the explicit version list.
+			// Only corroborated, closed numeric intervals may veto a proposed edit.
+			if stableRelease.MatchString(fix) && (lo == "0" || stableRelease.MatchString(lo)) &&
+				match.Compare(family, lo, fix) < 0 {
+				r.limits = append(r.limits, repairInterval{kind: kind, name: p.Name, family: family, lower: lo, fix: fix})
+			}
 			note.NoFixListed = fix == ""
 			src.Supported++
 		} else {
@@ -366,6 +372,21 @@ func (r *Research) indexPackages(id string, rec Record) bool {
 	}
 	if r.packages == nil {
 		r.packages = map[string][]advisoryHit{}
+	}
+	for _, limit := range rec.limits {
+		r.count++
+		if r.count > 50000 {
+			return false
+		}
+		if r.limits == nil {
+			r.limits = map[coordinate][]repairInterval{}
+		}
+		limit.id = id
+		key := replacementKey(coordinate{limit.kind, limit.name, ""})
+		if len(r.limits[key]) >= 256 {
+			return false
+		}
+		r.limits[key] = append(r.limits[key], limit)
 	}
 	for k, v := range rec.vendor.upstream {
 		purl := advisoryPURL(k.kind, k.name) + "@" + k.version

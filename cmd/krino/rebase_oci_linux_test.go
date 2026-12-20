@@ -155,4 +155,45 @@ func TestRebaseOCICommand(t *testing.T) {
 	if e != nil || len(a.Packages) != 1 || a.Packages[0].Version != "1.0-r1" {
 		t.Fatal("unexpected output", e)
 	}
+
+	// Profile requires independent command-line pinning as well as the
+	// construction signature. A correct pin does not authorize a replay.
+	profile := []byte(`{"schema":"krino.rebase-profile/v1","tenant":"team","limits":{"layers":2}}`)
+	pin := fmt.Sprintf("%x", sha256.Sum256(profile))
+	var decision rebase.Approval
+	if err := json.Unmarshal(approval, &decision); err != nil {
+		t.Fatal(err)
+	}
+	decision.Schema = "krino.rebase/v2"
+	decision.Profile = pin
+	approved := marshal(decision)
+	v2 := t.TempDir()
+	if err := os.Chmod(v2, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for file, b := range map[string][]byte{"base.tar": base, "replacement.tar": replacement, "original.tar": original, "approval.json": approved, "approval.sig": ed25519.Sign(secret, approved), "profile.json": profile} {
+		if err := os.WriteFile(filepath.Join(v2, file), b, 0400); err != nil {
+			t.Fatal(err)
+		}
+	}
+	invokeProfile := func(profilePin string) error {
+		return run([]string{"rebase-oci", "--tenant", "team", "--input", v2, "--authority", hex.EncodeToString(key), "--profile-sha256", profilePin, "--output", filepath.Join(ledger, "private")})
+	}
+	if invokeProfile("") == nil || invokeProfile("other") == nil {
+		t.Fatal("profile approval bypass")
+	}
+	if err := invokeProfile(pin); err != nil {
+		t.Fatal(err)
+	}
+	winner = "private"
+	var newer rebase.CandidateReview
+	if json.Unmarshal(read("review.json"), &newer) != nil || newer.Profile != pin || newer.State != "held" || newer.Candidate != review.Candidate {
+		t.Fatal("profile output")
+	}
+	for name, sha := range map[string]string{"original.inventory.json": newer.OriginalInventorySHA, "candidate.inventory.json": newer.CandidateInventorySHA} {
+		raw := read(name)
+		if fmt.Sprintf("%x", sha256.Sum256(raw)) != sha || bytes.Contains(raw, []byte(`"config":`)) {
+			t.Fatal("detached inventory", name)
+		}
+	}
 }

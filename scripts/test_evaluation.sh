@@ -167,6 +167,17 @@ KRINO_DISPOSABLE_EVAL=1 "${BROWSER_PYTHON:-python3}" -IB scripts/audit_smoke.py
 # Export only the three service images. Use an ephemeral fixture signer.
 kit=$(mktemp -d)
 trap 'rm -rf -- "$kit"' EXIT
+(
+    umask 077
+    image=$(podman image inspect --format '{{.Id}}' localhost/krino-eval-db:local)
+    ./quickstart.sh maintenance backup "$kit/backup" --image "${image#sha256:}" --authorize-all-tenants
+    mkdir -m 700 "$kit/trust"
+    openssl genpkey -algorithm ED25519 -out "$kit/custodian"
+    openssl pkey -in "$kit/custodian" -pubout -out "$kit/trust/public.pem"
+    openssl pkeyutl -sign -rawin -inkey "$kit/custodian" -in "$kit/backup/manifest.json" -out "$kit/backup/manifest.sig"
+    ./quickstart.sh maintenance rehearse "$kit/backup" --image "${image#sha256:}" --authorize-all-tenants \
+        --approved-sha256 "$(sha256sum "$kit/backup/manifest.json" | cut -d' ' -f1)" --key "$kit/trust/public.pem"
+)
 ./quickstart.sh export-images --offline-kit "$kit/media"
 openssl genpkey -algorithm ED25519 -out "$kit/key"
 openssl pkey -in "$kit/key" -pubout -outform DER -out "$kit/media/signer.der"

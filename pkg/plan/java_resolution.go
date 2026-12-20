@@ -153,3 +153,33 @@ func (p *JavaPlan) CompareGradleLocks(before, after map[string][]byte) error {
 	}
 	return nil
 }
+
+// GradleImportReady admits one literal implementation-only project with
+// matching compile and runtime dependency sets. No Gradle code is executed.
+func (p *JavaPlan) GradleImportReady(files map[string][]byte) bool {
+	if p == nil || p.Tool != "Gradle" || len(files) != 2 || len(p.Files) != 1 || len(p.Direct) == 0 || len(p.Direct) > 32 || len(p.Locked) != len(p.Direct) {
+		return false
+	}
+	block := gradleBlock.FindStringSubmatch(string(files[p.Files[0].Name]))
+	if block == nil {
+		return false
+	}
+	for raw := range strings.SplitSeq(block[1], "\n") {
+		if line := strings.TrimSpace(raw); line != "" {
+			pin := gradlePin.FindStringSubmatch(line)
+			if pin == nil || pin[1] != "implementation" {
+				return false
+			}
+		}
+	}
+	lock, err := gradleGraph(files["gradle.lockfile"])
+	if err != nil || lock["empty"][1] != "" {
+		return false
+	}
+	for name, v := range p.Direct {
+		if lock[name] != [2]string{v[0], "compileClasspath,runtimeClasspath"} {
+			return false
+		}
+	}
+	return true
+}

@@ -34,16 +34,16 @@ func Sources(raw []byte, tool, entry string) (map[string][]byte, []string, error
 				return nil, nil, errSource
 			}
 			switch tool {
-			case "npm", "pip":
+			case "npm", "pnpm", "yarn", "pip":
 				if len(files[entry]) == 0 {
 					return nil, nil, errSource
 				}
 				binary := "/usr/local/bin/python3"
-				if tool == "npm" {
+				if tool != "pip" {
 					binary = "/usr/local/bin/node"
 				}
 				return files, []string{binary, entry}, nil
-			case "Maven":
+			case "Maven", "Gradle":
 				if !javaMain.MatchString(entry) {
 					return nil, nil, errSource
 				}
@@ -82,11 +82,11 @@ func Sources(raw []byte, tool, entry string) (map[string][]byte, []string, error
 				return nil, nil, errSource
 			}
 		case ".js", ".mjs", ".cjs":
-			if tool != "npm" {
+			if tool != "npm" && tool != "pnpm" && tool != "yarn" {
 				return nil, nil, errSource
 			}
 		case ".java":
-			if tool != "Maven" {
+			if tool != "Maven" && tool != "Gradle" {
 				return nil, nil, errSource
 			}
 		default:

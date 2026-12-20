@@ -16,13 +16,15 @@ import (
 // ManifestReview describes supplied declarations only. It cannot contribute
 // an identity, observation or passing result to a signed workload assessment.
 type ManifestReview struct {
-	Kind       string            `json:"kind"`
-	Name       string            `json:"name"`
-	Namespace  string            `json:"namespace"`
-	SHA256     string            `json:"sha256"`
-	Containers int               `json:"containers"`
-	AI         bool              `json:"ai"`
-	Findings   []ManifestFinding `json:"findings"`
+	PodStatus  *PodComparison     `json:"pod_status,omitempty"`
+	Kind       string             `json:"kind"`
+	Name       string             `json:"name"`
+	Namespace  string             `json:"namespace"`
+	SHA256     string             `json:"sha256"`
+	Containers int                `json:"containers"`
+	Coverage   []ManifestCoverage `json:"coverage"`
+	AI         bool               `json:"ai"`
+	Findings   []ManifestFinding  `json:"findings"`
 }
 
 type ManifestFinding struct {
@@ -42,10 +44,12 @@ type manifestSecurity struct {
 	User      *int64 `json:"runAsUser"`
 	NonRoot   *bool  `json:"runAsNonRoot"`
 	Seccomp   struct {
-		Type string `json:"type"`
+		Type  string `json:"type"`
+		Local string `json:"localhostProfile"`
 	} `json:"seccompProfile"`
 	AppArmor struct {
-		Type string `json:"type"`
+		Type  string `json:"type"`
+		Local string `json:"localhostProfile"`
 	} `json:"appArmorProfile"`
 	SELinux struct {
 		User string `json:"user"`
@@ -142,7 +146,10 @@ type manifestPod struct {
 		Projected      *struct {
 			Sources []struct {
 				Secret *struct{} `json:"secret"`
-				Token  *struct{} `json:"serviceAccountToken"`
+				Token  *struct {
+					Audience   string `json:"audience"`
+					Expiration *int64 `json:"expirationSeconds"`
+				} `json:"serviceAccountToken"`
 			} `json:"sources"`
 		} `json:"projected"`
 	} `json:"volumes"`
@@ -196,6 +203,7 @@ func ReviewWorkload(raw []byte) (*ManifestReview, error) {
 	if p.SharedProcesses {
 		add("shared-processes", "Container", "review", "Containers share process visibility", "A process may see another container's arguments or environment when permissions allow.", "Disable process sharing unless needed for supervision. Keep credentials out of arguments.", "Check effective process visibility with isolated test identities.", "kube")
 	}
+	tokenReview := map[string]bool{}
 	volumes := map[string]string{}
 	for _, v := range p.Volumes {
 		if _, ok := volumes[v.Name]; ok || !workloadLabel.MatchString(v.Name) {
@@ -214,9 +222,13 @@ func ReviewWorkload(raw []byte) (*ManifestReview, error) {
 			for _, s := range v.Projected.Sources {
 				if s.Token != nil {
 					kind = "token"
-					break
+					ttl := s.Token.Expiration
+					if strings.TrimSpace(s.Token.Audience) == "" || ttl != nil && (*ttl < 600 || *ttl > 3600) {
+						tokenReview[v.Name] = true
+					}
+					continue
 				}
-				if s.Secret != nil {
+				if kind != "token" && s.Secret != nil {
 					kind = "secret"
 				}
 			}
@@ -231,7 +243,7 @@ func ReviewWorkload(raw []byte) (*ManifestReview, error) {
 		volumes[v.Name] = kind
 	}
 	groups := [][]manifestContainer{p.Containers, p.Init, p.Ephemeral}
-	storage := manifestStorage{types: volumes, writers: map[string][]volumeWriter{}}
+	storage := manifestStorage{types: volumes, tokenReview: tokenReview, writers: map[string][]volumeWriter{}}
 	storage.index(groups, object)
 	seen := map[string]bool{}
 	for i, group := range groups {
@@ -241,6 +253,13 @@ func ReviewWorkload(raw []byte) (*ManifestReview, error) {
 			}
 			seen[c.Name] = true
 			out.container(c, p.Security, storage, i == 2)
+		}
+	}
+	out.Coverage = manifestCoverage(groups, p.Security)
+	if kind == "Pod" && object["status"] != nil {
+		out.PodStatus, err = comparePodStatus(object["status"], p)
+		if err != nil {
+			return nil, invalidManifest
 		}
 	}
 	// Keep urgent exposures first and declarations in input order within
@@ -271,10 +290,21 @@ func (r *ManifestReview) container(c manifestContainer, pod manifestSecurity, st
 		d.Privileges = "privileged"
 	}
 	d.AddedCapabilities = s.Caps.Add
-	seccomp := s.Seccomp.Type
-	if seccomp == "" {
-		seccomp = pod.Seccomp.Type
+	profile := s.Seccomp
+	if profile.Type == "" {
+		profile = pod.Seccomp
 	}
+	armor := s.AppArmor
+	if armor.Type == "" {
+		armor = pod.AppArmor
+	}
+	if profile.Type == "Localhost" && strings.TrimSpace(profile.Local) == "" || armor.Type == "Localhost" && strings.TrimSpace(armor.Local) == "" {
+		add("local-profile", "Container", "review", "Local security profile lacks a name", "A Localhost selection without a named profile may block admission or leave the intended restrictions unclear.", "Choose a named profile available on every target node or use a tested RuntimeDefault.", "Confirm admission and the profile applied on each eligible node.", "Kubernetes PSS v1.34 · NIST SP 800-53 Rev. 5 CM-6")
+	}
+	if s.Escalation != nil && !*s.Escalation && (s.Privileged || slices.Contains(s.Caps.Add, "SYS_ADMIN") || slices.Contains(s.Caps.Add, "ALL")) {
+		add("privilege-conflict", "Container", "high", "Privilege settings conflict", "Privileged mode or the administrative capability defeats the requested restriction on privilege gains when admitted.", "Remove privileged mode and administrative capabilities before relying on allowPrivilegeEscalation being false.", "Verify effective capabilities and NoNewPrivs for this process after admission.", "Kubernetes v1.34 · Linux SecurityContext · NIST SP 800-53 Rev. 5 AC-6")
+	}
+	seccomp := profile.Type
 	switch seccomp {
 	case "Unconfined":
 		d.Seccomp = "unconfined"
@@ -282,7 +312,7 @@ func (r *ManifestReview) container(c manifestContainer, pod manifestSecurity, st
 	default:
 		add("filter", "Container", "review", "No recognized system call filter declared", "Node defaults may vary.", "Set a tested RuntimeDefault or Localhost seccomp profile.", "Check the effective profile and startup on each target node.", "pss")
 	}
-	if s.AppArmor.Type == "Unconfined" || s.AppArmor.Type == "" && pod.AppArmor.Type == "Unconfined" {
+	if armor.Type == "Unconfined" {
 		add("apparmor", "Container", "high", "AppArmor confinement disabled", "On a supporting node, this removes a layer of process isolation.", "Use a compatible RuntimeDefault or Localhost profile.", "Test file access and check the loaded profile.", "pss")
 	}
 	for _, sc := range []manifestSecurity{pod, s} {

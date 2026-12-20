@@ -32,7 +32,7 @@ func TestSourceBoundary(t *testing.T) {
 		}
 		return b.Bytes()
 	}
-	for _, x := range [][3]string{{"Maven", "src/main/java/A.java", "A"}, {"npm", "lib/a.cjs", "lib/a.cjs"}, {"pip", "src/a.py", "src/a.py"}} {
+	for _, x := range [][3]string{{"Maven", "src/main/java/A.java", "A"}, {"npm", "lib/a.cjs", "lib/a.cjs"}, {"yarn", "lib/a.cjs", "lib/a.cjs"}, {"pnpm", "lib/a.cjs", "lib/a.cjs"}, {"pip", "src/a.py", "src/a.py"}} {
 		good := pack(tar.TypeReg, x[1])
 		src, argv, err := Sources(good, x[0], x[2])
 		if err != nil || len(src) != 1 || len(argv) < 2 {

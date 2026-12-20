@@ -60,6 +60,16 @@ assert.throws(()=>registryReview(one,scope,catalog.concat(catalog),now));
 assert.throws(()=>registryReview(Array(65).fill(one[0]),scope,catalog,now));
 assert.throws(()=>registryReview(images.slice(0,2),scope,catalog.slice(1),now));
 assert.equal(registryReview(images.slice(0,2),scope,catalog.slice(1),now,true).length,1);
+const draft=saveRegistryDraft(images,scope);
+const context={data:{repositories:[{images}]}};
+assert.deepEqual([...restoreRegistryDraft(draft,context,scope,now)],images);
+for(const change of [{authority:'wrong'},{registry:'other'},{repository:'new'},{offline:true},{connected:false}]){
+ assert.throws(()=>restoreRegistryDraft(draft,context,()=>({...scope(),...change}),now));
+}
+assert.throws(()=>restoreRegistryDraft(draft,context,scope,now+100000));
+assert.throws(()=>restoreRegistryDraft(draft,{data:{repositories:[{images:images.slice(1)}]}},scope,now));
+assert.throws(()=>restoreRegistryDraft(draft,{data:{repositories:[{images:[...images,images[0]]}]}},scope,now));
+assert.throws(()=>saveRegistryDraft([images[0],images[0]],scope));
 const c={expires:late,feeds:{krino:soon,trivy:late}};
 assert.equal(scannerAvailability(c,'krino',now).issue,'Feed expires within an hour');
 assert.equal(scannerAvailability(c,'trivy',now).issue,'');
@@ -126,6 +136,10 @@ assert.equal(scannerAvailability({...c,expires:soon},'trivy',now+100000).issue,'
             self.assertTrue(page.is_disabled("#auditStart"))
             page.fill("#auditDelay", "0")
             page.click("#auditStart")
+            with page.expect_download() as download:
+                page.click("#saveRemaining")
+            draft = download.value.path()
+            self.assertNotIn("policy", draft.read_text())
             page.click("#batchNext")
             page.locator("#batchScope", has_text="2 ready").wait_for()
             self.assertEqual(len(requests), 1)
@@ -136,6 +150,13 @@ assert.equal(scannerAvailability({...c,expires:soon},'trivy',now+100000).issue,'
             self.assertEqual([len(a) for a in requests], [32, 2])
             self.assertEqual([a[0]['selection']['policy'] for a in requests], ['a'*64, 'b'*64])
             self.assertEqual([s['links'][0]['image'] for batch in requests for s in batch], rows)
+            page.reload()
+            page.goto("http://localhost/local/#integrations")
+            page.click("#selectionFiles summary")
+            page.set_input_files("#restoreSelection", draft)
+            page.locator("#selectionStatus", has_text="Restored for review").wait_for()
+            self.assertIn("2 unique", page.inner_text("#selectedScope"))
+            self.assertEqual(len(requests), 2)
             page.goto("http://localhost/local/#history")
             page.wait_for_selector('#jobs')
             page.goto("http://localhost/local/#scan")
@@ -150,6 +171,7 @@ assert.equal(scannerAvailability({...c,expires:soon},'trivy',now+100000).issue,'
             page.click('#lookupButton')
             page.wait_for_selector('#auditForm')
             self.assertTrue(page.is_disabled('#auditImage'))
+            self.assertIn('Krino', page.inner_text('#feedReminder'))
             self.assertEqual(page.inner_text('#auditDigest'), rows[-1]['digest'])
             self.assertEqual(len(requests), 2)
             page.click('#auditStart')
@@ -166,5 +188,30 @@ assert.equal(scannerAvailability({...c,expires:soon},'trivy',now+100000).issue,'
             page.wait_for_selector('#projectFiles')
             self.assertEqual(page.input_value('#projectKind'), 'headers')
             self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+            self.assertTrue(page.evaluate("""async()=>{
+              const pair=await crypto.subtle.generateKey('Ed25519',true,['sign','verify']);
+              const enc=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
+              const key=await crypto.subtle.exportKey('raw',pair.publicKey);
+              const bytes=new TextEncoder().encode(JSON.stringify({
+                schema:'krino.inventory-leads/v1',job:'demo',subject:'digest',
+                expires:new Date(Date.now()+50000),source:'Synthetic',application:'Sample',package_count:1,
+                inventory_gaps:0,inventory_at:new Date(),research_sha256:'a'.repeat(64),
+                leads:[{advisory:'CVE-2099-0010',priority:'Review',installed:'1.0',
+                  assessment:{source:'Fixture',package:'demo',state:'listed affected',fixed_boundary:'1.1'}}]}));
+              const receipt={public_key:enc(key),payload:enc(bytes),
+                signature:enc(await crypto.subtle.sign('Ed25519',pair.privateKey,bytes))};
+              const pin=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',key)),
+                v=>v.toString(16).padStart(2,'0')).join('');
+              const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text||'';return n};
+              const panel=inventoryRecheck(el,async path=>path==='briefing-key'?{sha256:pin}:receipt,'demo','digest');
+              document.body.append(panel);
+              const b=panel.querySelector('button');
+              await b.onclick();
+              const ok=panel.textContent.includes('CVE-2099-0010');
+              receipt.payload=btoa('{}');
+              await b.onclick();
+              panel.remove();
+              return ok&&!panel.textContent.includes('CVE-2099')&&panel.textContent.includes('changed');
+            }"""))
             self.assertFalse(errors, errors)
             browser.close()

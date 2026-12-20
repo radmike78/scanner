@@ -23,6 +23,7 @@ var jobID = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}
 const maxJobs = 48
 
 type localService struct {
+	exports     reportSigner
 	audit       auditSession
 	research    platform.ResearchCache
 	contextRoot string
@@ -50,6 +51,9 @@ func routesWithAudit(manager, reviews *platform.Store, root, socket string) http
 		w.WriteHeader(204)
 	})
 	mux.HandleFunc("GET /local/jobs", s.jobs)
+	mux.HandleFunc("POST /local/briefing", s.briefing)
+	mux.HandleFunc("GET /local/briefing-key", s.briefingKey)
+	mux.HandleFunc("GET /local/research-status", s.researchStatus)
 	mux.HandleFunc("GET /local/scan-queue", s.auditRoute)
 	mux.HandleFunc("POST /local/scan-queue", s.auditRoute)
 	mux.HandleFunc("GET /local/image-audit", s.auditRoute)
@@ -60,6 +64,7 @@ func routesWithAudit(manager, reviews *platform.Store, root, socket string) http
 	mux.HandleFunc("POST /local/profiles", s.preferences)
 	mux.HandleFunc("GET /local/registries", s.registries)
 	mux.HandleFunc("GET /local/image-history", s.imageHistory)
+	mux.HandleFunc("GET /local/inventory-review/{job}", s.inventoryReview)
 	mux.HandleFunc("POST /local/image-history", s.bindImage)
 	mux.HandleFunc("GET /local/linked/{link}/{job}/{file}", s.linked(s.show))
 	mux.HandleFunc("POST /local/linked/{link}/{job}/decision", s.linked(s.decision))

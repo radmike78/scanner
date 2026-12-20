@@ -90,6 +90,7 @@ const fleetViews=[
   ['expiring','Grant ending within seven days',t=>t.expiring],
   ['expired','Exception expired',t=>t.exception==='expired'],
   ['declined','Exception declined',t=>t.exception==='declined'],
+  ['recheck','Reassess exception',t=>t.review],
   ['repeat','Reported after closure',t=>t.recurrence],
   ['changed','Deadline changed',t=>t.deadline_changes>0],
   ['extended','Deadline extended',t=>t.extensions>0],
@@ -116,7 +117,7 @@ function fleetReport({rows,as_of,saved,other,total,focus='all',month=''}) {
     const owner=row.owner||null;
     const timing=fleetTiming(row,snapshot);
     const period=timing.capture_month;
-    if((month&&month!==period)||!include({...timing,recurrence:row.recurrence}))continue;
+    if((month&&month!==period)||!include({...timing,recurrence:row.recurrence,review:row.exception_review}))continue;
     if(!owners.has(owner))owners.set(owner,{owner,...totals()});
     if(!months.has(period))months.set(period,{capture_month:period,...totals(),reported_again:0,granted:0});
     const group=months.get(period);
@@ -158,6 +159,7 @@ function fleetReport({rows,as_of,saved,other,total,focus='all',month=''}) {
       platform:row.package_scope?.platform,stream:row.package_scope?.stream,
       priority:row.priority,state:row.state,owner,due:row.due,overdue:row.overdue,
       exception_end:row.until,recurrence:row.recurrence,action:row.action,
+      exception_review:row.exception_review,prior_exception_job:row.prior_exception?.job,prior_exception_index:row.prior_exception?.index,
       change_risk:row.change,wave:row.wave,held:row.held,...timing,
       prior_job:row.prior_closure?.job,prior_index:row.prior_closure?.index
     });
@@ -278,6 +280,15 @@ function fleetExport({el,rows,as_of,saved,other,total}) {
           if(link)title.href=link;
           entry.append(title,el('span',[t.owner||'Unassigned',t.state==='close'?'Closed by review':t.state,t.due&&'Due '+t.due,
             t.exception_end&&'Exception end '+t.exception_end,'Captured '+utc(t.captured),t.origin].filter(Boolean).join(' · ')));
+          if(t.exception_review){
+            entry.append(el('span',t.exception_review));
+            const path=fleetTaskPath(t.prior_exception_job,t.prior_exception_index);
+            if(path){
+              const source=el('a','Earlier exception');
+              source.href=path;
+              entry.append(source);
+            }
+          }
           if(t.deadline_events)entry.append(timeline(t));
           else if(t.due||t.state==='close')entry.append(el('span','Deadline history unavailable. Refresh tasks or open the source record.'));
           const prior=fleetTaskPath(t.prior_job,t.prior_index);
@@ -313,6 +324,8 @@ function fleetExport({el,rows,as_of,saved,other,total}) {
           el('h3','Exceptions'),
           el('p',x.requested+' pending · '+x.granted+' granted · '+x.expired+' expired · '+x.declined+' declined'),
           el('p',x.expiring+' grants end today or within 7 days · '+x.granted_overdue+' granted tasks are overdue'));
+        const reassess=report.tasks.filter(task=>task.exception_review).length;
+        if(reassess)overview.append(el('p',taskCount(reassess)+' requiring exception review'));
         function group(title,items,name,detail){
           const list=el('ul','','fleetOwners');
           list.tabIndex=0;

@@ -70,3 +70,30 @@ that job's expected revision only after a matching acknowledgement. The server
 rechecks session, workflow and revision. A stale or unconfirmed result stops
 the batch. Earlier writes persist. Check history before a retry. This records
 deadlines only and grants no build, exception or release authorization.
+
+## Manage exceptions and renewed evidence
+
+Exception decisions record temporary risk acceptance for one finding on one assessment. They never suppress a finding, confer a build or release permission, extend an SLA or change a source observation. A named owner must request an exception and supply a reason. A different approver can grant only the date requested or decline. Dates include the last UTC calendar day. The decision history retains requests, responses and reasons. A request or grant that has expired returns to review.
+
+In **Remediation**, choose **Exceptions** and open **Campaign report → Reassess exception**. Review overdue decisions, conflicting evidence, reported exploitation and incomplete or disputed coverage. A fresh capture of the same identified application, asset, advisory, component, installed version, kind, origin and package scope links to **Earlier exception** when it follows the prior grant. The new assessment requires its own decision even if it used the same scanners. No authority transfers. An absent link means the evidence did not meet those matching conditions. Unknown package scope, repeated identical source bytes and different applications cannot establish a new matching assessment.
+
+Select **Review task** to inspect the source decision. Decline a pending request or reopen a grant needing fresh review. Use **Settings → Search decision history** to inspect the reasons under the source assessment. The local report and exports exclude raw decision text and credentials. CSV and JSON provide the server's `exception_review` explanation and, where applicable, `prior_exception_job` and `prior_exception_index`. Printed summaries include the number requiring review.
+
+### Apply an inherited duration limit
+
+For managed tenants, use the following optional field on the tenant in the private console configuration and on its matching fleet plan. Keep both under the same administrator-controlled revision. The managed console enforces requests and grants. The fleet plan checks accepted decisions when the watcher runs. The isolated demo uses its existing local date controls without these private policies.
+
+```json
+"exception_policy": {
+  "maximum_days": 30,
+  "priorities": {"Urgent": 0, "High": 7},
+  "applications": {"billing": 14},
+  "assets": {"billing-api-primary": 3}
+}
+```
+
+Set `maximum_days` to an integer from 0 through 3660. Exact matching priority, application and asset names can reduce the limit. A narrower rule cannot exceed the tenant maximum. The shortest matching limit wins. A zero limit bars requests and grants. Omit the whole field to retain the original date rules. In this example a High finding on billing-api-primary gets three calendar days including the day of the request. A request on January 6 can end no later than January 8, even if the approver waits until January 7. The source task shows the effective limit without identifying other applications.
+
+Restart listeners with the approved configuration after preflight and refresh the watcher plan. A tighter limit leaves the original history intact. A pending request outside the new policy cannot be granted. A historical grant outside the new policy requires review. Reopen it explicitly to record withdrawal. Use a non-sensitive reason, including the relevant policy revision. Check a test tenant before rollout and preserve separate checkpoints per tenant.
+
+**Watcher checks.** Inspect `exception_review` in the fleet report or its private HTML dashboard for changed priority, planning holds, ownership or research, missing current evidence, policy conflicts and renewed assessments. The watcher emits a review notice when a new warning appears. Expiring grants and missed deadlines have distinct notices. An expired request emits `request_expired`, separate from `exception_expired` for a grant. A new job never inherits the old decision. A warning prompts review and cannot itself approve, revoke or close anything. See [fleet notifications](software-assurance.md#advance-reminders-and-a-private-notification-relay).

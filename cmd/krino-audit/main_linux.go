@@ -44,12 +44,13 @@ type policy struct {
 	Feeds   map[string]approval `json:"feeds"`
 }
 type worker struct {
-	limits  ocilimits.Policy
-	relay   string
-	root    string
-	catalog audit.Catalog
-	feeds   map[string]approval
-	busy    chan struct{}
+	rejectedReaders map[string]bool
+	limits          ocilimits.Policy
+	relay           string
+	root            string
+	catalog         audit.Catalog
+	feeds           map[string]approval
+	busy            chan struct{}
 }
 type subject struct {
 	image     audit.Image
@@ -105,7 +106,7 @@ func load(root, pin string, now time.Time) (*worker, error) {
 		cat.Identities[name] = entry
 		cat.Feeds[name] = f.Expires
 	}
-	return &worker{relay: registry.RelaySocket, root: root, catalog: cat, feeds: p.Feeds, busy: make(chan struct{}, 1), limits: p.Limits}, nil
+	return &worker{rejectedReaders: readerPins(root, p.Feeds), relay: registry.RelaySocket, root: root, catalog: cat, feeds: p.Feeds, busy: make(chan struct{}, 1), limits: p.Limits}, nil
 }
 func (w *worker) prepare(ctx context.Context, s audit.Selection, notify func(string)) (subject, error) {
 	if !s.Valid() || s.Policy != w.catalog.Policy || !slices.Contains(w.catalog.Images, s.Image) || !time.Now().Before(w.catalog.Expires) {

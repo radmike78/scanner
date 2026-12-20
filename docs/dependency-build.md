@@ -1,4 +1,4 @@
-# Build a Python or npm candidate offline
+# Build a Python or Node.js candidate offline
 
 Krino can assemble a reviewed dependency update together with an application's own source files. It uses pip or npm in private scratch and compares the installed files to the approved artifacts. The worker never imports the application or runs its package scripts. The output remains on hold for separately authorized application tests and vulnerability reassessment.
 
@@ -22,6 +22,8 @@ The source tar can contain up to 512 regular files, 1 MiB each and 4 MiB of data
 The trusted supervisor validates the approved archive and invokes scripts/application_build.py in isolated Python mode. This adapter applies the network-denying seccomp policy, invokes the existing offline resolver and passes its fresh receipt directly to dependency_build.build. The library is internal. It does not accept a browser-supplied receipt or independently grant permission. It rechecks the sealed job identity, source fingerprints, edit offsets, candidate hashes, lock hash and review expiry. Application source bytes stay outside the package-manager working directory.
 
 **Python.** The worker handles reviewed static [PEP 621 projects](pep621.md) and pure py3-none-any wheels. Native pip solves the full graph first. Installation uses only the exact locally staged hash lock, with dependency discovery disabled during installation. The worker verifies each wheel's SHA-256, metadata and original RECORD file list, sizes and SHA-256 entries. It compares installed modules to those verified bytes. Generated launcher scripts, local installer markers and rewritten records stay out of the candidate. It retains the original wheel records for the packaged files. Native extensions, relocated wheel data, startup hooks and executable artifacts are unsupported.
+
+**pnpm and Yarn Classic.** Use the [native lock workflow](node-projects.md#pnpm-and-yarn-classic) for supported single-manifest projects. The isolated builder verifies the native lock, installs the corresponding hoisted graph with npm and preserves the native lock.
 
 **npm.** The worker supports the reviewed [npm graph](node-projects.md), including direct dependencies, transitives and supported workspaces. It populates an isolated npm cache from the approved SHA-512 tarballs. Native npm ci runs offline with scripts and binary links disabled. Only validated dependency metadata reaches npm. The returned tree includes the reviewed, updated manifests and regenerated lock. Package bytes must match the archives exactly. Krino verifies each declared workspace link created by npm, then copies the workspace files in place of that link in the candidate. Applications relying on link identity or build scripts require separate handling.
 

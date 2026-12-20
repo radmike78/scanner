@@ -68,7 +68,7 @@ def approved_files(job, result):
     files = {k: base64.b64decode(v, validate=True) for k, v in job["files"].items()}
     review = job["review"]
     require({k: sha(v) for k, v in files.items()} == review["inputs"])
-    key = resolver.pep621.locked_names(review)[1] if result["tool"] == "pip" else "package-lock.json"
+    key = resolver.pep621.locked_names(review)[1] if result["tool"] == "pip" else resolver.node_resolve.LOCKS[result["tool"]]
     changed = {key}
     for row in review["files"]:
         name = row["name"]
@@ -259,7 +259,8 @@ def build(sources, job, result, entry):
             require(not {"node_modules", "__pycache__"}.intersection(key.lower().split("/")))
             tree.put(key, data)
         require(tree.size <= 4 << 20)
-        require(result["tool"] == ("pip" if python else "npm") and not job["review"].get("holds"))
+        tool = result["tool"]
+        require(tool == ("pip" if python else job["review"].get("tool", "npm")) and not job["review"].get("holds"))
         require(not any(m.get("conflicts") for m in job["review"].get("matches", [])))
         manifests = approved_files(job, result)
         for key, data in manifests.items():
@@ -270,6 +271,14 @@ def build(sources, job, result, entry):
             if python:
                 python_files(root, job, manifests[resolver.pep621.locked_names(job["review"])[1]], tree)
             else:
+                if tool != "npm":
+                    # Keep only the reviewed native lock in the final image. Materialize
+                    # its single-version graph with npm ci and compare installed bytes.
+                    npm_input = {"package.json": manifests["package.json"]}
+                    native, version = resolver.node_resolve.native_lock(tool, npm_input, job["candidate"])
+                    require(native == manifests[resolver.node_resolve.LOCKS[tool]] and version == result["version"])
+                    lock, _ = resolver.node_resolve.solve(npm_input, job["candidate"])
+                    manifests = {**npm_input, "package-lock.json": lock}
                 npm_files(root, job, manifests, tree)
         resolver.read_job(pin)
         require(expiry > datetime.now(timezone.utc))

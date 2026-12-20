@@ -67,6 +67,8 @@ func (p *projectRequest) manifest(w http.ResponseWriter) {
 		if err == nil && change.SourceSHA256 == original.SHA256 {
 			if next, err := kube.RenderCandidate(raw, change); err == nil {
 				if v, err := report.ReviewWorkload(next); err == nil && v.SHA256 == change.CandidateSHA256 && v.Kind == original.Kind && v.Name == original.Name && v.Namespace == original.Namespace {
+					// A proposed specification cannot inherit an observed running status.
+					v.PodStatus = nil
 					result.Change, result.Candidate, result.Hold = &change, v, ""
 				}
 			}

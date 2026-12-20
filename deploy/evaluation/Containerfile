@@ -22,6 +22,15 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certifica
 USER 70:70
 ENTRYPOINT ["/krino-platform","registry-transfer"]
 
+FROM build AS sample-builder
+COPY deploy/evaluation/sample-registry deploy/evaluation/sample-registry
+RUN go build -trimpath -mod=readonly -ldflags="-s -w" -o /out/sample-registry ./deploy/evaluation/sample-registry
+
+FROM scratch AS sample-registry
+COPY --from=sample-builder /out/sample-registry /sample-registry
+USER 70:70
+ENTRYPOINT ["/sample-registry"]
+
 FROM scratch AS processor
 COPY --from=build /out/krino-local /krino-local
 USER 70:70

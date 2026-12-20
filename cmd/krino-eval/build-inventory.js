@@ -19,7 +19,7 @@ async function compareBuildInventory({receipt,pin,baseline,original,candidate,re
   check(actors.every(hex)&&new Set(actors).size===3&&hex(r.ticket)&&hex(r.build_sha256)&&
     hex(r.build.source_sha256)&&hex(r.project.job_sha256)&&image(out.layer)&&out.manifest!==baseline,
     'Expected distinct approvers and images in a held build.');
-  const type={pip:'python',npm:'npm',Maven:'java-archive'}[r.project.tool];
+  const type={pip:'python',npm:'npm',yarn:'npm',pnpm:'npm',Maven:'java-archive',Gradle:'java-archive'}[r.project.tool];
   const targets=Object.entries(r.project.targets||{});
   check(typeof type==='string'&&targets.length&&targets.length<=32,'Unsupported dependency targets.');
   const norm=(kind,name)=>kind==='python'?name.toLowerCase().replace(/[-_.]+/g,'-'):name;

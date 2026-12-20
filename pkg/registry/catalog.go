@@ -16,9 +16,9 @@ var catalogNamespace = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 func (c Connection) validCatalog() bool {
 	if c.CatalogAPI == "" {
-		return c.CatalogCredential == ""
+		return c.CatalogCredential == "" && c.CatalogHost == "" && c.CatalogProject == ""
 	}
-	return (c.CatalogAPI == "harbor" || c.CatalogAPI == "quay") && c.Catalog &&
+	return c.validProvider() && c.Catalog &&
 		c.CatalogCredential != "" && c.CatalogCredential != c.Credential && c.CatalogCredential != c.PullSecret &&
 		(c.Credential != "" || c.PullSecret != "")
 }
@@ -28,12 +28,15 @@ func (c Connection) validCatalog() bool {
 func (r *receiver) vendorRepositories(ctx context.Context) ([]string, string) {
 	c := r.policy
 	raw, err := privatefile.Read(c.CatalogCredential, 16384)
+	if c.CatalogAPI == "ecr" && err == nil {
+		return r.ecrCatalog(ctx, raw)
+	}
 	var auth credential
 	if err != nil || json.Unmarshal(raw, &auth, json.RejectUnknownMembers(true)) != nil ||
-		auth.Host != c.Host || auth.CatalogAPI != c.CatalogAPI || auth.TokenService != nil {
+		auth.Host != c.catalogOrigin() || auth.CatalogAPI != c.CatalogAPI || auth.TokenService != nil {
 		return nil, "configuration_error"
 	}
-	if c.CatalogAPI == "harbor" {
+	if c.CatalogAPI == "harbor" || c.CatalogAPI == "nexus" || c.CatalogAPI == "artifactory" && auth.Token == "" {
 		if auth.Username == "" || auth.Password == "" || auth.Token != "" || strings.ContainsAny(auth.Username, ":\r\n") {
 			return nil, "configuration_error"
 		}
@@ -44,7 +47,11 @@ func (r *receiver) vendorRepositories(ctx context.Context) ([]string, string) {
 	// Use a separate receiver with the original transport and shared rate
 	// and request budgets. The listing login never enters the image reader.
 	list := &receiver{policy: c, client: r.client, auth: auth, remaining: r.remaining, next: r.next}
+	list.policy.Host = c.catalogOrigin()
 	defer func() { r.remaining, r.next = list.remaining, list.next }()
+	if c.CatalogAPI == "nexus" || c.CatalogAPI == "artifactory" || c.CatalogAPI == "gar" {
+		return list.projectRepositories(ctx, c)
+	}
 	var names []string
 	seen := make(map[string]bool)
 	for _, namespace := range c.Repositories {
@@ -86,6 +93,9 @@ func (r *receiver) vendorRepositories(ctx context.Context) ([]string, string) {
 // Harbor reports a page number and optional total. Quay supplies an opaque
 // cursor. Neither can send us a URL to follow.
 func (r *receiver) vendorPage(ctx context.Context, namespace string, page int, cursor string, total *int) ([]string, string, string) {
+	if r.policy.CatalogAPI == "dockerhub" {
+		return r.hubPage(ctx, namespace, page, total)
+	}
 	if r.policy.CatalogAPI == "quay" {
 		query := url.Values{"namespace": {namespace}}
 		if cursor != "" {

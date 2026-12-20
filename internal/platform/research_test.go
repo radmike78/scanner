@@ -102,6 +102,20 @@ func verifyContinuousFleet(t *testing.T, s, reader, other *Store, plan FleetPlan
 	if _, err := other.ResearchFleet(ctx, plan, key, inbox, dir); err == nil {
 		t.Fatal("wrong tenant")
 	}
+	history, historyErr := reader.AcceptedRevisions(ctx, b)
+	if historyErr != nil || len(history) < 2 || history[0].Digest != b || history[1].Digest != a || history[0].KEV == nil || history[1].KEV != nil || history[0].EPSS != nil {
+		t.Fatal("accepted revision history", history, historyErr)
+	}
+	if _, err := s.AcceptedRevisions(ctx, a); err == nil {
+		t.Fatal("accepted superseded history head")
+	}
+	if items, err := other.AcceptedRevisions(ctx, b); err == nil || len(items) > 0 {
+		t.Fatal("exposed foreign revisions")
+	}
+	var exposed int
+	if err := other.db.QueryRowContext(ctx, "SELECT count(*) FROM krino.research_revisions() WHERE pin=$1", b).Scan(&exposed); err == nil && exposed != 0 {
+		t.Fatal("foreign history visible through function")
+	}
 	if _, err := other.db.ExecContext(ctx, "SELECT * FROM krino.research_history"); err == nil {
 		t.Fatal("table grant")
 	}

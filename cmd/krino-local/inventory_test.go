@@ -66,3 +66,39 @@ func TestInventoryAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestInventoryOperatorRequests(t *testing.T) {
+	hash := strings.Repeat("a", 64)
+	for _, req := range []runtimeRequest{
+		{Action: "catalog", Authorized: true},
+		{Action: "refresh", Cluster: "west", Identity: hash, Authorized: true},
+		{Action: "trial", Proposal: hash, Authorized: true},
+		{Action: "dispatch", Proposal: hash, Decision: hash, Authorized: true, Confirm: true},
+		{Action: "abort", Proposal: hash, Decision: hash, Authorized: true, Confirm: true},
+	} {
+		q, ok := req.query()
+		if !ok || q.Action != req.Action || len(q.Nonce) != 64 {
+			t.Fatal(req.Action)
+		}
+		other, ok := req.query()
+		if !ok || other.Nonce == q.Nonce {
+			t.Fatal("static challenge")
+		}
+		if req.Confirm {
+			denied := req
+			denied.Confirm = false
+			if _, ok := denied.query(); ok {
+				t.Fatal("missing approval confirmation")
+			}
+			denied = req
+			denied.Decision = ""
+			if _, ok := denied.query(); ok {
+				t.Fatal("missing decision")
+			}
+		}
+		req.Data = []byte("not an allowed relay request")
+		if _, ok := req.query(); ok {
+			t.Fatal("relay accepted file")
+		}
+	}
+}

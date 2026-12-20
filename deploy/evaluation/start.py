@@ -21,6 +21,7 @@ TRIAL, TRIAL_CHANNEL = "krino-eval-trial", "krino-eval-trial-channel"
 PEER, CHANNEL = "krino-eval-peer", "krino-eval-channel"
 AUDIT, SOCKET, INPUT = "krino-eval-audit", "krino-eval-audit-channel", "krino-audit-approved"
 TRANSFER, RELAY = "krino-eval-transfer", "krino-eval-transfer-channel"
+SAMPLE = "krino-eval-sample-registry"
 GRANT, INTERNAL = "krino-transfer-approved", "krino-eval-registry-net"
 LABEL = "io.krino.local-evaluation"
 RESOURCE = LABEL + "=v1"
@@ -101,6 +102,18 @@ def prerequisites():
     return info
 
 
+def cluster_mount(pin):
+    if pin is None:
+        return []
+    name = "krino-eval-clusters"
+    volume = owned("volume", name)
+    if (not volume or volume.get("Driver") != "local" or volume.get("Options")
+            or (volume.get("Labels") or {}).get("io.krino.reader") != pin):
+        raise RuntimeError("Provision a private local cluster relay volume with the approved reader fingerprint.")
+    return ["-v", name + ":/clusters:ro,z,nocopy,nodev,nosuid,noexec",
+            "-e", "KRINO_CLUSTER_PIN=" + pin]
+
+
 def candidate_mount(pin):
     if pin is None:
         return []
@@ -168,7 +181,7 @@ def build(info, revision, *, check_only=False):
         run("tar", "-xf", archive, "-C", tmp)
         archive.unlink()
         for name in pending:
-            target = {DB: "database", WEB: "browser", PROCESSOR: "processor", AUDIT: "audit", TRANSFER: "transfer"}[name]
+            target = {DB: "database", WEB: "browser", PROCESSOR: "processor", AUDIT: "audit", TRANSFER: "transfer", SAMPLE: "sample-registry"}[name]
             print("Building", target, flush=True)
             run("podman", "build", "--layers", "--target", target, "--label", RESOURCE,
                 "--label", "io.krino.revision=" + revision, "-t", IMAGES[name],
@@ -231,6 +244,20 @@ def access(port):
 
 
 def main():
+    if sys.argv[1:2] == ["sample"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import sample
+        return sample.main(sys.argv[2:], sys.modules[__name__])
+    if sys.argv[1:2] == ["maintenance"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import maintenance
+        return maintenance.main(sys.argv[2:], run("git", "rev-parse", "HEAD").stdout.strip(),
+                                prerequisites, owned, DB, DATA)
+    if sys.argv[1:2] == ["delivery"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import delivery
+        return delivery.main(sys.argv[2:], run("git", "rev-parse", "HEAD").stdout.strip(),
+                             prerequisites, owned, pod, INPUT, RESOURCE)
     if sys.argv[1:2] == ["project-media"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import project_media
@@ -247,11 +274,12 @@ def main():
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import clair_service
         return clair_service.main(sys.argv[2:], prerequisites, owned, run, pod, stop, wait, RESOURCE)
-    parser = argparse.ArgumentParser(description="Krino local evaluation", epilog="Use project-media --help or scanner-media --help to inspect or install approved offline media.")
+    parser = argparse.ArgumentParser(description="Krino local evaluation", epilog="Use sample --help for the disposable registry. Use delivery --help, project-media --help or scanner-media --help to inspect or install approved offline media. See maintenance --help for backup and isolated recovery.")
     parser.add_argument("action", nargs="?", default="start",
                         choices=["export-images","start","doctor","demo","live","stop","logs","status","reviewer","reset","uninstall"])
     parser.add_argument("--port", type=int, help="localhost port (default 8080 or KRINO_PORT)")
     parser.add_argument("--yes", action="store_true", help="authorize removal of evaluation data")
+    parser.add_argument("--cluster-pin", help="trusted runtime collector public key SHA-256, connected live mode only")
     parser.add_argument("--audit-pin", help="enable isolated package checks using an approved policy SHA-256")
     parser.add_argument("--retain-originals", action="store_true", help="encrypt scan inputs in an operator-managed volume")
     parser.add_argument("--transfer-pin", help="enable a separate restricted OCI transfer relay")
@@ -280,6 +308,9 @@ def main():
         parser.error("Supply a full lowercase project digest with --trial-image in demo only.")
     if args.build_pin is not None and (not args.project_pin or not re.fullmatch("[a-f0-9]{64}", args.build_pin)):
         parser.error("Supply a full lowercase build digest with --project-pin in demo only.")
+    if args.cluster_pin is not None and (args.action != "live" or args.offline_kit
+            or not re.fullmatch("[a-f0-9]{64}", args.cluster_pin)):
+        parser.error("Provide a valid cluster relay fingerprint in connected live mode only.")
     if args.review_build and (args.action != "live" or not args.retain_originals):
         parser.error("Private build review requires live evaluation with original evidence retention.")
     requested = args.action
@@ -318,6 +349,7 @@ def main():
     containers = {name: owned("container", name) for name in (WEB, PROCESSOR, DB)}
     running = all(c and c["State"]["Running"] for c in containers.values())
     retention = review_mounts() if args.review_build else []
+    retention.extend(cluster_mount(args.cluster_pin))
     if args.retain_originals:
         if not owned("volume", "krino-originals-key") or not owned("volume", "krino-originals"):
             parser.error("Provision both private retention volumes before enabling capture.")
@@ -379,6 +411,8 @@ def main():
             if trial:
                 print("Isolated exercise worker running." if trial["State"]["Running"] else "Exercise worker stopped.")
             if worker:
+                if ((owned("volume", INPUT) or {}).get("Labels") or {}).get("io.krino.disposable-registry") == "v1":
+                    print("Disposable registry · synthetic applications and one historical advisory.")
                 print("Scanner worker running. Check approvals and feed dates in New assessment."
                       if worker["State"]["Running"] else "Scanner worker stopped. Live coverage unavailable.")
             else:

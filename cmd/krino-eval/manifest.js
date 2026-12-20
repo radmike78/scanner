@@ -27,6 +27,25 @@ function showManifest({r,el,details,download,output,note,body,api,current}) {
   metric('For review',original.findings.length-high(original));
   if(linked)metric('High after proposed edits',high(candidate));
   output.append(stats,note('Only declared settings were checked. Live exposure, vulnerability status and compliance remain unverified.'));
+  if(original.coverage?.length){
+    output.append(details('Coverage and manual checks',
+      note('Counts describe available declarations in the original workload. A supplied value can still be unsafe. No compliance verdict is issued.'),
+      ...original.coverage.map(c=>details(c.control+' · '+c.assessed+' of '+c.applicable+' supplied',
+        note(c.missing+' missing or unreadable'),note(c.manual),note(c.reference)))));
+  }
+  if(original.pod_status){
+    const snapshot=original.pod_status;
+    const observed=snapshot.rows.filter(row=>row.running).length;
+    const urgent=snapshot.findings.filter(f=>f.priority==='high').length;
+    const panel=details('Reported pod status · '+observed+' running · '+urgent+' high priority',
+      note('Separate from the declaration counts. This export cannot establish current identity or effective permissions. Unknown includes missing and stopped containers.'),
+      ...snapshot.findings.map(f=>details(f.scope+' · '+f.title,note(f.why),note(f.action),note(f.verify),note(f.reference))),
+      ...snapshot.rows.map(row=>details(row.name+' · '+row.kind+' · '+(row.running?'reported running':'running state unconfirmed'),
+        note('Initial user · '+row.user),note('Image · '+row.image),note('CPU and memory limits · '+row.resources))),
+      details('Manual verification',...snapshot.manual.map(note)));
+    panel.open=urgent>0;
+    output.append(panel);
+  }
   if(linked && r.rollout){
     const run=r.rollout;
     const states={
@@ -39,6 +58,7 @@ function showManifest({r,el,details,download,output,note,body,api,current}) {
       note('Recorded '+new Date(run.finished_at).toLocaleString()+'. Signature and change match the supplied public key and proposal. This is historical evidence only.'),
       details('Recorder and approval',note('Public key'),el('pre',r.recorder),note('Decision SHA-256'),el('pre',run.decision_sha256),
         note('Proposal SHA-256'),el('pre',run.proposal_sha256),note('This check does not establish independent trust or current workload health.')));
+    output.append(note(canaryHealth(run)));
     output.append(download('Save comparison JSON',r,'krino-rollout-review.json'));
   }
   if(hold || (change && !linked)){
@@ -52,8 +72,11 @@ function showManifest({r,el,details,download,output,note,body,api,current}) {
       ...returning.map(f=>note('Rollback may restore · '+f.scope+' · '+f.title))));
   }
   if(linked&&!r.rollout&&body){
+    if(original.kind==='Deployment'&&original.namespace==='krino-trial-local'&&change.digest)
+      output.append(canaryRun({change,api,current,el,note,download,returning}));
     output.append(manifestOwner({change,body,api,current,el,note,details,download}));
   }
+  if(body&&current&&original.namespace&&!r.rollout)output.append(policyChange({body,api,current,el,note,details,download}));
   const controls=el('div','','actions');
   const stage=el('select'),category=el('select'),search=el('input');
   stage.setAttribute('aria-label','Manifest version');
@@ -125,15 +148,15 @@ function showManifest({r,el,details,download,output,note,body,api,current}) {
     identifiers.push(note('Proposed SHA-256 · '+candidate.sha256),note('Proposal ID · '+change.proposal_sha256),
       note('Review both patches against the exact source and obtain approval separately. This review never starts a rollout.'));
   }
-  output.append(details('Evidence and downloads',...identifiers,note('Exports include all findings regardless of filters.'),exports));
+  output.append(details('Evidence and downloads',...identifiers,note('CSV includes all declaration findings regardless of filters. JSON includes the full review and any supplied status comparison.'),exports));
 }
 
 // Reuse the authenticated project route and local byte-checked ZIP builder.
 // The proposal and supplied renders have no rollout authority.
 function manifestOwner({change,body,api,current,el,note,details,download}){
   const panel=details('Edit Helm values or Kustomize source',
-    note(change.harden?'Choose kustomization.yaml with this workload as its only resource.':
-      'Choose kustomization.yaml with one workload or values.yaml with the matching repository and digest.'));
+    note(change.harden?'Choose kustomization.yaml with this local workload. Include both renders if it lists more than one resource.':
+      'Choose kustomization.yaml or values.yaml with the matching image. Nested values and multi-resource overlays require both renders.'));
   const fields=el('fieldset'),status=note(''),result=el('div');
   status.setAttribute('role','status');
   function pick(text){
@@ -213,6 +236,8 @@ function manifestOwner({change,body,api,current,el,note,details,download}){
       };
       status.textContent=source.tool+' · '+(recovery?'Both supplied renders match.':after?'Candidate render matches.':'Draft only. Render comparison pending.');
       const buttons=el('div','','actions');
+      buttons.append(gitOpsPanel({el,details,note,current:active,review:source,
+        data:{name:file.name,bytes:Uint8Array.from(atob(request.files[file.name]),c=>c.charCodeAt(0))}}));
       buttons.append(save,download('Save source review',source,'krino-source-review.json'));
       result.append(note('Keep the private draft and original source for review and reversal. Check other resources separately.'),
         buttons,details('Source change · '+file.name,note('Byte '+edit.byte_offset),
@@ -221,4 +246,232 @@ function manifestOwner({change,body,api,current,el,note,details,download}){
     finally{fields.disabled=false;}
   };
   return panel;
+}
+
+// The worker accepts only an installed canary decision. No file contents,
+// cluster addresses or operator credentials travel in these requests.
+function canaryRun({change,api,current,el,note,download,returning}){
+  const panel=el('details'),msg=note(''),actions=el('div'),status=el('div');
+  msg.setAttribute('role','status');
+  const button=(label,fn)=>{
+    const b=el('button',label,'quiet');
+    b.type='button';
+    b.onclick=fn;
+    return b;
+  };
+  let busy=false,decision='',timer;
+  const active=()=>panel.isConnected&&current();
+  async function check(action){
+    if(!active()||busy)return;
+    clearTimeout(timer);
+    busy=true;
+    actions.replaceChildren();
+    msg.textContent='Checking the isolated worker…';
+    try{
+      const response=await api('kube-inventory',{action,authorized:true,proposal:change.proposal_sha256,decision,confirm:action!=='trial'});
+      if(!active())return;
+      const r=response.trial;
+      if(!r||r.proposal!==change.proposal_sha256||!r.decision||(decision&&r.decision!==decision))throw Error('Worker decision changed. Repeat the review.');
+      decision=r.decision;
+      const state={
+        'running':'Canary in progress. Automatic restoration is required.',
+        'stopping':'Stopping the trial. Waiting for recovery evidence.',
+        'approved':'Both authorizations are present. No trial started in this session.',
+        'dry-run-failed':'Admission or baseline checks failed. No change attempted.',
+        'recovery-required':'Isolate the canary. Recovery is unconfirmed.',
+        'passed-recovered':'Controller checks passed and the original was restored.',
+        'failed-recovered':'Candidate failed. The original controller was restored.'
+      };
+      msg.textContent=state[r.state]||'No verified outcome. Reconcile the canary with the staging operator.';
+      status.replaceChildren(note('Approval record'),el('code',r.decision));
+      if(r.state==='approved'){
+        const now=Date.now()/1000;
+        status.append(note('Expires '+new Date(r.expires*1000).toLocaleString()));
+        if(r.expires<now+180||r.expires>now+900)status.append(note('Outside the allowed start window. Request new approval if needed.'));
+        else{
+          const agree=el('label','','agree'),box=el('input');
+          box.type='checkbox';
+          agree.append(box,'I can run this exact approved canary and restore its original settings.');
+          const run=button('Run and restore canary',()=>{if(box.checked)check('dispatch');});
+          run.disabled=true;
+          box.onchange=()=>{run.disabled=!box.checked;};
+          actions.append(agree,run);
+        }
+      }else if(r.state==='running'||r.state==='stopping'){
+        if(r.state==='running')actions.append(button('Stop and recover',()=>check('abort')));
+        timer=setTimeout(()=>{if(panel.open)check('trial');},2000);
+      }else if(r.receipt){
+        const raw=Uint8Array.from(atob(r.receipt),c=>c.charCodeAt(0));
+        const result=JSON.parse(new TextDecoder().decode(raw));
+        status.append(note('Recorded '+new Date(result.result.finished_at).toLocaleString()+'. Controller checks cannot establish application behavior or security closure.'),
+          download('Save staging receipt',result,'krino-canary.json'),
+          download('Save signed observation',response.record,'krino-observation.json'));
+        status.append(note(canaryHealth(result.result)));
+        if(!r.stored)status.append(note('Worker storage failed. Retain the receipt now.'));
+      }
+    }catch(e){if(active())msg.textContent=e.message;}
+    finally{
+      busy=false;
+      if(active())actions.append(button('Check worker status',()=>check('trial')));
+    }
+  }
+  panel.append(el('summary','Disposable canary'),note('Only a preinstalled, independently signed stage and recovery pair can run. One test replica is restored even after success. No production rollout.'),
+    ...returning.map(f=>note('Restoring the original may bring back '+f.title+'.')),msg,status,actions);
+  actions.append(button('Check worker status',()=>check('trial')));
+  return panel;
+}
+
+function canaryHealth(r){
+  if(!r.application)return 'Application response checks were not configured.';
+  const outcome=v=>v?'matched':'unconfirmed';
+  return 'Application response · Original '+outcome(r.baseline_checked)+' · Candidate '+outcome(r.candidate_checked)+
+    ' · Restored '+outcome(r.restore_checked)+'. Full transactions and security closure remain unverified.';
+}
+
+// The browser creates both patches from bytes it already holds. Full-file
+// hunks keep a strict preimage and can include sensitive local context.
+// They are never uploaded to the processor, a remote or a deployment API.
+async function gitOpsPackage(data,review,path,revision){
+  const e=review.edit;
+  if(!sourceName(path)||path.split('/').length>12||
+      !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(revision)||/^0+$/.test(revision)||
+      path.split('/').at(-1)!==data.name)throw Error('Use the full source commit and a repository-relative path ending with the selected filename.');
+  const bytes=data.bytes;
+  const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}),encoder=new TextEncoder();
+  const before=encoder.encode(e.before),i=e.byte_offset;
+  if(await materialDigest(bytes)!==e.sha256||!Number.isInteger(i)||i<0||!before.length||
+    !before.every((v,j)=>bytes[i+j]===v))throw Error('The original no longer matches the reviewed source.');
+  const draft=new Uint8Array(await new Blob([bytes.subarray(0,i),encoder.encode(e.after),bytes.subarray(i+before.length)]).arrayBuffer());
+  if(await materialDigest(draft)!==e.candidate_sha256)throw Error('The draft no longer matches the reviewed edit.');
+  const lines=raw=>{
+    const text=decoder.decode(raw);
+    if(text.includes('\r')||text.includes('\0')||!text.endsWith('\n'))throw Error('For Git patches use a UTF-8 text file with LF endings and a final newline.');
+    return text.slice(0,-1).split('\n');
+  };
+  const source=lines(bytes),candidate=lines(draft);
+  const patch=(left,right)=>encoder.encode([
+    'diff --git a/'+path+' b/'+path,'--- a/'+path,'+++ b/'+path,
+    '@@ -1,'+left.length+' +1,'+right.length+' @@',
+    ...left.map(s=>'-'+s),...right.map(s=>'+'+s),''
+  ].join('\n'));
+  const forward=patch(source,candidate),reverse=patch(candidate,source);
+  const record={base_commit:revision,path,source:e.sha256,candidate:e.candidate_sha256,
+    forward_sha256:await materialDigest(forward),reverse_sha256:await materialDigest(reverse),
+    review,authorization:'Review only. Verify the recorded commit and blob in a clean checkout. Separate approvals required for staging and reversal.'};
+  return draftZIP([['forward.patch',forward],['reverse.patch',reverse],['review.json',encoder.encode(JSON.stringify(record,null,2))]]);
+}
+
+function gitOpsPanel({el,details,note,review,current,data}){
+  const form=el('div'),message=note('');
+  message.setAttribute('role','status');
+  function input(label,value){
+    const field=el('label',label),box=el('input');
+    box.autocomplete='off';
+    box.value=value;
+    field.append(box);
+    form.append(field);
+    return box;
+  }
+  const revision=input('Base commit',''),path=input('Repository path',data.name);
+  const save=el('button','Save forward and reverse Git patches','quiet');
+  save.type='button';
+  save.onclick=async()=>{
+    const base=revision.value.trim(),file=path.value.trim();
+    save.disabled=true;
+    message.textContent='';
+    try{
+      const archive=await gitOpsPackage(data,review,file,base);
+      if(!current()||revision.value.trim()!==base||path.value.trim()!==file)return;
+      const link=el('a'),url=URL.createObjectURL(archive);
+      link.href=url;
+      link.download='krino-git-review.zip';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+      message.textContent='Verify the commit, source digest and patch in a disposable checkout. Obtain separate approval for any change.';
+    }catch(e){if(current())message.textContent=e.message;}
+    finally{save.disabled=false;}
+  };
+  form.append(save,message);
+  return details('Prepare a GitOps review',note('The private ZIP contains the entire original and draft file in patch form. Commit identity is supplied by you. No repository access or push.'),form);
+}
+
+function policyChange({body,api,current,el,note,details,download}){
+  const fields=el('fieldset'),state=note(''),result=el('div');
+  state.setAttribute('role','status');
+  function field(label,tag='input'){
+    const box=el('label',label),node=el(tag);
+    if(tag==='input')node.type='file';
+    box.append(node);
+    fields.append(box);
+    return node;
+  }
+  const mode=field('Permission to remove','select');
+  mode.append(new Option('Unrestricted inbound traffic','ingress'),new Option('Unrestricted outbound traffic','egress'),new Option('Service account access through a risky Role','access'));
+  const target=field('Policy or binding source (JSON)');
+  target.accept='.json';
+  const related=field('Related policies or Roles and bindings');
+  related.multiple=true;
+  related.accept='.json,.yaml,.yml';
+  const consent=el('input'),label=el('label','','agree'),review=el('button','Compare permissions','quiet');
+  consent.type='checkbox';
+  label.append(consent,'I can share these sanitized policy files with the local processor.');
+  review.type='button';
+  fields.append(label,review);
+  let epoch=0;
+  fields.oninput=e=>{
+    epoch++;
+    if(e.target!==consent)consent.checked=false;
+    state.textContent='';
+    result.replaceChildren();
+  };
+  review.onclick=async()=>{
+    const turn=++epoch,valid=()=>current()&&turn===epoch&&consent.checked;
+    if(!valid()||!target.files.length||related.files.length>14){state.textContent='Confirm permission, choose a JSON source and up to 14 supporting files.';return;}
+    const file=target.files[0],workload=Object.keys(body.files)[0];
+    const request={kind:'kube-policy-'+mode.value,authorized:true,
+      files:{'workload.yaml':body.files[workload]},hashes:{'workload.yaml':body.hashes[workload]}};
+    fields.disabled=true;
+    result.replaceChildren();
+    state.textContent='Checking supplied grants and selectors…';
+    try{
+      const data={name:file.name};
+      let total=0;
+      for(const [i,f] of [file,...related.files].entries()){
+        total+=f.size;
+        if(!f.size||f.size>262144||total>786432)throw Error('Choose nonempty files up to 256 KiB each and 768 KiB combined.');
+        const name=i?'context-'+i+'.yaml':'policy.json';
+        const bytes=new Uint8Array(await f.arrayBuffer());
+        if(!i)data.bytes=bytes;
+        request.hashes[name]=await materialDigest(bytes);
+        let value='';
+        for(let n=0;n<bytes.length;n+=8192)value+=String.fromCharCode(...bytes.subarray(n,n+8192));
+        request.files[name]=btoa(value);
+      }
+      if(!valid())return;
+      const r=await api('project',request);
+      if(!valid())return;
+      if(Object.keys(request.hashes).some(k=>r.inputs?.[k]!==request.hashes[k])||r.edit?.sha256!==request.hashes['policy.json'])throw Error('Input identity changed. Review again.');
+      const e=r.edit;
+      const zip=await sourceCopies(request,{inputs:r.inputs,files:[{...e,edits:[e]}],review:r});
+      if(!valid())return;
+      const save=el('button','Save policy draft','quiet');
+      save.type='button';
+      save.onclick=()=>{
+        if(!valid())return;
+        const link=el('a'),url=URL.createObjectURL(zip);
+        link.href=url;
+        link.download='krino-policy-draft.zip';
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+      };
+      state.textContent=r.measure+' · '+r.before+' → '+r.after;
+      result.append(note(r.policy+' · remove '+r.path+(r.account?' for '+r.account:'')),note(r.impact),note(r.verify),note(r.recovery),
+        note('Only supplied resources were compared. Effective runtime permissions and network enforcement remain unverified.'),
+        save,download('Save policy review',r,'krino-policy.json'),
+        gitOpsPanel({el,details,note,current:valid,data,review:r}));
+    }catch(e){if(turn===epoch&&current())state.textContent=e.message;}
+    finally{fields.disabled=false;}
+  };
+  return details('Review network or service account access',
+    note('Select a matching NetworkPolicy or RoleBinding. For access changes include the referenced Role. Include overlapping rules to see what remains.'),fields,state,result);
 }

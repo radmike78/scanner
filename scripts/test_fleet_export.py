@@ -54,6 +54,19 @@ def with_deadlines():
 
 @unittest.skipUnless(shutil.which("node"), "Node required for browser data transformations")
 class FleetExport(unittest.TestCase):
+    def test_renewed_scope_never_inherits_grant(self):
+        request = fixture()
+        request["rows"].append(dict(index=9, state="open", job=JOB,
+                                    exception_review="Reassess the earlier grant",
+                                    prior_exception=dict(job=JOB, index=0, reason="private")))
+        expr = "fleetReport(" + json.dumps(dict(request, focus="recheck")) + ")"
+        report, text = evaluate("[" + expr + ",fleetCSV(" + expr + ")]")
+        self.assertEqual(report["exceptions"]["granted"], 0)
+        self.assertEqual(report["scope"]["matching_tasks"], 1)
+        self.assertEqual(report["tasks"][0]["state"], "open")
+        self.assertNotIn("private", text + json.dumps(report))
+        self.assertEqual(next(csv.DictReader(io.StringIO(text)))["prior_exception_index"], "0")
+
     def test_change_and_closure_dates(self):
         data = with_deadlines()
         for focus in ["changed", "extended", "extended_late", "original_late", "met"]:
@@ -184,6 +197,7 @@ class Browser(unittest.TestCase):
         from playwright.sync_api import sync_playwright
 
         request = with_deadlines()
+        request["rows"][7].update(exception_review="Recheck the exception", prior_exception=dict(job=JOB, index=3))
         request["rows"][0]["component"] = "<img src=x onerror=alert(1)>"
         request["rows"].extend([dict(request["rows"][4], index=i) for i in range(8, 12)])
         with sync_playwright() as p:
@@ -209,6 +223,11 @@ class Browser(unittest.TestCase):
                     self.assertEqual(page.get_by_text("Earlier closure").get_attribute("href"),
                                      "/local/report/" + JOB + "/view#task-8")
                     self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+                    page.get_by_label("Report focus").select_option("recheck")
+                    page.get_by_text("Source tasks", exact=False).press("Enter")
+                    self.assertEqual(page.locator(".fleetSources > li").count(), 1)
+                    self.assertEqual(page.get_by_text("Earlier exception").get_attribute("href"),
+                                     "/local/report/" + JOB + "/view#task-3")
                     page.get_by_label("Report focus").select_option("extended_late")
                     page.get_by_text("Deadline changes and closures", exact=True).press("Enter")
                     self.assertTrue(page.get_by_text("Closed tasks · original date", exact=True).is_visible())

@@ -24,7 +24,7 @@ import (
 const canary = `{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"namespace":"krino-trial-local","name":"web","uid":"cfe84741-6881-4686-9519-26b3f1dbd16a","resourceVersion":"100","generation":1,"labels":{"krino.dev/disposable":"true"}},"spec":{"replicas":1,"selector":{"matchLabels":{"app":"trial"}},"template":{"metadata":{"labels":{"app":"trial"}},"spec":{"automountServiceAccountToken":false,"containers":[{"name":"web","image":"` + firstImage + `","securityContext":{"runAsNonRoot":true,"privileged":false,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}},"resources":{"limits":{"cpu":"250m","memory":"128Mi"}},"readinessProbe":{"httpGet":{"path":"/ready","port":8080}},"livenessProbe":{"httpGet":{"path":"/live","port":8080}}}]}}},"status":{"observedGeneration":1,"replicas":1,"readyReplicas":1,"updatedReplicas":1,"availableReplicas":1,"conditions":[{"type":"Available","status":"True"},{"type":"Progressing","status":"True","reason":"NewReplicaSetAvailable"}]}}`
 
 func TestDisposableRollout(t *testing.T) {
-	for _, mode := range []string{"success", "failure", "expired", "drift", "admission", "mismatch", "redirect", "missing", "wrong-key", "cancel", "lost", "changed", "bad-recovery", "untrusted", "cross-tenant", "recovery-unhealthy", "same-key", "journal", "external"} {
+	for _, mode := range []string{"success", "relay", "app-good", "app-wrong", "app-rollback", "app-baseline", "app-changed", "failure", "expired", "drift", "admission", "mismatch", "redirect", "missing", "wrong-key", "cancel", "lost", "changed", "bad-recovery", "untrusted", "cross-tenant", "recovery-unhealthy", "same-key", "journal", "external"} {
 		t.Run(mode, func(t *testing.T) { checkTrial(t, mode, false) })
 	}
 }
@@ -159,6 +159,26 @@ func checkTrial(t *testing.T, mode string, emit bool) {
 	if err := os.Chmod(cfg.Journal, 0700); err != nil {
 		t.Fatal(err)
 	}
+	if strings.HasPrefix(mode, "app-") {
+		app := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "GET" || r.Header.Get("Authorization") != "" || r.URL.RequestURI() != "/readyz" {
+				t.Error("application request outside scope")
+			}
+			n := writes.Load()
+			value := "old"
+			if n == 1 {
+				value = "new"
+			}
+			if n == 0 && mode == "app-baseline" || n == 1 && mode == "app-wrong" || n == 2 && mode == "app-rollback" {
+				value = "wrong"
+			}
+			_, _ = io.WriteString(w, value)
+		}))
+		defer app.Close()
+		a.Check = &CanaryCheck{Server: app.URL, Certificate: checksum(app.Certificate().Raw), Baseline: checksum([]byte("old")), Candidate: checksum([]byte("new"))}
+		cfg.Authority = a
+		cfg.ApplicationCA = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: app.Certificate().Raw})
+	}
 	q := RolloutRequest{Original: original, Review: r, Expires: time.Now().Unix() + 300}
 	if mode == "expired" {
 		q.Expires -= 360
@@ -174,6 +194,8 @@ func checkTrial(t *testing.T, mode string, emit bool) {
 	q.Stage = ed25519.Sign(stage, change)
 	q.Recovery = ed25519.Sign(recovery, revert)
 	switch mode {
+	case "app-changed":
+		cfg.Authority.Check.Baseline = checksum([]byte("changed"))
 	case "missing":
 		q.Recovery = nil
 	case "wrong-key":
@@ -199,12 +221,18 @@ func checkTrial(t *testing.T, mode string, emit bool) {
 	if err = v2.Unmarshal(encoded, &decoded, v2.RejectUnknownMembers(true)); err != nil {
 		t.Fatal(err)
 	}
-	out, err := RunRollout(ctx, cfg, decoded)
-	if (err == nil) != (mode == "success") {
+	var out []byte
+	if mode == "relay" {
+		out = relayCanary(t, cfg, decoded)
+		mode = "success"
+	} else {
+		out, err = RunRollout(ctx, cfg, decoded)
+	}
+	if (err == nil) != (mode == "success" || mode == "app-good") {
 		t.Fatalf("unexpected error %v %s", err, out)
 	}
 	switch mode {
-	case "expired", "wrong-key", "missing", "cross-tenant", "mismatch", "journal", "same-key", "external":
+	case "app-changed", "expired", "wrong-key", "missing", "cross-tenant", "mismatch", "journal", "same-key", "external":
 		if len(out) != 0 || calls.Load() != 0 {
 			t.Fatal("invalid permit contacted cluster")
 		}
@@ -239,9 +267,14 @@ func checkTrial(t *testing.T, mode string, emit bool) {
 				t.Fatal(err)
 			}
 		}
-	case "failure", "cancel", "lost":
+	case "app-good":
+		if !res.BaselineChecked || !res.CandidateChecked || !res.RestoreChecked || res.Application == "" {
+			t.Error("missing application checks")
+		}
+		want, n = "passed-recovered", 2
+	case "failure", "cancel", "lost", "app-wrong":
 		want, n = "failed-recovered", 2
-	case "recovery-unhealthy":
+	case "app-rollback", "recovery-unhealthy":
 		want, n = "recovery-required", 2
 	case "changed", "bad-recovery":
 		want, n = "recovery-required", 1

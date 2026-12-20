@@ -114,6 +114,7 @@ func rolloutPair(a RolloutAuthority, q RolloutRequest) (deploymentState, deploym
 }
 
 type rolloutClient struct {
+	appCA      *x509.CertPool
 	http       *http.Client
 	a          RolloutAuthority
 	url, token string
@@ -142,7 +143,11 @@ func newRolloutClient(cfg RolloutConfig, q RolloutRequest) (*rolloutClient, erro
 	}}
 	h := &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	endpoint := a.Server + "/apis/apps/v1/namespaces/" + a.namespace() + "/deployments/" + a.Deployment
-	return &rolloutClient{h, a, endpoint, cfg.Token, start, end, q.Review, time.Unix(q.Expires, 0)}, nil
+	trust, err := applicationTrust(cfg)
+	if err != nil {
+		return nil, trialDenied
+	}
+	return &rolloutClient{trust, h, a, endpoint, cfg.Token, start, end, q.Review, time.Unix(q.Expires, 0)}, nil
 }
 
 func (c *rolloutClient) request(ctx context.Context, patch []byte, dry bool) (deploymentState, error) {
@@ -275,7 +280,17 @@ func (c *rolloutClient) execute(ctx context.Context, result *RolloutResult) {
 	if ready, _ := d.health(); !ready {
 		return
 	}
+	if c.a.Check != nil {
+		result.BaselineChecked = c.applicationCheck(stage, c.a.Check.Baseline)
+		if !result.BaselineChecked {
+			return
+		}
+	}
 	result.Healthy = c.transition(stage, d, c.end, c.review.Patch, &result.DryRun)
+	if result.Healthy && c.a.Check != nil {
+		result.CandidateChecked = c.applicationCheck(stage, c.a.Check.Candidate)
+		result.Healthy = result.CandidateChecked
+	}
 	result.Attempted = result.DryRun
 	if !result.Attempted {
 		return
@@ -290,4 +305,8 @@ func (c *rolloutClient) execute(ctx context.Context, result *RolloutResult) {
 		return
 	}
 	result.Recovered = c.transition(recoverCtx, current, c.start, c.review.RollbackPatch, &result.RecoveryDryRun)
+	if result.Recovered && c.a.Check != nil {
+		result.RestoreChecked = c.applicationCheck(recoverCtx, c.a.Check.Baseline)
+		result.Recovered = result.RestoreChecked
+	}
 }

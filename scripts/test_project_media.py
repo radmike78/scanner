@@ -40,9 +40,11 @@ class ProjectMedia(unittest.TestCase):
 
     def job(self, tool, **extras):
         review = dict(research="a"*64, expires=self.expiry, targets={"one": ["1", "2"]},
-                      kind={"pip": "pypi", "Maven": "maven", "npm": "npm"}[tool],
-                      tool=tool, inputs={"manifest": sha(b"data")})
-        return self.write("job.json", json.dumps(dict(review=review, files={"manifest": "ZGF0YQ=="}, **extras)).encode())
+                      kind={"pip": "pypi", "Maven": "maven", "Gradle": "maven", "npm": "npm", "pnpm": "npm", "yarn": "npm"}[tool],
+                      tool=tool)
+        name = {"npm":"package-lock.json", "pnpm":"pnpm-lock.yaml", "yarn":"yarn.lock"}.get(tool, "manifest")
+        review["inputs"] = {name: sha(b"data")}
+        return self.write("job.json", json.dumps(dict(review=review, files={name: "ZGF0YQ=="}, **extras)).encode())
 
     def test_private_build(self):
         wheel = "example-1.0-py3-none-any.whl"
@@ -74,12 +76,20 @@ class ProjectMedia(unittest.TestCase):
         pins = [self.write(stem+kind, kind.encode()) for kind in ("pom", "jar")]
         j = self.job("Maven", approved={"example.domain:api:1.2.3": pins})
         self.assertEqual(media.stage(self.fd, j, None, self.dest/"java.tar")[0], "Maven")
+        for raw in (b"external", b""):
+            g = self.job("Gradle", approved={"example.domain:api:1.2.3": pins}, candidate_lock=base64.b64encode(raw).decode())
+            if raw:
+                self.assertEqual(media.stage(self.fd, g, None, self.dest/"gradle.tar")[0], "Gradle")
+            else:
+                with self.assertRaises(RuntimeError):
+                    media.stage(self.fd, g, None, self.dest/"empty.tar")
         invalid = self.job("Maven", approved={"../other:api:1.2.3": pins})
         with self.assertRaises(RuntimeError):
             media.stage(self.fd, invalid, None, self.dest/"bad.tar")
         pkg = [base64.b64encode(b"\x1f\x8bdata").decode()]
-        n = self.job("npm", original=pkg, candidate=pkg)
-        self.assertEqual(media.stage(self.fd, n, None, self.dest/"node.tar")[0], "npm")
+        for tool in ("npm", "pnpm", "yarn"):
+            n = self.job(tool, original=pkg, candidate=pkg)
+            self.assertEqual(media.stage(self.fd, n, None, self.dest/(tool+".tar"))[0], tool)
         self.expiry = "2001-01-01T00:00:00Z"
         expired = self.job("npm", original=pkg, candidate=pkg)
         with self.assertRaises(RuntimeError):

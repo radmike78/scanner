@@ -8,7 +8,7 @@
 
 [Evaluation changes and operator guides](docs/evaluation-notes.md) · [Verify the package and test your installation](docs/evaluation-distribution.md)
 
-[Review a dependency change](docs/project-review.md) · [Feature status and limitations](docs/feature-completion.md)
+[Review a dependency change](docs/project-review.md) · [Feature status and limitations](docs/feature-completion.md) · [Signed assessment reports](docs/signed-assessments.md)
 
 Krino brings workload findings together, explains what to fix first and
 shows the evidence behind each recommendation. Development focuses on

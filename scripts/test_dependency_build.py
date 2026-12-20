@@ -108,6 +108,56 @@ class Build(unittest.TestCase):
             self.assertFalse(any(k.startswith("bin/") for k in tree))
             self.assertEqual(tree[lock_name], lock(dict(before, requests="2.32.4", certifi="2026.11.20"), graph.PINS))
 
+    def native_case(self, tool, executable):
+        binary = shutil.which(tool)
+        if not binary or Path(binary).resolve().name not in executable:
+            self.skipTest("requires standalone " + tool + " JavaScript executable in the worker")
+        node_bin = shutil.which("node")
+        npm_bin = shutil.which("npm")
+        if not (node_bin and npm_bin and sys.platform == "linux" and os.geteuid() and ctypes.util.find_library("seccomp")
+                and (Path(npm_bin).resolve().parents[1] / "node_modules/cacache").is_dir()
+                and subprocess.check_output([npm_bin, "--version"], timeout=10).startswith(b"11.")):
+            self.skipTest("requires non-root Linux, libseccomp and standalone npm 11")
+        if subprocess.check_output([node_bin, Path(binary).resolve(), "--version"], timeout=15).strip() != (
+                b"11.25.0" if tool == "pnpm" else b"1.22.22"):
+            self.skipTest("requires pinned native CLI version")
+        from test_node_resolve import artifact
+        source = b'{"name":"shop","version":"1.0.0","dependencies":{"client":"1.0.0"},"scripts":{"postinstall":"exit 1"}}'
+        candidate = source.replace(b'"client":"1.0.0"', b'"client":"1.0.1"')
+        start = source.rindex(b'1.0.0')
+        original = {"package.json": source}
+        before = [artifact("client", "1.0.0", {"codec": "^1.0.0"}), artifact("codec", "1.0.0", {})]
+        after = [artifact("client", "1.0.1", {"codec": "^1.0.0"}), artifact("codec", "1.1.0", {})]
+        lock_name = node.solver.LOCKS[tool]
+        original[lock_name], version = node.solver.native_lock(tool, original, before)
+        row = dict(name="package.json", sha256=node.sha(source), candidate_sha256=node.sha(candidate),
+                   edits=[dict(byte_offset=start, before="1.0.0", after="1.0.1")])
+        proposal = dict(kind="npm", tool=tool, research=node.sha(b"controlled lock test"),
+                        expires=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
+                        files=[row], inputs={k: node.sha(v) for k, v in original.items()},
+                        targets={"client": ["1.0.0", "1.0.1"], "codec": ["1.0.0", "1.1.0"]})
+        job = dict(review=proposal, files={k: node.b64(v) for k, v in original.items()},
+                   original=before, candidate=after)
+        app = {"entry.cjs": b"throw Error('must never run')"}
+        with approved(job) as (root, _, pin):
+            tree = self.invoke(root, pin, "entry.cjs", app)
+        self.assertNotIn("package-lock.json", tree)
+        self.assertEqual(tree["package.json"], candidate)
+        self.assertNotEqual(tree[lock_name], original[lock_name])
+        self.assertIn(b'1.1.0', tree[lock_name])
+        for name, pair in proposal["targets"].items():
+            self.assertEqual(json.loads(tree["node_modules/" + name + "/package.json"])["version"], pair[1])
+        job["files"][lock_name] = node.b64(original[lock_name] + b'\n')
+        proposal["inputs"][lock_name] = node.sha(original[lock_name] + b'\n')
+        with self.assertRaises(ValueError):
+            node.solver.regenerate(node.encode(job))
+
+    def test_pnpm(self):
+        self.native_case("pnpm", ("pnpm.mjs", "pnpm.cjs"))
+
+    def test_yarn(self):
+        self.native_case("yarn", ("yarn.js",))
+
     def test_workspace(self):
         for pattern in ["packages/api", "packages/*", "apps/*"]:
             with self.subTest(pattern=pattern):

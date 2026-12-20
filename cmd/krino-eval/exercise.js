@@ -4,8 +4,8 @@
 // this route. Never turn an uploaded project into an executable input.
 function buildExercise({el,api,$}){
   const samples={
-    build:['Approved project · Build candidate','Resolve offline, assemble the application and save a private OCI image. No application code runs.'],
-    resolve:['Approved project · Offline resolution','Resolve the operator-pinned dependency graph. No application code runs and no deployment changes.'],
+    build:['Approved project · Build candidate','Check dependencies offline, assemble the application and save a private OCI image. No application code runs.'],
+    resolve:['Approved project · Offline resolution','Check the operator-approved dependency graph. Gradle requires an externally generated lock. No application code runs.'],
     node:['Node.js · npm workspace','Update pricing 1.0.0 → 1.0.1 and scale 1.0.0 → 1.1.0. Rebuild the lock, install offline and check four totals.'],
     regression:['Node.js · broken checkout','Use pricing 1.0.2 with a deliberate one-cent error. The application must fail its checks.'],
     java:['Java · Maven ledger','Update client 1.0.0 → 1.2.0 and lib 1.1.0 → 1.3.0. Build the JAR twice and test a broken control.'],
@@ -58,12 +58,14 @@ function buildExercise({el,api,$}){
     return info;
   }
   function projectScope(target,p){
+    if(p.tool==='Gradle')target.append(note('External Gradle lock verification and JDK 21 compilation. No Gradle scripts run here.'));
     const count=Object.keys(p.targets).length;
     target.append(el('strong',p.tool+' · '+count+(count===1?' requested change':' requested changes')));
     for(const [name,pair] of Object.entries(p.targets))target.append(note(name+' '+pair.join(' → ')));
     target.append(note('Job SHA-256 · '+p.job_sha256),note('Operator-supplied research expires '+new Date(p.expires).toLocaleString()));
     const evidence=el('details');
     evidence.append(el('summary','Input fingerprints'),note('Research · '+p.research));
+    if(p.tool==='Gradle')evidence.append(note('Imported candidate lock · '+p.imported_lock_sha256));
     for(const [file,digest] of Object.entries(p.inputs))evidence.append(note(file+' · '+digest));
     target.append(evidence);
   }
@@ -107,8 +109,8 @@ function buildExercise({el,api,$}){
         box.append(note('Compare the inventories with the approved artifacts. Build, application tests and security reassessment remain pending.'));
         return;
       }
-      const lock=raw.tool==='pip'?(Object.hasOwn(raw.files,'requirements.txt')?'requirements.txt':'requirements.lock'):'package-lock.json';
-      box.append(note(raw.tool+' '+raw.version+' · '+lock),note('SHA-256 · '+raw.lock_sha256));
+      const lock=raw.tool==='Gradle'?'gradle.lockfile':raw.tool==='pip'?(Object.hasOwn(raw.files,'requirements.txt')?'requirements.txt':'requirements.lock'):raw.tool==='yarn'?'yarn.lock':raw.tool==='pnpm'?'pnpm-lock.yaml':'package-lock.json';
+      box.append(note(raw.tool==='Gradle'?'External Gradle lock verified':raw.tool+' '+raw.version+' · '+lock),note('SHA-256 · '+raw.lock_sha256));
       const files=el('details');
       files.append(el('summary','Resolved file fingerprints'));
       for(const [file,digest] of Object.entries(raw.files))files.append(note(file+' · '+digest));
@@ -184,7 +186,7 @@ function buildExercise({el,api,$}){
       }else{
         const state={held:'Checks passed · Security review pending',quarantined:'Quarantined · Application regression',expired:'Approval window expired',failed:'Trial incomplete · Check worker tools and approved inputs',cancelled:'Cancelled · Recovery unconfirmed',rejected:'Rejected before execution'};
         if(solving){
-          state.held=r.project.tool==='Maven'?'Dependencies resolved · Build pending':'Lock regenerated · Build pending';
+          state.held=r.project.tool==='Gradle'?'External lock checked · Build pending':r.project.tool==='Maven'?'Dependencies resolved · Build pending':'Lock regenerated · Build pending';
           state.cancelled='Resolution cancelled';
         }
         if(building){

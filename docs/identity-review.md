@@ -104,4 +104,56 @@ Run the Linux regression tests against generated test certificates and local ser
 go test -race -count=1 ./internal/console -run 'TestDirectory|TestTokenScope|TestFederatedTLS|TestBroker'
 ```
 
-These tests exercise signed claims, mTLS, device flow and rejection paths. Interoperability with a customer directory, broker, deprovisioning workflow and hardware identity controls remains part of independent identity qualification. This profile adds no native LDAP bind, directory synchronization, browser SSO or dynamic role provisioning.
+These tests exercise signed claims, mTLS, device flow and rejection paths. Interoperability with a customer directory, broker, deprovisioning workflow and hardware identity controls remains part of independent identity qualification. This profile adds no native LDAP bind, browser SSO or dynamic role provisioning.
+
+## Synchronize broker removals
+
+A directory administrator can publish a signed projection of active members to the private status file. Add this field inside `revocations`, alongside the existing absolute `path` and startup `sha256` pin.
+
+```json
+"signed_sync": {
+  "catalog": "evaluation-reviewers",
+  "ed25519": "<unpadded base64url of the separate 32-byte sync public key>"
+}
+```
+
+Use a different key from every access-token signer. Assign each policy its own stable catalog, even for the same realm. Export the full projection from the authoritative broker. Use integer Unix seconds and a strictly increasing revision. The following single-subject projection illustrates the format.
+
+```json
+{
+  "schema":"krino.directory-sync/v1",
+  "realm":"evaluation-forest",
+  "catalog":"evaluation-reviewers",
+  "revision":48,
+  "issued_at":1800000000,
+  "expires_at":1800000120,
+  "active":{"reader-328":{"group_id":"1dbf95e7-7294-4ba6-a4bb-99cda7d81666","checked_after":1799999900}}
+}
+```
+
+Sign the exact UTF-8 JSON bytes with Ed25519. Write a JSON object containing `payload` and `signature` as unpadded base64url strings. Use the atomic installation procedure above. The outer object must fit 256 KiB. Pin the exact outer file at startup. Publish a replacement before expiry, with validity at most `max_age_seconds`. The console checks each authorization, including reuse of an existing connection. A bad signature, time reversal, changed audience catalog, stale file, unauthorized subject or revision rollback denies directory access. The console consumes local files without making directory or internet calls.
+
+**Missing members or group mismatches suspend access.** The example excludes reviewer-515 and would suspend that account. Suspensions persist for this server lifetime and cutoffs can only increase. To restore access, use the separately approved restart procedure with a new pin. Keep monotonic revision and restart pin custody outside the listener. Refresh all replicas separately. Revoke sessions at the issuer as well. The broker still owns LDAP or AD lookup and IdP session management.
+
+## Delegate one pending exception
+
+An administrator may enroll an additional certificate-bound member with role `delegate` for one pending exception. Only use this for a person already cleared to read the tenant assessment and its review history. Keep the direct sponsor enrolled as an approver in the same tenant. The sponsor and delegate must both be distinct from the owner and requester. Retain the sponsor's written authorization separately. The server verifies local policy, not the human sponsor's signature.
+
+1. Stop the private listener. Export and protect a current ledger checkpoint using the [console procedure](assessment-console.md). Configure the matching tenant checkpoint. Obtain the exact assessment digest and pending subject from its review history.
+2. Supply a separate member ID and key and all mandatory URI, federation and directory mappings. Set the role to `delegate` and supply the following member field. Use the checkpoint event count as the revision and a UTC interval of seven days or less.
+
+```json
+"exception_delegation": {
+  "sponsor":"review-lead",
+  "digest":"<assessment digest>",
+  "subject":"<pending exception subject>",
+  "revision":12,
+  "start":"2027-03-01T12:00:00Z",
+  "end":"2027-03-01T14:00:00Z"
+}
+```
+
+3. Run preflight and restart. Open **Review exception** as the delegate. Only grant through the requested date or decline is possible. A newer ledger revision consumes the mandate, including when an unrelated task changes. The server checks the time window during authorization and immediately before persistence. This role cannot assign work, authorize testing, confirm closure, retrieve original scanner payloads or change a deployment.
+4. Open **Settings → Search decision history**. Search by actor, sponsor, owner, application, advisory, subject digest or reason. The projection uses the current assessment only. It includes the actual actor and `delegated_by` sponsor for delegated decisions. Key hashes stay out of browser history exports. Settings also shows the current member's credential rotation state. Update the external checkpoint after the decision and remove temporary enrollment after the exercise. Do not restore older checkpoints and policies.
+
+For an offline Chromium UI regression with synthetic session data, build the CLI and run `python3 -B scripts/identity_browser.py`. The separate Go tests exercise actual authorization and persisted decisions.

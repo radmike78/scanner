@@ -8,6 +8,10 @@ Use the standalone CLI unchanged when a database is unavailable.
 
 Schema 7 adds [registry captures, profile assignments and scheduled report imports](registry-profiles.md). Only the trusted registry reader needs outbound registry access.
 
+## Public revision history
+
+Schema 11 introduces a read-only projection of the newest twelve accepted research revisions for the current tenant. Managers and readers can inspect revision and signer fingerprints, retrieval, acceptance and expiry times and KEV and EPSS publisher dates. Raw signals, tenant names and login IDs remain private. Existing revision and anti-rollback records are unchanged. Back up schema 10 before the owner migrates it, using the same stop, migrate and restore process below. The projection grants no activation or rollback authority.
+
 ## Approved scan queue migration
 
 Schema 10 adds the tenant-scoped scan queue and a trigger for partial results from queued requests. Stop old clients, take a verified backup and run `bin/krino-platform migrate --config "$OWNER"` before restarting the processor and workers. The processor requires the current schema. Rehearse rollback by restoring the original backup and matching binaries in isolation. Reconcile outstanding requests before resuming, including after a restore. Do not run a restored queue alongside its original.
@@ -166,7 +170,7 @@ stored data. A review approval does not prove technical remediation.
 
 ## Scheduled signed evidence
 
-Migrate to schema 10 with the owner before updating all processes.
+Migrate to schema 11 with the owner before updating all processes.
 Schema 6 retains tenant-specific [fleet tasks and notices](software-assurance.md#monitor-a-fleet) in the same backup. Test restore with the same trusted reviewer pins.
 Schema 5 preserves existing signed streams and adds the optional
 [signed file review watcher](software-assurance.md#follow-an-independently-approved-review-in-postgresql).

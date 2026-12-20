@@ -1,0 +1,142 @@
+"""Private backup and isolated restore rehearsal for the two-tenant evaluation."""
+import argparse
+import fcntl
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+
+from scanner_media import FLAGS, MIB, PIN, check, opened, secure_dir
+
+LIMITS = {"database.dump": 192*MIB, "audit.log": 32*MIB, "checkpoint.json": 2048, "manifest.json": 4096}
+SPACE = 256*MIB
+
+
+def unpack(tape, destination, revision, image):
+    check(0 < tape.tell() <= SPACE, "Unexpected backup size.")
+    tape.seek(0)
+    seen = set()
+    destination.mkdir(mode=0o700)
+    # The archive comes from our pinned database service. Never extract
+    # paths, permissions, links, or executable metadata from archive members.
+    with tarfile.open(fileobj=tape, mode="r:") as archive:
+        for item in archive:
+            check(item.name in LIMITS and item.name not in seen and item.isreg() and
+                  not item.issparse() and 0 < item.size <= LIMITS[item.name], "Invalid backup component.")
+            seen.add(item.name)
+            with (destination/item.name).open("xb") as out, archive.extractfile(item) as stream:
+                shutil.copyfileobj(stream, out, 1 << 20)
+    check(seen == set(LIMITS), "Incomplete backup.")
+    pin = hashlib.sha256((destination/"manifest.json").read_bytes()).hexdigest()
+    print("Backup manifest SHA-256", pin)
+    print("Record source revision", revision, "and database image", image, "in the independent register.")
+    print("Unsigned backup. Verify tenant histories and sign before any restore.")
+
+
+def inputs(tape, folder, key, pin):
+    # Only host-created, fixed-name regular entries reach the isolated reader.
+    root = os.open(folder, FLAGS | os.O_DIRECTORY)
+    try:
+        secure_dir(root)
+        with tarfile.open(fileobj=tape, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+            for name, limit in {"manifest.sig": 64, **LIMITS, "trusted.pem": 4096}.items():
+                if name == "trusted.pem":
+                    source = os.open(key.parent, FLAGS | os.O_DIRECTORY)
+                    try:
+                        secure_dir(source)
+                        handle = opened(source, key.name, limit)
+                    finally:
+                        os.close(source)
+                else:
+                    handle = opened(root, name, limit)
+                with handle:
+                    member = tarfile.TarInfo(name)
+                    member.size = os.fstat(handle.fileno()).st_size
+                    member.mode = 0o600
+                    member.uid = member.gid = 70
+                    if name == "manifest.json":
+                        check(hashlib.sha256(handle.read(limit+1)).hexdigest() == pin, "Wrong approved revision.")
+                        handle.seek(0)
+                    tar.addfile(member, handle)
+                    check(not handle.read(1), "Backup changed during staging.")
+        tape.seek(0)
+    finally:
+        os.close(root)
+
+
+def environment(mode, image, data, pin):
+    args = ["podman", "run", "--pull=never", "--image-volume=ignore", "--rm", "--timeout=420",
+            "--network=none", "--read-only", "--user=70:70", "--cap-drop=all",
+            "--security-opt=no-new-privileges", "--pids-limit=96", "--memory=1536m", "--cpus=2",
+            "--tmpfs=/tmp:rw,noexec,nodev,nosuid,size=256m,mode=1777"]
+    if mode == "backup":
+        args.extend(["-v", data+":/var/lib/postgresql/data:nocopy,nodev,nosuid,noexec"])
+    else:
+        args.extend(["-i", "--tmpfs=/var/lib/postgresql/data:rw,noexec,nodev,nosuid,size=768m,uid=70,gid=70,mode=0700"])
+    script = Path(__file__).with_name("maintenance.sh").read_text(encoding="utf8")
+    return [*args, "--entrypoint=/bin/sh", image, "-ec", script, "maintenance", mode, pin or ""]
+
+
+def main(argv, revision, prerequisites, owned, database, data):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("action", choices=("backup", "rehearse"))
+    p.add_argument("directory", type=Path)
+    p.add_argument("--image", required=True, help="Approved local database image ID for this checkout")
+    p.add_argument("--authorize-all-tenants", action="store_true", required=True,
+                   help="Confirm the change record permits this operation for both evaluation and local data")
+    p.add_argument("--approved-sha256", help="Approved database recovery manifest pin")
+    p.add_argument("--key", type=Path, help="Trusted public key outside the recovery media")
+    args = p.parse_args(argv)
+    os.umask(0o077)
+    target = args.directory
+    check(PIN.fullmatch(args.image) and re.fullmatch("[a-f0-9]{40}", revision))
+    check(target.is_absolute() and target.resolve() == target,
+          "Choose a private absolute directory without symlinks.")
+    if args.action == "backup":
+        check(args.key is None and args.approved_sha256 is None and not target.exists(),
+              "Backup needs a new directory and no verification options.")
+        check(target.parent.stat().st_mode & 0o077 == 0 and target.parent.stat().st_uid == os.getuid(),
+              "Use an owner-only parent directory for the backup.")
+        check(shutil.disk_usage(target.parent).free >= 2*SPACE + 64*MIB, "Insufficient private backup storage.")
+    else:
+        check(args.key and args.key.is_absolute() and args.key.resolve() == args.key and
+              not args.key.is_relative_to(target) and PIN.fullmatch(args.approved_sha256 or ""),
+              "Use an approved manifest SHA-256 and separate private trust directory.")
+    graph = prerequisites()["store"]["graphRoot"]
+    lock = os.open(graph, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for service in (database, "krino-eval-web", "krino-eval-processor", "krino-eval-trial",
+                        "krino-eval-audit", "krino-eval-transfer"):
+            check(owned("container", service) is None, "Stop evaluation services before maintenance.")
+        image = owned("image", args.image)
+        check(image and image.get("Id", "").removeprefix("sha256:") == args.image and
+              image.get("Labels", {}).get("io.krino.revision") == revision and
+              image.get("Config", {}).get("Entrypoint") == ["/bin/sh", "/opt/database.sh"],
+              "Use the approved evaluation database image for this checkout.")
+        if args.action == "backup":
+            volume = owned("volume", data)
+            check(volume and volume["Driver"] == "local" and not volume.get("Options") and
+                  not volume.get("MountCount"), "Expected an idle local evaluation database volume.")
+        check(shutil.disk_usage(tempfile.gettempdir()).free >= SPACE + 64*MIB,
+              "Reserve 320 MiB of private scratch.")
+        command = environment(args.action, args.image, data, args.approved_sha256)
+        with tempfile.TemporaryFile() as tape:
+            if args.action == "backup":
+                subprocess.run(command, stdout=tape, stderr=subprocess.DEVNULL, check=True, timeout=450)
+                unpack(tape, target, revision, args.image)
+            else:
+                inputs(tape, target, args.key, args.approved_sha256)
+                subprocess.run(command, stdin=tape, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               check=True, timeout=450)
+                print("Signature, restore, migrations, role readiness and evaluation audit replay passed.")
+                print("The disposable restore has ended. No cutover or service startup.")
+    except (subprocess.SubprocessError, tarfile.TarError, OSError, ValueError):
+        raise RuntimeError("Maintenance failed. Check stopped services, approved media, storage and role scope. "
+                           "Quarantine any partial backup.") from None
+    finally:
+        os.close(lock)

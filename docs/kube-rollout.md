@@ -1,5 +1,7 @@
 # Rehearse one disposable Kubernetes change
 
+For connected evaluation see [Refresh workloads and rehearse a disposable canary](cluster-relay.md).
+
 Use this engineering workflow after [reviewing a Kubernetes change](kube-changes.md). It exercises one existing, dedicated canary Deployment and restores it even after success. It cannot create a workload, promote it, or address a second workload. Production use is disabled.
 
 ## Choose the right mode

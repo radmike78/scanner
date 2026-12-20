@@ -65,22 +65,27 @@ def export(directory, images, revision, owned, pod):
     print("Manifest SHA-256", hashlib.sha256(raw).hexdigest())
 
 
-def stage(directory, private, images, revision, manifest_pin, signer_pin):
-    for name, maximum in (("images.json", 16384), ("signer.der", 44), ("images.sig", 64)):
+def signed_document(directory, private, prefix, manifest_pin, signer_pin):
+    statement, signature = prefix + ".json", prefix + ".sig"
+    for name, maximum in ((statement, 16384), ("signer.der", 44), (signature, 64)):
         with (private / name).open("xb") as destination:
             artifact = transfer(directory / name, destination, maximum)
-        if name == "images.json":
+        if name == statement:
             require(artifact["sha256"] == manifest_pin, "Offline manifest differs from approval.")
         if name == "signer.der":
             require(artifact["sha256"] == signer_pin and artifact["bytes"] == 44 and
                     (private / name).read_bytes().startswith(bytes.fromhex("302a300506032b6570032100")),
                     "Unapproved offline signing key.")
     verified = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-keyform", "DER",
-                               "-inkey", private/"signer.der", "-rawin", "-in", private/"images.json",
-                               "-sigfile", private/"images.sig"], capture_output=True, timeout=10)
+                               "-inkey", private/"signer.der", "-rawin", "-in", private/statement,
+                               "-sigfile", private/signature], capture_output=True, timeout=10)
     require(verified.returncode == 0, "Offline signature failed verification.")
-    raw = (private / "images.json").read_bytes()
-    doc = json.loads(raw)
+    raw = (private / statement).read_bytes()
+    return raw, json.loads(raw)
+
+
+def stage(directory, private, images, revision, manifest_pin, signer_pin):
+    raw, doc = signed_document(directory, private, "images", manifest_pin, signer_pin)
     require(isinstance(doc, dict) and set(doc) == {"schema", "revision", "images"}
             and json.dumps(doc, sort_keys=True, separators=(",", ":")).encode() == raw
             and doc["schema"] == SCHEMA and doc["revision"] == revision

@@ -58,8 +58,15 @@ function clusterInventory({el,api,$,scanManifest}){
   let generation=0;
   const clear=button('Clear inventories',()=>{
     generation++;
-    fields.disabled=clear.disabled=add.disabled=false;
+    connect.disabled=refresh.disabled=fields.disabled=clear.disabled=add.disabled=false;
     snapshots.clear();
+    refresh.disabled=profiles.disabled=false;
+    profiles.replaceChildren();
+    controls.replaceChildren();
+    discovered=[];
+    connect.disabled=false;
+    live.open=false;
+    state.textContent='';
     output.hidden=true;
     rows.replaceChildren();
     pages.replaceChildren();
@@ -78,7 +85,65 @@ function clusterInventory({el,api,$,scanManifest}){
   const add=button('Add another cluster',()=>{panel.open=true;name.focus();});
   actions.append(add,clear);
   output.append(stats,filters,summary,rows,pages,actions);
-  root.append(el('h2','Kubernetes inventory'),note('Compare running image digests with saved registry reports. No cluster connection or new scan. Exports are unverified and stay in this session.'),panel,notice,output);
+  const live=el('details'),choices=el('div'),controls=el('div'),state=note('');
+  const profiles=field('select','readerProfile','Approved cluster and namespace',choices);
+  let discovered=[];
+  state.setAttribute('role','status');
+  const connect=button('Find approved readers',async()=>{
+    const request=++generation;
+    state.textContent='Checking the local operator channel…';
+    connect.disabled=fields.disabled=true;
+    controls.replaceChildren();
+    try{
+      const response=await api('kube-inventory',{action:'catalog',authorized:true});
+      if(request!==generation||root.hidden)return;
+      discovered=response.scopes||[];
+      profiles.replaceChildren(...discovered.map(v=>new Option(v.alias+' / '+v.namespace,v.alias)));
+      if(!discovered.length){state.textContent='No namespace readers installed.';return;}
+      controls.append(choices,permission,refresh);
+      profiles.onchange();
+    }catch(e){if(request===generation)state.textContent=e.message;}
+    finally{if(request===generation)connect.disabled=fields.disabled=false;}
+  });
+  const permission=el('label','','agree'),allowed=el('input');
+  allowed.type='checkbox';
+  permission.append(allowed,'I am authorized to refresh this namespace.');
+  profiles.onchange=()=>{
+    allowed.checked=false;
+    const v=discovered[profiles.selectedIndex];
+    if(v)state.textContent='Reads Pods'+(v.controllers?', controllers':'')+(v.nodes?' and Node platforms':'')+'. Reader scope '+v.identity.slice(0,12)+'.';
+  };
+  const refresh=button('Refresh running workloads',async()=>{
+    const v=discovered[profiles.selectedIndex];
+    if(!v||!allowed.checked){state.textContent='Select an authorized namespace first.';return;}
+    const before=snapshots.get(v.alias);
+    if(!before&&snapshots.size>=8){state.textContent='Clear inventories before adding a ninth cluster.';return;}
+    if(before && before.reader?.identity!==v.identity){state.textContent='Alias already used with a different source. Clear inventories before changing identity.';return;}
+    const request=++generation;
+    allowed.checked=false;
+    connect.disabled=refresh.disabled=profiles.disabled=fields.disabled=true;
+    state.textContent='Reading the approved namespace…';
+    try{
+      const x=await api('kube-inventory',{action:'refresh',authorized:true,cluster:v.alias,identity:v.identity});
+      if(request!==generation||root.hidden)return;
+      if(x.reader?.identity!==v.identity||x.cluster!==v.alias||!x.record)throw Error('Reader scope changed. Check the connection.');
+      const changes=runtimeChanges(before,x);
+      snapshots.set(x.cluster,x);
+      cluster.replaceChildren(new Option('All clusters',''),...Array.from(snapshots.keys()).sort().map(n=>new Option(n,n)));
+      search.value='';
+      namespaces();
+      output.hidden=panel.open=false;
+      notice.textContent='';
+      state.textContent=x.cluster+' · '+diskTime(x.captured)+' · '+x.pods+' pods. '+changes+coverage(x);
+      summary.focus();
+    }catch(e){if(request===generation)state.textContent=e.message+(before?' Earlier results remain visible.':'');}
+    finally{if(request===generation)connect.disabled=refresh.disabled=profiles.disabled=fields.disabled=false;}
+  });
+  function coverage(x){return x.omitted?.length?' Incomplete permissions or APIs for '+x.omitted.join(', ')+'.':'';}
+  live.append(el('summary','Refresh an approved namespace'),note('Use a separately configured read-only worker. Only an explicit refresh contacts Kubernetes.'),connect,controls,state);
+  const liveArea=el('div');
+  liveArea.append(live);
+  root.append(el('h2','Kubernetes inventory'),note('Compare running images with saved reports. File exports are unverified. Results stay in this session.'),liveArea,panel,notice,output);
 
   let offset=0,expiry;
   const batch=12;
@@ -117,7 +182,7 @@ function clusterInventory({el,api,$,scanManifest}){
       else if(!reports.length)status+=' · No matching report';
       else status+=r.platform?' · Saved reports':' · Platform unknown';
     }
-    title.textContent=[x.cluster,r.namespace,r.owner||r.pod,r.container].join(' / ')+' · '+status;
+    title.textContent=[x.reader?'Signed '+x.cluster:'Export '+x.cluster,r.namespace,r.owner||r.pod,r.container].join(' / ')+' · '+status;
     item.append(title,note('Pod '+r.pod+' · '+r.group+' container · '+(r.platform||'Unknown platform')),
       el('code',r.repository||'Repository unknown'));
     if(r.digest)item.append(note('Runtime image'),el('code',r.digest));
@@ -127,7 +192,17 @@ function clusterInventory({el,api,$,scanManifest}){
     if(r.declared&&r.declared!==r.digest)item.append(note('Declared digest · may identify an image index'),el('code',r.declared));
     if(reports.length)item.append(note('Image observations only. Workload applicability and remediation are unverified.'),...reports.map(v=>report(r,v)));
     const evidence=el('details');
-    evidence.append(el('summary','Export evidence'),note('Pod UID · '+r.uid),note('Reviewed '+diskTime(x.reviewed)+' · Capture time unverified'),el('code',x.sha256));
+    evidence.append(el('summary','Export evidence'),note('Pod UID · '+r.uid),note('Reviewed '+diskTime(x.reviewed)+(x.reader?' · Signed observation':' · Capture time unverified')),el('code',x.sha256));
+    if(x.reader){
+      evidence.append(note('Collected '+diskTime(x.captured)+' · Scoped reader '+x.reader.identity+coverage(x)));
+      evidence.append(button('Save signed snapshot',()=>{
+        const a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(x.record)],{type:'application/json'}));
+        a.download=x.cluster+'-runtime.json';
+        a.href=url;
+        a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+      }));
+    }
     item.append(evidence);
     return item;
   }
@@ -164,9 +239,10 @@ function clusterInventory({el,api,$,scanManifest}){
     e.preventDefault();
     const input=file.files[0],alias=name.value;
     if(!input||input.size>1048576||!input.size||!consent.checked){notice.textContent='Select one authorized JSON export up to 1 MiB.';return;}
+    if(snapshots.get(alias)?.reader){notice.textContent='Alias in use by a signed reader. Choose a different alias.';return;}
     if(!snapshots.has(alias)&&snapshots.size>=8){notice.textContent='Eight clusters loaded. Clear the view before adding more.';return;}
     const request=++generation;
-    fields.disabled=clear.disabled=add.disabled=true;
+    connect.disabled=refresh.disabled=fields.disabled=clear.disabled=add.disabled=true;
     notice.textContent='Checking inventory and saved assessments…';
     try{
       const raw=new Uint8Array(await input.arrayBuffer());
@@ -188,6 +264,24 @@ function clusterInventory({el,api,$,scanManifest}){
       notice.textContent=alias+' · '+result.pods+' pods reviewed. Uploading this alias again replaces its view.';
       summary.focus();
     }catch(err){if(request===generation)notice.textContent=err.message;}
-    finally{if(request===generation)fields.disabled=clear.disabled=add.disabled=false;}
+    finally{if(request===generation)connect.disabled=refresh.disabled=fields.disabled=clear.disabled=add.disabled=false;}
   };
+}
+
+function runtimeChanges(before,after){
+  if(!before?.reader||before.reader.identity!==after.reader.identity)return 'First observation.';
+  const key=r=>[r.namespace,r.pod,r.group,r.container].join('/');
+  const old=new Map(before.rows.map(r=>[key(r),r]));
+  let added=0,replaced=0,changed=0,ownership=0,health=0;
+  for(const row of after.rows){
+    const prior=old.get(key(row));
+    if(!prior){added++;continue;}
+    old.delete(key(row));
+    if(row.uid!==prior.uid)replaced++;
+    if(row.owner!==prior.owner)ownership++;
+    if(row.digest!==prior.digest||row.repository!==prior.repository||row.conflict!==prior.conflict)changed++;
+    if(row.state!==prior.state||row.ready!==prior.ready)health++;
+  }
+  return [added+' added',old.size+' no longer seen',replaced+' changed Pod UID',changed+' changed image identity',
+    ownership+' changed owner',health+' changed state'].join(' · ')+'.';
 }

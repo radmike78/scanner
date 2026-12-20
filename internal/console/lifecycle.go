@@ -36,6 +36,9 @@ func (ws *workspace) transition(e Event, role string) bool {
 	current := pending(prev, e.At)
 	owner := ws.assignments[e.Index].Owner
 	independent := role == "approver" && prev.Actor != e.Actor && prev.Key != e.Key && owner != e.Actor
+	if e.DelegatedBy != "" && (!idPattern.MatchString(e.DelegatedBy) || e.DelegatedBy == e.Actor || e.DelegatedBy == prev.Actor || e.DelegatedBy == owner || (e.Action != "grant" && e.Action != "decline")) {
+		return false
+	}
 	analyst := role == "analyst" && (owner == "" || owner == e.Actor)
 	open := current == "" || current == "reject" || current == "decline" || current == "expired" || current == "reopen"
 	empty := e.fields == (fields{})

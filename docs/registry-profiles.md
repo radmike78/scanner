@@ -75,9 +75,28 @@ A 429 response with an explicit HTTP date or seconds in Retry-After permits a si
 
 Run `go test -race -count=1 ./pkg/registry` to exercise both protocols against disposable HTTPS handlers, including cross-project rejection, pagination, separate tokens, throttling and attestation handling. These are protocol tests, with commercial deployments still to be qualified.
 
+## Scoped vendor and cloud inventory
+
+Use the same private reader policy with `catalog:true` and a **separate** `catalog_credential_file`. Keep `host` as the immutable Distribution authority. The list credential's `host` is the exact `catalog_host` (defaulting to the registry authority), with the matching `catalog_api`. Both services must validate under the approved TLS roots. The policy supplies all endpoints. Set the fields below alongside the ID, tenant, read credential, CA, page, rate and interval settings above.
+
+| catalog_api | Policy fields | Catalog login and operation |
+|---|---|---|
+| nexus | Set catalog_project to the Docker repository key. Set catalog_host if REST uses another port. | username and password for the components API. Krino follows encoded continuation tokens and checks repository and format. |
+| artifactory | Set catalog_project to the Docker repository key. Configure distribution access by dedicated hostname or port. | username and password or bearer token for the Artifactory Docker catalog under /artifactory/api/docker. Pages advance by the last returned name. |
+| dockerhub | Use registry-1.docker.io as host, hub.docker.com as catalog_host and namespace names as repositories. | Short-lived bearer token for the Hub namespace API. The reader regenerates numbered pages and checks the count. |
+| gar | Use LOCATION-docker.pkg.dev as host, artifactregistry.googleapis.com as catalog_host and project/repository pairs as repositories. | Short-lived Google OAuth bearer token for dockerImages.list. Every returned URI must match the approved authority and repository and include a digest. |
+| ecr | Use ACCOUNT.dkr.ecr.REGION.amazonaws.com as host and api.ecr.REGION.amazonaws.com as catalog_host. This path supports the standard commercial partition. | Temporary credentials for the read-only DescribeRepositories operation. Use the special format below. |
+| Azure Container Registry | Omit catalog_api, catalog_host and catalog_credential_file. Use catalog:true with a Distribution reader authorized for listing, or catalog:false and explicit names. | Use a host-scoped token for the permitted reads. A repository-scoped issuer without catalog permission requires explicit names. |
+
+Nexus, Artifactory, ECR and Distribution readers filter to the exact names or subtrees in `repositories`. Enable listing only when enumeration across the whole backing project or registry is permitted. A dedicated ECR catalog file contains `host` (the API host), `registry` (the exact registry authority), `catalog_api` set to `ecr`, `access_key_id`, `secret_access_key`, `session_token` and `expires` (UTC RFC 3339, no more than 12 hours ahead). The temporary identity must be limited to approved listing. No ECR API key is sent to the registry. Use a separate staged Docker read credential there. Renew credentials with an authorized identity agent by atomic file replacement before each expires. These readers do not mint credentials or extend grants.
+
+Each scan still requires the separate image approval and transfer grant. Only successfully enumerated names can receive follow-up tag or manifest requests. Catalog errors discard the listing. A throttled signed ECR POST ends this poll without replay. Run `go test -race ./pkg/registry` to exercise controlled transport responses, credential boundaries, malformed pages and revocation. These tests do not establish vendor interoperability.
+
 ## Select and review
 
 In the rootless evaluation, sign in as analyst and open **Integrations → Image registries**. Use the local tenant's saved captures where available or open an approved latest JSON export from the reader. Standalone quickstart does not mount registry secrets. Offline files are unverified, session-only and limited to 4 MiB. Select a registry, filter repositories, select individual rows or all matching pages, then open a name to inspect tags and choose digests. Selection persists through back navigation. Aliases count once per manifest. A change of registry resets selection. Registry discovery alone supplies no vulnerability information.
+
+Under **Save or restore a selection**, download a private selection file before closing the browser. Between approved batches, **Save remaining selection** omits queued digests. Files hold up to 4,096 references and expose names, tags and digests. They carry no credentials or authorization. In a fresh analyst session refresh the registry, select the same connection and restore the JSON. A changed tag, platform, parent index, digest, repository, expired capture or missing reference stops restoration. Check queue history before proceeding. The current worker and server must independently accept each request.
 
 Open **Create an assessment profile**. Select any nonempty subset of Krino, Trivy, Grype and Clair. Pin up to 32 exact manifests if needed. Application assignments require an exact application name. For association choose exactly one scope. Organization matches the tenant ID (local in evaluation), registry matches the connection ID, repository matches ID/repository. A mismatch fails without a broader fallback. Cluster, namespace and application remain planning preferences for registry associations. A label cannot grant access. Save a new ID to revise a profile. Up to 64 immutable profiles per tenant.
 

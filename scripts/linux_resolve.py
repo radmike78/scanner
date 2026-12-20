@@ -255,7 +255,10 @@ def resolve(job):
             base.package_install(new, strict=True)
         require(base.resolve(allow_erasing=False))
         verify_transaction(base.transaction, existing, additions)
+        architectures = {p.name: p.arch for p in additions}
     return {"state": "resolution_only", "dnf": dnf.const.VERSION, "baseline": job["baseline"],
+            "tenant": job["tenant"], "family": job["family"], "platform": job["platform"],
+            "issued": job["issued"], "expires": job["expires"], "architectures": architectures,
             "review_sha256": hashes["review.json"], "source_sha256": sha(recipe),
             "candidate_recipe_sha256": review["files"][0]["candidate_sha256"],
             "targets": targets, "advisories": job["advisories"], "holds": review["holds"]}

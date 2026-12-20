@@ -596,3 +596,5 @@ rechecks time, certificate chain validity, retirement, revocation and any
 certificate-bound token after blocking operations and before dispatching a
 write. A cancelled database call can have an uncertain outcome. Verify the
 committed history and revision before retrying.
+
+For temporary risk decisions, see [inherited exception limits and renewed assessments](fleet-export.md#manage-exceptions-and-renewed-evidence) and [single-request delegation](identity-review.md#delegate-one-pending-exception).

@@ -1,4 +1,4 @@
-"""Offline npm lock regeneration inside an externally authorized isolated job."""
+"""Offline Node.js lock regeneration inside an externally authorized isolated job."""
 import base64
 from datetime import datetime, timezone
 import hashlib
@@ -135,6 +135,76 @@ def solve(files, materials):
     return data, version
 
 
+LOCKS = {"npm": "package-lock.json", "pnpm": "pnpm-lock.yaml", "yarn": "yarn.lock"}
+
+
+def native_lock(tool, files, materials):
+    """Use only reviewed registry metadata in a fresh offline native solver cache."""
+    require(tool in ("pnpm", "yarn") and set(files) == {"package.json"})
+    source = decode(files["package.json"])
+    root = manifest(source, False)
+    require(not root.get("workspaces") and root.get("dependencies"))
+    require(not any(field in source for field in ("pnpm", "installConfig", "dependenciesMeta")))
+    node = shutil.which("node")
+    cli = shutil.which(tool)
+    require(node and cli and Path(cli).is_absolute())
+    executable = Path(cli).resolve(strict=True)
+    # Do not run Corepack, package-manager shims or project-local wrappers.
+    require(executable.name in ({"pnpm.mjs", "pnpm.cjs"} if tool == "pnpm" else {"yarn.js"}))
+    require(0 < len(materials) <= 256)
+    with tempfile.TemporaryDirectory() as folder:
+        stage = Path(folder)
+        cache = stage / "cache"
+        (stage / "package.json").write_text(json.dumps(root), encoding="utf8")
+        env = {"PATH": str(Path(node).parent), "HOME": folder, "TMPDIR": folder,
+               "CI": "true", "XDG_CACHE_HOME": str(cache), "XDG_CONFIG_HOME": str(stage / "config"),
+               "NPM_CONFIG_USERCONFIG": os.devnull, "NPM_CONFIG_GLOBALCONFIG": str(stage / "empty-config")}
+        options = dict(env=env, cwd=folder, check=True, stdin=subprocess.DEVNULL,
+                       timeout=45, stderr=subprocess.DEVNULL)
+        cmd = [node, str(executable)]
+        version = subprocess.run(cmd + ["--version"], stdout=subprocess.PIPE, **options).stdout.decode().strip()
+        require(version == ("11.25.0" if tool == "pnpm" else "1.22.22"))
+        pm = source.get("packageManager", tool + "@" + version)
+        require(pm == tool + "@" + version)
+        integrities = set()
+        names = set()
+        for encoded in materials:
+            item = material(encoded)
+            name, ver = item["name"], item["version"]
+            require(re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,95}", name) and name not in names)
+            names.add(name)
+            integrity = item["dist"]["integrity"]
+            integrities.add(integrity)
+            if tool == "pnpm":
+                mirror = cache / "pnpm/v11/metadata/registry.npmjs.org"
+                mirror.mkdir(parents=True, exist_ok=True)
+                record = {"name": name, "versions": {ver: item}, "dist-tags": {"latest": ver}}
+                (mirror / (name + ".jsonl")).write_text("{}\n" + json.dumps(record), encoding="utf8")
+            else:
+                # Classic's legacy cache path includes SHA-1. SHA-512 and the operator's
+                # job digest are mandatory regardless of the cache key.
+                digest = hashlib.sha1(base64.b64decode(encoded, validate=True), usedforsecurity=False).hexdigest()
+                url = f"https://registry.yarnpkg.com/{name}/-/{name}-{ver}.tgz"
+                remote = dict(resolved=url + "#" + digest, reference=url, type="tarball",
+                              registry="npm", hash=digest, integrity=integrity)
+                leaf = cache / "v6" / f"npm-{name}-{ver}-{digest}-integrity" / "node_modules" / name
+                leaf.mkdir(parents=True)
+                del item["dist"]
+                record = dict(manifest=item, remote=remote, hash=digest, registry="npm")
+                (leaf / "package.json").write_text(json.dumps(item), encoding="utf8")
+                (leaf / ".yarn-metadata.json").write_text(json.dumps(record), encoding="utf8")
+        flags = (["--lockfile-only", "--no-frozen-lockfile"] if tool == "pnpm" else
+                 ["--no-default-rc", "--non-interactive", "--no-bin-links", "--cache-folder", str(cache)])
+        subprocess.run(cmd + ["install", "--offline", "--ignore-scripts", *flags],
+                       stdout=subprocess.DEVNULL, **options)
+        path = stage / LOCKS[tool]
+        require(0 < path.stat().st_size <= 96 << 10)
+        data = path.read_bytes()
+        found = re.findall(r"sha512-[A-Za-z0-9+/]{86}==", data.decode("ascii"))
+        require(set(found) == integrities and len(found) == len(names))
+        return data, version
+
+
 def regenerate(payload):
     job = decode(payload)
     review = job["review"]
@@ -146,9 +216,20 @@ def regenerate(payload):
     files = {name: base64.b64decode(raw, validate=True) for name, raw in job["files"].items()}
     require(2 <= len(files) <= 16 and all(0 < len(v) <= 128 << 10 for v in files.values()))
     require({key: sha(value) for key, value in files.items()} == review["inputs"])
-    original = decode(files.pop("package-lock.json"))
+    tool = review.get("tool", "npm")
+    if tool == "npm":
+        package_manager = decode(files["package.json"]).get("packageManager")
+        require(package_manager is None or re.fullmatch(r"npm@11[.][0-9]+[.][0-9]+", package_manager))
+    lock_name = LOCKS[tool]
+    supplied = files.pop(lock_name)
     baseline, version = solve(files, job["original"])
-    require(original["lockfileVersion"] == 3 and original["packages"] == decode(baseline)["packages"])
+    original = decode(baseline)
+    if tool == "npm":
+        source_lock = decode(supplied)
+        require(source_lock["lockfileVersion"] == 3 and source_lock["packages"] == original["packages"])
+    else:
+        reproduced, native_version = native_lock(tool, files, job["original"])
+        require(reproduced == supplied)
     expected = {name: decode(data) for name, data in files.items()}
     for doc in expected.values():
         for name, version_pin in doc.get("dependencies", {}).items():
@@ -181,9 +262,13 @@ def regenerate(payload):
             require(pair[0] != pair[1])
             changes[path[len("node_modules/"):]] = pair
     require(changes == review["targets"])
-    files["package-lock.json"] = candidate
+    if tool != "npm":
+        candidate, new_version = native_lock(tool, files, job["candidate"])
+        require(new_version == native_version)
+        version = native_version
+    files[lock_name] = candidate
     require(expires > datetime.now(timezone.utc))
-    return {"job_sha256": sha(payload), "npm": version, "changes": changes,
+    return {"job_sha256": sha(payload), tool: version, "changes": changes,
             "candidate": {k: base64.b64encode(v).decode() for k, v in files.items()},
             "sha256": {k: sha(v) for k, v in files.items()}}
 

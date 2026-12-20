@@ -21,14 +21,17 @@ var script string
 var style string
 
 type Session struct {
-	Lab            json.RawMessage `json:",omitempty"`
-	Local          bool            `json:",omitempty"`
-	LocalOrigin    string          `json:",omitempty"`
-	BaselineOrigin string          `json:",omitempty"`
-	ReportRoot     string          `json:",omitempty"`
-	DecisionURL    string          `json:",omitempty"`
-	Sample         json.RawMessage `json:",omitempty"`
-	Evaluation     bool            `json:",omitempty"`
+	ExceptionDays  []int             `json:",omitempty"`
+	Delegation     *exceptionMandate `json:",omitempty"`
+	Credential     string            `json:",omitempty"`
+	Lab            json.RawMessage   `json:",omitempty"`
+	Local          bool              `json:",omitempty"`
+	LocalOrigin    string            `json:",omitempty"`
+	BaselineOrigin string            `json:",omitempty"`
+	ReportRoot     string            `json:",omitempty"`
+	DecisionURL    string            `json:",omitempty"`
+	Sample         json.RawMessage   `json:",omitempty"`
+	Evaluation     bool              `json:",omitempty"`
 	Current        bool
 	Originals      bool
 	Tenant         string
@@ -76,4 +79,17 @@ func Render(w io.Writer, p *report.Portfolio, s Session) error {
 <noscript>This workspace requires JavaScript. Use the static HTML report for a script-free view.</noscript>
 <template id="data">%s</template><script>%s</script></body></html>`, policy(s.Role != ""), style, html.EscapeString(string(data)), script)
 	return err
+}
+
+// Send only the limit for each visible finding. Configuration may also name
+// applications and assets that are outside the caller's assessment.
+func (ws *workspace) exceptionLimits() []int {
+	if ws.exceptions.Maximum == nil || ws.portfolio == nil {
+		return nil
+	}
+	limits := make([]int, len(ws.portfolio.Findings))
+	for i, f := range ws.portfolio.Findings {
+		limits[i] = ws.exceptions.Days(f.Identity, f.Risk.Level)
+	}
+	return limits
 }

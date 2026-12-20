@@ -25,8 +25,10 @@ def run(stream):
     result = resolve(pin)
     if result["tool"] == "Maven":
         from java_build import build
+    elif result["tool"] == "Gradle":
+        from gradle_import import build
     else:
-        require(result["tool"] in ("pip", "npm"))
+        require(result["tool"] in ("pip", "npm", "pnpm", "yarn"))
         from dependency_build import build
     files = build(sources, job, result, request["entry"])
     require(0 < len(files) <= 2048 and sum(map(len, files.values())) <= 24 << 20)

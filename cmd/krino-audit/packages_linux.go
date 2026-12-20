@@ -22,6 +22,8 @@ import (
 	"github.com/radmike78/scanner/pkg/report"
 )
 
+const trivyReader = "ced1c210b96d6c27142c6d08b2abcd5a818cc3248c9d98deb23e8f93ed39ac37"
+
 var versions = map[string]string{"krino": "osv-v1", "trivy": "0.77.0", "grype": "0.122.1", "clair": "4.9.0"}
 
 // Inputs are mounted read-only by the operator. Files are additionally
@@ -91,7 +93,7 @@ func (a subject) execute(ctx context.Context, root, name string, f approval) ([]
 	case "trivy":
 		meta, e := read("/approved/trivy/db/metadata.json", 8192)
 		var db struct{ UpdatedAt, NextUpdate time.Time }
-		if e != nil || hash(meta) != f.Metadata || json.Unmarshal(meta, &db) != nil || !db.UpdatedAt.Equal(f.Issued) || f.Expires.After(db.NextUpdate) || !pinned("/approved/trivy-bin", "ced1c210b96d6c27142c6d08b2abcd5a818cc3248c9d98deb23e8f93ed39ac37", 200000000) || !pinned("/approved/trivy/db/trivy.db", f.Digest, 1<<30) {
+		if e != nil || hash(meta) != f.Metadata || json.Unmarshal(meta, &db) != nil || !db.UpdatedAt.Equal(f.Issued) || f.Expires.After(db.NextUpdate) || !pinned("/approved/trivy-bin", trivyReader, 200000000) || !pinned("/approved/trivy/db/trivy.db", f.Digest, 1<<30) {
 			return nil, invalid
 		}
 		cmd = exec.CommandContext(child, "/approved/trivy-bin", "image", "--input", "image.tar", "--cache-dir", "/approved/trivy", "--cache-backend", "memory", "--scanners", "vuln", "--list-all-pkgs", "--skip-db-update", "--skip-java-db-update", "--offline-scan", "--disable-telemetry", "--skip-version-check", "--format", "json")

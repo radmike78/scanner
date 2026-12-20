@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"io"
 	"net/http"
+	"os"
 	"sort"
 	"time"
 
@@ -13,6 +14,11 @@ import (
 )
 
 type runtimeRequest struct {
+	Action     string `json:"action,omitzero"`
+	Identity   string `json:"identity,omitzero"`
+	Proposal   string `json:"proposal,omitzero"`
+	Decision   string `json:"decision,omitzero"`
+	Confirm    bool   `json:"confirm,omitzero"`
 	Cluster    string `json:"cluster"`
 	Data       []byte `json:"data"`
 	SHA256     string `json:"sha256"`
@@ -40,6 +46,10 @@ type runtimeReport struct {
 }
 
 type runtimeReview struct {
+	Reader   *kube.ReaderScope  `json:"reader,omitzero"`
+	Captured *time.Time         `json:"captured,omitzero"`
+	Omitted  []string           `json:"omitted,omitzero"`
+	Record   *kube.ReaderRecord `json:"record,omitzero"`
 	kube.ExportInventory
 	Reviewed time.Time                `json:"reviewed"`
 	Matches  [][]string               `json:"matches"`
@@ -100,23 +110,88 @@ func (s *localService) clusterInventory(w http.ResponseWriter, r *http.Request) 
 	}
 	var req runtimeRequest
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
-	if err != nil || json.Unmarshal(body, &req, json.RejectUnknownMembers(true)) != nil || !req.Authorized {
+	if err != nil || json.Unmarshal(body, &req, json.RejectUnknownMembers(true)) != nil || !req.Authorized || req.Action == "" && (req.Identity != "" || req.Proposal != "" || req.Decision != "" || req.Confirm) {
 		http.Error(w, "Provide one authorized inventory export.", 400)
-		return
-	}
-	x, err := kube.ReviewInventory(req.Cluster, req.Data)
-	if err != nil || x.SHA256 != req.SHA256 {
-		http.Error(w, "Check the cluster alias, file fingerprint and Kubernetes object identities. Use a sanitized v1 Pod, PodList or supported List.", 422)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
+	var live *kube.ReaderSnapshot
+	var signed kube.ReaderRecord
+	if req.Action != "" {
+		query, ok := req.query()
+		if !ok {
+			http.Error(w, "Check the selected cluster or approved canary.", 400)
+			return
+		}
+		reply, record, e := kube.RequestRuntime(ctx, "/clusters/worker.sock", os.Getenv("KRINO_CLUSTER_PIN"), query)
+		if e != nil {
+			http.Error(w, "Cluster relay unavailable. Check the operator channel and fingerprint. After a trial request, check status before retrying.", 503)
+			return
+		}
+		if reply.Failure != "" {
+			switch reply.Failure {
+			case "busy":
+				http.Error(w, "Collection in progress. Try again shortly.", 429)
+			case "collection":
+				http.Error(w, "No usable snapshot. Check read access, TLS, credentials, Pod status and collection limits.", 502)
+			default:
+				http.Error(w, "Scope changed, not authorized or already used. Check the approved reader or disposable canary.", 409)
+			}
+			return
+		}
+		if query.Action == "catalog" {
+			send(w, 200, map[string]any{"scopes": reply.Scopes})
+			return
+		}
+		if query.Action != "refresh" {
+			state := reply.Trial
+			if state == nil || state.Proposal != query.Alias || (req.Decision != "" && state.Decision != req.Decision) {
+				http.Error(w, "Wrong canary or decision.", 409)
+				return
+			}
+			if len(state.Receipt) > 0 {
+				verified, err := kube.VerifyRollout(state.Receipt, state.Recorder)
+				if err != nil || verified.ProposalSHA256 != state.Proposal || verified.DecisionSHA256 != state.Decision || verified.State != state.State || verified.Tenant != "local" {
+					http.Error(w, "Canary receipt verification failed.", 409)
+					return
+				}
+			}
+			send(w, 200, map[string]any{"trial": state, "record": record})
+			return
+		}
+		live, signed = reply.Snapshot, record
+		if live == nil {
+			http.Error(w, "Missing signed observation.", 409)
+			return
+		}
+		req.Data = live.Inventory
+	}
+	x, err := kube.ReviewInventory(req.Cluster, req.Data)
+	if err != nil || live == nil && x.SHA256 != req.SHA256 {
+		http.Error(w, "Check the cluster alias, file fingerprint and Kubernetes object identities. Use a sanitized v1 Pod, PodList or supported List.", 422)
+		return
+	}
+	if live != nil {
+		for _, row := range x.Rows {
+			if row.Namespace != live.Scope.Namespace {
+				http.Error(w, "Unexpected namespace.", 409)
+				return
+			}
+		}
+	}
 	images, status, problem := s.reviewImages(ctx)
 	if problem != "" {
 		http.Error(w, problem, status)
 		return
 	}
 	result := references(x, images, time.Now().UTC())
+	if live != nil {
+		result.Reader = &live.Scope
+		result.Captured = &live.Captured
+		result.Omitted = live.Omitted
+		result.Record = &signed
+	}
 	b, err := json.Marshal(result)
 	if err != nil || len(b) > 4<<20 {
 		http.Error(w, "Narrow the inventory to fewer workloads.", 413)
@@ -127,4 +202,25 @@ func (s *localService) clusterInventory(w http.ResponseWriter, r *http.Request) 
 	if _, err = w.Write(b); err != nil {
 		return
 	}
+}
+
+func (req runtimeRequest) query() (kube.ReaderQuery, bool) {
+	if len(req.Data) > 0 || req.SHA256 != "" || !req.Authorized {
+		return kube.ReaderQuery{}, false
+	}
+	alias, identity := req.Cluster, req.Identity
+	switch req.Action {
+	case "catalog", "refresh":
+		if req.Confirm || req.Decision != "" || req.Proposal != "" || req.Action == "catalog" && (alias != "" || identity != "") || req.Action == "refresh" && (alias == "" || len(alias) > 63 || len(identity) != 64) {
+			return kube.ReaderQuery{}, false
+		}
+	case "trial", "dispatch", "abort":
+		if alias != "" || identity != "" || len(req.Proposal) != 64 || req.Action != "trial" && (!req.Confirm || len(req.Decision) != 64) || req.Action == "trial" && (req.Confirm || req.Decision != "" && len(req.Decision) != 64) {
+			return kube.ReaderQuery{}, false
+		}
+		alias, identity = req.Proposal, req.Decision
+	default:
+		return kube.ReaderQuery{}, false
+	}
+	return kube.FreshQuery(req.Action, alias, identity), true
 }
