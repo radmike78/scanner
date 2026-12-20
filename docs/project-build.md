@@ -51,10 +51,10 @@ Demo vulnerability records remain synthetic. The opt-in worker performs real off
 
 ```sh
 python3 -IB scripts/verify_exercise.py "$RECORD" --pin "$OBSERVER_SHA256"
-podman unshare sha256sum "$dest/$APPROVED_BUILD_SHA256"/{held.tar,inventory.json,resolution.json}
+podman unshare sha256sum "$dest/$APPROVED_BUILD_SHA256"/{held.tar,inventory.json,components.json,resolution.json}
 ```
 
-Require the signed build scope, operator fingerprints, request, distinct approval and held event. Compare the signed ticket, archive, file inventory and resolution hashes. Require the exact manifest when submitting the archive for separate assessment. A cancelled, failed, stale or unverified result must remain isolated. The observer uses a temporary evaluation key. Preserve the approved inputs and evidence under the tenant's retention policy.
+Require the signed build scope, operator fingerprints, request, distinct approval and held event. Compare the signed ticket, archive, file inventory, components and resolution hashes. Expand the target versions in the console. The worker reads installed Python or npm metadata and matches Java dependency bytes to unique approved JAR digests. A conflicting version takes precedence over a match. Missing or ambiguous identities remain unconfirmed. The private components.json covers the added application files only. Base image dependencies and independent scanner results require separate assessment. Require the exact manifest when submitting the archive for separate assessment. A cancelled, failed, stale or unverified result must remain isolated. The observer uses a temporary evaluation key. Preserve the approved inputs and evidence under the tenant's retention policy.
 
 Stop the evaluation with `./quickstart.sh stop`. Neither stop nor clear authorizes removal of operator data. After archiving required evidence, obtain separate data-removal approval before retiring these exact volumes. Do not reuse the same authorization on a new volume.
 
@@ -68,4 +68,4 @@ On a clean x86-64 Ubuntu 24.04 worker with rootless Podman, the stock system Pyt
 bash scripts/test_held_runtime.sh "$PRIVATE_LAB_WHEELS"
 ```
 
-The test creates a minimal temporary CPython runtime from fixed local system files. It constructs a disposable freight calculation program through the signed worker path, verifies all three output hashes, rejects replay after restart and starts that exact candidate twice with networking and capabilities disabled. Each start must return 975 cents and find 113 trust roots in the installed certifi bundle. These values only apply to the fixed development case. The runtime is disposable, incomplete and unsuitable for reuse. The test does not accept arbitrary program sources, publish images or assert security closure. Retire the disposable environment and its local image store after testing.
+The test creates a minimal temporary CPython runtime from fixed local system files. It constructs a disposable freight calculation program through the signed worker path, verifies all four output hashes, rejects replay after restart and starts that exact candidate twice with networking and capabilities disabled. Each start must return 975 cents and find 113 trust roots in the installed certifi bundle. These values only apply to the fixed development case. The runtime is disposable, incomplete and unsuitable for reuse. The test does not accept arbitrary program sources, publish images or assert security closure. Retire the disposable environment and its local image store after testing.

@@ -21,15 +21,18 @@ type BuildScope struct {
 }
 
 type BuildReceipt struct {
-	Approval   string `json:"ticket"`
-	Pin        string `json:"build_sha256"`
-	Archive    string `json:"archive_sha256"`
-	Manifest   string `json:"manifest"`
-	Layer      string `json:"layer"`
-	Inventory  string `json:"inventory_sha256"`
-	Resolution string `json:"resolution_sha256"`
-	Bytes      int    `json:"bytes"`
-	Count      int    `json:"files"`
+	Components string            `json:"components_sha256"`
+	Observed   map[string]string `json:"observed"`
+	Unknown    int               `json:"unattributed"`
+	Approval   string            `json:"ticket"`
+	Pin        string            `json:"build_sha256"`
+	Archive    string            `json:"archive_sha256"`
+	Manifest   string            `json:"manifest"`
+	Layer      string            `json:"layer"`
+	Inventory  string            `json:"inventory_sha256"`
+	Resolution string            `json:"resolution_sha256"`
+	Bytes      int               `json:"bytes"`
+	Count      int               `json:"files"`
 }
 
 // Build returns a small receipt and a finalizer. Only the worker can commit
@@ -58,6 +61,16 @@ func (w *Worker) EnableBuild(pin string, raw []byte, run Build) error {
 
 func (w *Worker) candidate(ctx context.Context, ticket string) ([]byte, func() error, error) {
 	r, commit, err := w.construct(ctx, ticket, func(b []byte) bool { return w.accepted(b, "resolve") })
+	if len(r.Observed) != len(w.project.Targets) || !hex.MatchString(r.Components) || r.Unknown < 0 || r.Unknown > 2048 {
+		return nil, nil, refusedProject
+	}
+	for name := range w.project.Targets {
+		switch r.Observed[name] {
+		case "observed", "unknown", "different":
+		default:
+			return nil, nil, refusedProject
+		}
+	}
 	if err != nil || commit == nil || r.Approval != ticket || r.Pin != w.buildPin || !digest.MatchString(r.Manifest) || r.Manifest == w.build.Base || !digest.MatchString(r.Layer) || !hex.MatchString(r.Archive) || !hex.MatchString(r.Resolution) || !hex.MatchString(r.Inventory) || r.Bytes < 1 || r.Count < 1 || r.Count > 2048 {
 		return nil, nil, refusedProject
 	}
