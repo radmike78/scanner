@@ -231,6 +231,8 @@ def workspace(browser, port, key, reviewer, capture=False):
     navigate(analyst,"My assessments")
     analyst.get_by_text("Worker connected").wait_for()
     assert analyst.locator("article").count() == 0
+    from project_browser import projects
+    projects(analyst)
 
     def submit(kind, path, expected):
         if not analyst.locator("#format").is_visible():

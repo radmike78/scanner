@@ -57,3 +57,15 @@ func TestHistoricalReplacementIsNotSupport(t *testing.T) {
 		t.Fatal("upstream replaced distribution evidence")
 	}
 }
+
+func TestProjectConflicts(t *testing.T) {
+	now := time.Now()
+	r := &Research{Retrieved: now, Expires: now.Add(time.Hour)}
+	r.indexReplacement(coordinate{"pypi", "alpha-lib", "1.0.0"}, "original")
+	r.indexReplacement(coordinate{"pypi", "alpha-lib", "1.0.1"}, "other")
+	pins := map[string][2]string{"Alpha_Lib": {"1.0.0", "1.0.1"}}
+	got := r.ComparePins("pypi", pins, now)
+	if len(got) != 1 || got[0].Affected[0] != "original" || got[0].Conflicts[0] != "other" || len(r.ComparePins("maven", pins, now)[0].Affected) != 0 || r.ComparePins("pypi", pins, r.Expires) != nil {
+		t.Fatal(got)
+	}
+}

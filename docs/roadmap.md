@@ -1,8 +1,25 @@
 # Krino product roadmap
 
-Use the [Kubernetes product sequence](release-readiness.md#kubernetes-product-sequence) for priorities, dependencies, evidence and remaining gates. The [architecture](architecture.md#kubernetes-product-boundary) and [defensive research register](defensive-research.md) describe the technical direction.
+Use the [feature completion matrix](feature-completion.md) to choose engineering work and the [release register](release-readiness.md#kubernetes-product-sequence) to check evidence and remaining gates. The [architecture](architecture.md#kubernetes-product-boundary) and [defensive research register](defensive-research.md) describe the technical direction.
 
 Krino helps application teams decide which findings affect their workloads, what exposure could mean, how to reduce risk and how to verify a repair independently. Keep deterministic evidence and controls usable with AI disabled. Support Kubernetes through Helm and OCI standards, and standalone Podman evaluation. Preserve existing guest remediation and platform tests. Further standalone host expansion is deferred.
+
+## Evaluation engineering
+
+Develop these workstreams in parallel where interfaces allow. Select changes small enough for review and regression testing. Keep local evaluation accessible throughout. Protect the production boundary even in disposable environments.
+
+| Workstream | Development outcome |
+|---|---|
+| Application and container repair | Coordinate Java, Node.js, Python and Linux changes. Check native dependency solutions, compatibility, application tests and recovery against immutable inputs. |
+| Kubernetes | Join authorized cluster and workload inventory to running image identities. Provide reversible manifest and policy proposals with controlled staging. |
+| Registries | Bring provider discovery, scoped acquisition and scheduling together under the existing tenant and worker controls. |
+| Intelligence and practices | Keep signed sources current, explain applicability and urgency, and separate evidence for vulnerabilities, configuration risks and compliance. |
+| AI workload security | Assess model provenance, inference configuration, permissions and resources. Distinguish declared configuration from observed behavior. |
+| Administration | Integrate identity, roles, fleet ownership, campaigns, deadlines, exceptions, notice delivery and audit. |
+| Disconnected use | Exercise installation, database and evidence transfer, repair inputs and recovery without egress. |
+| Product experience | Make supported operations discoverable from the console, with role-aware reporting, accessible navigation and an installable evaluation package. |
+
+A feature exits development only with the required backend, interface, authorization, user workflow, error handling, regression results and documentation. Track external evidence in the [separate qualification backlog](feature-completion.md#separate-qualification-backlog). A missing independent Python assessment does not hold up unrelated features. Claims of security closure, enterprise support and release authority still require their original approvals.
 
 ## Historical planning notes
 

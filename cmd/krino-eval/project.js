@@ -1,0 +1,156 @@
+'use strict';
+// Source copies exist only in the analyst's current form. The processor has
+// no authority to fetch other files or execute project scripts.
+function projectReview({el,api,$}) {
+  const form=$('projectForm'), kind=$('projectKind'), files=$('projectFiles');
+  const names=$('projectNames'), pins=$('projectPins'), consent=$('projectConsent');
+  const message=$('projectMessage'), output=$('projectOutput');
+  const hints={
+    maven:['Select pom.xml files or Gradle dependency declarations and their supported locks. Give modules distinct relative names.','group:artifact'],
+    npm:['Select package.json and package-lock.json (v3). Include each workspace manifest under its relative name.','Package'],
+    pypi:['Select requirements.in or requirements.txt with exact pins. Include both when they share a change.','Package'],
+    linux:['Select a digest-pinned Containerfile or Dockerfile. For a base change use FROM and two sha256 digests.','Package or FROM']
+  };
+  let epoch=0;
+  function resetResult(){
+    epoch++;
+    output.replaceChildren();
+    output.hidden=true;
+    message.textContent='';
+  }
+  function field(row,label,value){
+    const container=el('label',label),input=el('input');
+    input.required=true;
+    input.autocomplete='off';
+    input.spellcheck=false;
+    input.maxLength=214;
+    input.value=value||'';
+    container.append(input);
+    row.append(container);
+    return input;
+  }
+  function add(name,from,to){
+    const row=el('div');
+    const first=field(row,hints[kind.value][1],name);
+    field(row,'Current',from);
+    field(row,'Proposed',to);
+    pins.append(row);
+    if(pins.children.length>1){
+      const remove=el('button','Remove','quiet');
+      remove.type='button';
+      remove.onclick=()=>{row.remove();resetResult();$('addPin').disabled=false;$('addPin').focus();};
+      row.append(remove);
+    }
+    $('addPin').disabled=pins.children.length>=32;
+    return first;
+  }
+  function clear(){
+    resetResult();
+    $('projectFields').disabled=false;
+    files.value='';
+    consent.checked=false;
+    names.replaceChildren();
+    pins.replaceChildren();
+    $('projectHint').textContent=hints[kind.value][0];
+    add();
+  }
+  kind.onchange=clear;
+  $('addPin').onclick=()=>{resetResult();add().focus();};
+  $('clearProject').onclick=()=>{clear();kind.focus();};
+  form.oninput=resetResult;
+  files.onchange=()=>{
+    names.replaceChildren();
+    consent.checked=false;
+    if(files.files.length>32){files.value='';message.textContent='Select up to 32 files.';return;}
+    for(const f of files.files)field(names,'Relative name for '+f.name,f.name);
+  };
+  const download=(label,data,name)=>{
+    const button=el('button',label,'quiet');
+    button.type='button';
+    button.onclick=()=>{
+      const a=el('a');
+      const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+      a.href=url;
+      a.download=name;
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+    };
+    return button;
+  };
+  const note=t=>el('p',t);
+  const details=(label,...nodes)=>{
+    const box=el('details');
+    box.append(el('summary',label),...nodes);
+    return box;
+  };
+  function show(r){
+    const edits=r.files||[];
+    output.append(el('span','Preview only · No build approval','badge warn'),el('h2',r.tool+' change review'));
+    for(const [name,pair] of Object.entries(r.targets)){
+      const row=el('div','','row reviewItem');
+      row.append(el('strong',name),el('span',pair.join(' → ')));
+      if(Object.hasOwn(r.transitive||{},name))row.append(note('Transitive change · Requires lock resolution'));
+      const match=r.matches?.find(m=>m.package===name);
+      if(match?.affected)row.append(note('Listed against current version · '+match.affected.join(', ')));
+      if(match?.conflicts)row.append(note('Also affects proposed version · '+match.conflicts.join(', ')));
+      output.append(row);
+    }
+    for(const hold of r.holds||[])output.append(note(hold));
+    if(r.research)output.append(details('Signed research scope',note('Only explicitly listed versions are matched. No match cannot establish safety or vendor support.'),note('Expires '+r.expires+' · '+r.research)));
+    if(r.compared_packages)output.append(note(r.compared_packages+' package entries compared against supplied transaction data.'));
+    output.append(details('Source changes · '+edits.length+(edits.length===1?' file':' files'),
+      ...edits.map(f=>details(f.name,...f.edits.map(e=>note('Byte '+e.byte_offset+' · '+e.before+' → '+e.after)),note('Proposed SHA-256 · '+f.candidate_sha256))),
+      ...Object.entries(r.inputs).map(([n,h])=>note(n+' · '+h))));
+    if(r.maven_requests)output.append(details('Offline Maven resolution inputs',note('Original and proposed coordinates for a separately authorized worker.'),...r.maven_requests.map(request=>el('pre',request))));
+    for(const line of r.checks||[])output.append(note(line));
+    output.append(details('Before approval',note('Confirm support and compatibility. Build in isolation, compare inventories, run application tests and independently reassess the candidate. Keep the original digest and review returning exposures before rollback.')));
+    output.append(download('Save review JSON',r,'krino-project.json'));
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    resetResult();
+    const turn=epoch;
+    message.textContent='Checking the selected files…';
+    $('projectFields').disabled=true;
+    try{
+      const body={kind:kind.value,files:Object.create(null),hashes:Object.create(null),targets:Object.create(null),authorized:consent.checked};
+      let total=0;
+      const paths=names.querySelectorAll('input');
+      for(const [i,file] of Array.from(files.files).entries()){
+        const name=paths[i].value.trim();
+        total+=file.size;
+        if(!file.size||file.size>256*1024||total>1048576)throw Error('Select nonempty files up to 256 KiB each and 1 MiB combined.');
+        if(Object.hasOwn(body.files,name))throw Error('Give each file a distinct project-relative name.');
+        const bytes=await file.arrayBuffer();
+        const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+        body.hashes[name]=Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('');
+        const data=new Uint8Array(bytes);
+        let raw='';
+        for(let n=0;n<data.length;n+=8192)raw+=String.fromCharCode(...data.subarray(n,n+8192));
+        body.files[name]=btoa(raw);
+      }
+      for(const row of pins.children){
+        const [pkg,from,to]=Array.from(row.querySelectorAll('input'),x=>x.value.trim());
+        if(Object.hasOwn(body.targets,pkg))throw Error('Enter each package once.');
+        body.targets[pkg]=[from,to];
+      }
+      if(turn!==epoch)return;
+      const result=await api('project',body);
+      if(turn!==epoch)return;
+      show(result);
+      message.textContent='';
+      output.hidden=false;
+      output.focus();
+    }catch(err){if(turn===epoch)message.textContent=err.message;}
+    finally{if(turn===epoch)$('projectFields').disabled=false;}
+  };
+  clear();
+  return {clear,start(eco,name,from,to,id){
+    kind.value=eco;
+    clear();
+    pins.replaceChildren();
+    add(name,from,to);
+    message.textContent='From '+id+' · Confirm the source and target for this application.';
+    location.hash='project';
+  }};
+}

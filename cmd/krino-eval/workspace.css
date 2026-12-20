@@ -214,3 +214,27 @@ select,input {max-width:100%;min-width:0}
   .trialOutcomes strong {font-size:15px}
   .returnRisk {padding:12px}
 }
+
+#project {max-width:850px;margin:24px auto;padding:clamp(16px,4vw,36px)}
+#project h2 {font-size:26px}
+#projectPackages {border-block:1px solid #97aabd66;padding:16px 0;margin:24px 0}
+#projectPins>div {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:end;margin:14px 0}
+#projectPins label {margin:0}
+#projectPins button {min-height:44px}
+#projectOutput {margin-top:24px;border-top:2px solid #087767;padding-top:24px;outline-offset:6px}
+#projectOutput .badge {display:inline-block}
+#projectOutput .actions {margin-top:18px}
+#project output {display:block;font-size:14px;margin-top:8px}
+#projectMessage {margin-bottom:0}
+#projectMessage:empty {margin:0}
+#project .reviewItem {padding:12px 0;border-bottom:1px solid #97aabd66}
+#project .reviewItem span {font-variant-numeric:tabular-nums}
+#project .reviewItem strong {flex:1}
+#project .reviewItem p {width:100%;margin:0}
+@media(max-width:640px) {
+ #projectPins>div {grid-template-columns:1fr 1fr;gap:8px}
+ #projectPins>div label:first-child {grid-column:1/-1}
+ #projectPins>div button {justify-self:start}
+ #project .reviewItem strong {flex-basis:100%}
+}
+#project pre {white-space:pre-wrap;overflow-wrap:anywhere}

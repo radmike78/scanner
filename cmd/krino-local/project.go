@@ -1,0 +1,203 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/radmike78/scanner/internal/console"
+	"github.com/radmike78/scanner/pkg/plan"
+	"github.com/radmike78/scanner/pkg/report"
+)
+
+type projectRequest struct {
+	Kind       string               `json:"kind"`
+	Files      map[string][]byte    `json:"files"`
+	Hashes     map[string]string    `json:"hashes"`
+	Targets    map[string][2]string `json:"targets,omitempty"`
+	Authorized bool                 `json:"authorized"`
+}
+
+type projectReview struct {
+	Kind     string                 `json:"kind"`
+	Maven    []string               `json:"maven_requests,omitempty"`
+	Checks   []string               `json:"checks,omitempty"`
+	Tool     string                 `json:"tool,omitempty"`
+	LockOnly map[string][2]string   `json:"transitive,omitempty"`
+	Compared int                    `json:"compared_packages,omitempty"`
+	Inputs   map[string]string      `json:"inputs"`
+	Files    []plan.ChangeSet       `json:"files"`
+	Targets  map[string][2]string   `json:"targets"`
+	Holds    []string               `json:"holds,omitempty"`
+	Research string                 `json:"research,omitempty"`
+	Expires  time.Time              `json:"expires,omitzero"`
+	Matches  []report.PinComparison `json:"matches,omitempty"`
+}
+
+var logicalFile = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_.-]*/){0,6}[a-zA-Z0-9_][a-zA-Z0-9_.-]*$`)
+var badProject = errors.New("Use sanitized files with matching fingerprints and distinct relative names. Review requires authorization.")
+
+func (p *projectRequest) valid() bool {
+	if !p.Authorized || len(p.Files) == 0 || len(p.Files) > 32 || len(p.Hashes) != len(p.Files) || len(p.Targets) > 32 {
+		return false
+	}
+	total := 0
+	for name, data := range p.Files {
+		total += len(data)
+		if total > 1<<20 {
+			return false
+		}
+		if len(name) > 180 || !logicalFile.MatchString(name) || strings.Contains(name, "..") || len(data) == 0 || len(data) > 256<<10 || !utf8.Valid(data) || strings.IndexByte(string(data), 0) >= 0 || p.Hashes[name] != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			return false
+		}
+	}
+	for pkg, pair := range p.Targets {
+		if pkg == "" || len(pkg) > 214 || pair[0] == pair[1] || pair[0] == "" || pair[1] == "" || len(pair[0]) > 128 || len(pair[1]) > 128 {
+			return false
+		}
+	}
+	return true
+}
+
+// Previews never enter an approval queue. Fingerprints bind uploaded bytes,
+// without conferring signer authority on a browser or granting filesystem access.
+func (s *localService) project(w http.ResponseWriter, r *http.Request) {
+	role := r.Header.Get("X-Local-Role")
+	if role != "analyst" || !console.LocalReviewer(role, r.Header.Get("X-Local-Key")) {
+		http.Error(w, "Analyst session required", 403)
+		return
+	}
+	select {
+	case s.pages <- struct{}{}:
+		defer func() { <-s.pages }()
+	default:
+		http.Error(w, "Workspace busy", 429)
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
+	var p projectRequest
+	if err != nil || json.Unmarshal(data, &p, json.RejectUnknownMembers(true)) != nil || !p.valid() {
+		http.Error(w, badProject.Error(), 400)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	now := time.Now().UTC()
+	index, _ := s.research.Load(ctx, s.db, s.contextRoot, now, true)
+	review, err := p.review(index, time.Now().UTC())
+	if err != nil {
+		http.Error(w, err.Error(), 422)
+		return
+	}
+	send(w, 200, review)
+}
+
+func (p *projectRequest) review(index *report.Research, now time.Time) (*projectReview, error) {
+	view := &projectReview{Kind: p.Kind, Inputs: p.Hashes, Targets: p.Targets}
+	if len(p.Targets) == 0 {
+		return nil, errors.New("Add at least one package change.")
+	}
+	switch p.Kind {
+	case "npm":
+		result, _, err := plan.CoordinateNode(p.Files, p.Targets)
+		if err != nil {
+			return nil, errors.New("Check exact package pins, workspace names and the matching npm v3 lock.")
+		}
+		view.Files = result.Files
+		view.LockOnly = result.Transitive
+		view.Tool = "npm"
+		view.Checks = []string{"Resolve the full lock offline and reject unplanned dependency changes. Test every affected workspace."}
+	case "maven":
+		result, _, err := plan.CoordinateJava(p.Files, p.Targets)
+		if err != nil {
+			return nil, errors.New("Check group:artifact, version pins and module relationships. Use one Maven or Gradle project.")
+		}
+		view.Files = result.Files
+		view.Tool, view.Checks = result.Tool, result.Checks
+		if result.ResolverReady && result.Tool == "Maven" {
+			before, e1 := result.MavenRequest(false)
+			after, e2 := result.MavenRequest(true)
+			if e1 == nil && e2 == nil {
+				view.Maven = []string{string(before), string(after)}
+			}
+		}
+	case "linux":
+		result, _, err := plan.CoordinateLinux(p.Files, p.Targets)
+		if err != nil {
+			return nil, errors.New("Check the pinned base, package versions and supported recipe syntax.")
+		}
+		view.Files = result.Files
+		view.Tool, view.Compared = result.Manager, result.ComparedPackages
+		view.Checks = []string{"Rebuild from the approved base. Compare the package transaction and check application startup and service health."}
+	case "pypi":
+		view.Files = p.pythonChanges()
+		view.Tool = "pip"
+		view.Checks = []string{"Resolve the dependency graph from approved wheels. Regenerate hash locks and run client and service tests."}
+	default:
+		return nil, badProject
+	}
+	if view.Files == nil {
+		view.Files = []plan.ChangeSet{}
+	}
+	if len(view.Files) == 0 && len(view.LockOnly) == 0 {
+		return nil, errors.New("No consistent edit. Check exact versions, conflicting pins and unsupported syntax.")
+	}
+	if p.Kind == "linux" {
+		view.Holds = append(view.Holds, "Vendor support and distribution backports require matching repository evidence.")
+	} else if index == nil || now.Before(index.Retrieved) || !now.Before(index.Expires) {
+		view.Holds = append(view.Holds, "Current signed package research is unavailable. Replacement risk is unknown.")
+	} else {
+		view.Research, view.Expires = index.Digest, index.Expires
+		view.Matches = index.ComparePins(p.Kind, p.Targets, now)
+		for _, m := range view.Matches {
+			if len(m.Conflicts) > 0 {
+				view.Holds = append(view.Holds, "Do not use "+m.Package+" "+m.Target+". The proposed version is listed as affected.")
+			}
+		}
+	}
+	return view, nil
+}
+
+func (p *projectRequest) pythonChanges() []plan.ChangeSet {
+	inputs := map[string][]byte{}
+	matched := map[string]bool{}
+	var changes []plan.ChangeSet
+	total := 0
+	for name, data := range p.Files {
+		total += len(data)
+		if total > 1<<20 {
+			return false
+		}
+		input := plan.SourceInput{Name: name, SHA256: p.Hashes[name]}
+		inputs[input.SHA256] = data
+		var edits []plan.Edit
+		for target, pair := range p.Targets {
+			if e := input.Preview(data, "pypi", target, pair[0], pair[1]); e != nil {
+				edits = append(edits, *e)
+				matched[target] = true
+			}
+		}
+		c := input.Combine(data, edits)
+		if c == nil {
+			return nil
+		}
+		changes = append(changes, *c)
+	}
+	if len(matched) != len(p.Targets) {
+		return nil
+	}
+	proposal, _ := plan.CoordinatePython(inputs, changes)
+	if proposal == nil {
+		return nil
+	}
+	return proposal.Files
+}

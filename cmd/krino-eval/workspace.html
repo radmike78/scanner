@@ -14,7 +14,7 @@
 <h1>My assessments</h1>
 <p id="intro">Assess the local worker or use an authorized export.</p>
 <div class="switch" aria-label="Assessment views" role="navigation">
-<a href="#assess/all" id="guidedLink">New assessment</a><a href="#history" id="historyLink">History</a><a href="#campaigns">Remediation</a><a href="#health" id="healthLink">System health</a>
+<a href="#assess/all" id="guidedLink">New assessment</a><a href="#history" id="historyLink">History</a><a href="#project">Project review</a><a href="#campaigns">Remediation</a><a href="#health" id="healthLink">System health</a>
 <a href="#integrations">Integrations</a>
 </div>
 <p id="notice" role="alert"></p>
@@ -24,6 +24,31 @@
 <progress id="progress"></progress>
 <button type="button" class="quiet" id="cancel">Cancel sampling</button>
 </div>
+<section id="project" aria-labelledby="projectTitle" hidden>
+<form id="projectForm">
+<fieldset id="projectFields">
+<h2 id="projectTitle">Review a change</h2>
+<p>Preview edits to a local copy. Nothing is applied or deployed.</p>
+<label>Project type<select id="projectKind">
+<option value="maven">Java · Maven or Gradle</option>
+<option value="npm">Node.js · npm</option>
+<option value="pypi">Python · pip</option>
+<option value="linux">Linux · container recipe</option>
+</select></label>
+<p id="projectHint"></p>
+<label>Source files<input type="file" id="projectFiles" multiple required></label>
+<div id="projectNames"></div>
+<div id="projectPackages">
+<div class="row"><h3>Version changes</h3><button id="addPin" type="button" class="quiet">Add package</button></div>
+<div id="projectPins"></div>
+</div>
+<label class="agree"><input id="projectConsent" type="checkbox" required>I can share these sanitized files with this local processor. They contain no secrets.</label>
+<div class="actions"><button id="previewProject" type="submit">Review changes</button><button type="button" id="clearProject" class="quiet">Clear</button></div>
+</fieldset>
+</form>
+<p id="projectMessage" role="status"></p>
+<div id="projectOutput" hidden tabindex="-1"></div>
+</section>
 <section id="desk" hidden>
 <div class="row"><h2>Remediation campaigns</h2><button class="quiet" id="reloadDesk">Refresh tasks</button></div>
 <p>Each approval applies to one assessment.</p>
