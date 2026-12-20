@@ -127,3 +127,27 @@ func TestCoordinatedVerdict(t *testing.T) {
 		})
 	}
 }
+
+func TestFourRuntimeObservations(t *testing.T) {
+	old := map[string]string{"requests": "2.32.3", "certifi": "2024.6.2", "idna": "3.10", "urllib3": "2.5.0", "charset-normalizer": "3.4.2"}
+	next := map[string]string{"requests": "2.32.4", "certifi": "2026.11.20", "idna": "3.10", "urllib3": "2.5.0", "charset-normalizer": "3.4.2"}
+	a := imageProbe{Installed: old, Bundle: oldBundle, Utils: "1e2402e8dabf0dade4b5a32217342487e7429378901c7284b184b990373ef02c", Withdrawn: []string{"86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b", "9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a"}}
+	b := imageProbe{Installed: next, Bundle: newBundle, Utils: "5aa53ceab677c2f842fad42359c8ed1ff1c4299c1607789609957a496e4311d4", Withdrawn: []string{}}
+	tests := map[string]imageProbe{"original": a, "candidate": b, "restart": b, "recovery": a}
+	if !runtimeMatches(tests, old, next) {
+		t.Fatal("rejected pinned trial")
+	}
+	for _, mutate := range []func(*imageProbe){func(x *imageProbe) { x.Installed = old }, func(x *imageProbe) { x.Utils = a.Utils }, func(x *imageProbe) { x.Bundle = a.Bundle }, func(x *imageProbe) { x.Withdrawn = nil }, func(x *imageProbe) { x.Withdrawn = a.Withdrawn }} {
+		v := b
+		mutate(&v)
+		tests["restart"] = v
+		if runtimeMatches(tests, old, next) {
+			t.Fatal("restart mismatch")
+		}
+	}
+	tests["restart"] = b
+	tests["recovery"] = b
+	if runtimeMatches(tests, old, next) {
+		t.Fatal("false recovery")
+	}
+}

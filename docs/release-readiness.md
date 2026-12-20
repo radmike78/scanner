@@ -1,6 +1,6 @@
 # Consolidated requirements, traceability and release readiness
 
-2026-12-19 · **Hold for commercial and government use.** This is the sole
+2026-12-20 · **Hold for commercial and government use.** This is the sole
 delivery backlog for Krino. Design documents provide detail.
 The priority of each parent requirement also applies to its extensions.
 Work on the core product precedes P1 and P2 expansion.
@@ -8,6 +8,14 @@ Work on the core product precedes P1 and P2 expansion.
 [Prior integration evidence](#private-evaluation-integration-from-0d19f2d3773784f73ecc7e06f1e1ac74eb2a67be)
 and [external acceptance](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates)
 govern the private evaluation. No production release is authorized.
+
+### Python qualification and Grype sizing · 2026-12-20 UTC
+
+**Hold. All 17 decisions remain open.** [The approval checklist](administrator-acceptance.md#next-site-decisions) distinguishes Krino limits from hosting and independent trust requirements.
+
+- [Snapshot storage](grype-storage-review.md#explicit-storage-approval-for-the-same-snapshot-on-both-readers) supports a separately authorized quota and exact per-version admission across readers. Read-only hash measurements used the real retained regression database. No feed was activated. Reader and storage acceptance remain external.
+- [Python runtime checks](image-qualification.md#python-runtime-evidence) compare installed distributions and application file hashes across four phases. Separate evidence for the exact registry workload, control review, original findings, explicit candidate disposition and restored security state remains required. A public lab receipt cannot close S0.
+- [Twenty blind assignments](qualification-review.md) prepared. Zero independent adjudications against the 200-case target. No accuracy estimate.
 
 ### Registry evidence and repair verification · 2026-12-19 UTC
 
@@ -127,7 +135,7 @@ remediation are authorized.
 * The public runner exercised 15 nonempty selections in two modes on two controlled images. All 60 executions used synthetic advisory data. The separate authenticated registry exercise used genuine certifi wheels and a single historical native advisory. Coverage was partial. Neither exercise measures independent detection accuracy.
 * The hosted Chromium review released a real coordinated Python build and inspected recorded results. Application success, recovery and lab signatures do not establish security closure. The local tenant path still needs a single approved, current registry and workload association carried through the isolated builder, independent three-phase scans and separate reviewer. No independent qualification, production approval or publication follows from these tests.
 * The offline store enforces existing limits. No live Grype activation. Full cold and warm resource tests, private isolation, authenticated current feeds and EL9 remain pending.
-* **0/200 independently adjudicated here.** [Eleven intake questions](qualification-intake.csv) have no labels. A separate custodian must bind unique artifacts and environments and supply the listed comparators. Freeze expected outcomes with an independent adjudicator before showing operator observations. A distinct blinded reviewer grades all 16 dimensions, retaining incorrect, ambiguous and unanswered cases. Use the existing scanner_benchmark.py --remediation scorer with separately pinned evidence. Intake questions cannot enter the numerator.
+* **0/200 independently adjudicated here.** [Twenty intake questions](qualification-intake.csv) have no labels. A separate custodian must bind unique artifacts and environments and supply the listed comparators. Freeze expected outcomes with an independent adjudicator before showing operator observations. A distinct blinded reviewer grades all 16 dimensions, retaining incorrect, ambiguous and unanswered cases. Use the existing scanner_benchmark.py --remediation scorer with separately pinned evidence. Intake questions cannot enter the numerator.
 
 
 ## Kubernetes product sequence

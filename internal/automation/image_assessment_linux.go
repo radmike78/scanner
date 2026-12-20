@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/radmike78/scanner/internal/fileguard"
@@ -111,7 +112,7 @@ func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, au
 		byEngine := map[string]map[string]report.Software{}
 		for j, c := range p.Coverage {
 			first := initial[j]
-			if c.Status != "complete" || c.Asset != stage.Manifest || c.Image == nil || c.Image.Platform != r.Platform || c.App != a.Application || c.Engine != first.Engine || c.Version != first.Version || c.Image.Configuration != first.Image.Configuration || c.Image.Database != first.Image.Database || !c.Image.Issued.Equal(first.Image.Issued) || !c.Image.Expires.Equal(first.Image.Expires) || c.Lineage != first.Lineage || c.Feed != first.Feed {
+			if c.Status != "complete" || c.Asset != stage.Manifest || c.Image == nil || c.Image.Platform != r.Platform || c.App != a.Application || c.Engine != first.Engine || c.Version != first.Version || c.Image.Configuration != first.Image.Configuration || c.Image.Grype != first.Image.Grype || (c.Image.Grype.Bytes != 0 && c.Image.Grype.Scope != r.Tenant) || c.Image.Database != first.Image.Database || !c.Image.Issued.Equal(first.Image.Issued) || !c.Image.Expires.Equal(first.Image.Expires) || c.Lineage != first.Lineage || c.Feed != first.Feed {
 				return badTrial
 			}
 			items, e := report.EnginePackages(d.bound("object-"+c.Image.Inventory, 4<<20, c.Image.Inventory), c)
@@ -168,6 +169,10 @@ func (d packet) checkAssessment(result *ImageReview, record []byte, assessor, au
 	}
 	for _, name := range []string{"original", "candidate", "restart", "recovery"} {
 		v, ok := a.Tests[name]
+		measured := r.Tests[name]
+		if measured.Installed != nil && (!maps.Equal(measured.Installed, v.Installed) || measured.Utils != v.Utils || measured.Bundle != v.Bundle || v.Withdrawn == nil || !slices.Equal(v.Withdrawn, measured.Withdrawn)) {
+			return badTrial
+		}
 		if !ok || !v.Passed || !v.passes(limits) || len(targets) > 0 && v.Client == nil {
 			if name == "recovery" {
 				result.Recovery = false

@@ -128,7 +128,7 @@ func AssessImageChange(before, after ImageTrial, order, signature, producerKey, 
 		if prev.Asset == next.Asset || prev.Kind != next.Kind || prev.App != next.App || prev.Engine != next.Engine ||
 			prev.Version != next.Version || prev.Feed != next.Feed || prev.Lineage != next.Lineage || prev.Image == nil || next.Image == nil ||
 			prev.Image.Configuration != next.Image.Configuration || prev.Image.Platform != next.Image.Platform ||
-			prev.Image.Database != next.Image.Database || !prev.Image.Issued.Equal(next.Image.Issued) || !prev.Image.Expires.Equal(next.Image.Expires) {
+			prev.Image.Grype != next.Image.Grype || (prev.Image.Grype.Bytes != 0 && prev.Image.Grype.Scope != c.Tenant) || prev.Image.Database != next.Image.Database || !prev.Image.Issued.Equal(next.Image.Issued) || !prev.Image.Expires.Equal(next.Image.Expires) {
 			return reject()
 		}
 		x, y := a.inventories[prev.Engine], b.inventories[prev.Engine]

@@ -24,14 +24,16 @@ import (
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/collect"
 	"github.com/radmike78/scanner/pkg/registry"
+	"github.com/radmike78/scanner/pkg/report"
 )
 
 type approval struct {
-	Issued    time.Time `json:"issued"`
-	Expires   time.Time `json:"expires"`
-	Digest    string    `json:"sha256"`
-	Metadata  string    `json:"metadata,omitempty"`
-	Ecosystem string    `json:"ecosystem,omitempty"`
+	Grype     report.GrypeSnapshot `json:"grype_snapshot,omitzero"`
+	Issued    time.Time            `json:"issued"`
+	Expires   time.Time            `json:"expires"`
+	Digest    string               `json:"sha256"`
+	Metadata  string               `json:"metadata,omitempty"`
+	Ecosystem string               `json:"ecosystem,omitempty"`
 }
 type policy struct {
 	Limits  ocilimits.Policy    `json:"limits,omitzero"`
@@ -92,7 +94,7 @@ func load(root, pin string, now time.Time) (*worker, error) {
 		seen[img.Digest] = true
 	}
 	for name, f := range p.Feeds {
-		if versions[name] == "" || !audit.Pin.MatchString(f.Digest) || f.Issued.IsZero() || f.Issued.After(now) || !f.Expires.After(f.Issued) || f.Expires.Sub(f.Issued) > 24*time.Hour {
+		if f.Grype.DatabaseBudget(name, versions[name], f.Digest, f.Issued, f.Expires) == 0 || (f.Grype.Bytes != 0 && f.Grype.Scope != p.Tenant) || versions[name] == "" || !audit.Pin.MatchString(f.Digest) || f.Issued.IsZero() || f.Issued.After(now) || !f.Expires.After(f.Issued) || f.Expires.Sub(f.Issued) > 24*time.Hour {
 			return nil, invalid
 		}
 		cat.Feeds[name] = f.Expires

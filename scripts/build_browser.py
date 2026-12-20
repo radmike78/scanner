@@ -52,6 +52,7 @@ def check(root, phase):
                 panel.get_by_text("Awaiting separate approval").wait_for()
                 review=login(reviewer,390)
                 review.get_by_text("Impact and required checks").click()
+                assert ".netrc" in review.locator("#buildReview").inner_text()
                 capture(review,"02-review")
                 review.get_by_text("Approve isolated build").click()
                 review.get_by_text("Stop and quarantine").wait_for()
@@ -68,6 +69,9 @@ def check(root, phase):
                 assert "Unverified" in page.locator("#buildReview").inner_text()
                 page.get_by_text("Before, candidate and recovery evidence").click()
                 assert page.locator("#buildReview").inner_text().count("Independent evidence missing")==12
+                assert "Runtime packages matched" in page.locator("#buildReview").inner_text()
+                for name in ("requests","certifi","idna","urllib3","charset-normalizer"):
+                    assert name+" · " in page.locator("#buildReview").inner_text()
                 capture(page,"05-receipt")
                 page.get_by_text("Reject candidate",exact=True).click()
                 page.get_by_text("Rejected · quarantined",exact=True).wait_for()

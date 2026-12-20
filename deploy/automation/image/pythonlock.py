@@ -134,13 +134,33 @@ def check_client(image, updated):
     # Exercise only the closed application in a normal unprivileged test
     # container. Prepare a request without sending it or resolving any host.
     program = """import certifi,requests,ssl,json
-from importlib.metadata import version
+from importlib.metadata import distributions
+from hashlib import sha256
+from pathlib import Path
+import re,requests.utils
 ssl.create_default_context(cafile=certifi.where())
 r=requests.Request('POST','https://example.invalid/v1',json={'amount':17}).prepare()
 assert r.headers['Content-Type']=='application/json' and json.loads(r.body)=={'amount':17}
-print(version("requests"),version("certifi"))"""
+packages={}
+for dist in distributions():
+    name=re.sub(r"[-_.]+","-",dist.metadata["name"].lower())
+    if name in ("requests","certifi","charset-normalizer","idna","urllib3"):
+        if name in packages: raise ValueError("ambiguous runtime distribution")
+        packages[name]=dist.version
+pem=Path(certifi.where()).read_bytes()
+roots={sha256(ssl.PEM_cert_to_DER_cert(block)).hexdigest() for block in
+       re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----",pem.decode("ascii"),re.S)}
+withdrawn={"9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a",
+           "86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b"}
+print(json.dumps({"installed_python":packages,"bundle_sha256":sha256(pem).hexdigest(),
+    "requests_utils_sha256":sha256(Path(requests.utils.__file__).read_bytes()).hexdigest(),
+    "withdrawn_roots":sorted(roots & withdrawn)},sort_keys=True))"""
     result = pod("run", "--rm", "--pull=never", "--network=none", "--read-only",
                  "--cap-drop=all", "--security-opt=no-new-privileges", "--pids-limit=48",
                  "--memory=192m", "--cpus=1", "--user=65532:65532", "--timeout=20",
                  "--entrypoint=python3", image, "-IB", "-c", program)
-    return result.decode().split() == [VERSIONS[name][int(updated)] for name in FILES.values()]
+    require(len(result) <= 2048, "invalid runtime evidence")
+    observed = json.loads(result, object_pairs_hook=unique)
+    expected = {**TRANSITIVE, **{name:pair[int(updated)] for name,pair in VERSIONS.items()}}
+    require(observed["installed_python"]==expected and len(observed["withdrawn_roots"])==(0 if updated else 2), "installed dependency drift")
+    return observed

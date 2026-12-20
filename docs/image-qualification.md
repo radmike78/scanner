@@ -149,3 +149,9 @@ The opt-in local path requires an administrator-provisioned single-tenant /build
 * Inspect application, inventory, recovery and each required phase and engine. Missing independent evidence stays on hold. Reject a failed candidate. Referral to a separate release review requires a signed, independently qualified and approved receipt. No publish or deploy operation is exposed.
 
 The hosted browser uses the evaluation tenant and a disposable local router fixture. It does not exercise the local tenant's live PostgreSQL association or prove separate operator custody. The separate registry exercise cannot qualify the build. There is no automatic link between these two demonstrations.
+
+## Python runtime evidence
+
+New evaluation permits request runtime_inventory. The closed network-disabled client measures five installed distributions, the certificate bundle, the Requests utility module and the two withdrawn root fingerprints already used by the disposable TLS client lab. Signed test rows retain these observations for original, candidate, restart and recovery. Receipt replay checks exact file hashes against the reviewed wheels and versions against the lock and Syft inventory. Independent test submissions must agree with these measurements when the trial includes them. Historical evidence without these fields does not acquire new evidence on replay.
+
+The UI separates the two public advisory prerequisites from deployment-specific facts. A withdrawn root in the bundle establishes its presence, without demonstrating interception. Requests credential risk depends on how credentials and URLs are handled. The application prepares an offline request without credentials. The test does not demonstrate disclosure, independent vulnerability closure or unrelated package safety.

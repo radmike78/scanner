@@ -154,6 +154,10 @@ def authorize(root, pin, tenant, now):
         plan = read(tmp / "plan.json")
         require(sha(encode(plan)) == hashed(tmp/"plan.json"), "noncanonical plan")
     extra = set()
+    if "runtime_inventory" in plan:
+        require(plan["runtime_inventory"] is True and
+                sum("python-plan.json" in j["inputs"] for j in plan["jobs"])==1, "invalid inventory request")
+        extra.add("runtime_inventory")
     if "console" in plan:
         require(DIGEST.fullmatch(plan["console"]) and plan["console"] != pin
                 and sum("python-plan.json" in j["inputs"] for j in plan["jobs"]) == 1, "invalid gate")

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/radmike78/scanner/pkg/plan"
@@ -40,10 +41,11 @@ func lockedPackages(raw []byte, pins map[string]string, inventory trialInventory
 	return found
 }
 
-func (d packet) pythonEvidence(j imageJob, r imageReceipt, before, after trialInventory) (string, bool) {
+func (d packet) pythonEvidence(j imageJob, r imageReceipt, before, after trialInventory, runtime bool) (string, bool) {
 	coordinated := j.Action == pythonAction
 	for _, test := range r.Tests {
-		if coordinated != (test.Client != nil) {
+		if coordinated != (test.Client != nil) || (runtime && coordinated) != (test.Installed != nil) ||
+			test.Installed == nil && (test.Bundle != "" || test.Utils != "" || test.Withdrawn != nil) {
 			return "", false
 		}
 	}
@@ -73,6 +75,9 @@ func (d packet) pythonEvidence(j imageJob, r imageReceipt, before, after trialIn
 	if len(a) != 5 || len(b) != 5 {
 		return "", false
 	}
+	if runtime && !runtimeMatches(r.Tests, a, b) {
+		return "", false
+	}
 	for name, pair := range proposal.Direct {
 		delta := j.Delta["python:"+name]
 		if j.Targets["python:"+name] == "" || len(delta) != 2 || [2]string(delta) != pair || a[name] != pair[0] || b[name] != pair[1] {
@@ -83,4 +88,27 @@ func (d packet) pythonEvidence(j imageJob, r imageReceipt, before, after trialIn
 	}
 	pin := proposal.RepairDigest(r.Tenant, r.Platform, r.Original.Manifest, j.Targets)
 	return pin, pin != "" && maps.Equal(a, b)
+}
+
+// Match all five observed distributions against the approved lock and
+// Syft coordinates. Restart and recovery must be separate observations.
+func runtimeMatches(tests map[string]imageProbe, original, candidate map[string]string) bool {
+	if len(tests) != 4 || len(original) != 5 || len(candidate) != 5 {
+		return false
+	}
+	for _, name := range []string{"original", "candidate", "restart", "recovery"} {
+		expected := original
+		bundle, utils := oldBundle, "1e2402e8dabf0dade4b5a32217342487e7429378901c7284b184b990373ef02c"
+		roots := []string{"86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b", "9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a"}
+		if name == "candidate" || name == "restart" {
+			expected = candidate
+			bundle, utils = newBundle, "5aa53ceab677c2f842fad42359c8ed1ff1c4299c1607789609957a496e4311d4"
+			roots = nil
+		}
+		row := tests[name]
+		if row.Bundle != bundle || row.Utils != utils || row.Withdrawn == nil || !slices.Equal(row.Withdrawn, roots) || !maps.Equal(row.Installed, expected) {
+			return false
+		}
+	}
+	return true
 }

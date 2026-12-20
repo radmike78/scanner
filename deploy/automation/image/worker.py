@@ -64,7 +64,10 @@ def trial(job, root, source, syft, plan, plan_hash, reuse):
             row = probe(image, plan["thresholds"])
             if "python-plan.json" in job["inputs"]:
                 from pythonlock import check_client
-                row["python_client"] = check_client(image, updated)
+                observed = check_client(image, updated)
+                row["python_client"] = bool(observed)
+                if plan.get("runtime_inventory"):
+                    row.update(observed)
                 row["passed"] = row["passed"] and row["python_client"]
             return row
 

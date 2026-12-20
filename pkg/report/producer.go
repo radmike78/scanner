@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// ImageDatabaseLimit is shared by the Grype volume reader, both evidence
+// ImageDatabaseLimit is the default shared by the Grype volume reader, both evidence
 // adapters and the signed producer. It never raises unrelated object limits.
 const ImageDatabaseLimit int64 = 2 << 30
 
@@ -99,7 +99,7 @@ func deriveImageCoverage(in ProducerInput, inventory func(string, []component) e
 	if json.Unmarshal(raw, &doc) != nil {
 		return nil, nil, errProducer
 	}
-	checked := map[string]bool{}
+	checked := map[string]int64{}
 	var remaining int64 = 8 << 30
 	for i := range s.Assets {
 		a := &s.Assets[i]
@@ -127,11 +127,19 @@ func deriveImageCoverage(in ProducerInput, inventory func(string, []component) e
 			}
 			r.Image = x
 			// Verify the exact approved settings and database bytes, once per pin.
+			budget := x.Grype.DatabaseBudget(r.Engine, r.Version, x.Database, x.Issued, x.Expires)
+			if budget == 0 {
+				return nil, nil, errProducer
+			}
 			for _, obj := range []struct {
 				kind, pin string
 				max       int64
-			}{{"configuration", x.Configuration, 4 << 20}, {"database", x.Database, ImageDatabaseLimit}} {
-				if checked[obj.kind+obj.pin] {
+			}{{"configuration", x.Configuration, 4 << 20}, {"database", x.Database, budget}} {
+				exact := obj.kind == "database" && x.Grype.Bytes != 0
+				if size, ok := checked[obj.kind+obj.pin]; ok {
+					if size > obj.max || exact && size != obj.max {
+						return nil, nil, errProducer
+					}
 					continue
 				}
 				f, err := in.Originals(a.ID, r.Engine, obj.kind, obj.pin)
@@ -140,11 +148,11 @@ func deriveImageCoverage(in ProducerInput, inventory func(string, []component) e
 				}
 				h := sha256.New()
 				n, err := io.Copy(h, io.LimitReader(f, min(remaining, obj.max)+1))
-				if closeErr := f.Close(); closeErr != nil || err != nil || n < 1 || n > min(remaining, obj.max) || fmt.Sprintf("%x", h.Sum(nil)) != obj.pin {
+				if closeErr := f.Close(); closeErr != nil || err != nil || n < 1 || exact && n != obj.max || n > min(remaining, obj.max) || fmt.Sprintf("%x", h.Sum(nil)) != obj.pin {
 					return nil, nil, errProducer
 				}
 				remaining -= n
-				checked[obj.kind+obj.pin] = true
+				checked[obj.kind+obj.pin] = n
 			}
 			f, err := in.Originals(a.ID, r.Engine, "inventory", x.Inventory)
 			if err != nil || f == nil {
