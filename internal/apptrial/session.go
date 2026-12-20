@@ -31,6 +31,7 @@ type Event struct {
 	At     time.Time `json:"at"`
 }
 type Record struct {
+	Project  *Project  `json:"project,omitempty"`
 	Schema   string    `json:"schema"`
 	Tenant   string    `json:"tenant"`
 	Image    string    `json:"worker_sha256"`
@@ -61,7 +62,7 @@ func (a Action) Allowed(role string) bool {
 		return false
 	}
 	if a.Op == "request" {
-		return role == "analyst" && (a.Example == "node" || a.Example == "regression" || a.Example == "java" || a.Example == "python" || a.Example == "python-regression" || a.Example == "kubernetes")
+		return role == "analyst" && (a.Example == "resolve" || a.Example == "node" || a.Example == "regression" || a.Example == "java" || a.Example == "python" || a.Example == "python-regression" || a.Example == "kubernetes")
 	}
 	if a.Example != "" {
 		return false
@@ -92,12 +93,14 @@ func Verify(env Envelope, pin string) (Record, bool) {
 
 type Execute func(context.Context, string) ([]byte, error)
 type Worker struct {
-	mu      sync.Mutex
-	key     ed25519.PrivateKey
-	public  []byte
-	current Record
-	run     Execute
-	cancel  context.CancelFunc
+	project  *Project
+	expected map[string]string
+	mu       sync.Mutex
+	key      ed25519.PrivateKey
+	public   []byte
+	current  Record
+	run      Execute
+	cancel   context.CancelFunc
 }
 
 func New(image, rev string, run Execute) (*Worker, error) {
@@ -123,6 +126,10 @@ func (w *Worker) reset() {
 	var nonce [32]byte
 	rand.Read(nonce[:])
 	w.current = Record{Schema: "krino.exercise/v1", Tenant: "local", Image: w.current.Image, Revision: w.current.Revision, Examples: []string{"node", "regression", "java", "python", "python-regression", "kubernetes"}, Ticket: hash(nonce[:]), State: "idle"}
+	if w.project != nil {
+		w.current.Project = w.project
+		w.current.Examples = append(w.current.Examples, "resolve")
+	}
 }
 func (w *Worker) update(a Action, role, id string, now time.Time) bool {
 	r := &w.current
@@ -131,7 +138,7 @@ func (w *Worker) update(a Action, role, id string, now time.Time) bool {
 	}
 	switch a.Op {
 	case "request":
-		if r.State != "idle" {
+		if r.State != "idle" || a.Example == "resolve" && (w.project == nil || !now.Before(w.project.Expires)) {
 			return false
 		}
 		// Rotate the approval challenge only after the exact example is fixed.
@@ -139,8 +146,14 @@ func (w *Worker) update(a Action, role, id string, now time.Time) bool {
 		rand.Read(nonce[:])
 		r.Ticket = hash(nonce[:])
 		r.Example = a.Example
+		if a.Example != "resolve" {
+			r.Project = nil
+		}
 		r.State = "pending"
 		r.Until = now.Add(10 * time.Minute)
+		if r.Example == "resolve" && w.project.Expires.Before(r.Until) {
+			r.Until = w.project.Expires
+		}
 	case "approve", "reject":
 		if r.State != "pending" || r.Events[0].Actor == actor("analyst", id) {
 			return false
@@ -148,6 +161,9 @@ func (w *Worker) update(a Action, role, id string, now time.Time) bool {
 		if a.Op == "reject" {
 			r.State = "rejected"
 			break
+		}
+		if !now.Before(r.Until) {
+			return false
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 		w.cancel = cancel
@@ -184,7 +200,7 @@ func (w *Worker) execute(ctx context.Context, example string) {
 	switch {
 	case r.State == "cancelling":
 		r.State = "cancelled"
-	case err != nil || ctx.Err() != nil || !validResult(data, example):
+	case err != nil || ctx.Err() != nil || !w.accepted(data, example):
 		r.State = "failed"
 	default:
 		r.State = "held"

@@ -9,15 +9,16 @@ def exercise(analyst, reviewer, scenarios, save):
     a=analyst.locator("#exerciseBody")
     b=reviewer.locator("#exerciseBody")
     for scenario in scenarios:
+        approval="Approve lock resolution" if scenario=="resolve" else "Approve trial and recovery"
         a.get_by_role("button",name="Refresh trial").click()
         a.get_by_label("Exercise application").select_option(scenario)
         with analyst.expect_response("**/local/exercise") as request:
             a.get_by_role("button",name="Request trial").click()
         pending=request.value.json()["record"]
         assert pending["example"]==scenario and pending["state"]=="pending"
-        assert not a.get_by_role("button",name="Approve trial and recovery").count()
+        assert not a.get_by_role("button",name=approval).count()
         b.get_by_role("button",name="Refresh trial").click()
-        approve=b.get_by_role("button",name="Approve trial and recovery")
+        approve=b.get_by_role("button",name=approval)
         approve.wait_for()
         save(scenario, "approval",reviewer,None)
         with reviewer.expect_response("**/local/exercise") as accepted:
@@ -41,5 +42,13 @@ def exercise(analyst, reviewer, scenarios, save):
         b.get_by_role("button",name="Clear this trial").wait_for()
         save(scenario,"result",reviewer,result)
         assert record["state"]==expected
+        if scenario=="resolve":
+            import base64
+            import hashlib
+            with reviewer.expect_download() as download:
+                b.get_by_text("Save candidate lock").click()
+            raw=json.loads(base64.b64decode(record["output"],validate=True))
+            assert raw["job_sha256"]==pending["project"]["job_sha256"]
+            assert hashlib.sha256(download.value.path().read_bytes()).hexdigest()==raw["lock_sha256"]
         b.get_by_role("button",name="Clear this trial").click()
         b.get_by_text("No request waiting.",exact=False).wait_for()

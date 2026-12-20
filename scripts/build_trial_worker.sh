@@ -21,7 +21,7 @@ go build -mod=readonly -trimpath -o ../context/worker ./cmd/krino-trial
 go test -mod=readonly -trimpath -c -o ../context/plan.test ./pkg/plan
 go test -mod=readonly -trimpath -c -o ../context/kube.test ./pkg/kube
 mkdir -p ../context/{scripts,deploy/automation/image}
-cp scripts/{java_trial.py,java_compile.java,java_resolve.java,node_isolation.py,node_trial.py,node_resolve.py,node_content.cjs,node_cache.cjs,pep621.py,pep621_trial.py} ../context/scripts/
+cp scripts/{project_resolve.py,java_trial.py,java_compile.java,java_resolve.java,node_isolation.py,node_trial.py,node_resolve.py,node_content.cjs,node_cache.cjs,pep621.py,pep621_trial.py} ../context/scripts/
 cp deploy/automation/image/{provider,pythonlock}.py ../context/deploy/automation/image/
 cd ../context
 chmod 0555 worker *.test

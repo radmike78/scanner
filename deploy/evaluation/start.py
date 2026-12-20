@@ -93,6 +93,19 @@ def prerequisites():
     return info
 
 
+def project_mount(pin):
+    if pin is None:
+        return []
+    name = "krino-eval-project"
+    volume = owned("volume", name)
+    if not volume or volume.get("Driver") != "local" or volume.get("Options"):
+        raise RuntimeError("Provision the private local krino-eval-project volume first.")
+    if (volume.get("Labels") or {}).get("io.krino.project") != pin:
+        raise RuntimeError("The project volume does not match the authorized job.")
+    return ["-v", name + ":/opt/krino/approved-project:ro,Z,nocopy,nodev,nosuid,noexec",
+            "-e", "KRINO_PROJECT_PIN=" + pin]
+
+
 def trial_image(pin, revision):
     image = owned("image", pin)
     if (not image or image.get("Id", "").removeprefix("sha256:") != pin
@@ -216,10 +229,13 @@ def main():
     parser.add_argument("--transfer-pin", help="enable a separate restricted OCI transfer relay")
     parser.add_argument("--audit-clair", action="store_true", help="join the dedicated offline Clair network namespace")
     parser.add_argument("--review-build", action="store_true", help="attach provisioned isolated review volumes during live evaluation")
+    parser.add_argument("--project-pin", help="operator-approved offline resolution job SHA-256 for the demo worker")
     parser.add_argument("--trial-image", help="exact local SHA-256 of the optional disposable application worker")
     args = parser.parse_args()
     if args.trial_image is not None and (args.action != "demo" or not re.fullmatch("[a-f0-9]{64}", args.trial_image)):
         parser.error("Supply a full lowercase trial image ID with demo only.")
+    if args.project_pin is not None and (not args.trial_image or not re.fullmatch("[a-f0-9]{64}", args.project_pin)):
+        parser.error("Supply a full lowercase project digest with --trial-image in demo only.")
     if args.review_build and (args.action != "live" or not args.retain_originals):
         parser.error("Private build review requires live evaluation with original evidence retention.")
     requested = args.action
@@ -341,6 +357,7 @@ def main():
     revision = run("git", "rev-parse", "HEAD").stdout.strip()
     if args.trial_image:
         trial_image(args.trial_image, revision)
+        project = project_mount(args.project_pin)
     if running and not trial and not args.trial_image and not transfer and not args.audit_pin and all(c["Config"]["Labels"].get("io.krino.revision")==revision for c in containers.values()):
         if actual == port and db_ready() and ready(port):
             access(port)
@@ -378,7 +395,7 @@ def main():
             "--tmpfs", "/tmp:rw,nodev,nosuid,noexec,size=384m,mode=1777",
             "-v", TRIAL_CHANNEL + ":/trials:rw,z,U,nocopy,nodev,nosuid,noexec",
             "-e", "KRINO_TRIAL_IMAGE=" + args.trial_image, "-e", "KRINO_TRIAL_REVISION=" + revision,
-            args.trial_image)
+            *project, args.trial_image)
         retention.extend(["-v", TRIAL_CHANNEL + ":/trials:ro,z,nocopy,nodev,nosuid,noexec"])
     launch(PROCESSOR, "512m", "--network=none", "-v", SOCKET+":/audit:ro,z", "-e", "GOMEMLIMIT=384MiB",
            "-v", PEER+":/peer:ro,z", "-v", CHANNEL+":/channel:z,U", *retention)
