@@ -1,0 +1,110 @@
+"""Exercise the embedded console with a disposable, rotating catalog."""
+import datetime as dt
+import re
+from pathlib import Path
+import shutil
+import subprocess
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1] / "cmd/krino-eval"
+
+
+class BatchReview(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "Node required")
+    def test_scope(self):
+        script = (ROOT / "scan-review.js").read_text()
+        subprocess.run(["node"], input=script + """
+const assert=require('node:assert/strict');
+const rows=Array.from({length:67},(_,i)=>({digest:String(i),platform:'linux/amd64',tag:'v'}));
+const origin={registry:'r',repository:'repo',authority:'registry',index:'index'};
+const catalog=rows.map(r=>({...r,origin}));
+const now=Date.now(),soon=new Date(now+100000),late=new Date(now+9000000);
+const scope=()=>({...origin,connected:true,due:soon});
+const images=rows.map(r=>({...r,index:'index'}));
+const one=images.slice(0,1);
+assert.equal(registryReview(images,scope,catalog,now).length,32);
+assert.equal(registryReview(images,scope,catalog.slice(32),now)[0].image.digest,'32');
+assert.equal(registryReview([one[0],{...one[0],tag:'also'}],scope,catalog,now)[0].links.length,2);
+for(const change of [{authority:'wrong'},{registry:'wrong'},{repository:'other'},{index:'other'}]){
+ assert.throws(()=>registryReview(one,scope,[{...catalog[0],origin:{...origin,...change}}],now));
+}
+assert.throws(()=>registryReview(one,scope,catalog,now+100000));
+assert.throws(()=>registryReview(images,()=>({...scope(),offline:true}),catalog,now));
+assert.throws(()=>registryReview(one,scope,catalog.concat(catalog),now));
+assert.throws(()=>registryReview(Array(65).fill(one[0]),scope,catalog,now));
+assert.throws(()=>registryReview(images.slice(0,2),scope,catalog.slice(1),now));
+assert.equal(registryReview(images.slice(0,2),scope,catalog.slice(1),now,true).length,1);
+const c={expires:late,feeds:{krino:soon,trivy:late}};
+assert.equal(scannerAvailability(c,'krino',now).issue,'Feed expires within an hour');
+assert.equal(scannerAvailability(c,'trivy',now).issue,'');
+assert.equal(scannerAvailability(c,'clair',now).valid,false);
+assert.equal(scannerAvailability(c,'krino',now+100000).valid,false);
+assert.equal(scannerAvailability({...c,expires:soon},'trivy',now+100000).issue,'Policy expired');
+""", text=True, check=True, timeout=10)
+
+    @unittest.skipUnless(shutil.which("chromium"), "Chromium required")
+    def test_review_and_reauthorize(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            self.skipTest("Playwright required")
+        now = dt.datetime.now(dt.UTC)
+        expiry = (now + dt.timedelta(minutes=20)).isoformat()
+        rows = [{"tag": str(i), "digest": f"sha256:{i:064x}", "platform": "linux/amd64"} for i in range(34)]
+        repo = {"name": "tools/demo", "state": "connected", "images": rows}
+        data = {"id": "demo", "host": "example.invalid", "state": "connected", "repositories": [repo]}
+        catalog = [{"data": data, "seq": 14, "at": now.isoformat(), "due": expiry}]
+        resources = (ROOT / 'workspace.go').read_text()
+        imports = dict(re.findall(r'//go:embed (\S+)\s+var (\w+) string', resources))
+        script = "\n".join((ROOT / path).read_text() for path, var in
+                           sorted(imports.items(), key=lambda kv: resources.rfind(kv[1]))
+                           if path.endswith(".js"))
+        assets = {"": ("text/html", (ROOT / 'workspace.html').read_text()),
+                  "workspace.css": ("text/css", (ROOT / 'workspace.css').read_text()),
+                  "workspace.js": ("text/javascript", script)}
+        requests, errors = [], []
+        def serve(route):
+            name = route.request.url.split('/local/')[-1]
+            if name in assets:
+                mime, body = assets[name]
+                route.fulfill(content_type=mime, body=body)
+                return
+            responses = {"jobs": {"role": "analyst", "sampling": {}, "jobs": [], "limit": 100},
+                         "registries": catalog, "profiles": [], "scan-queue": [], "image-history": []}
+            if name == "image-audit":
+                batch = rows[:32] if not requests else rows[32:]
+                route.fulfill(json={"images": [dict(application='tools', digest=r['digest'], platform=r['platform']) for r in batch],
+                                    "expires": expiry, "feeds": {"krino": expiry},
+                                    "policy": ("a" if not requests else "b") * 64})
+            elif name == "scan-queue" and route.request.method == "POST":
+                requests.append(route.request.post_data_json["items"])
+                route.fulfill(status=202, json=[str(i) for i in range(len(requests[-1]))])
+            else:
+                route.fulfill(json=responses.get(name, []))
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=shutil.which('chromium'), headless=True)
+            page = browser.new_page(viewport={"width": 360, "height": 804})
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.set_default_timeout(5000)
+            page.route("**/*", serve)
+            page.goto("http://localhost/local/#integrations")
+            page.get_by_text("Select all discovered", exact=True).click()
+            page.click("#scanSelected")
+            page.locator("#batchScope", has_text="32 ready").wait_for()
+            self.assertIn("expires within an hour", page.inner_text("#auditScope"))
+            page.fill("#auditDelay", "25")
+            self.assertTrue(page.is_disabled("#auditStart"))
+            page.fill("#auditDelay", "0")
+            page.click("#auditStart")
+            page.click("#batchNext")
+            page.locator("#batchScope", has_text="2 ready").wait_for()
+            self.assertEqual(len(requests), 1)
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+            page.click("#auditStart")
+            page.locator("#batchScope", has_text="34 of 34 queued").wait_for()
+            self.assertTrue(page.is_hidden("#batchNext"))
+            self.assertEqual([len(a) for a in requests], [32, 2])
+            self.assertEqual([a[0]['selection']['policy'] for a in requests], ['a'*64, 'b'*64])
+            self.assertEqual([s['links'][0]['image'] for batch in requests for s in batch], rows)
+            self.assertFalse(errors, errors)
+            browser.close()

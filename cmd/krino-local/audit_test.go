@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	audit "github.com/radmike78/scanner/internal/imageaudit"
 	"github.com/radmike78/scanner/internal/platform"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAuditAuthority(t *testing.T) {
@@ -49,5 +51,16 @@ func TestAuditAuthority(t *testing.T) {
 	}
 	if ctx.Err() == nil {
 		t.Fatal("cancellation lost")
+	}
+}
+
+func TestAuditSchedule(t *testing.T) {
+	now := time.Now()
+	c := audit.Catalog{Expires: now.Add(5 * time.Minute), Feeds: map[string]time.Time{"krino": now.Add(time.Minute), "trivy": now.Add(time.Hour)}}
+	if canSchedule(c, []string{"grype"}, now) || canSchedule(c, []string{"krino"}, c.Feeds["krino"]) || canSchedule(c, []string{"trivy"}, c.Expires) {
+		t.Fatal("missing or expired authority")
+	}
+	if !canSchedule(c, []string{"krino", "trivy", "clair"}, now.Add(2*time.Minute)) {
+		t.Fatal("partial coverage blocked")
 	}
 }

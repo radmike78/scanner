@@ -146,13 +146,18 @@
 <h2 id="auditTitle">Scan approved images</h2>
 <p>Choose a local image or select approved images in <a href="#integrations">Integrations</a>. Package checks run offline without starting the application.</p>
 <button id="exitPair" type="button" class="quiet" hidden>Choose other approved images</button>
+<section id="continuation" hidden>
+<p id="batchScope" role="status"></p>
+<button type="button" id="batchNext" class="quiet">Review remaining images</button>
+<a href="#integrations">Back to selection</a>
+</section>
 <p id="auditMessage" role="status"></p>
 <form id="auditForm" hidden>
 <fieldset id="auditInputs">
 <label>Approved image<select id="auditImage"></select></label>
-<code id="auditDigest"></code>
+<details id="auditDetails" open><summary>Digests and registry links</summary><code id="auditDigest"></code>
+<p id="auditLinks"></p></details>
 <details id="additional"><summary>Add other approved images</summary><div id="extraImages"></div></details>
-<p id="auditLinks"></p>
 <fieldset><legend>Scanners</legend>
 <div class="registryControls" id="auditChecks"></div></fieldset>
 <label>Execution<select id="auditMode"><option value="concurrent">Run together</option><option value="sequential">Run one at a time</option><option value="adaptive">Adapt to worker capacity</option></select></label>
