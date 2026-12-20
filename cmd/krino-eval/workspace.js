@@ -141,7 +141,7 @@
       return issue?[auditNames[name]+' · '+issue.toLowerCase()]:[];
     });
     const stale=list.some(t=>t.links.some(l=>!(Date.parse(scope(l.image)?.due)>now+delay)));
-    $('auditScope').textContent=(list.some(t=>t.image.origin)?'Registry transfer · Verify approved content before offline inventory. ':'')+list.length+(list.length===1?' image':' images')+' · '+valid.length+' of '+selected.length+' selected scanners have current approval for this start time. Coverage is partial. No matches cannot establish safety.';
+    $('auditScope').textContent=(list.some(t=>t.image.origin)?'Registry transfer · Verify approved content before offline inventory. ':'')+list.length+(list.length===1?' image':' images')+' · '+valid.length+' of '+selected.length+' selected scanners have accessible inputs and approval for this start time. Coverage is partial. No matches cannot establish safety.';
     if(warnings.length)$('auditScope').textContent+=' At scheduled start · '+warnings.join(' / ');
     if(stale)$('auditScope').textContent+=' Registry access must cover the scheduled start.';
     $('auditStart').disabled=stale||!list.length||!valid.length||Date.parse(approvals.expires)<=Date.now()+delay||

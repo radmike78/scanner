@@ -264,7 +264,9 @@ func (w *worker) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" && r.URL.Path == "/catalog" {
-		raw, _ := json.Marshal(w.catalog)
+		catalog := w.catalog
+		catalog.MediaIssues = w.mediaIssues()
+		raw, _ := json.Marshal(catalog)
 		_, _ = out.Write(raw)
 		return
 	}
