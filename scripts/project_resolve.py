@@ -149,11 +149,12 @@ def stop(*_):
 
 if __name__ == "__main__":
     try:
-        require(len(sys.argv) == 2 and sys.flags.isolated and sys.dont_write_bytecode)
+        require(len(sys.argv) in (1, 2) and sys.flags.isolated and sys.dont_write_bytecode)
         signal.signal(signal.SIGALRM, stop)
         signal.alarm(110)
         private_worker(require)
-        result = resolve(sys.argv[1])
+        pin = sys.argv[1] if len(sys.argv) == 2 else sys.stdin.buffer.read(65).decode("ascii")
+        result = resolve(pin)
         sys.stdout.write(json.dumps(result, sort_keys=True, separators=(",", ":")) + "\n")
     except Exception:
         sys.exit("Offline project resolution held.")

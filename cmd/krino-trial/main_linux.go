@@ -30,10 +30,18 @@ func (b *limited) Write(p []byte) (int, error) {
 }
 
 func run(ctx context.Context, example string) ([]byte, error) {
+	return execute(ctx, example, "")
+}
+
+func execute(ctx context.Context, example, projectPin string) ([]byte, error) {
 	var cmd *exec.Cmd
 	switch example {
 	case "resolve":
-		cmd = exec.CommandContext(ctx, "python3", "-IB", "scripts/project_resolve.py", os.Getenv("KRINO_PROJECT_PIN"))
+		if len(projectPin) != 64 {
+			return nil, refused
+		}
+		cmd = exec.CommandContext(ctx, "python3", "-IB", "scripts/project_resolve.py")
+		cmd.Stdin = bytes.NewBufferString(projectPin)
 	case "java":
 		cmd = exec.CommandContext(ctx, "python3", "-IB", "scripts/java_trial.py", "apache-maven-3.9.11")
 	case "node":
@@ -104,7 +112,10 @@ func configuredWorker() (*apptrial.Worker, error) {
 	if err != nil {
 		return nil, refused
 	}
-	return apptrial.NewProject(image, revision, run, pin, data)
+	// Bind the exact startup authorization in memory. No environment
+	// changes, socket arguments or approval request can substitute a new pin.
+	approved := func(ctx context.Context, example string) ([]byte, error) { return execute(ctx, example, pin) }
+	return apptrial.NewProject(image, revision, approved, pin, data)
 }
 
 func serve() error {

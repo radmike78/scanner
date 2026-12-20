@@ -230,7 +230,7 @@ func (w *Worker) ServeHTTP(out http.ResponseWriter, req *http.Request) {
 		out.WriteHeader(405)
 		return
 	}
-	data, err := json.Marshal(w.current)
+	data, err := json.Marshal(w.current, json.Deterministic(true))
 	if err != nil {
 		out.WriteHeader(500)
 		return

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"maps"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -56,6 +57,15 @@ func TestPinnedProject(t *testing.T) {
 	if err != nil || request(disabled, now) || request(w, now.Add(time.Hour)) {
 		t.Fatal("missing or expired authorization")
 	}
+	var receipt string
+	for i := 0; i < 16; i++ {
+		recorder := httptest.NewRecorder()
+		w.ServeHTTP(recorder, httptest.NewRequest("GET", "/session", nil))
+		if recorder.Code != 200 || i > 0 && recorder.Body.String() != receipt {
+			t.Fatal("refresh changed the signed receipt")
+		}
+		receipt = recorder.Body.String()
+	}
 	ticket := w.current.Ticket
 	if !request(w, now) || w.current.Ticket == ticket || !w.current.Until.Equal(now.Add(5*time.Minute)) {
 		t.Fatal("request")
@@ -65,7 +75,7 @@ func TestPinnedProject(t *testing.T) {
 		t.Fatal("self approval or stale replay")
 	}
 	lock := []byte("catalog==1.0.1 --hash=sha256:" + strings.Repeat("c", 64) + "\n")
-	result := resolution{hash(data), "pip", "26.2.2", lock, hash(lock), map[string]string{"pyproject.toml": hash(candidate["pyproject.toml"]), "requirements.lock": hash(lock)}}
+	result := resolution{Job: hash(data), Tool: "pip", Version: "26.2.2", Lock: lock, SHA: hash(lock), Files: map[string]string{"pyproject.toml": hash(candidate["pyproject.toml"]), "requirements.lock": hash(lock)}}
 	accept := func(r resolution) bool { b, _ := json.Marshal(r); return w.accepted(b, "resolve") }
 	if !accept(result) {
 		t.Fatal("rejected matching result")
