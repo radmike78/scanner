@@ -6,6 +6,14 @@ This stage produces a candidate dependency lock or Maven inventory fingerprints 
 
 Use the exported project review with matching, sanitized source bytes. Have an authorized operator independently check the source fingerprints, package sources, replacement versions, research revision, expiry and lack of unresolved holds. Bind the exact job SHA-256, tenant, project, runtime identities and permitted operation in a separately authenticated record. A digest from the uploader or a browser preview cannot confer this permission.
 
+### Create job.json in the browser
+
+In **Project review**, open **Prepare offline resolution** after a current review without holds. Select the exact material for both graphs. For Python, select the wheel files. For npm, select the original and candidate tarballs separately. For Maven, select the root of a minimal repository containing only matching POM and JAR pairs, with one directory per group segment and a three-part version. The browser rejects unsupported names, incomplete Maven pairs and oversized material. The browser preparation budgets are 128 MiB of wheels, 22 MiB of combined npm tarballs or 48 MiB of Maven artifacts.
+
+Choose **Prepare private job**. The package files are read locally. Keep the downloaded job private. It contains the original sanitized manifests, the review, and either fingerprints of the selected material or the npm archives themselves. Send the job and its SHA-256 fingerprint to the authorized operator using the approved private transfer channel. This does not stage the job or grant permission to run it. If research is missing, expired or conflicting, the console withholds job creation. Never edit a hold out of an exported review.
+
+### Operator validation
+
 Use one private working directory per job. Create a fresh subdirectory named approved-project. Supply job.json, a UTF-8 JSON object of at most 32 MiB. Unknown top-level properties and duplicate keys are rejected. The three formats share these fields.
 
 | Field | Contents |

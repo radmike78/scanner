@@ -195,6 +195,8 @@ function projectReview({el,api,$}) {
       };
       output.append(details('Draft files',note('Includes edited files and the review. Keep this private. Resolve dependencies and regenerate locks before building. All review holds still apply.'),save));
     }
+    const handoff=resolutionPanel({review:r,files:body.files,current:()=>epoch===turn&&consent.checked,el,details,note});
+    if(handoff)output.append(handoff);
     output.append(download('Save review JSON',r,'krino-project.json'));
   }
   form.onsubmit=async event=>{

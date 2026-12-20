@@ -2,10 +2,10 @@
 
 In the [local evaluation](evaluation-readiness.md), sign in as an analyst. Open **My assessments → Project review**. A compatible registry finding can also prefill the package and version. Choose only authorized, sanitized inputs. Keep secrets and proprietary code out of examples.
 
-1. Pick a project type. Select the original files together. Use the relative name fields for modules and workspace paths. The processor treats each name as a label and never opens it as a path.
+1. Choose **Find manifests in a folder** or pick a project type. Select the original files together. Use the relative name fields for modules and workspace paths. The processor treats each name as a label and never opens it as a path.
 2. Enter exact installed and proposed versions for each change. Use the appropriate support channel and platform. Never treat the first historical fix as proof of vendor support.
 3. Confirm permission and choose **Review changes**. Examine any holds first. Expand source changes to see input and candidate fingerprints and byte offsets. A changed form discards the prior result.
-4. Save the JSON locally. Have the isolated worker operator verify source identities, approved changes, compatible solver artifacts and research freshness through a separate authenticated channel. A preview grants no permissions.
+4. Use **Draft files** to save edited copies when available. Keep holds with the review. Use [Prepare offline resolution](project-resolve.md) to create a private worker job on supported current reviews. Save the JSON locally. Have the isolated worker operator verify source identities, approved changes, compatible solver artifacts and research freshness through a separate authenticated channel. A preview grants no permissions.
 
 | Inputs | Supported operation | Limits and procedure |
 |---|---|---|
