@@ -39,17 +39,23 @@ For all engines include issued, expires and sha256. The two static binary hashes
 
 Only for Clair, provision a dedicated rootless namespace owner named `krino-eval-audit-peer` with label `io.krino.local-evaluation=v1`, network none and no published ports. Run only the authorized isolated Clair stack in that namespace. The authenticated API must listen on loopback port 6060. Leave 8765 free for the temporary verified layer server. Add `--audit-clair` on start. The default empty service check and synthetic lab cannot supply this evidence. No external URL, service token or registry credentials are accepted from a browser.
 
-Use a fresh named input volume with only the files above. Set private directory permissions, owner-only data permissions and executable permissions for approved binaries only. Never import unreviewed archives into this volume. Do not allow concurrent writers.
+### Install scanner media offline
+
+Use the dedicated Linux evaluation account. Keep the approved staging tree outside the checkout. Use private directories (0700), owner-only regular files (0600) and no links. Use a private temporary directory with space for the selected media plus 64 MiB. Podman storage needs the same headroom again. Inspect the policy, credential delivery channel, license, origin and image identities before approving bytes. Do not place registry pull credentials here.
 
 ```sh
-set -eu
 umask 077
-test "$(sha256sum "$STAGED/policy.json" | cut -d' ' -f1)" = "$APPROVED_PIN"
-tar --owner=70 --group=70 -cf "$PRIVATE/inputs.tar" -C "$STAGED" .
-podman volume create --label io.krino.local-evaluation=v1 krino-audit-approved
-podman volume import krino-audit-approved "$PRIVATE/inputs.tar"
-./quickstart.sh start --audit-pin "$APPROVED_PIN"
+./quickstart.sh scanner-media --from-dir "$STAGED" --audit-pin "$APPROVED_PIN"
 ```
+
+This reads only selected engine files and local image archives. The first pass is offline and requires no Podman service. It displays byte count, expiry, feed basis and an aggregate media fingerprint. It checks file limits, grants and pinned hashes without running an engine or unpacking an application. It cannot establish that the database is authoritative or the image actually matches its declared platform. Preserve the output privately. Independently compare the fingerprint against a trusted inspection of the approved staging tree. Use that separately approved digest for the second pass. Never take a fingerprint directly from an untrusted delivery.
+
+```sh
+./quickstart.sh scanner-media --from-dir "$STAGED" --audit-pin "$APPROVED_PIN" --install "$APPROVED_MEDIA_SHA256"
+./quickstart.sh live --audit-pin "$APPROVED_PIN"
+```
+
+Only installation requires Podman. The installer rebuilds the archive from opened file descriptors, checks the aggregate again and creates a new local volume. An existing volume stops installation. After a failed import keep the volume offline and have its owner inspect and remove it before retrying. The worker still enforces its own policy, OCI identity and runtime checks. Use **System health** to inspect feed status. Add the existing Clair or registry options when applicable. A registry-sourced image needs its separate transfer grant. Installing scanner data does not grant acquisition rights.
 
 Stop with `./quickstart.sh stop` before replacing the volume or rotating credentials. The input volume, any dedicated external peer and private tar remain operator-managed even after uninstall. Restart with the new approved pin. A plain start from stopped leaves scanning disabled.
 

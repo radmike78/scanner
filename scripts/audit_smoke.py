@@ -135,11 +135,14 @@ if __name__ == "__main__":
     volume = "krino-audit-approved"
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "inputs"
-        root.mkdir()
+        os.umask(0o077)
+        root.mkdir(mode=0o700)
         pin = stage(root)
-        subprocess.run(["tar", "--owner=70", "--group=70", "-cf", tmp+"/inputs.tar", "-C", root, "."], check=True)
-        subprocess.run(["podman", "volume", "create", "--label", "io.krino.local-evaluation=v1", volume], check=True)
-        subprocess.run(["podman", "volume", "import", volume, tmp+"/inputs.tar"], check=True)
+        # Only the disposable historical regression self-approves its media.
+        cmd = ["./quickstart.sh", "scanner-media", "--from-dir", str(root), "--audit-pin", pin]
+        media = subprocess.check_output(cmd, text=True).strip().split()[-1]
+        subprocess.run([*cmd, "--install", media], check=True)
+        assert subprocess.run([*cmd, "--install", media], capture_output=True).returncode != 0
         subprocess.run(["./quickstart.sh", "start", "--audit-pin", pin], check=True)
         check()
         subprocess.run(["./quickstart.sh", "stop"], check=True)
