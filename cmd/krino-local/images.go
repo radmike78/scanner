@@ -161,15 +161,24 @@ func (s *localService) imageHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
+	rows, status, problem := s.reviewImages(ctx)
+	if problem != "" {
+		http.Error(w, problem, status)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	send(w, 200, rows)
+}
+
+// Shared by the analyst-only registry and running inventory handlers.
+func (s *localService) reviewImages(ctx context.Context) ([]*imageRecord, int, string) {
 	jobs, err := s.history(ctx)
 	if err != nil || len(jobs) > maxJobs {
-		http.Error(w, "Assessment history unavailable", 503)
-		return
+		return nil, 503, "Assessment history unavailable"
 	}
 	links, err := s.db.ImageLinks(ctx)
 	if err != nil {
-		http.Error(w, "Cannot confirm registry scope", 503)
-		return
+		return nil, 503, "Cannot confirm registry scope"
 	}
 	rows := []*imageRecord{}
 	size := 2
@@ -181,8 +190,7 @@ func (s *localService) imageHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		_, p, e := s.db.Evidence(ctx, j.ID)
 		if e != nil || ctx.Err() != nil {
-			http.Error(w, "Image evidence could not be verified. Open History to check individual jobs.", 409)
-			return
+			return nil, 409, "Image evidence could not be verified. Open History to check individual jobs."
 		}
 		if j.Revision == platform.SavedRevision(policy("offline-packages")) {
 			p.UseOfflineCoverage()
@@ -194,22 +202,19 @@ func (s *localService) imageHistory(w http.ResponseWriter, r *http.Request) {
 		for _, row := range imageRecords(j, p) {
 			for _, l := range links[j.ID] {
 				if l.Snapshot != row.Snapshot || l.Profile != row.Profile || l.Image.Digest != row.Manifest || row.Conflict || row.Platform != "" && row.Platform != l.Image.Platform {
-					http.Error(w, "Inconsistent registry association", 409)
-					return
+					return nil, 409, "Inconsistent registry association"
 				}
 				row.Links = append(row.Links, l)
 			}
 			b, e := json.Marshal(row)
 			size += len(b) + 1
 			if e != nil || size > 4<<20 || len(rows) >= 4096 {
-				http.Error(w, "Open individual reports in History. Image summary limit reached.", 413)
-				return
+				return nil, 413, "Open individual reports in History. Image summary limit reached."
 			}
 			rows = append(rows, row)
 		}
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	send(w, 200, rows)
+	return rows, 200, ""
 }
 
 func (s *localService) bindImage(w http.ResponseWriter, r *http.Request) {
