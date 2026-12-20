@@ -47,6 +47,11 @@
 <label>Replacement image digest (optional)<input id="manifestDigest" placeholder="sha256:…" autocomplete="off" maxlength="71"></label>
 <label class="agree"><input id="manifestHarden" type="checkbox">Propose restricted container permissions</label>
 <p>Only the selected container can change. Previewing an edit also compares the proposed settings and shows recovery risks.</p>
+<details><summary>Check a signed staging receipt</summary>
+<p>Use the original file and the exact changes from the trial. Obtain the public key separately from your evaluation recorder. Never enter a private key.</p>
+<label>Receipt for the local tenant<input type="file" id="canaryReceipt" accept=".json"></label>
+<label>Public recorder key (64 hex digits)<input id="recorderHex" autocomplete="off" spellcheck="false" maxlength="64"></label>
+</details>
 </details>
 <div id="projectPackages">
 <div class="row"><h3>Version changes</h3><button id="addPin" type="button" class="quiet">Add package</button></div>
@@ -77,9 +82,20 @@
 <option value="recurrence">Reported after closure</option><option value="closed">Closed by review</option>
 <option value="all">All tasks</option>
 </select></label>
+<label>Order<select id="taskOrder"><option value="priority">Recommended</option><option value="date">Deadline first</option><option value="captured">Newest assessment</option></select></label>
 </div>
 <p role="status" id="taskCount"></p>
 <div id="fleetReport"></div>
+<details id="scheduleTasks" hidden>
+<summary>Set deadlines</summary>
+<form id="scheduleForm">
+<p>Choose up to 20 visible tasks below. Each assignment to the local analyst is recorded separately. Existing deadlines will be replaced. No change is approved.</p>
+<label>New deadline (UTC)<input type="date" id="scheduleDate" required></label>
+<label>Assignment note<input type="text" id="scheduleReason" maxlength="256" required autocomplete="off"></label>
+<button id="scheduleSubmit" disabled>Choose tasks</button>
+</form>
+</details>
+<p id="scheduleStatus" role="status"></p>
 <div id="taskList"></div>
 <button id="moreTasks" class="quiet" hidden>Show more tasks</button>
 </section>

@@ -18,7 +18,16 @@ type CampaignTask struct {
 	Index int    `json:"index"`
 }
 
+// AssignmentRef binds a local scheduling request to an exact assessment and
+// observed ledger length. The normal decision handler rechecks all permissions.
+type AssignmentRef struct {
+	Digest   string `json:"digest"`
+	Revision int    `json:"revision"`
+	Subject  string `json:"subject"`
+}
+
 type CampaignRow struct {
+	Assignment *AssignmentRef `json:"assignment,omitempty"`
 	CampaignTask
 	report.Identity
 	Scope           *report.PackageScope `json:"package_scope,omitempty"`
@@ -100,6 +109,9 @@ func (d *LocalCampaigns) collect(ws *workspace, job, origin string, now time.Tim
 				State: state, Owner: a.Owner, Due: a.Due, Until: last.Until,
 				Overdue: a.Due != "" && state != "close" && !validDate(a.Due, now.UTC()),
 				digest:  p.Digest, engines: engineSets[f.Asset],
+			}
+			if !ws.blocked && !f.Intelligence.Incident && !f.Conflict && f.Proposal != "" && f.Decision == nil && state != "close" && state != "evidence" && state != "exception" && state != "request" && len(ws.events) < maxEvents {
+				r.Assignment = &AssignmentRef{Digest: p.Digest, Revision: len(ws.events), Subject: subject(f)}
 			}
 			if state == "close" {
 				r.closed = last.At

@@ -66,6 +66,8 @@ function projectReview({el,api,$}) {
     $('manifestOptions').open=false;
     $('manifestContainer').value=$('manifestDigest').value='';
     $('manifestHarden').checked=false;
+    $('recorderHex').value=$('canaryReceipt').value='';
+    $('canaryReceipt').closest('details').open=false;
     files.multiple=!workload&&!headers;
     $('previewProject').textContent=workload?'Check workload':'Review changes';
     $('projectTitle').textContent=workload?'Review a workload':'Review a change';
@@ -179,6 +181,16 @@ function projectReview({el,api,$}) {
         body.container=$('manifestContainer').value.trim();
         body.harden=$('manifestHarden').checked;
         body.digest=$('manifestDigest').value.trim();
+        const receipt=$('canaryReceipt').files[0],pin=$('recorderHex').value.trim();
+        if(receipt||pin){
+          if(!receipt?.size||receipt.size>8192||!body.container||!/^[0-9a-f]{64}$/i.test(pin))throw Error('Supply the container, receipt up to 8 KiB and separate public key.');
+          const bytes=new Uint8Array(await receipt.arrayBuffer());
+          let doc;
+          try{doc=JSON.parse(new TextDecoder().decode(bytes));}catch{throw Error("Choose a signed JSON receipt.");}
+          if(!doc?.result?.proposal_sha256 || !doc.signature)throw Error('Select a signed rollout receipt.');
+          body.receipt=btoa(String.fromCharCode(...bytes));
+          body.recorder=pin;
+        }
       }
       let total=0;
       const paths=names.querySelectorAll('input');

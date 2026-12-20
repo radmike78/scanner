@@ -19,6 +19,8 @@ import (
 )
 
 type projectRequest struct {
+	Receipt    []byte               `json:"receipt,omitempty"`
+	Recorder   string               `json:"recorder,omitempty"`
 	TrialPin   string               `json:"trial_pin,omitempty"`
 	Container  string               `json:"container,omitempty"`
 	Digest     string               `json:"digest,omitempty"`
@@ -50,6 +52,11 @@ var logicalFile = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_.-]*/){0,6}[a-zA-
 var badProject = errors.New("Use sanitized files with matching fingerprints and distinct relative names. Review requires authorization.")
 
 func (p *projectRequest) valid() bool {
+	if p.Receipt != nil || p.Recorder != "" {
+		if p.Kind != "kubernetes" || p.Container == "" || len(p.Receipt) == 0 || len(p.Receipt) > 8192 || len(p.Recorder) != 64 {
+			return false
+		}
+	}
 	if !p.Authorized || len(p.Files) == 0 || len(p.Files) > 32 || len(p.Hashes) != len(p.Files) || len(p.Targets) > 32 {
 		return false
 	}

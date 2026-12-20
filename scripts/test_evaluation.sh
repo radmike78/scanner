@@ -135,7 +135,9 @@ if expected:
     entry=next(x for x in jobs if x["id"]==reopened["prior_closure"]["job"])
     assert entry["label"].startswith("Catalog · catalog-api")
     events=get("report/"+entry["id"]+"/history.json")
-    assert [e['action'] for e in events]==['request','approve','assign','evidence','close']
+    assert [e['action'] for e in events]==['request','approve','assign','assign','evidence','close']
+    assert events[2]['owner']==events[3]['owner']=='local-analyst'
+    assert events[2]['due']>events[3]['due']
 conn.close()
 PY
 }
