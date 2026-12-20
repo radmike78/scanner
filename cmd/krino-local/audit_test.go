@@ -64,3 +64,12 @@ func TestAuditSchedule(t *testing.T) {
 		t.Fatal("partial coverage blocked")
 	}
 }
+
+func TestBlockedMediaPreservesOtherEngines(t *testing.T) {
+	now := time.Now()
+	expires := now.Add(time.Minute)
+	c := audit.Catalog{Expires: expires, Feeds: map[string]time.Time{"krino": expires, "trivy": expires}, MediaIssues: map[string]string{"trivy": "reader"}}
+	if canSchedule(c, []string{"trivy"}, now) || !canSchedule(c, []string{"trivy", "krino"}, now) {
+		t.Fatal("unavailable scanner should neither count as ready nor prevent another scanner running")
+	}
+}

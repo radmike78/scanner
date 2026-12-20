@@ -57,6 +57,10 @@ assert.equal(registryReview(images.slice(0,2),scope,catalog.slice(1),now,true).l
 const c={expires:late,feeds:{krino:soon,trivy:late}};
 assert.equal(scannerAvailability(c,'krino',now).issue,'Feed expires within an hour');
 assert.equal(scannerAvailability(c,'trivy',now).issue,'');
+const missing={...c,media_issues:{trivy:'reader'}};
+assert.equal(scannerAvailability(missing,'trivy',now).valid,false);
+assert.match(scannerAvailability(missing,'trivy',now).issue,/executable/);
+assert.equal(scannerAvailability(missing,'krino',now).valid,true);
 assert.equal(scannerAvailability(c,'clair',now).valid,false);
 assert.equal(scannerAvailability(c,'krino',now+100000).valid,false);
 assert.equal(scannerAvailability({...c,expires:soon},'trivy',now+100000).issue,'Policy expired');

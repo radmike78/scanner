@@ -45,11 +45,12 @@ func (f FeedIdentity) Valid(until time.Time) bool {
 }
 
 type Catalog struct {
-	Identities map[string]FeedIdentity `json:"identities,omitempty"`
-	Policy     string                  `json:"policy"`
-	Expires    time.Time               `json:"expires"`
-	Images     []Image                 `json:"images"`
-	Feeds      map[string]time.Time    `json:"feeds"`
+	MediaIssues map[string]string       `json:"media_issues,omitempty"`
+	Identities  map[string]FeedIdentity `json:"identities,omitempty"`
+	Policy      string                  `json:"policy"`
+	Expires     time.Time               `json:"expires"`
+	Images      []Image                 `json:"images"`
+	Feeds       map[string]time.Time    `json:"feeds"`
 }
 type Selection struct {
 	Image   Image    `json:"image"`

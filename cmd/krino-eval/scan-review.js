@@ -49,5 +49,12 @@ function scannerAvailability(catalog,name,now){
   if(!Number.isFinite(until))issue='Unavailable';
   else if(!valid)issue=expires<=feed?'Policy expired':'Feed expired';
   else if(until-now<=3600000)issue=expires<=feed?'Policy expires within an hour':'Feed expires within an hour';
+  const media=catalog.media_issues?.[name];
+  if(valid&&media){
+    const advice={reader:'Install the approved executable',database:'Check database access and size',
+      metadata:'Restore approved metadata',matcher:'Check the matcher record',credential:'Check the private service credential',
+      ecosystem:'Choose a supported package ecosystem'};
+    return {until,valid:false,issue:advice[media]||'Check scanner media'};
+  }
   return {until,valid,issue};
 }

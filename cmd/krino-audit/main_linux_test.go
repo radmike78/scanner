@@ -151,3 +151,31 @@ func TestScopedGrypePolicy(t *testing.T) {
 		t.Fatal("exact length")
 	}
 }
+
+func TestMediaReadinessIsPerScanner(t *testing.T) {
+	dir := t.TempDir()
+	w := worker{root: dir, feeds: map[string]approval{"krino": {Ecosystem: "npm"}, "trivy": {}, "grype": {}, "clair": {}}}
+	issues := w.mediaIssues()
+	if len(issues) != 4 || issues["krino"] != "database" || issues["trivy"] != "reader" || issues["grype"] != "reader" || issues["clair"] != "matcher" {
+		t.Fatal(issues)
+	}
+	for _, f := range []string{"npm.zip", "trivy-bin", "grype-bin", "clair-state.json"} {
+		name := filepath.Join(dir, f)
+		if e := os.WriteFile(name, []byte("test"), 0600); e != nil {
+			t.Fatal(e)
+		}
+		if f == "trivy-bin" {
+			if e := os.Chmod(name, 0500); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
+	issues = w.mediaIssues()
+	if len(issues) != 3 || issues["trivy"] != "metadata" || issues["grype"] != "reader" || issues["clair"] != "credential" {
+		t.Fatal(issues)
+	}
+	w.feeds["krino"] = approval{Ecosystem: "../unsafe"}
+	if w.mediaIssues()["krino"] != "ecosystem" {
+		t.Fatal("unsupported ecosystem")
+	}
+}

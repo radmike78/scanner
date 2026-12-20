@@ -67,6 +67,16 @@ func (a *auditSession) catalog(parent context.Context) (audit.Catalog, error) {
 	if e != nil || len(b) > 65536 || json.Unmarshal(b, &c, json.RejectUnknownMembers(true)) != nil || !audit.Pin.MatchString(c.Policy) || len(c.Images) < 1 || len(c.Images) > 32 || !time.Now().Before(c.Expires) {
 		return c, invalid
 	}
+	for name, issue := range c.MediaIssues {
+		if _, ok := c.Identities[name]; !ok {
+			return c, invalid
+		}
+		switch issue {
+		case "ecosystem", "reader", "database", "metadata", "matcher", "credential":
+		default:
+			return c, invalid
+		}
+	}
 	for name, entry := range c.Identities {
 		if !entry.Valid(c.Feeds[name]) || entry.Issued.After(time.Now()) {
 			return c, invalid
@@ -87,7 +97,7 @@ func canSchedule(c audit.Catalog, engines []string, start time.Time) bool {
 		return false
 	}
 	for _, engine := range engines {
-		if start.Before(c.Feeds[engine]) {
+		if c.MediaIssues[engine] == "" && start.Before(c.Feeds[engine]) {
 			return true
 		}
 	}
@@ -176,7 +186,7 @@ func (s *localService) auditRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !canSchedule(c, v.Engines, start) {
-			http.Error(w, "No selected feed approved for this start time. Refresh or choose an earlier start.", 409)
+			http.Error(w, "No selected scanner has accessible media and approval for this time. Check System health.", 409)
 			return
 		}
 	}
