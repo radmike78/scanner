@@ -78,6 +78,23 @@ const b64=obj=>Buffer.from(JSON.stringify(obj)).toString('base64');
   assert.equal(diff.recovery,'different');assert.equal(diff.recoveryDifferences.length,1);
   candidate.source.metadata.manifest=original.source.metadata.manifest;
   await assert.rejects(compareBuildInventory({...args,candidate:file(candidate)}),/manifest bytes/);
+  const pair={digests:[args.baseline,report.inputs.candidate.manifest],ticket,build,receipt:'4'.repeat(64)};
+  const images=pair.digests.map(digest=>({application:'fees',platform:'linux/amd64',digest}));
+  assert.deepEqual(heldPairTargets([...images].reverse(),pair).map(t=>t.image),images);
+  for(const invalid of [[],[...images,images[0]],...[{origin:{}},{application:'other'},{platform:'linux/arm64'}]
+    .map(change=>[images[0],{...images[1],...change}])])
+    assert.throws(()=>heldPairTargets(invalid,pair),/No image/);
+  const batch={ids:['s1','s2'],engines:['krino'],mode:'sequential',policy:'x',feeds:{}};
+  const rows=images.map((image,i)=>({id:batch.ids[i],selection:{...batch,image},
+    engines:{krino:i?'failed':'partial'},state:i?'failed':'submitted'}));
+  const snapshot=pairedScanReport(pair,{...batch,ids:['s2','s1']},rows);
+  assert.equal(snapshot.receipt_sha256,pair.receipt);
+  assert.deepEqual(snapshot.phases.map(p=>[p.phase,p.scan_id,p.engines.krino]),
+    [['original','s1','partial'],['candidate','s2','failed']]);
+  for(const invalid of [{ids:['s1','s1']},{ids:['s1','s3']},{engines:['clair']},{policy:'y'},{mode:'adaptive'}])
+    assert.equal(pairedScanReport(pair,{...batch,...invalid},rows),null);
+  assert.equal(pairedScanReport(pair,batch,[rows[0],rows[0]]),null);
+  assert.equal(pairedScanReport(pair,batch,rows.slice(1)),null);
   data.evidence.payload=b64({...record,state:'quarantined'});
   await assert.rejects(verifyHeldBuild(data,pin,files),/signature/);
 })().catch(err=>{console.error(err);process.exitCode=1});

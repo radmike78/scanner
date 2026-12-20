@@ -87,3 +87,12 @@ Open **Remediation → Compare a signed build with installed packages**. Enter t
 Choose **Compare packages**. The browser checks the Ed25519 signature, request and approval actors, candidate manifest digest and application layer. It checks the original and recovered manifests against the entered baseline. A matched change requires one copy of the expected version before and after, plus worker evidence of the target. Multiple versions, missing packages and additional changes require review. Compare recovery differences before accepting any restored state.
 
 Use **Save comparison JSON** for a local report with package differences and input hashes. Only the original held record has a worker signature. A matching digest cannot authenticate the supplied package list. Scanner findings, runtime tests and separate recovery approval are still required. Files are read locally. Use **Clear files** to discard the view.
+
+
+### Reassess the two images
+
+After the comparison, an analyst can choose **Review paired scan**. The original comes from the approved digest you supply. The worker signature covers the held candidate. Authenticate the original digest and the Syft files separately. Obtain local scan approval for each exact image under the same application and platform. Missing, duplicate or remote-only selections stop the handoff.
+
+Review the two digests, scanner approvals, start time and mode. Queue both scans explicitly. Use **Choose other approved images** to leave the pair. While the page is open choose **Save paired scan status** to retain the two queue IDs, manifest digests, job links by ID, scanner states, policy and declared feed identities alongside the build, ticket and receipt fingerprints. Save again after completion. Changing the selection, refreshing or leaving this page clears the temporary pairing. The jobs remain in History.
+
+This JSON is an unsigned observation. Open each assessment to check actual coverage, feed usage and disagreements. Treat unavailable scanners, incomplete coverage and unmatched advisories as unresolved. A held build stays held. Recovery, independent verification and release each require separate evidence and authority.

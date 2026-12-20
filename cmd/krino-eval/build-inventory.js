@@ -86,7 +86,36 @@ async function compareBuildInventory({receipt,pin,baseline,original,candidate,re
     recovery:!recovered?'not supplied':recoveryDifferences.length?'different':'matching package records',recoveryDifferences};
 }
 
-function inventoryReview({el,$}){
+function heldPairTargets(images,pair){
+  const groups=pair.digests.map(digest=>images.filter(image=>!image.origin&&image.digest===digest));
+  if(groups.length!==2||groups.some(matches=>matches.length!==1)||pair.digests[0]===pair.digests[1])
+    throw Error('Both digests need separate local scan approval. No image was selected.');
+  const [before,after]=groups.map(matches=>matches[0]);
+  if(before.application!==after.application||before.platform!==after.platform)
+    throw Error('The approved application or platform differs. No image was selected.');
+  return [before,after].map(image=>({image,links:[]}));
+}
+
+function pairedScanReport(pair,batch,rows){
+  if(batch.ids.length!==2||new Set(batch.ids).size!==2)return null;
+  const phases=[];
+  const records=rows.filter(row=>batch.ids.includes(row.id));
+  if(records.length!==2||new Set(records.map(row=>row.id)).size!==2||
+     pair.digests.length!==2||new Set(pair.digests).size!==2)return null;
+  for(const [i,expected] of pair.digests.entries()){
+    const row=records.find(r=>r.selection.image.digest===expected);
+    if(!row||row.selection.policy!==batch.policy||row.selection.image.digest!==expected||
+      row.selection.image.origin||row.selection.mode!==batch.mode||
+      JSON.stringify(row.selection.engines)!==JSON.stringify(batch.engines))return null;
+    phases.push({phase:i?'candidate':'original',scan_id:row.id,manifest:expected,job:row.job||null,
+      state:row.state,engines:Object.fromEntries(batch.engines.map(name=>[name,row.engines?.[name]||'unknown']))});
+  }
+  return {schema:'krino.paired-scan/v1',scope:'Local queue snapshot only. No security closure.',
+    as_of:new Date().toISOString(),receipt_sha256:pair.receipt,ticket:pair.ticket,
+    build_sha256:pair.build,policy:batch.policy,mode:batch.mode,feed_declarations:batch.feeds,phases};
+}
+
+function inventoryReview({el,$,onScan,canScan}){
   const root=$('buildInventoryForm'),fields=el('fieldset'),result=el('div');
   let epoch=0;
   const add=(text,file=true)=>{
@@ -136,7 +165,17 @@ function inventoryReview({el,$}){
         const a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
         a.href=url;a.download='build-inventory.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
       };
-      result.append(save);
+      const buttons=el('div','','actions');
+      buttons.append(save);
+      if(canScan()){
+        const scan=el('button','Review paired scan');
+        scan.type='button';
+        scan.onclick=()=>onScan({receipt:report.receipt_sha256,ticket:report.ticket,build:report.build_sha256,
+          digests:[report.inputs.original.manifest,report.inputs.candidate.manifest]});
+        buttons.append(scan);
+        result.append(el('p','Scanning requires separate approval for both local images. Choose scanners and confirm on the next screen.'));
+      }
+      result.append(buttons);
     }catch(e){if(epoch===turn)result.textContent=e.message;}
     finally{if(epoch===turn)run.disabled=fields.disabled=false;}
   };
