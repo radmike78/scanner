@@ -1,25 +1,36 @@
-# Export a campaign report
+# Review campaign history and deadlines
 
-In the local evaluation console, open **Remediation** as an analyst or approver. Reload tasks for a fresh view. Choose a status or search for an owner, application, advisory, action or component. Open **Campaign report** to see the active workload by owner. The report covers **all matching tasks** including those beyond the first page.
-
-* **Save tasks CSV** downloads one row per matching historical task. Job and finding index identify the source assessment. Formula-like values receive a protective apostrophe. Use JSON for exact values. This option requires at least one match.
-* **Save report JSON** includes the snapshot time, scope, totals, owner groups, coverage caveat and task fields. The schema is `krino.campaign-report/v1`. Use this for local processing, including an empty search.
-* **Print summary** opens the browser print dialog with task totals and owner groups. Select **Save as PDF** if available. Check the preview before saving. The summary excludes task-level detail.
+1. As an analyst or approver, open **Remediation** and choose **Refresh tasks**. For a history that includes closures, change **Show** from **All open tasks** to **All tasks**. Search for a specific owner, application, advisory, action or component if needed.
+2. Expand **Campaign report**. It starts with **all matching tasks across pages**. Choose a **Report focus** such as overdue tasks or expiring grants. To compare capture periods, select an **Assessment month**. The report and all three exports respect both filters. The assignment list below stays unchanged.
+3. Expand **Owners** to see who has overdue work, **History by assessment month** to compare groups, or **Source tasks** to open the exact finding. When the server reports a recurrence, **Earlier closure** links to its prior decision. Changing the outer search, status or sort resets the report.
 
 ## Interpret the counts
 
-The server evaluates deadlines at the recorded snapshot time. Active means every state except human closure. Urgent, overdue, held and undated counts apply only to active tasks. They can overlap. Unassigned tasks remain visible. Owners with the most overdue work appear first. A repeated finding in two captures may have two tasks. Retain the assessment date and origin when comparing rows.
+The authenticated campaign snapshot supplies the reference time. Dates include the entire UTC day. A Friday deadline first becomes overdue on Saturday. The server decides whether a task is overdue, whether a grant is active and whether a later observation merits another review. Refresh tasks to see a new snapshot.
 
-Saved assessment and missing-result job counts apply to the whole authorized local history, even with a filter. The report cannot establish scanner coverage, independent remediation or distinct vulnerabilities. Use **Review task** and the source assessment for original evidence and coverage. A missing result cannot establish absence.
+| Measure | Interpretation |
+|---|---|
+| Deadline status | Overdue, due today, due one through seven days from today, later, undated, unclear or closed. The original deadline still applies during an exception. |
+| Exceptions | Pending requests, active grants, expired requests or grants, and declines reflect the latest recorded state per task. Expiring grants end today or in the next seven days. An overdue task may have an expiring grant. |
+| Owner workload | Active includes every state except closure by human review. Urgent, overdue, held and undated counts can overlap. Unassigned tasks stay visible. |
+| Assessment history | Current workload grouped by the original capture month in UTC. Missing or invalid timestamps appear as unknown. Future captures stay separate. The report has no month-end decision snapshots or time of closure, so it cannot establish historical SLA attainment. |
+| Reported after closure | The ledger links a later affected observation to an earlier closed task. Check the sources before drawing conclusions about the cause or the effectiveness of a fix. |
 
-## Data handling
+The same finding may appear in multiple assessments. Saved assessments and jobs without results always refer to the full authorized local history. A missing result cannot establish absence. Check individual assessments for scanner coverage. Counts alone cannot establish distinct vulnerabilities or independently verified fixes.
 
-The browser derives all three views from the existing authenticated campaign response. It never sends the search terms or exported files to another service. Downloaded files are unsigned and may contain sensitive asset names, findings and assignments. Apply local access, sharing and retention policies. An export does not grant approval or change any decision.
+## Export the current report
 
-Run the offline data tests with Node.js available.
+* **Save tasks CSV** downloads one row per selected task, including job, finding index, prior references, capture month, deadline status and signed days until due. Negative days indicate time past the deadline. Formula-like text receives a protective apostrophe. Use JSON for exact strings. This option requires at least one match.
+* **Save report JSON** includes the snapshot time, scope, counts, owner groups, monthly groups, deadlines, exceptions, caveat and task fields. The schema remains `krino.campaign-report/v1` with additive fields. `scope.before_focus` counts the campaign matches. `scope.matching_tasks` counts rows after applying report filters.
+* **Print summary** opens the browser print dialog. Choose **Save as PDF** where available. Check the preview. The summary includes all selected owner and monthly groups and omits task-level detail.
+
+The browser creates each view from the authenticated response to `GET /local/campaigns`. No search terms, credentials or files go to external services. Exports omit assignment handles and can still contain sensitive names and findings. Protect downloaded reports according to local retention and access policies. These unsigned exports confer no authority.
+
+Run the data tests with Node.js. Add the optional browser exercise on a host with Python Playwright and Chromium. It uses local fixtures and tests keyboard access, mobile layout, filtering, downloads and the PDF renderer.
 
 ```sh
 python3 -B -m unittest discover -s scripts -p 'test_fleet_export.py'
+KRINO_TEST_FLEET_BROWSER=1 python3 -B -m unittest discover -s scripts -p 'test_fleet_export.py'
 ```
 
 ## Set deadlines

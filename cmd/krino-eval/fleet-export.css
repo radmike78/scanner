@@ -1,11 +1,35 @@
-.fleetOwners {padding:0;list-style:none}
-.fleetOwners li {display:flex;justify-content:space-between;gap:.25rem 1rem;flex-wrap:wrap;padding:.5rem 0;overflow-wrap:anywhere}
+.fleetExport {overflow-wrap:anywhere}
+.fleetFilters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 1rem;max-width:42rem}
+.fleetFilters label {margin:1rem 0 .25rem}
+.fleetExport .fleetSummary {padding:1rem;background:#f4f8fa;border-radius:10px;margin-bottom:.75rem}
+.fleetSummary h3 {font-size:1rem;margin-top:1rem}
+.fleetSummary p {margin:.35rem 0}
+.fleetSummary p:last-child {font-size:.875rem}
+.fleetSummary>strong {display:block;color:#005747;font-size:1.06rem}
+.fleetExport .actions {margin-bottom:1rem}
+.fleetExport details {padding:.75rem 0}
+.fleetExport button,.fleetExport select {min-height:44px}
+.fleetOwners,.fleetSources {padding:0;list-style:none}
+.fleetOwners li,.fleetSources li {display:flex;justify-content:space-between;gap:.25rem 1rem;flex-wrap:wrap;padding:.6rem 0;overflow-wrap:anywhere}
 .fleetExport .fleetOwners {max-height:16rem;overflow:auto}
-.fleetExport p {overflow-wrap:anywhere}
+.fleetExport li+li {border-top:1px solid #dbe3eb}
+.fleetSources li {align-items:flex-start;flex-direction:column}
+.fleetSources span {color:#43596d}
+.fleetSources a {text-decoration:underline;text-underline-offset:.15em;padding:.25rem 0}
 .fleetPrint {display:none}
+@media (max-width:640px) {
+  .fleetFilters {grid-template-columns:minmax(0,1fr)}
+  .fleetExport button {width:100%}
+  .fleetSources li {display:block}
+  .fleetSources :is(span,a) {display:block}
+}
 @media print {
-  body:has(> .fleetPrint)>:not(.fleetPrint) {display:none!important}
-  body:has(> .fleetPrint),body>.fleetPrint {background:white;color:black}
-  body>.fleetPrint {display:block;border:0}
+  body.fleetPrinting>:not(.fleetPrint) {display:none!important}
+  body.fleetPrinting,body>.fleetPrint {background:white;color:black}
+  body>.fleetPrint {display:block;border:0;padding:0}
+  .fleetPrint h1,.fleetPrint h2,.fleetPrint h3 {break-after:avoid}
+  .fleetPrint h1 {font-size:20pt}
+  .fleetPrint h2 {font-size:14pt;margin-top:1em}
+  .fleetPrint p,.fleetPrint strong {color:black}
   .fleetPrint li {break-inside:avoid;border-bottom:1px solid #ccc}
 }
