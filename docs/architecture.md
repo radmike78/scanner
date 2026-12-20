@@ -174,3 +174,14 @@ review report. Fleet rendering joins that report to exactly one current
 tenant campaign. The PostgreSQL tenant role has no signing capability.
 Neither dashboard mutates lifecycle decisions. Key custody, acquisition and
 validation must be separated operationally.
+
+### Evaluation review boundaries
+
+The authenticated console sends review inputs to the existing private processor.
+Project review binds edits to the supplied input hashes. Manifest review compares
+configuration and inverse changes without cluster credentials. Header review accepts
+supplied observations. None of these paths grants execution or deployment rights.
+Native resolvers operate separately against authorized local inputs. The registry
+reader and pull worker each require their own explicit token service policy.
+Managed directory assertions can only narrow an existing identity grant.
+See the [evaluation changes](evaluation-notes.md) for interfaces and operator guides.

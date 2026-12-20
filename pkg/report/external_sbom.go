@@ -12,13 +12,18 @@ import (
 // substitute for the operator's platform manifest digest.
 func readSBOM(format string, b []byte, id string) ([]component, error) {
 	var items []component
-	add := func(ref, name, version, purl string) error {
+	add := func(ref, name, version, purl, group string) error {
 		base, _, _ := strings.Cut(purl, "?")
 		kind, tail, ok := strings.Cut(strings.TrimPrefix(base, "pkg:"), "/")
 		if !ok || !strings.HasPrefix(purl, "pkg:") || !engineName.MatchString(kind) || strings.Contains(purl, "#") {
 			return invalidExternal
 		}
-		if !matchesPURL(tail, name, version) {
+		if kind == "npm" {
+			name = npmSBOMName(purl, name, version, group)
+			if name == "" {
+				return invalidExternal
+			}
+		} else if !matchesPURL(tail, name, version) {
 			return invalidExternal
 		}
 		if ref == "" {
@@ -38,6 +43,7 @@ func readSBOM(format string, b []byte, id string) ([]component, error) {
 	if format == "cyclonedx" {
 		type part struct {
 			ID       string     `json:"bom-ref"`
+			Group    string     `json:"group"`
 			Type     string     `json:"type"`
 			Name     string     `json:"name"`
 			Version  string     `json:"version"`
@@ -66,7 +72,7 @@ func readSBOM(format string, b []byte, id string) ([]component, error) {
 			}
 		}
 		for _, p := range bom.Components {
-			if len(p.Children) > 0 || p.ID != "" && p.ID == bom.Metadata.Root.ID || add(p.ID, p.Name, p.Version, p.PURL) != nil {
+			if len(p.Children) > 0 || p.ID != "" && p.ID == bom.Metadata.Root.ID || add(p.ID, p.Name, p.Version, p.PURL, p.Group) != nil {
 				return nil, invalidExternal
 			}
 		}
@@ -114,7 +120,7 @@ func readSBOM(format string, b []byte, id string) ([]component, error) {
 					purl = r.Value
 				}
 			}
-			if add(p.ID, p.Name, p.Version, purl) != nil {
+			if add(p.ID, p.Name, p.Version, purl, "") != nil {
 				return nil, invalidExternal
 			}
 		}

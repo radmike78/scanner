@@ -1,0 +1,23 @@
+# Evaluation changes since PR 105
+
+Use the [evaluation procedure](evaluation-readiness.md) and the same login and
+roles. This development tree has no production release approval.
+
+## Analyst workflow
+
+1. Start with a finding or open [Project review](project-review.md). Compare exact inputs for [Java](java-projects.md), [npm](node-projects.md), [Python](pep621.md) or [Linux images](linux-projects.md). Resolve dependencies only in the separately authorized workspace. An edit proposal can still fail resolution, build or testing.
+2. Review [workload settings and AI indicators](workload-posture.md) or [response headers](application-headers.md). These checks use supplied configuration. They do not send network probes, execute models or certify compliance.
+3. Compare [Kubernetes changes and recovery risks](kube-changes.md) before exporting a patch. No change is applied to a cluster.
+4. Filter the [campaign report](fleet-export.md) to the owner or deadline of interest. Keep the scope with each export.
+
+## Administrator workflow
+
+The worker can declare a [feed origin](approved-images.md#inspect-approved-feeds).
+Registry operators can configure a [pinned token service](registry-profiles.md#pinned-registry-token-service).
+Managed identity administrators can [require a current directory group](identity-review.md).
+Disconnected operators can [verify a signed private package at both sites](offline-delivery.md).
+These options require explicit configuration. Existing sign-in and approval
+requirements still apply.
+
+See the [implementation matrix](feature-completion.md) for tested boundaries,
+remaining integration work and separate qualification criteria.

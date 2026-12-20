@@ -109,7 +109,7 @@ def pack(root, destination, revision):
     tracked = command("git", "ls-files", "--", "deploy/platform", "deploy/results", "deploy/integrity",
                       "deploy/crds", "deploy/operator", "deploy/admission").splitlines()
     for name in ["LICENSE", *tracked, "deploy/README.md", "deploy/kustomization.yaml",
-                 "scripts/render_results.sh", "scripts/render_integrity.sh", *("docs/" + item + ".md" for item in GUIDES),
+                 "scripts/render_results.sh", "scripts/render_integrity.sh", "docs/offline-delivery.md", *("docs/" + item + ".md" for item in GUIDES),
                  "scripts/render_platform.sh", "scripts/gosec-reviewed.json", "scripts/acceptance.py"]:
         target = "prerequisites.json" if name == "deploy/platform/prerequisites.json" else name
         files[target] = Path(name)
@@ -311,15 +311,138 @@ def activate(directory, revision, key, prefix, previous, *, verify_only=False):
     print("Activated private evaluation", revision, "services unchanged")
 
 
+DELIVERY = "krino-transfer.json"
+DELIVERY_FILES = {ARCHIVE: 256 << 20, PROOF: 16384, PROOF + ".sig": 64, INSTALLER: 1 << 20}
+
+
+def copy_member(parent, name, limit, target):
+    """Read each fixed name once, including when the transport is removable."""
+    fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=parent)
+    with os.fdopen(fd, "rb") as src:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit
+                or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1):
+            raise ValueError("unsafe transfer member")
+        with (target / name).open("xb") as dst:
+            remaining = info.st_size
+            while remaining:
+                block = src.read(min(remaining, 1 << 20))
+                if not block:
+                    raise ValueError("incomplete transfer")
+                dst.write(block)
+                remaining -= len(block)
+            if src.read(1):
+                raise ValueError("transfer grew")
+            dst.flush()
+            os.fchmod(dst.fileno(), 0o400)
+            os.fsync(dst.fileno())
+
+
+def delivery_record(packet, revision, key, installer_pin, scratch):
+    # No archive processing until the exact private copy matches the externally
+    # approved statement. No import, subprocess or key selection from payloads.
+    cli.verify_signature(packet, PROOF, key, statement(packet, revision))
+    if cli.digest(packet / INSTALLER) != installer_pin:
+        raise ValueError("wrong independently pinned installer")
+    with tempfile.TemporaryDirectory(dir=scratch) as tmp:
+        root = Path(tmp)
+        unpack(packet / ARCHIVE, root)
+        check_statements(root, revision)
+        if cli.digest(root / INSTALLER) != installer_pin:
+            raise ValueError("installer does not match signed archive")
+        record = {
+            "schema": "krino.private-delivery/v1",
+            "revision": revision,
+            "target": "linux/amd64",
+            "scope": "private-evaluation",
+            "files": {name: {"sha256": cli.digest(packet / name),
+                             "bytes": (packet / name).stat().st_size}
+                      for name in DELIVERY_FILES},
+            "contents": {name: cli.digest(root / name) for name in
+                         ("krino", cli.BOM, platform.APP, platform.IMAGE,
+                          platform.BOM, "prerequisites.json", "SHA256SUMS")},
+        }
+    return (json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+
+
+def check_media(parent):
+    names = set(DELIVERY_FILES) | {DELIVERY}
+    with os.scandir(parent) as entries:
+        for entry in entries:
+            if entry.name not in names:
+                raise ValueError("unexpected transfer member")
+            names.remove(entry.name)
+    if names:
+        raise ValueError("missing transfer member")
+
+
+def transfer(operation, source, revision, key, output, installer_pin):
+    """Export or independently reverify and import without selecting a release."""
+    import fcntl
+    from contextlib import ExitStack
+    if (operation not in ("export", "import") or os.geteuid() == 0
+            or not re.fullmatch("[0-9a-f]{40}", revision) or revision == "0" * 40
+            or not re.fullmatch("[0-9a-f]{64}", installer_pin) or installer_pin == "0" * 64
+            or output.is_relative_to(source) or source.is_relative_to(output)
+            or key != key.resolve(strict=True) or key.is_relative_to(source) or key.is_relative_to(output)
+            or not key.is_file() or key.stat().st_uid not in (0, os.getuid()) or key.stat().st_mode & 0o022):
+        raise ValueError("independent trust inputs and disjoint private roots required")
+    name = "delivery-" + revision
+    with ExitStack() as stack:
+        def lock(root, mode):
+            if root != root.resolve(strict=True):
+                raise ValueError("use an absolute directory without links")
+            fd = os.open(root, os.O_DIRECTORY | os.O_NOFOLLOW)
+            stack.callback(os.close, fd)
+            info = os.fstat(fd)
+            if stat.S_IMODE(info.st_mode) != 0o700 or info.st_uid != os.getuid():
+                raise ValueError("private directory required")
+            fcntl.flock(fd, mode | fcntl.LOCK_NB)
+            return fd
+        src = lock(source, fcntl.LOCK_SH)
+        dest = lock(output, fcntl.LOCK_EX)
+        if os.path.lexists(output / name) or shutil.disk_usage(output).free < 1 << 30:
+            raise ValueError("new destination with 1 GiB free required")
+        if operation == "import":
+            check_media(src)
+        with tempfile.TemporaryDirectory(dir=output) as tmp:
+            scratch = Path(tmp)
+            packet = scratch / name
+            packet.mkdir(mode=0o700)
+            for leaf, limit in DELIVERY_FILES.items():
+                copy_member(src, leaf, limit, packet)
+            expected = delivery_record(packet, revision, key, installer_pin, scratch)
+            if operation == "import":
+                copy_member(src, DELIVERY, 16384, packet)
+                if (packet / DELIVERY).read_bytes() != expected:
+                    raise ValueError("transfer inventory mismatch")
+                check_media(src)
+            else:
+                with (packet / DELIVERY).open("xb") as stream:
+                    stream.write(expected)
+                    stream.flush()
+                    os.fchmod(stream.fileno(), 0o400)
+                    os.fsync(stream.fileno())
+            os.fsync(lock(packet, fcntl.LOCK_EX))
+            if os.path.lexists(output / name):
+                raise ValueError("delivery already exists")
+            packet.rename(output / name)
+            os.fsync(dest)
+    print("Verified", operation, name, "inventory SHA-256", hashlib.sha256(expected).hexdigest())
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     modes = parser.add_subparsers(dest="operation", required=True)
     modes.add_parser("build").add_argument("directory", type=Path)
-    for operation in ("verify", "stage", "activate"):
+    for operation in ("verify", "stage", "activate", "export", "import"):
         verify = modes.add_parser(operation)
         verify.add_argument("directory", type=Path)
         verify.add_argument("--revision", required=True)
         verify.add_argument("--public-key", type=Path, required=True)
+        if operation in ("export", "import"):
+            verify.add_argument("--output", type=Path, required=True)
+            verify.add_argument("--installer-sha256", required=True)
         if operation == "verify":
             verify.add_argument("--prefix", type=Path, help="also authenticate the selected installation")
         if operation == "activate":
@@ -329,6 +452,11 @@ if __name__ == "__main__":
     os.umask(0o077)
     if args.operation == "build":
         build(args.directory)
+    elif args.operation in ("export", "import"):
+        try:
+            transfer(args.operation, args.directory, args.revision, args.public_key, args.output, args.installer_sha256)
+        except (ValueError, OSError, subprocess.SubprocessError, zipfile.BadZipFile):
+            raise SystemExit("Delivery refused. Check trust pins, private roots, new destination, capacity and media integrity.") from None
     elif args.operation == "verify" and args.prefix is not None:
         activate(args.directory, args.revision, args.public_key, args.prefix, "", verify_only=True)
     elif args.operation == "activate":

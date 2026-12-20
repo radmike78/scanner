@@ -83,19 +83,56 @@ func (v *FileInventory) add(p FilePackage) {
 		v.Gaps++
 		return
 	}
+	// Preserve the raw PURL. New npm imports retain their scope even if
+	// the SBOM producer supplied a separate namespace and a bare leaf.
+	if strings.HasPrefix(p.PURL, "pkg:npm/") {
+		p.Name = npmSBOMName(p.PURL, p.Name, p.Version, "")
+	}
 	v.Packages = append(v.Packages, p)
 }
 func (v *FileInventory) items() ([]component, error) {
 	var out []component
 	for _, p := range v.Packages {
 		kind, path, ok := strings.Cut(strings.TrimPrefix(p.PURL, "pkg:"), "/")
-		if !ok || !engineName.MatchString(kind) || strings.Contains(p.PURL, "#") || !matchesPURL(path, p.Name, p.Version) {
+		if !ok || !engineName.MatchString(kind) || strings.Contains(p.PURL, "#") {
+			return nil, invalidExternal
+		}
+		// Do not rename components in previously recorded inventories.
+		if kind == "npm" {
+			if npmSBOMName(p.PURL, p.Name, p.Version, "") == "" {
+				return nil, invalidExternal
+			}
+		} else if !matchesPURL(path, p.Name, p.Version) {
 			return nil, invalidExternal
 		}
 		out = append(out, component{ID: p.ID, Name: p.Name, Type: ingest.PackageType(kind), Version: p.Version})
 	}
 	_, err := indexComponents(out)
 	return out, err
+}
+
+// Require a single exact namespace and an unambiguous package name.
+// An escaped slash must never turn one segment into a different scope.
+func npmSBOMName(purl, name, version, group string) string {
+	path := strings.TrimPrefix(purl, "pkg:npm/")
+	pathName, _, ok := strings.Cut(path, "@")
+	if !ok || !strings.HasPrefix(purl, "pkg:npm/") {
+		return ""
+	}
+	if !strings.Contains(pathName, "/") {
+		if group != "" || strings.ContainsAny(name, "/@") || !matchesPURL(path, name, version) {
+			return ""
+		}
+		return name
+	}
+	scope, leaf, _ := strings.Cut(pathName, "/")
+	full := "@" + strings.TrimPrefix(scope, "%40") + "/" + leaf
+	if !scopedNPM.MatchString(full) || (group != "" && group+"/"+leaf != full) ||
+		(name != full && name != leaf) || purl != advisoryPURL("npm", full)+"@"+version ||
+		!matchesPURL(path, leaf, version) || strings.ContainsAny(version, "/?#") {
+		return ""
+	}
+	return full
 }
 
 func matchesPURL(path, name, version string) bool {
@@ -202,6 +239,7 @@ func fileSBOM(format string, b []byte, subject string) (*FileInventory, error) {
 		}
 		type part struct {
 			ID      string `json:"bom-ref"`
+			Group   string `json:"group"`
 			Name    string `json:"name"`
 			Version string `json:"version"`
 			Type    string `json:"type"`
@@ -258,6 +296,9 @@ func fileSBOM(format string, b []byte, subject string) (*FileInventory, error) {
 				continue
 			}
 			if len(c.Nested) > 0 || c.ID == root.ID {
+				return nil, invalidExternal
+			}
+			if strings.HasPrefix(c.PURL, "pkg:npm/") && c.Group != "" && npmSBOMName(c.PURL, c.Name, c.Version, c.Group) == "" {
 				return nil, invalidExternal
 			}
 			p := FilePackage{ID: c.ID, Name: c.Name, Version: c.Version, PURL: c.PURL}

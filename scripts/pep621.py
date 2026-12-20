@@ -1,0 +1,241 @@
+"""Project exact PEP 621 dependencies for review and resolve authorized wheel-only jobs."""
+import base64
+from datetime import datetime, timezone
+from email.parser import BytesParser
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+from zipfile import ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy/automation/image"))
+import pythonlock
+from provider import DIGEST, require, sha, unique
+sys.path.pop(0)
+
+
+def normalize(name):
+    return re.sub(r"[-_.]+", "-", name.lower())
+
+
+def project(raw, targets):
+    require(0 < len(raw) <= 128 << 10, "invalid project size")
+    document = tomllib.loads(raw.decode("utf-8"))
+    meta = document["project"]
+    require(isinstance(meta["name"], str) and meta["name"] and isinstance(meta["version"], str)
+            and meta["version"] and not meta.get("dynamic")
+            and not meta.get("optional-dependencies") and not document.get("dependency-groups"),
+            "only static project dependencies supported")
+    dependencies = meta["dependencies"]
+    require(isinstance(dependencies, list) and 0 < len(dependencies) <= 64, "invalid direct dependencies")
+    original, candidate = {}, {}
+    output = raw
+    for i, dependency in enumerate(dependencies):
+        name, sep, version = dependency.partition("==")
+        key = normalize(name)
+        require(sep and name.isascii() and len(name) <= 96 and pythonlock.PROJECT.fullmatch(key)
+                and key not in original and re.fullmatch(r"(0|[1-9][0-9]{0,7})([.](0|[1-9][0-9]{0,7})){2}", version),
+                "invalid exact pin")
+        original[key] = candidate[key] = version
+        if key in targets:
+            old, new = targets[key]
+            require(old == version and pythonlock.RELEASE.fullmatch(new)
+                    and raw.count(dependency.encode()) == 1, "ambiguous dependency")
+            candidate[key] = new
+            dependencies[i] = name + "==" + new
+            output = output.replace(dependency.encode(), dependencies[i].encode(), 1)
+    # Reject matches in comments, escaped TOML values, or unrelated keys.
+    require(len(output) <= 128 << 10 and tomllib.loads(output.decode("utf-8")) == document,
+            "project edit changed other fields")
+    return original, candidate, output
+
+
+def flat(versions):
+    return "".join(k + "==" + versions[k] + "\n" for k in sorted(versions)).encode()
+
+
+def prepare(raw, review, baseline, pins):
+    """Prepare an unapproved job from a reviewed, canonical hash lock."""
+    direct, _, _ = project(raw, review["targets"])
+    remaining = direct.copy()
+    indirect = {}
+    previous = ""
+    require(baseline.endswith(b"\n") and len(baseline) <= 8192, "invalid lock")
+    for line in baseline.decode("ascii").split("\n")[:-1]:
+        pin, separator, digest = line.partition(" --hash=sha256:")
+        name, eq, version = pin.partition("==")
+        filename = name.replace("-", "_") + "-" + version + "-py3-none-any.whl"
+        require(separator and eq and previous < name and DIGEST.fullmatch(digest)
+                and pins.get(filename) == digest, "unsupported lock")
+        if name in remaining:
+            require(version == remaining.pop(name), "direct pin mismatch")
+        else:
+            indirect[name] = version
+        previous = name
+    require(not remaining, "missing direct pin")
+    pythonlock.check_graph(direct, indirect, pins)
+    job = {"source": base64.b64encode(raw).decode(), "review": review, "transitive": indirect,
+           "pins": pins, "baseline_lock_sha256": sha(baseline)}
+    body = json.dumps(job, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+    require(len(body) <= 512 << 10, "job quota")
+    return body
+
+
+def local_file(value, limit):
+    path = Path(value)
+    require(path.is_file() and not path.is_symlink(), "invalid input")
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    require(0 < len(data) <= limit, "file budget")
+    return data
+
+
+def validate_wheel(wheel, name, version):
+    from pip._vendor.packaging.requirements import Requirement
+    with ZipFile(wheel) as archive:
+        entries = archive.infolist()
+        require(len(entries) <= 4096 and sum(i.file_size for i in entries) <= 32 << 20
+                and len(entries) == len(set(archive.namelist())), "wheel budget")
+        expected = name.replace("-", "_") + "-" + version + ".dist-info/METADATA"
+        require([n for n in archive.namelist() if n.endswith(".dist-info/METADATA")] == [expected]
+                and archive.getinfo(expected).file_size <= 256 << 10, "ambiguous metadata")
+        meta = BytesParser().parsebytes(archive.read(expected))
+        require(not meta.defects and len(meta.get_all("Name", [])) == len(meta.get_all("Version", [])) == 1
+                and normalize(meta["Name"]) == name and meta["Version"] == version, "wheel identity")
+        # --no-index alone does not forbid a direct URL dependency.
+        for row in meta.get_all("Requires-Dist", []):
+            require(len(row) <= 4096 and not Requirement(row).url, "external dependency")
+
+
+def solve(direct, transitive, pins, source):
+    pythonlock.check_graph(direct, transitive, pins)
+    require(source.is_dir() and not source.is_symlink(), "invalid wheel root")
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp).resolve()
+        approved = stage / "approved"
+        approved.mkdir(mode=0o700)
+        total = 0
+        for name, version in {**direct, **transitive}.items():
+            filename = name.replace("-", "_") + "-" + version + "-py3-none-any.whl"
+            path = source / filename
+            require(not path.is_symlink() and path.is_file(), "invalid wheel")
+            with path.open("rb") as stream:
+                data = stream.read((16 << 20) + 1)
+            total += len(data)
+            require(len(data) <= 16 << 20 and total <= 64 << 20 and sha(data) == pins[filename],
+                    "wheel quota or pin mismatch")
+            wheel = approved / filename
+            wheel.write_bytes(data)
+            validate_wheel(wheel, name, version)
+        constraints = stage / "constraints.txt"
+        constraints.write_bytes(flat(transitive))
+        output = stage / "resolution.json"
+        subprocess.run([sys.executable, "-IB", "-m", "pip", "--isolated", "--disable-pip-version-check",
+                        "install", "--no-index", "--ignore-installed", "--no-cache-dir", "--dry-run",
+                        "--only-binary=:all:", "--report", str(output), "--find-links", str(approved),
+                        "--constraint", str(constraints), *flat(direct).decode().splitlines()],
+                       env={"PIP_CONFIG_FILE": os.devnull, "HOME": tmp, "TMPDIR": tmp},
+                       cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=40, check=True)
+        require(output.stat().st_size <= 2 << 20, "report quota")
+        report = json.loads(output.read_bytes(), object_pairs_hook=unique)
+        for item in report["install"]:
+            download = item["download_info"]
+            # Check the actual private stage before mapping its ephemeral
+            # mount prefix to the fixed /approved identity used by the worker.
+            prefix = approved.as_uri() + "/"
+            require(download["url"].startswith(prefix), "unexpected origin")
+            download["url"] = "file:///approved/" + download["url"][len(prefix):]
+        return pythonlock.checked_lock(report, direct, transitive, pins)
+
+
+def resolve(raw, approved_pin, source):
+    require(len(raw) <= 512 << 10 and sha(raw) == approved_pin, "unapproved job")
+    job = json.loads(raw, object_pairs_hook=unique)
+    review = job["review"]
+    require(review["kind"] == "pypi" and not review.get("holds")
+            and not any(row.get("conflicts") for row in review.get("matches", []))
+            and DIGEST.fullmatch(review["research"]), "review held")
+    expiry = datetime.fromisoformat(review["expires"].replace("Z", "+00:00"))
+    require(expiry > datetime.now(timezone.utc), "expired review")
+    targets = review["targets"]
+    require(0 < len(targets) <= 64, "empty proposal")
+    original = base64.b64decode(job["source"], validate=True)
+    from pip._vendor.packaging.specifiers import SpecifierSet
+    from pip._vendor.packaging.version import Version
+    import pip
+    supported = tomllib.loads(original.decode())["project"].get("requires-python", "")
+    require(SpecifierSet(supported).contains(".".join(map(str, sys.version_info[:3]))), "Python version mismatch")
+    before, after, updated = project(original, targets)
+    indirect = job["transitive"]
+    pins = job["pins"]
+    pythonlock.check_graph(before, indirect, pins)
+    next_indirect = indirect.copy()
+    for name, pair in targets.items():
+        require(len(pair) == 2 and Version(pair[0]) < Version(pair[1]), "invalid replacement")
+        if name not in before:
+            require(indirect[name] == pair[0], "unmatched transitive")
+            next_indirect[name] = pair[1]
+    pythonlock.check_graph(after, next_indirect, pins)
+    expected = {n.replace("-", "_") + "-" + v + "-py3-none-any.whl"
+                for graph in (before, after, indirect, next_indirect) for n, v in graph.items()}
+    require(set(pins) == expected, "unexpected material")
+    projections = {}
+    if before != after:
+        projections["requirements.in"] = (flat(before), flat(after))
+    if indirect != next_indirect:
+        names = targets.keys() & indirect.keys()
+        projections["requirements.txt"] = (flat({n: indirect[n] for n in names}),
+                                          flat({n: next_indirect[n] for n in names}))
+    require(review["inputs"] == {k: sha(v[0]) for k, v in projections.items()}
+            and len(review["files"]) == len(projections), "unreviewed projection")
+    for row in review["files"]:
+        old, new = projections.pop(row["name"])
+        require(row["sha256"] == sha(old) and row["candidate_sha256"] == sha(new), "proposal changed")
+        rebuilt = old
+        ceiling = len(old)
+        require(0 < len(row["edits"]) <= 64, "edit count")
+        for edit in reversed(row["edits"]):
+            start = edit["byte_offset"]
+            end = start + len(edit["before"])
+            require(edit["name"] == row["name"] and edit["sha256"] == row["sha256"]
+                    and 0 <= start < end <= ceiling and old[start:end] == edit["before"].encode()
+                    and pythonlock.RELEASE.fullmatch(edit["after"]), "edit mismatch")
+            replacement = edit["after"].encode()
+            require(sha(old[:start] + replacement + old[end:]) == edit["candidate_sha256"], "edit hash")
+            rebuilt = rebuilt[:start] + replacement + rebuilt[end:]
+            ceiling = start
+        require(rebuilt == new, "review and source differ")
+    previous = solve(before, indirect, pins, source)
+    require(sha(previous) == job["baseline_lock_sha256"], "baseline drift")
+    lock = solve(after, next_indirect, pins, source)
+    require(expiry > datetime.now(timezone.utc), "expired review")
+    return {"job_sha256": approved_pin, "pip": pip.__version__, "changes": targets,
+            "original_sha256": sha(original), "candidate_sha256": sha(updated),
+            "candidate_source": base64.b64encode(updated).decode(),
+            "original_lock": previous.decode(), "candidate_lock": lock.decode(),
+            "candidate_lock_sha256": sha(lock)}
+
+
+if __name__ == "__main__":
+    try:
+        os.umask(0o077)
+        payload = sys.stdin.buffer.read((512 << 10) + 1)
+        if sys.argv[1:] == ["preview"]:
+            sys.stdout.buffer.write(flat(project(payload, {})[0]))
+        elif sys.argv[1] == "prepare":
+            review_file, baseline_file, catalog_file = sys.argv[2:]
+            sys.stdout.buffer.write(prepare(payload,
+                json.loads(local_file(review_file, 256 << 10), object_pairs_hook=unique),
+                local_file(baseline_file, 8192),
+                json.loads(local_file(catalog_file, 65536), object_pairs_hook=unique)))
+        else:
+            action, pin, root = sys.argv[1:]
+            require(action == "resolve", "unsupported action")
+            print(json.dumps(resolve(payload, pin, Path(root)), sort_keys=True))
+    except Exception:
+        sys.exit("PEP 621 review held. Check source, authorization, supported pins and offline dependencies.")

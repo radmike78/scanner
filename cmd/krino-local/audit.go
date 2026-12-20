@@ -67,6 +67,11 @@ func (a *auditSession) catalog(parent context.Context) (audit.Catalog, error) {
 	if e != nil || len(b) > 65536 || json.Unmarshal(b, &c, json.RejectUnknownMembers(true)) != nil || !audit.Pin.MatchString(c.Policy) || len(c.Images) < 1 || len(c.Images) > 32 || !time.Now().Before(c.Expires) {
 		return c, invalid
 	}
+	for name, entry := range c.Identities {
+		if !entry.Valid(c.Feeds[name]) || entry.Issued.After(time.Now()) {
+			return c, invalid
+		}
+	}
 	for _, i := range c.Images {
 		if !i.Valid() {
 			return c, invalid

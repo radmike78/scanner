@@ -100,7 +100,7 @@
 <dl id="review"></dl>
 <p id="limitations"></p>
 <details><summary>Engine availability</summary>
-<p>Trivy, Grype, Clair and native CVE matching are unavailable for live workloads. They require isolated workers, verified feeds and authorized access. Clair also needs its own service and database.</p>
+<p>For approved images, check the available scanners and their feed status in System health. Saved reports and inventory imports never start a scanner.</p>
 </details>
 </div>
 <div id="tracking" role="status"></div>
@@ -318,6 +318,9 @@
 <section id="system" hidden>
 <h2>System health</h2>
 <p id="metrics" role="status"></p>
+<div id="feedPanel" hidden><h3>Image scanners</h3>
+<div id="feedStatus" role="status"></div>
+<button type="button" id="inspectFeeds" class="quiet">Refresh feed status</button></div>
 <p>Inventory alone does not run vulnerability scanners. Choose Scan an approved image for offline package checks. See Configure integrations in the demo for prerequisites.</p>
 <p>For connection problems, run <code>./quickstart.sh status</code> and <code>./quickstart.sh logs</code> in the checkout.</p>
 </section>

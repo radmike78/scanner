@@ -19,6 +19,17 @@ openssl pkeyutl -sign -rawin -inkey "$tmp/test.key" -in "$tmp/first/$name.intoto
 check=(python3 -B scripts/private_bundle.py verify "$tmp/first" --public-key "$tmp/test.pem")
 rev=$(git rev-parse HEAD)
 "${check[@]}" --revision "$rev"
+# Transfer only the signed package to a fresh simulated disconnected site.
+# This pin comes from the second reproducible build, never the transport.
+pin=$(sha256sum <"$tmp/second/krino-installer.pyz" | cut -d' ' -f1)
+mkdir -m 700 "$tmp/export" "$tmp/import"
+delivery=(python3 -ISB "$tmp/second/krino-installer.pyz")
+trust=(--revision "$rev" --public-key "$tmp/test.pem" --installer-sha256 "$pin")
+"${delivery[@]}" export "$tmp/first" "${trust[@]}" --output "$tmp/export"
+"${delivery[@]}" import "$tmp/export/delivery-$rev" "${trust[@]}" --output "$tmp/import"
+cmp "$tmp/export/delivery-$rev/krino-transfer.json" "$tmp/import/delivery-$rev/krino-transfer.json"
+"${delivery[@]}" verify "$tmp/import/delivery-$rev" --revision "$rev" --public-key "$tmp/test.pem"
+test ! -e "$tmp/import/current"
 stage=(python3 -B scripts/private_bundle.py stage "$tmp/first" --public-key "$tmp/test.pem" --revision "$rev")
 "${stage[@]}"
 staged="$tmp/first/staged-$rev"

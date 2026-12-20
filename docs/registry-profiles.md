@@ -17,7 +17,7 @@ On a trusted, egress-restricted reader, create a private directory (0700) and ow
 
 - Add entries for other registries. Use one ID per authority and a unique lower-case ID per connection. Up to 16 per tenant. The first recorded authority binds the ID. Connection policy and credential references stay on the reader. PostgreSQL retains the latest 32 dated captures per ID, including failures. A capture can include sensitive repository names.
 - Provision a credential file with the exact `host` and either `username` and `password` (including robot credentials), or `token` for an existing bearer token. Alternatively, replace `credential_file` with `pull_secret` pointing at a securely staged, host-scoped Docker config or Kubernetes pull secret. Stage a private regular file rather than following a projected symlink. Omit credentials only for authorized anonymous access. Rotate files atomically before the next poll. Revoke access at the issuer and disable the timer to stop polling.
-- With `catalog:false`, names are exact. With `catalog:true`, the server can return its whole readable catalog. Only exact names or descendants below the listed paths are retained and queried. Use manual mode for private catalogs. Restrict DNS and outbound connections at the reader. No proxy, redirects, token challenge exchange, cloud identity broker or credential helpers. No vendor certification is implied.
+- With `catalog:false`, names are exact. With `catalog:true`, the server can return its whole readable catalog. Only exact names or descendants below the listed paths are retained and queried. Use manual mode for private catalogs. Restrict DNS and outbound connections at the reader. No proxy, redirects, challenge-selected endpoints, cloud identity broker or credential helpers. No vendor certification is implied.
 - Use a TLS 1.2+ endpoint. Only SHA-256 manifest identities are supported. Krino checks the manifest, child descriptors and configuration digest/size, records index and platform separately and never downloads layers here. This provides metadata integrity within the registry trust boundary. It cannot establish publisher authenticity or application safety.
 
 ```sh
@@ -30,6 +30,27 @@ bin/krino-platform registry-list --config "$READER" --registry east > "$PRIVATE/
 Invoke sync from an administrator timer every minute. Each ID has a transactional lock and its own 60–86400 second minimum interval. Failures also advance the next poll. A crash before commit rolls back. Catalogs are processed serially per invocation. Keep aliases in history and compare each tag across completed captures. A changed digest needs new evidence. For a future signed registry event, verify issuer, replay ID and tenant, then request this same bounded reconciliation using the saved policy. Never consume event-supplied endpoints or credentials.
 
 **Troubleshooting.** `connected` means the requested metadata was read. `empty` means no matching catalog entries. For `authentication_failed` (401) check credential validity and token protocol. For `forbidden` (403) check list rights or use approved manual scope. `configuration_error` includes private file or CA issues. `unavailable` includes TLS and transport failures. Inspect individual repositories on `incomplete` and reduce scope for page, timeout or size limits. Sync exits nonzero on an incomplete or failed discovery. `not_due_or_busy` means no new health check was made. Review timestamps before relying on any historical result.
+
+## Pinned registry token service
+
+For registries that issue short-lived pull tokens through the [Distribution token protocol](https://distribution.github.io/distribution/spec/auth/token/), configure the exact HTTPS issuer and service name supplied by the administrator. With this option, use manual repository names, `catalog:false` and a dedicated read-only `credential_file`. Add the following field to **both** the connection and the private credential file.
+
+```json
+"token_service": {"url":"https://registry.example:5443/service/token","service":"harbor-registry"}
+```
+
+Keep the registry authority in the credential's `host` field. Supply `username` and `password` there for the read-only service account. Never include an existing bearer, a pull secret or credentials in the connection JSON. The connection and the credential must name identical issuer and service values. A new endpoint requires review of both files and, for acquisition, a fresh transfer policy pin. An ordinary password rotation changes only the private credential. Trust the TLS chain for each approved authority. Restrict egress to exactly those services needed by the reader.
+
+The reader sends Basic credentials only to that configured token endpoint. It asks for `repository:<exact name>:pull` and uses only the returned bearer on the registry. The issuer must enforce the identity's permissions and issue appropriately restricted tokens. Krino never follows a challenge realm or retries with broader access. No catalog wildcard, issuer query parameters, proxy, browser credential entry or anonymous fallback. Token responses are capped at 32 KiB. Each token request uses the existing request count, time and rate budgets. The client can reuse one unexpired token within one repository and operation. A new poll or transfer reads the credential again. Invalid or expired responses stop that request. A 403 reports forbidden access. Unexpected redirects and oversized responses report incomplete coverage.
+
+| Deployment | Configuration to verify with the issuer |
+|---|---|
+| Harbor and compatible project registries | Match the project path, robot identity, service name and token endpoint. The sample above is illustrative. |
+| Quay, Nexus and Artifactory | Use the externally published Distribution endpoint and deployment-specific token URL and audience. Basic-only sites can retain the direct mode. |
+| Docker Hub | For a permitted network, verify the registry authority `registry-1.docker.io`, issuer `https://auth.docker.io/token`, service `registry.docker.io` and exact namespace such as `library`. Enter a full repository name. |
+| ECR, ACR and Artifact Registry | Provision a supported short-lived credential using approved external identity tooling. Rotate before expiry. No cloud credentials or token minting authority are needed in Krino. |
+
+Use `go test -count=1 -race ./pkg/registry` to exercise two disposable TLS endpoints, per-repository tokens, separate transfer grants, credential rotation, invalid scopes, rejection of challenge destinations and revocation. These tests establish protocol behavior only. Vendor interoperability and cloud identity integration require separate evaluation.
 
 ## Select and review
 

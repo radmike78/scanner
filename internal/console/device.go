@@ -166,7 +166,7 @@ func DeviceAssessment(ctx context.Context, path string, prompt func(string, stri
 		return nil, errConfig
 	}
 	v, err := newVerifier(d.Federation)
-	if err != nil {
+	if err != nil || !v.coversSubjects(map[string]bool{d.Subject: true}) {
 		return nil, errConfig
 	}
 	cert, err := privateFile(d.Certificate, 65536)

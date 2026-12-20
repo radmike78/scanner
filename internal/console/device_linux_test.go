@@ -18,13 +18,20 @@ import (
 	"time"
 )
 
-func TestDeviceGrant(t *testing.T) { testGrant(t, false) }
-func TestBrokerGrant(t *testing.T) { testGrant(t, true) }
-func testGrant(t *testing.T, broker bool) {
+func TestDeviceGrant(t *testing.T)          { testGrant(t, false, false) }
+func TestBrokerGrant(t *testing.T)          { testGrant(t, true, false) }
+func TestDirectoryBrokerGrant(t *testing.T) { testGrant(t, true, true) }
+func testGrant(t *testing.T, broker, directory bool) {
 	c, clients := fixture(t)
 	client := clients["viewer"].Transport.(*http.Transport).TLSClientConfig
 	pair := client.Certificates[0]
 	f, key, access := testIssuer(t, pair.Certificate[0])
+	if directory {
+		f.Directory = []byte(directoryExample)
+		claim, err := json.Marshal(directoryMembership{Realm: "test-tenant", Group: "group-01", Checked: access.Issued, Until: access.Expires})
+		must(t, err)
+		access.Directory = claim
+	}
 	if broker {
 		f.SAML = &samlPolicy{"urn:test:idp", "urn:test:sp", "urn:oasis:names:tc:SAML:2.0:ac:classes:SmartcardPKI"}
 		access.SAML = &samlSession{*f.SAML, access.Issued, access.Expires + 90, hashHex([]byte("inert-id"))}

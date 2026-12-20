@@ -566,6 +566,8 @@ function imageReview({el, api, projects, taskCard, box, redraw, back, combine, s
     if(record?.sources?.length){
       panel.append(details('Package advisory comparison',
         note(match?[match.package,match.version,match.state].join(' · '):'No exact supported source match. Confirm the source name, release and installed version.'),
+        ...(match?.introduced_boundary?[note('This release is listed from '+match.introduced_boundary+'. Earlier builds need their own evidence.')]:[]),
+        ...(match?.no_fix_listed?[note('The paired advisories list no fix for this range. Keep temporary protections in place and reassess when the feed changes.')]:[]),
         note(match?.fixed_boundary?'First fixed boundary for this advisory · '+match.fixed_boundary+'. Check current vendor support and later advisories before selecting a target.':'A supported correction requires separate review.'),
         note('A version comparison cannot establish closure. OSV and the upstream advisory may share the same source.'),
         ...record.sources.map(v=>note([v.id,stamp(v.modified),v.total_ranges?v.supported_ranges+' of '+v.total_ranges+' supported package entries':'Reviewed advisory reference',v.sha256].join(' · ')))));

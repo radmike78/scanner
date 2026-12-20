@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/http"
 	"net/url"
@@ -40,15 +41,17 @@ func (v *verifier) acceptsSAML(s *samlSession, issued, expiry, now int64) bool {
 }
 
 type federation struct {
-	SAML     *samlPolicy       `json:"saml_broker,omitempty"`
-	Issuer   string            `json:"issuer"`
-	Audience string            `json:"audience"`
-	Client   string            `json:"client_id"`
-	Keys     map[string]string `json:"ed25519_keys"`
+	Directory jsontext.Value    `json:"directory,omitempty"`
+	SAML      *samlPolicy       `json:"saml_broker,omitempty"`
+	Issuer    string            `json:"issuer"`
+	Audience  string            `json:"audience"`
+	Client    string            `json:"client_id"`
+	Keys      map[string]string `json:"ed25519_keys"`
 }
 type verifier struct {
-	config federation
-	keys   map[string]ed25519.PublicKey
+	directory *directoryPolicy
+	config    federation
+	keys      map[string]ed25519.PublicKey
 }
 
 func canonical(s string) ([]byte, bool) {
@@ -66,7 +69,11 @@ func newVerifier(f federation) (*verifier, error) {
 	if err != nil || issuer.Scheme != "https" || issuer.Hostname() == "" || issuer.User != nil || issuer.ForceQuery || issuer.RawQuery != "" || issuer.Fragment != "" || !identifier(f.Issuer) || !identifier(f.Audience) || !identifier(f.Client) || len(f.Keys) == 0 || len(f.Keys) > 8 {
 		return nil, errConfig
 	}
-	v := &verifier{config: f, keys: map[string]ed25519.PublicKey{}}
+	directory, err := parseDirectory(f.Directory)
+	if err != nil {
+		return nil, err
+	}
+	v := &verifier{config: f, directory: directory, keys: map[string]ed25519.PublicKey{}}
 	for kid, encoded := range f.Keys {
 		key, ok := canonical(encoded)
 		if !ok || len(key) != ed25519.PublicKeySize || !identifier(kid) || bytes.Equal(key, make([]byte, ed25519.PublicKeySize)) {
@@ -83,16 +90,17 @@ type accessHeader struct {
 	Type string `json:"typ"`
 }
 type accessToken struct {
-	SAML         *samlSession `json:"saml,omitempty"`
-	Issuer       string       `json:"iss"`
-	Audience     string       `json:"aud"`
-	Client       string       `json:"client_id"`
-	Subject      string       `json:"sub"`
-	ID           string       `json:"jti"`
-	Scope        string       `json:"scope"`
-	Issued       int64        `json:"iat"`
-	NotBefore    int64        `json:"nbf,omitempty"`
-	Expires      int64        `json:"exp"`
+	Directory    jsontext.Value `json:"directory,omitempty"`
+	SAML         *samlSession   `json:"saml,omitempty"`
+	Issuer       string         `json:"iss"`
+	Audience     string         `json:"aud"`
+	Client       string         `json:"client_id"`
+	Subject      string         `json:"sub"`
+	ID           string         `json:"jti"`
+	Scope        string         `json:"scope"`
+	Issued       int64          `json:"iat"`
+	NotBefore    int64          `json:"nbf,omitempty"`
+	Expires      int64          `json:"exp"`
 	Confirmation struct {
 		Certificate string `json:"x5t#S256"`
 	} `json:"cnf"`
@@ -132,5 +140,5 @@ func (v *verifier) allows(h http.Header, subject string, der []byte, at time.Tim
 		return false
 	}
 	digest := sha256.Sum256(der)
-	return v.acceptsSAML(c.SAML, c.Issued, c.Expires, now) && c.Issuer == v.config.Issuer && c.Audience == v.config.Audience && c.Client == v.config.Client && c.Subject == subject && identifier(c.ID) && c.Scope == "krino" && c.Confirmation.Certificate == base64.RawURLEncoding.EncodeToString(digest[:])
+	return v.acceptsDirectory(c, subject, now) && v.acceptsSAML(c.SAML, c.Issued, c.Expires, now) && c.Issuer == v.config.Issuer && c.Audience == v.config.Audience && c.Client == v.config.Client && c.Subject == subject && identifier(c.ID) && c.Scope == "krino" && c.Confirmation.Certificate == base64.RawURLEncoding.EncodeToString(digest[:])
 }
