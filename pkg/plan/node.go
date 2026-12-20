@@ -44,7 +44,7 @@ type nodeEntry struct {
 }
 
 var nodeRequirement = regexp.MustCompile(`^[~^]?(0|[1-9][0-9]{0,7})([.](0|[1-9][0-9]{0,7})){2}$`)
-var nodeWorkspace = regexp.MustCompile(`^packages/[a-z0-9][a-z0-9_-]{0,62}$`)
+var nodeWorkspace = regexp.MustCompile(`^(packages|apps)/[a-z0-9][a-z0-9_-]{0,62}$`)
 
 func nodeName(name string) bool {
 	return name != "node_modules" && name != "constructor" && name != "prototype" &&
@@ -93,10 +93,23 @@ func CoordinateNode(sources map[string][]byte, targets map[string][2]string) (*N
 		return nil, nil, bad
 	}
 	root := lock.Packages[""]
-	if len(root.Workspaces)+2 != len(sources) {
+	p.Workspaces = slices.Clone(root.Workspaces)
+	// Resolve the one-level monorepo pattern from the authenticated inputs.
+	// A missing workspace is rejected by the lock and link checks below.
+	if len(root.Workspaces) == 1 && (root.Workspaces[0] == "packages/*" || root.Workspaces[0] == "apps/*") {
+		p.Workspaces = nil
+		for key := range sources {
+			if dir, ok := strings.CutSuffix(key, "/package.json"); ok && strings.HasPrefix(dir, strings.TrimSuffix(root.Workspaces[0], "*")) {
+				p.Workspaces = append(p.Workspaces, dir)
+			}
+		}
+		if len(p.Workspaces) == 0 {
+			return nil, nil, bad
+		}
+	}
+	if len(p.Workspaces)+2 != len(sources) {
 		return nil, nil, bad
 	}
-	p.Workspaces = slices.Clone(root.Workspaces)
 	slices.Sort(p.Workspaces)
 	seen := map[string]bool{}
 	direct := map[string]string{}
@@ -114,7 +127,7 @@ func CoordinateNode(sources map[string][]byte, targets map[string][2]string) (*N
 		entry := lock.Packages[dir]
 		// npm omits a workspace's name when it matches the directory.
 		if dir != "" && entry.Name == "" {
-			entry.Name = strings.TrimPrefix(dir, "packages/")
+			_, entry.Name, _ = strings.Cut(dir, "/")
 		}
 		if files[key] != nil || json.Unmarshal(data, &m) != nil || !m.supported() || !entry.supported() ||
 			!nodeName(m.Name) || seen[m.Name] || m.Name != entry.Name || m.Version != entry.Version ||

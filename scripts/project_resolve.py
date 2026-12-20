@@ -21,7 +21,7 @@ MAX_JOB = 32 << 20
 MAX_LOCK = 96 << 10
 PIN = re.compile("[a-f0-9]{64}")
 VERSION = re.compile(r"[0-9]{1,8}(?:[.][0-9]{1,8}){1,3}")
-WORKSPACE = re.compile(r"packages/[a-z0-9][a-z0-9_-]{0,62}")
+WORKSPACE = re.compile(r"(?:packages|apps)/[a-z0-9][a-z0-9_-]{0,62}")
 LICENSE = re.compile(r"MIT|ISC|BSD-[23]-Clause|Apache-2[.]0|MPL-2[.]0|0BSD|Unlicense|CC0-1[.]0|UNLICENSED")
 
 
@@ -107,7 +107,9 @@ def public_npm_lock(data):
             allowed.update({"resolved", "integrity"})
         if path == "":
             allowed.add("workspaces")
-            require(all(WORKSPACE.fullmatch(item) for item in entry.get("workspaces", [])))
+            declared = entry.get("workspaces", [])
+            require(isinstance(declared, list) and (declared in (["packages/*"], ["apps/*"]) or
+                    all(WORKSPACE.fullmatch(item) for item in declared)))
         require(set(entry) <= allowed)
         if "license" in entry:
             require(LICENSE.fullmatch(entry["license"]))

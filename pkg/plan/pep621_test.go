@@ -82,3 +82,18 @@ func TestLockedRequirements(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewedDirectRows(t *testing.T) {
+	hash := " --hash=sha256:" + strings.Repeat("b", 64) + "\n"
+	raw := "# preserve pins\n  tls==2.3.0  # tls==2.3.0\n\napi==1.2.0\n"
+	files := map[string][]byte{"requirements.in": []byte(raw), "requirements.lock": []byte("api==1.2.0" + hash + "tls==2.3.0" + hash)}
+	p, out, err := CoordinateLockedPython(files, map[string][2]string{"tls": {"2.3.0", "2.4.0"}})
+	if err != nil || string(out["requirements.in"]) != strings.Replace(raw, "2.3.0", "2.4.0", 1) || len(p.Transitive) != 0 {
+		t.Fatal("user layout", err)
+	}
+	for _, bad := range []string{"# empty\n", "a==1.0 #\\\n", "a==1.0#bad\n", "a==1.0\n a==1.0\n", "-e .\n", "-i x\n", "a==1.0 # \x00\n", "a==1.0 # \u00e9\n"} {
+		if directRows([]byte(bad)) != nil {
+			t.Fatal("unsupported direct row")
+		}
+	}
+}

@@ -62,3 +62,28 @@ func TestNodeHold(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeWorkspacePattern(t *testing.T) {
+	sources, targets := nodeDemo()
+	change := func(name string) {
+		sources[name] = bytes.Replace(sources[name], []byte(`["packages/api"]`), []byte(`["packages/*"]`), 1)
+	}
+	change("package.json")
+	if _, _, err := CoordinateNode(sources, targets); err == nil {
+		t.Fatal("accepted a different lock pattern")
+	}
+	change("package-lock.json")
+	p, _, err := CoordinateNode(sources, targets)
+	if err != nil || len(p.Workspaces) != 1 || p.Workspaces[0] != "packages/api" {
+		t.Fatal(err)
+	}
+	sources["packages/extra/package.json"] = sources["packages/api/package.json"]
+	if _, _, err := CoordinateNode(sources, targets); err == nil {
+		t.Fatal("accepted extra workspace")
+	}
+	delete(sources, "packages/extra/package.json")
+	delete(sources, "packages/api/package.json")
+	if _, _, err := CoordinateNode(sources, targets); err == nil {
+		t.Fatal("accepted missing workspace")
+	}
+}

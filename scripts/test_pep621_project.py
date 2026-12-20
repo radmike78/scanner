@@ -45,6 +45,20 @@ def lock(graph, pins):
                    for name, version in sorted(graph.items())).encode()
 
 
+class DirectRows(unittest.TestCase):
+    def test_user_layout(self):
+        from pep621 import direct_requirements
+        raw = b"# pins\n\tweb==2.1 # web==2.1\n\napi==1.2\n"
+        before, after, text = direct_requirements(raw, {"web": ["2.1", "2.2"]})
+        self.assertEqual(before, {"api": "1.2", "web": "2.1"})
+        self.assertEqual(after["web"], "2.2")
+        self.assertEqual(text, raw.replace(b"2.1", b"2.2", 1))
+        for bad in (b"# only\n", b"x==1.1 #\\\n", b"x==1.1#bad\n", b"x==1.1\n x==1.1\n",
+                    b"-e .\n", b"-i x\n", b"x==1.1 # \x00\n", b"x==1.1 # \xc3\xa9\n"):
+            with self.assertRaises(ValueError):
+                direct_requirements(bad, {})
+
+
 @unittest.skipUnless(importlib.util.find_spec("pip"), "pip unavailable")
 class SourceReview(unittest.TestCase):
     def test_multi_file(self):

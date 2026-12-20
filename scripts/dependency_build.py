@@ -198,7 +198,7 @@ def npm_files(root, job, manifests, tree):
     links = {key: value["resolved"] for key, value in graph.items() if value.get("link")}
     for name, raw in manifests.items():
         if name != "package-lock.json":
-            require(name == "package.json" or re.fullmatch(r"packages/[a-z0-9][a-z0-9_-]{0,62}/package[.]json", name))
+            require(name == "package.json" or re.fullmatch(r"(?:packages|apps)/[a-z0-9][a-z0-9_-]{0,62}/package[.]json", name))
             # Only the validated solver metadata enters the npm working directory.
             expected[name] = json.dumps(manifest(decode(raw), False)).encode()
         (stage / name).parent.mkdir(parents=True, exist_ok=True)

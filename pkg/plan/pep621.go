@@ -126,6 +126,42 @@ func pepDirect(data []byte) map[string]pepPin {
 	return out
 }
 
+// directRows preserves user order, spacing and plain ASCII comments. Only
+// normalized pins enter the solver. Never pass the source file to pip.
+func directRows(data []byte) map[string]pepPin {
+	if len(data) == 0 || len(data) > 8192 || data[len(data)-1] != '\n' {
+		return nil
+	}
+	out := map[string]pepPin{}
+	offset := 0
+	for line := range strings.SplitSeq(string(data[:len(data)-1]), "\n") {
+		base := offset
+		offset += len(line) + 1
+		for _, c := range line {
+			if c != '\t' && (c < 32 || c > 126 || c == '\\' || c == '$') {
+				return nil
+			}
+		}
+		body, _, comment := strings.Cut(line, "#")
+		if comment && len(body) > 0 && !strings.HasSuffix(body, " ") && !strings.HasSuffix(body, "\t") {
+			return nil
+		}
+		body = strings.TrimSpace(body)
+		if body == "" {
+			continue
+		}
+		name, version, ok := strings.Cut(body, "==")
+		if !ok || !pepName.MatchString(name) || len(name) > 96 || out[name].version != "" || !pepRelease.MatchString(version) || len(out) >= 64 {
+			return nil
+		}
+		out[name] = pepPin{version: version, offset: base + strings.Index(line, body) + len(name) + 2}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func pepRows(data []byte, locked bool) map[string]pepPin {
 	if len(data) == 0 || len(data) > 8192 || data[len(data)-1] != '\n' {
 		return nil
@@ -191,7 +227,7 @@ func coordinateLocked(sources map[string][]byte, targets map[string][2]string, m
 	}
 	direct := pepDirect(sources["pyproject.toml"])
 	if manifest == "requirements.in" {
-		direct = pepRows(sources[manifest], false)
+		direct = directRows(sources[manifest])
 	}
 	locked := pepRows(sources[lock], true)
 	if direct == nil || locked == nil {

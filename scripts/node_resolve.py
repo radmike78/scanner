@@ -92,7 +92,13 @@ def solve(files, materials):
     require(len({d["name"] for d in docs}) == len(docs))
     workspaces = decode(files["package.json"]).get("workspaces", [])
     require(isinstance(workspaces, list) and len(workspaces) <= 14)
-    require(all(re.fullmatch("packages/[a-z0-9][a-z0-9_-]{0,62}", w) for w in workspaces))
+    if workspaces in (["packages/*"], ["apps/*"]):
+        # Only the authenticated local tree exists when npm resolves this pattern.
+        prefix = workspaces[0][:-1]
+        workspaces = sorted(k.removesuffix("/package.json") for k in files
+                            if k.startswith(prefix) and k.endswith("/package.json"))
+        require(0 < len(workspaces) <= 14)
+    require(all(re.fullmatch("(?:packages|apps)/[a-z0-9][a-z0-9_-]{0,62}", w) for w in workspaces))
     paths = {"package.json", *(w + "/package.json" for w in workspaces)}
     require(len(paths) == 1 + len(workspaces) and paths == set(files))
     with tempfile.TemporaryDirectory() as root:

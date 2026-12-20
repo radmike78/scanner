@@ -89,7 +89,7 @@ class Build(unittest.TestCase):
         graph = assembly.resolver.pep621.pythonlock
         before = dict(graph.TRANSITIVE, certifi="2024.6.2", requests="2.32.3")
         if manifest == "requirements.in":
-            source = b"requests==2.32.3\n"
+            source = b"# Direct dependencies\n\nrequests==2.32.3  # app client\n"
         files = {manifest: source, lock_name: lock(before, graph.PINS),
                  "constraints.txt": b"certifi==2024.6.2\n"}
         proposal = review(files, graph.VERSIONS, {"requests"}, len(before))
@@ -109,6 +109,11 @@ class Build(unittest.TestCase):
             self.assertEqual(tree[lock_name], lock(dict(before, requests="2.32.4", certifi="2026.11.20"), graph.PINS))
 
     def test_workspace(self):
+        for pattern in ["packages/api", "packages/*", "apps/*"]:
+            with self.subTest(pattern=pattern):
+                self.workspace_case(pattern)
+
+    def workspace_case(self, pattern):
         npm = shutil.which("npm")
         if not (sys.platform == "linux" and os.geteuid() and ctypes.util.find_library("seccomp")
                 and npm and shutil.which("node") and (Path(npm).resolve().parents[1] / "node_modules/cacache").is_dir()
@@ -117,7 +122,11 @@ class Build(unittest.TestCase):
         original, _, before = node.approved("original")
         candidate, _, after = node.approved("candidate")
         for docs in (original, candidate):
+            prefix = pattern.split("/")[0] + "/api"
+            if prefix != "packages/api":
+                docs[prefix+"/package.json"] = docs.pop("packages/api/package.json")
             meta = json.loads(docs["package.json"])
+            meta["workspaces"] = [pattern]
             meta["scripts"] = {"postinstall": "exit 1"}
             docs["package.json"] = node.encode(meta)
         original["package-lock.json"] = node.solver.solve(original, before)[0]
@@ -132,11 +141,11 @@ class Build(unittest.TestCase):
                         targets={"pricing": ["1.0.0", "1.0.1"], "scale": ["1.0.0", "1.1.0"]})
         job = dict(review=proposal, files={k: node.b64(v) for k, v in original.items()},
                    original=before, candidate=after)
-        app = {"packages/api/index.cjs": b"throw Error('must never run')"}
+        app = {prefix+"/index.cjs": b"throw Error('must never run')"}
         with approved(job) as (root, _, pin):
-            tree = self.invoke(root, pin, "packages/api/index.cjs", app)
-            self.assertEqual(tree["node_modules/api/index.cjs"], app["packages/api/index.cjs"])
-            self.assertEqual(tree["packages/api/package.json"], candidate["packages/api/package.json"])
+            tree = self.invoke(root, pin, prefix+"/index.cjs", app)
+            self.assertEqual(tree["node_modules/api/index.cjs"], app[prefix+"/index.cjs"])
+            self.assertEqual(tree[prefix+"/package.json"], candidate[prefix+"/package.json"])
             self.assertEqual(json.loads(tree["node_modules/scale/package.json"])["version"], "1.1.0")
             self.assertEqual(json.loads(tree["node_modules/pricing/package.json"])["version"], "1.0.1")
 
