@@ -1,0 +1,112 @@
+"""Real source review and constraints replay. Approval metadata is test-only."""
+import base64
+from datetime import datetime, timedelta, timezone
+import importlib.util
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+import pep621 as worker
+from test_pep621 import fixture_wheel
+
+
+def review(files, targets, direct, count):
+    rows = []
+    for name in ("pyproject.toml", "constraints.txt"):
+        if name not in files:
+            continue
+        data = files[name]
+        edits = []
+        for pkg, (old, new) in targets.items():
+            marker = f"{pkg}=={old}".encode()
+            if marker not in data:
+                continue
+            start = data.index(marker) + len(pkg) + 2
+            single = data[:start] + new.encode() + data[start + len(old):]
+            edits.append(dict(name=name, sha256=worker.sha(data), byte_offset=start, before=old,
+                              after=new, candidate_sha256=worker.sha(single)))
+        if edits:
+            candidate = data
+            edits.sort(key=lambda e: e["byte_offset"])
+            for edit in reversed(edits):
+                start = edit["byte_offset"]
+                candidate = candidate[:start] + edit["after"].encode() + candidate[start + len(edit["before"]):]
+            rows.append(dict(name=name, sha256=worker.sha(data), edits=edits, candidate_sha256=worker.sha(candidate)))
+    return dict(kind="pypi", files=rows, inputs={k: worker.sha(v) for k, v in files.items()}, targets=targets,
+                research=worker.sha(b"developer test only"), compared_packages=count,
+                transitive={k: v for k, v in targets.items() if k not in direct},
+                expires=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat())
+
+
+def lock(graph, pins):
+    return "".join(name + "==" + version + " --hash=sha256:" +
+                   pins[f"{name.replace('-', '_')}-{version}-py3-none-any.whl"] + "\n"
+                   for name, version in sorted(graph.items())).encode()
+
+
+@unittest.skipUnless(importlib.util.find_spec("pip"), "pip unavailable")
+class SourceReview(unittest.TestCase):
+    def test_multi_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pins = {}
+            for v in ("1.0.0", "1.1.0"):
+                pins.update(fixture_wheel(root, "frontend", v, "transport>=1,<2"))
+                pins.update(fixture_wheel(root, "transport", v))
+            source = b'[project]\nname="catalog"\nversion="1"\ndependencies=[\n "frontend==1.0.0",\n]\n'
+            constraints = b"frontend==1.0.0\ntransport==1.0.0\n"
+            baseline = lock({"frontend": "1.0.0", "transport": "1.0.0"}, pins)
+            files = {"pyproject.toml": source, "requirements.lock": baseline, "constraints.txt": constraints}
+            change = {k: ["1.0.0", "1.1.0"] for k in ("frontend", "transport")}
+            approved = review(files, change, {"frontend"}, 2)
+
+            def solve(r):
+                job = worker.prepare(source, r, baseline, pins, constraints)
+                return worker.resolve(job, worker.sha(job), root)
+
+            result = solve(approved)
+            self.assertEqual(base64.b64decode(result["candidate_source"]), source.replace(b"1.0.0", b"1.1.0"))
+            self.assertEqual(base64.b64decode(result["candidate_constraints"]), constraints.replace(b"1.0.0", b"1.1.0"))
+            self.assertEqual(result["candidate_lock"].encode(), lock({"frontend": "1.1.0", "transport": "1.1.0"}, pins))
+            with self.assertRaises(ValueError):
+                worker.prepare(source, approved, baseline, pins)
+            for invalid in (dict(approved, transitive={}), dict(approved, compared_packages=1),
+                            dict(approved, files=approved["files"][:1]), dict(approved, holds=["unsupported"])):
+                with self.assertRaises(ValueError):
+                    solve(invalid)
+            for bad in (b"transport==1.1.0\n", b"transport==1.0.0\n" * 2, b"broken==1.0.0\n", b""):
+                with self.assertRaises(ValueError):
+                    worker.prepare(source, approved, baseline, pins, bad)
+            del files["constraints.txt"]
+            del change["frontend"]
+            indirect = review(files, change, {"frontend"}, 2)
+            self.assertEqual(indirect["files"], [])
+            job = worker.prepare(source, indirect, baseline, pins)
+            with self.assertRaises(ValueError):
+                worker.resolve(job, worker.sha(job), root)
+            del pins["frontend-1.1.0-py3-none-any.whl"]
+            job = worker.prepare(source, indirect, baseline, pins)
+            result = worker.resolve(job, worker.sha(job), root)
+            self.assertEqual(result["candidate_lock"].encode(), lock({"frontend": "1.0.0", "transport": "1.1.0"}, pins))
+            self.assertEqual(result["candidate_sha256"], worker.sha(source))
+
+    @unittest.skipUnless(os.getenv("KRINO_PEP621_WHEELS"), "pinned wheels unavailable")
+    def test_catalog_project(self):
+        source = (b'[project]\nname = "catalog-sync"\nversion = "4.7.0"\nrequires-python = ">=3.11"\n'
+                  b'dependencies = [\n    "certifi==2024.6.2",\n    "urllib3==2.5.0",\n    "idna==3.10",\n]\n')
+        pins = {k: v for k, v in worker.pythonlock.PINS.items() if k.startswith(("certifi-", "idna-", "urllib3-"))}
+        before = {"certifi": "2024.6.2", "idna": "3.10", "urllib3": "2.5.0"}
+        targets = {"certifi": ["2024.6.2", "2026.11.20"]}
+        constraints = b"certifi==2024.6.2\nidna==3.10\n"
+        baseline = lock(before, pins)
+        files = {"pyproject.toml": source, "requirements.lock": baseline, "constraints.txt": constraints}
+        job = worker.prepare(source, review(files, targets, before, 3), baseline, pins, constraints)
+        result = worker.resolve(job, worker.sha(job), Path(os.environ["KRINO_PEP621_WHEELS"]))
+        self.assertEqual(result["candidate_lock"].encode(), lock(dict(before, certifi="2026.11.20"), pins))
+        self.assertEqual(result["candidate_lock_sha256"], "7fe90ac42a67e1f067c6a9b5cf263bdabd5332e6ed4c302c3d1b169c8f0ee753")
+        print("catalog-sync", result["pip"], result["candidate_sha256"], result["candidate_lock_sha256"])
+
+
+if __name__ == "__main__":
+    unittest.main()

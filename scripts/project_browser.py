@@ -1,6 +1,9 @@
 """Exercise the authenticated project view using synthetic, inert sources."""
 import base64
 import json
+import tempfile
+import zipfile
+from pathlib import Path
 
 
 def projects(page, capture=None):
@@ -27,6 +30,32 @@ def projects(page, capture=None):
         assert json.loads(saved.value.path().read_bytes()) == receipt.value.json()
         if capture:
             capture(kind)
+
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        (root / ".env").write_text("ignore")
+        (root / "pyproject.toml").write_text(
+            "[project]\nname='shop'\nversion='1.0.0'\ndescription='£'\ndependencies=['client==1.0.0']\n")
+        (root / "requirements.lock").write_text("client==1.0.0 --hash=sha256:" + "a"*64 + "\n")
+        (root / "constraints.txt").write_text("client==1.0.0\n")
+        page.click("#projectDiscover summary")
+        page.set_input_files("#projectFolder", root)
+        page.locator("#projectChoices button").first.click()
+        assert page.input_value("#projectKind") == "pypi"
+        for i, value in enumerate(("client", "1.0.0", "1.0.2")):
+            page.locator("#projectPins input").nth(i).fill(value)
+        page.check("#projectConsent")
+        with page.expect_response("**/local/project") as result:
+            page.click("#previewProject")
+        assert set(result.value.json()["inputs"]) == {"pyproject.toml", "requirements.lock", "constraints.txt"}
+        page.get_by_text("Draft files", exact=True).click()
+        with page.expect_download() as saved:
+            page.get_by_text("Save edited copies", exact=True).click()
+        with zipfile.ZipFile(saved.value.path()) as draft:
+            assert set(draft.namelist()) == {"review.json", "draft/constraints.txt", "draft/pyproject.toml"}
+            for name in ("constraints.txt", "pyproject.toml"):
+                assert draft.read("draft/"+name) == (root / name).read_bytes().replace(b"client==1.0.0", b"client==1.0.2")
+        page.click("#clearProject")
 
     version = "1.0.0"
     pins = [("client", version, "1.0.2")]

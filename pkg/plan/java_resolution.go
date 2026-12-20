@@ -119,6 +119,9 @@ func (p *JavaPlan) CompareGradleLocks(before, after map[string][]byte) error {
 	}
 	count, modules := 0, 0
 	for _, src := range p.Inputs {
+		if src.Name == gradleCatalogName {
+			continue
+		}
 		if path.Base(src.Name) != "gradle.lockfile" {
 			modules++
 			continue

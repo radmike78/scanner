@@ -38,7 +38,7 @@ def project(raw, targets):
         name, sep, version = dependency.partition("==")
         key = normalize(name)
         require(sep and name.isascii() and len(name) <= 96 and pythonlock.PROJECT.fullmatch(key)
-                and key not in original and re.fullmatch(r"(0|[1-9][0-9]{0,7})([.](0|[1-9][0-9]{0,7})){2}", version),
+                and key not in original and re.fullmatch(r"(0|[1-9][0-9]{0,7})([.](0|[1-9][0-9]{0,7})){1,2}", version),
                 "invalid exact pin")
         original[key] = candidate[key] = version
         if key in targets:
@@ -58,7 +58,21 @@ def flat(versions):
     return "".join(k + "==" + versions[k] + "\n" for k in sorted(versions)).encode()
 
 
-def prepare(raw, review, baseline, pins):
+def constrained(raw, graph, targets):
+    """Derive exact candidate constraints independently from the approved graph."""
+    require(0 < len(raw) <= 8192 and raw.endswith(b"\n"), "constraint size")
+    selected = {}
+    for row in raw.decode("ascii").split("\n")[:-1]:
+        name, eq, version = row.partition("==")
+        require(eq and graph.get(name) == version and name not in selected, "constraint mismatch")
+        selected[name] = targets[name][1] if name in targets else version
+    require(raw == flat({k: graph[k] for k in selected}), "constraint order")
+    candidate = flat(selected)
+    require(len(candidate) <= 8192, "candidate constraint size")
+    return candidate
+
+
+def prepare(raw, review, baseline, pins, constraints=None):
     """Prepare an unapproved job from a reviewed, canonical hash lock."""
     direct, _, _ = project(raw, review["targets"])
     remaining = direct.copy()
@@ -80,6 +94,15 @@ def prepare(raw, review, baseline, pins):
     pythonlock.check_graph(direct, indirect, pins)
     job = {"source": base64.b64encode(raw).decode(), "review": review, "transitive": indirect,
            "pins": pins, "baseline_lock_sha256": sha(baseline)}
+    if constraints is not None:
+        require("pyproject.toml" in review["inputs"], "constraints need source review")
+        constrained(constraints, {**direct, **indirect}, review["targets"])
+        job["constraints"] = base64.b64encode(constraints).decode()
+    if "pyproject.toml" in review["inputs"]:
+        inputs = {"pyproject.toml": sha(raw), "requirements.lock": sha(baseline)}
+        if constraints is not None:
+            inputs["constraints.txt"] = sha(constraints)
+        require(inputs == review["inputs"], "reviewed input mismatch")
     body = json.dumps(job, sort_keys=True, separators=(",", ":")).encode() + b"\n"
     require(len(body) <= 512 << 10, "job quota")
     return body
@@ -185,14 +208,32 @@ def resolve(raw, approved_pin, source):
                 for graph in (before, after, indirect, next_indirect) for n, v in graph.items()}
     require(set(pins) == expected, "unexpected material")
     projections = {}
-    if before != after:
-        projections["requirements.in"] = (flat(before), flat(after))
-    if indirect != next_indirect:
-        names = targets.keys() & indirect.keys()
-        projections["requirements.txt"] = (flat({n: indirect[n] for n in names}),
-                                          flat({n: next_indirect[n] for n in names}))
-    require(review["inputs"] == {k: sha(v[0]) for k, v in projections.items()}
-            and len(review["files"]) == len(projections), "unreviewed projection")
+    extra = {}
+    if "pyproject.toml" in review["inputs"]:
+        inputs = {"pyproject.toml": sha(original), "requirements.lock": job["baseline_lock_sha256"]}
+        if before != after:
+            projections["pyproject.toml"] = (original, updated)
+        if "constraints" in job:
+            raw_constraints = base64.b64decode(job["constraints"], validate=True)
+            inputs["constraints.txt"] = sha(raw_constraints)
+            candidate = constrained(raw_constraints, {**before, **indirect}, targets)
+            if candidate != raw_constraints:
+                projections["constraints.txt"] = (raw_constraints, candidate)
+            extra["candidate_constraints"] = base64.b64encode(candidate).decode()
+            extra["candidate_constraints_sha256"] = sha(candidate)
+        require(review.get("transitive", {}) == {k: targets[k] for k in targets.keys() & indirect.keys()},
+                "transitive review mismatch")
+        require(review.get("compared_packages") == len(before) + len(indirect), "review graph mismatch")
+    else:
+        require("constraints" not in job, "unexpected constraints")
+        if before != after:
+            projections["requirements.in"] = (flat(before), flat(after))
+        if indirect != next_indirect:
+            names = targets.keys() & indirect.keys()
+            projections["requirements.txt"] = (flat({n: indirect[n] for n in names}),
+                                              flat({n: next_indirect[n] for n in names}))
+        inputs = {k: sha(v[0]) for k, v in projections.items()}
+    require(review["inputs"] == inputs and len(review["files"]) == len(projections), "unreviewed projection")
     for row in review["files"]:
         old, new = projections.pop(row["name"])
         require(row["sha256"] == sha(old) and row["candidate_sha256"] == sha(new), "proposal changed")
@@ -214,7 +255,7 @@ def resolve(raw, approved_pin, source):
     require(sha(previous) == job["baseline_lock_sha256"], "baseline drift")
     lock = solve(after, next_indirect, pins, source)
     require(expiry > datetime.now(timezone.utc), "expired review")
-    return {"job_sha256": approved_pin, "pip": pip.__version__, "changes": targets,
+    return {**extra, "job_sha256": approved_pin, "pip": pip.__version__, "changes": targets,
             "original_sha256": sha(original), "candidate_sha256": sha(updated),
             "candidate_source": base64.b64encode(updated).decode(),
             "original_lock": previous.decode(), "candidate_lock": lock.decode(),
@@ -228,11 +269,13 @@ if __name__ == "__main__":
         if sys.argv[1:] == ["preview"]:
             sys.stdout.buffer.write(flat(project(payload, {})[0]))
         elif sys.argv[1] == "prepare":
-            review_file, baseline_file, catalog_file = sys.argv[2:]
+            review_file, baseline_file, catalog_file, *other = sys.argv[2:]
+            require(len(other) <= 1, "unexpected options")
             sys.stdout.buffer.write(prepare(payload,
                 json.loads(local_file(review_file, 256 << 10), object_pairs_hook=unique),
                 local_file(baseline_file, 8192),
-                json.loads(local_file(catalog_file, 65536), object_pairs_hook=unique)))
+                json.loads(local_file(catalog_file, 65536), object_pairs_hook=unique),
+                local_file(other[0], 8192) if other else None))
         else:
             action, pin, root = sys.argv[1:]
             require(action == "resolve", "unsupported action")
