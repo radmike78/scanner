@@ -11,7 +11,7 @@ function projectReview({el,api,$}) {
     kubernetes:['Select one rendered YAML or JSON workload to check container, application and AI settings. No cluster access is needed.'],
     maven:['Select pom.xml files or Gradle dependency declarations and their supported locks. Give modules distinct relative names.','group:artifact'],
     npm:['Select package.json and package-lock.json (v3). Include each workspace manifest under its relative name.','Package'],
-    pypi:['Select requirements.in or requirements.txt with exact pins. Include both when they share a change.','Package'],
+    pypi:['Choose pyproject.toml with requirements.lock and optional constraints.txt, or use exact pins in requirements.in and requirements.txt.','Package'],
     linux:['Select a digest-pinned Containerfile or Dockerfile. For a base change use FROM and two sha256 digests.','Package or FROM']
   };
   let epoch=0;
@@ -47,7 +47,16 @@ function projectReview({el,api,$}) {
     $('addPin').disabled=pins.children.length>=32;
     return first;
   }
+  const clearFolder=sourceFolders({el,$,reset:clear,choose(type,selection,relative){
+    kind.value=type;
+    clear();
+    files.files=selection;
+    files.onchange();
+    names.querySelectorAll('input').forEach((input,i)=>{input.value=relative[i];});
+    pins.querySelector('input').focus();
+  }});
   function clear(){
+    clearFolder();
     resetResult();
     $('projectFields').disabled=false;
     files.value='';
@@ -145,7 +154,7 @@ function projectReview({el,api,$}) {
       ...['model','suite','plan','receipt','observer_spki'].map(k=>note(k.replace('_spki',' key')+' · '+r[k+'_sha256']))),
       download('Save trial review',r,'krino-trial.json'));
   }
-  function show(r){
+  function show(r,body,turn){
     const edits=r.files||[];
     output.append(el('span','Preview only · No build approval','badge warn'),el('h2',r.tool+' change review'));
     for(const [name,pair] of Object.entries(r.targets)){
@@ -159,13 +168,33 @@ function projectReview({el,api,$}) {
     }
     for(const hold of r.holds||[])output.append(note(hold));
     if(r.research)output.append(details('Signed research scope',note('Only explicitly listed versions are matched. No match cannot establish safety or vendor support.'),note('Expires '+r.expires+' · '+r.research)));
-    if(r.compared_packages)output.append(note(r.compared_packages+' package entries compared against supplied transaction data.'));
+    if(r.compared_packages)output.append(note(r.compared_packages+' package entries in the supplied dependency record.'));
     output.append(details('Source changes · '+edits.length+(edits.length===1?' file':' files'),
       ...edits.map(f=>details(f.name,...f.edits.map(e=>note('Byte '+e.byte_offset+' · '+e.before+' → '+e.after)),note('Proposed SHA-256 · '+f.candidate_sha256))),
       ...Object.entries(r.inputs).map(([n,h])=>note(n+' · '+h))));
+    if(r.maven_modules)output.append(details('Module resolution inputs',
+      ...Object.entries(r.maven_modules).map(([path,pair])=>details(path,...pair.map(req=>el('pre',req))))));
     if(r.maven_requests)output.append(details('Offline Maven resolution inputs',note('Original and proposed coordinates for a separately authorized worker.'),...r.maven_requests.map(request=>el('pre',request))));
     for(const line of r.checks||[])output.append(note(line));
     output.append(details('Before approval',note('Confirm support and compatibility. Build in isolation, compare inventories, run application tests and independently reassess the candidate. Keep the original digest and review returning exposures before rollback.')));
+    if(edits.length&&!r.matches?.some(m=>m.conflicts?.length)){
+      const save=el('button','Save edited copies','quiet');
+      save.type='button';
+      save.onclick=async()=>{
+        save.disabled=true;
+        try{
+          const zip=await sourceCopies(body,r);
+          if(epoch!==turn||!consent.checked)return;
+          const a=el('a'),url=URL.createObjectURL(zip);
+          a.href=url;
+          a.download='krino-draft.zip';
+          a.click();
+          setTimeout(()=>URL.revokeObjectURL(url),30000);
+        }catch(err){if(epoch===turn)message.textContent=err.message;}
+        finally{save.disabled=false;}
+      };
+      output.append(details('Draft files',note('Includes edited files and the review. Keep this private. Resolve dependencies and regenerate locks before building. All review holds still apply.'),save));
+    }
     output.append(download('Save review JSON',r,'krino-project.json'));
   }
   form.onsubmit=async event=>{
@@ -219,7 +248,7 @@ function projectReview({el,api,$}) {
       if(body.kind==='kubernetes')showManifest({r:result,el,details,download,output,note});
       else if(body.kind==='headers')headers(result);
       else if(body.kind==='trial')trialReview(result);
-      else show(result);
+      else show(result,body,turn);
       message.textContent='';
       output.hidden=false;
       output.focus();

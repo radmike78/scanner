@@ -187,3 +187,76 @@ func TestJavaNativeTrial(t *testing.T) {
 		t.Fatal("native output does not match plan")
 	}
 }
+
+func TestJavaModuleResolution(t *testing.T) {
+	docs := javaReactor(javaManagement(javaDep("lib", "1.1.0")), javaDep("lib", "")+javaDep("client", "1.0.0"))
+	docs["pom.xml"] = bytes.Replace(docs["pom.xml"], []byte("<modules>"), []byte("<modules><module>auth</module>"), 1)
+	docs["auth/pom.xml"] = javaReactor("", javaDep("client", "1.0.0"))["app/pom.xml"]
+	docs["auth/pom.xml"] = bytes.Replace(docs["auth/pom.xml"], []byte(">app<"), []byte(">auth<"), 1)
+	targets := map[string][2]string{"lab:client": {"1.0.0", "1.2.0"}, "lab:lib": {"1.1.0", "1.3.0"}}
+	p, _, err := CoordinateJava(docs, targets)
+	if err != nil || len(p.MavenModules) != 2 || p.MavenModules["auth/pom.xml"][1] != "D lab:client:1.2.0\nM lab:lib:1.3.0\n" || p.MavenModules["app/pom.xml"][0] != "D lab:lib:1.1.0\nD lab:client:1.0.0\nM lab:lib:1.1.0\n" {
+		t.Fatal(err, p)
+	}
+	docs["auth/pom.xml"] = bytes.Replace(docs["auth/pom.xml"], []byte("<dependencies>"), []byte("<dependencies>"+javaDep("app", "1.0.0")), 1)
+	p, _, err = CoordinateJava(docs, targets)
+	if err != nil || p.MavenModules != nil {
+		t.Fatal("unexpected reactor projection", err, p)
+	}
+}
+
+func TestJavaMavenMetadata(t *testing.T) {
+	doc := `<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <name>Ledger client</name><description>Local demonstration</description>
+  <properties><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding><maven.compiler.release>21</maven.compiler.release></properties>
+  <dependencies><dependency><groupId>lab</groupId><artifactId>client</artifactId><version>1.0.0</version><type>jar</type><scope>compile</scope></dependency></dependencies>
+ </project>`
+	targets := map[string][2]string{"lab:client": {"1.0.0", "1.2.0"}}
+	p, _, err := CoordinateJava(map[string][]byte{"pom.xml": []byte(doc)}, targets)
+	if err != nil || !p.ResolverReady {
+		t.Fatal(err, p)
+	}
+	for _, bad := range []string{strings.Replace(doc, "https://maven.apache.org", "https://example.invalid", 1), strings.Replace(doc, "Local", "$"+"{client.version}", 1), strings.Replace(doc, "compile</scope>", "system</scope>", 1)} {
+		if _, _, err := CoordinateJava(map[string][]byte{"pom.xml": []byte(bad)}, targets); err == nil {
+			t.Fatal("unsupported metadata")
+		}
+	}
+}
+
+func TestJavaGradleCatalog(t *testing.T) {
+	catalog := `[versions]
+suite = "1.0.0"
+[libraries]
+ledger-client = { module = "lab:client", version.ref = "suite" }
+ledger-lib = { module = "lab:lib", version.ref = "suite" }
+`
+	build := `plugins { java }
+repositories { mavenCentral() }
+dependencyLocking { lockAllConfigurations() }
+dependencies {
+  implementation(libs.ledger.client)
+  implementation(libs.ledger.lib)
+}
+`
+	key := "app/gradle.lockfile"
+	lock := "lab:client:1.0.0=compileClasspath\nlab:lib:1.0.0=compileClasspath\n"
+	data := map[string][]byte{gradleCatalogName: []byte(catalog), "app/build.gradle.kts": []byte(build), key: []byte(lock)}
+	targets := map[string][2]string{"lab:client": {"1.0.0", "1.2.0"}}
+	if _, _, err := CoordinateJava(data, targets); err == nil {
+		t.Fatal("shared pin changed behind review")
+	}
+	targets["lab:lib"] = targets["lab:client"]
+	p, out, err := CoordinateJava(data, targets)
+	if err != nil || len(p.Files) != 1 || len(p.Files[0].Edits) != 1 || string(out[gradleCatalogName]) != strings.Replace(catalog, "1.0.0", "1.2.0", 1) {
+		t.Fatal(err, p)
+	}
+	if err := p.CompareGradleLocks(map[string][]byte{key: []byte(lock)}, map[string][]byte{key: []byte(strings.ReplaceAll(lock, "1.0.0", "1.2.0"))}); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{catalog + "[plugins]\n", strings.Replace(catalog, "ledger-client", "ledger-lib", 1), strings.Replace(catalog, "ledger-client", "unused", 1), strings.Replace(catalog, "suite =", "suite = \"1.0.0\"\nsuite =", 1)} {
+		data[gradleCatalogName] = []byte(bad)
+		if _, _, err := CoordinateJava(data, targets); err == nil {
+			t.Fatal("unreviewed catalog accepted")
+		}
+	}
+}

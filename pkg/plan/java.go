@@ -13,6 +13,7 @@ import (
 // JavaPlan is a proposal against authenticated sources. It records the
 // expected lock delta, never a hand-written substitute for a resolver lock.
 type JavaPlan struct {
+	MavenModules     map[string][2]string `json:"maven_modules,omitempty"`
 	DeclarationOrder []string             `json:"declaration_order,omitempty"`
 	ResolverReady    bool                 `json:"resolver_input_supported"`
 	Tool             string               `json:"tool"`
@@ -28,8 +29,8 @@ var (
 	errJavaSource     = errors.New("Use an exact, bounded Java dependency project with its local management files")
 	errJavaConflict   = errors.New("Java pins, managed versions or lock records disagree with the requested change")
 	errJavaResolution = errors.New("The resolver did not reproduce the reviewed Java dependency graph")
-	javaFileName      = regexp.MustCompile(`^([a-zA-Z0-9][a-zA-Z0-9._-]*/)*(pom[.]xml|build[.]gradle([.]kts)?|gradle[.]lockfile)$`)
-	gradleBlock       = regexp.MustCompile(`^\s*dependencies\s*\{([^{}]+)\}\s*$`)
+	javaFileName      = regexp.MustCompile(`^(gradle/libs[.]versions[.]toml|([a-zA-Z0-9][a-zA-Z0-9._-]*/)*(pom[.]xml|build[.]gradle([.]kts)?|gradle[.]lockfile))$`)
+	gradleBlock       = regexp.MustCompile(`^\s*(?:plugins\s*\{\s*(?:java|` + "`java-library`" + `|id\s*(?:'java(?:-library)?'|"java(?:-library)?"|\("java(?:-library)?"\)))\s*\}\s*)?(?:repositories\s*\{\s*mavenCentral\(\)\s*\}\s*)?(?:dependencyLocking\s*\{\s*lockAllConfigurations\(\)\s*\}\s*)?dependencies\s*\{([^{}]+)\}\s*$`)
 	gradlePin         = regexp.MustCompile(`^\s*(implementation|api|runtimeOnly|compileOnly)\s*(?:'([^']+)'|"([^"]+)"|\("([^"]+)"\))\s*$`)
 	gradleConfigs     = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]*(,[a-zA-Z][a-zA-Z0-9_-]*)*$`)
 )
@@ -166,8 +167,16 @@ func (p *javaProject) pin(src SourceInput, name, version string, pos int, role m
 }
 
 func (p *javaProject) gradle() error {
+	catalog, err := p.gradleCatalog()
+	if err != nil {
+		return err
+	}
+	used := map[string]bool{}
 	for _, src := range p.Inputs {
 		label := src.Name
+		if label == gradleCatalogName {
+			continue
+		}
 		base := path.Base(label)
 		dir := path.Dir(label)
 		groovy := p.data[path.Join(dir, "build.gradle")] != nil
@@ -188,18 +197,32 @@ func (p *javaProject) gradle() error {
 		for raw := range strings.SplitAfterSeq(string(doc[pos:block[3]]), "\n") {
 			line := strings.TrimSpace(raw)
 			if line != "" {
-				g := gradlePin.FindStringSubmatch(line)
-				if g == nil || kotlin && g[4] == "" || g[4] == "" && !strings.ContainsAny(line[len(g[1]):len(g[1])+1], " \t") {
-					return errJavaSource
+				dependency := gradleReference.FindStringSubmatch(line)
+				var ref gradleLibrary
+				if dependency != nil {
+					alias := dependency[1]
+					ref = catalog[alias]
+					if ref.name == "" {
+						return errJavaSource
+					}
+					used[alias] = true
+				} else {
+					g := gradlePin.FindStringSubmatch(line)
+					if g == nil || kotlin && g[4] == "" || g[4] == "" && !strings.ContainsAny(line[len(g[1]):len(g[1])+1], " \t") {
+						return errJavaSource
+					}
+					coord := g[2] + g[3] + g[4]
+					idx := strings.LastIndexByte(coord, ':')
+					if idx < 0 {
+						return errJavaConflict
+					}
+					ref = gradleLibrary{src, coord[:idx], coord[idx+1:], pos + strings.Index(raw, coord) + idx + 1}
 				}
-				coord := g[2] + g[3] + g[4]
-				idx := strings.LastIndexByte(coord, ':')
-				if idx < 0 || len(seen) >= 256 || seen[coord[:idx]] {
+				if len(seen) >= 256 || seen[ref.name] {
 					return errJavaConflict
 				}
-				name, version := coord[:idx], coord[idx+1:]
-				seen[name] = true
-				if err := p.pin(src, name, version, pos+strings.Index(raw, coord)+idx+1, p.Direct); err != nil {
+				seen[ref.name] = true
+				if err := p.pin(ref.src, ref.name, ref.version, ref.pos, p.Direct); err != nil {
 					return err
 				}
 			}
@@ -226,6 +249,9 @@ func (p *javaProject) gradle() error {
 				return errJavaConflict
 			}
 		}
+	}
+	if len(used) != len(catalog) {
+		return errJavaConflict
 	}
 	return nil
 }

@@ -32,12 +32,54 @@ func (e *pomElement) text(name string) string {
 
 var pomChildren = map[string]string{
 	"":                     "project",
-	"project":              "modelVersion groupId artifactId version packaging parent modules properties dependencies dependencyManagement",
+	"project":              "modelVersion name description groupId artifactId version packaging parent modules properties dependencies dependencyManagement",
 	"parent":               "groupId artifactId version",
 	"modules":              "module",
 	"dependencyManagement": "dependencies",
 	"dependencies":         "dependency",
 	"dependency":           "groupId artifactId version type scope",
+}
+
+const (
+	pomNamespace = "http://maven.apache.org/POM/4.0.0"
+	xsiNamespace = "http://www.w3.org/2001/XMLSchema-instance"
+)
+
+// Recognize Maven's generated header as inert metadata. Never fetch a schema.
+func mavenHeader(attrs []xml.Attr) bool {
+	seen := map[xml.Name]bool{}
+	for _, a := range attrs {
+		if seen[a.Name] {
+			return false
+		}
+		seen[a.Name] = true
+		switch a.Name {
+		case xml.Name{Local: "xmlns"}:
+			if a.Value != pomNamespace {
+				return false
+			}
+		case xml.Name{Space: "xmlns", Local: "xsi"}:
+			if a.Value != xsiNamespace {
+				return false
+			}
+		case xml.Name{Space: xsiNamespace, Local: "schemaLocation"}:
+			fields := strings.Fields(a.Value)
+			if len(fields) != 2 || fields[0] != pomNamespace || fields[1] != "https://maven.apache.org/xsd/maven-4.0.0.xsd" && fields[1] != "http://maven.apache.org/xsd/maven-4.0.0.xsd" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return seen[xml.Name{Local: "xmlns"}]
+}
+
+func mavenCompilerProperty(key string) bool {
+	switch key {
+	case "java.version", "maven.compiler.source", "maven.compiler.target", "maven.compiler.release", "project.build.sourceEncoding", "project.reporting.outputEncoding":
+		return true
+	}
+	return false
 }
 
 func parsePom(data []byte) *pomElement {
@@ -65,10 +107,10 @@ func parsePom(data []byte) *pomElement {
 			}
 			if top == root {
 				if len(tok.Attr) != 0 {
-					if len(tok.Attr) != 1 || tok.Attr[0].Name != (xml.Name{Local: "xmlns"}) || tok.Attr[0].Value != "http://maven.apache.org/POM/4.0.0" {
+					if !mavenHeader(tok.Attr) {
 						return nil
 					}
-					space = tok.Attr[0].Value
+					space = pomNamespace
 				}
 			} else if len(tok.Attr) != 0 {
 				return nil
@@ -77,7 +119,7 @@ func parsePom(data []byte) *pomElement {
 				return nil
 			}
 			if top.name == "properties" {
-				if _, reserved := pomChildren[name]; reserved || !projectName.MatchString(name) || !strings.HasSuffix(name, ".version") {
+				if _, reserved := pomChildren[name]; reserved || !projectName.MatchString(name) || !strings.HasSuffix(name, ".version") && !mavenCompilerProperty(name) {
 					return nil
 				}
 			} else if !strings.Contains(" "+pomChildren[top.name]+" ", " "+name+" ") {
@@ -100,6 +142,9 @@ func parsePom(data []byte) *pomElement {
 				continue
 			}
 			if _, container := pomChildren[top.name]; container || top.name == "properties" || top.value != "" || len(s) > 256 || !bytes.Equal(data[pos:d.InputOffset()], tok) {
+				return nil
+			}
+			if (top.name == "name" || top.name == "description" || mavenCompilerProperty(top.name)) && strings.ContainsAny(s, "$@") {
 				return nil
 			}
 			top.value, top.offset = s, pos+bytes.Index(tok, []byte(s))
@@ -211,6 +256,9 @@ func (p *javaProject) maven() error {
 			return err
 		}
 	}
+	if len(projects) > 1 && root.child("dependencies") == nil {
+		p.MavenModules = p.moduleRequests(projects, local)
+	}
 	return nil
 }
 
@@ -267,7 +315,7 @@ func (p *javaProject) mavenDependencies(doc *projectPOM, local map[string]*proje
 		if dep.text("type") != "" && dep.text("type") != "jar" {
 			return errJavaSource
 		}
-		if dep.text("scope") != "" || dep.text("type") != "" {
+		if dep.text("scope") != "" && dep.text("scope") != "compile" {
 			p.ResolverReady = false
 		}
 		switch dep.text("scope") {
@@ -297,7 +345,7 @@ func (p *javaProject) mavenDependencies(doc *projectPOM, local map[string]*proje
 				src = doc.parent.input
 			}
 			// A property change must not silently move a second component.
-			if version == nil || strings.HasPrefix(key, "project.") || strings.HasPrefix(key, "pom.") {
+			if version == nil || mavenCompilerProperty(key) || strings.HasPrefix(key, "project.") || strings.HasPrefix(key, "pom.") {
 				return errJavaSource
 			}
 		}
@@ -314,4 +362,58 @@ func (p *javaProject) mavenDependencies(doc *projectPOM, local map[string]*proje
 		}
 	}
 	return nil
+}
+
+// Keep every leaf's Maven ordering and inherited management independent.
+// A reactor with inter-module builds, runtime scopes, or parent dependencies
+// needs native reactor support and must never be collapsed to a flat request.
+func (p *javaProject) moduleRequests(projects, local map[string]*projectPOM) map[string][2]string {
+	requests := map[string][2]string{}
+	for _, src := range p.Inputs {
+		d := projects[src.Name]
+		for _, dep := range d.child("dependencyManagement").child("dependencies").items("dependency") {
+			scope := dep.text("scope")
+			if scope != "" && scope != "compile" && scope != "import" {
+				return nil
+			}
+			if scope != "import" && local[dep.coordinate()] != nil {
+				return nil
+			}
+		}
+		deps := d.child("dependencies")
+		if deps == nil {
+			continue
+		}
+		if d.text("packaging") == "pom" {
+			return nil
+		}
+		leaf := JavaPlan{Tool: "Maven", Inputs: []SourceInput{src}, ResolverReady: true, Direct: map[string][2]string{}, Managed: map[string][2]string{}}
+		for _, dep := range deps.children["dependency"] {
+			name := dep.coordinate()
+			if local[name] != nil || dep.text("scope") != "" && dep.text("scope") != "compile" {
+				return nil
+			}
+			leaf.DeclarationOrder = append(leaf.DeclarationOrder, name)
+			leaf.Direct[name] = p.Direct[name]
+		}
+		for name, pair := range p.Managed {
+			if d.managedVersion(name) != "" {
+				leaf.Managed[name] = pair
+			}
+		}
+		before, e1 := leaf.MavenRequest(false)
+		after, e2 := leaf.MavenRequest(true)
+		if e1 != nil || e2 != nil {
+			return nil
+		}
+		requests[src.Name] = [2]string{string(before), string(after)}
+	}
+	return requests
+}
+
+func (e *pomElement) items(name string) []*pomElement {
+	if e == nil {
+		return nil
+	}
+	return e.children[name]
 }

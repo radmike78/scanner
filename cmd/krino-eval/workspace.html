@@ -30,6 +30,12 @@
 <fieldset id="projectFields">
 <h2 id="projectTitle">Review a change</h2>
 <p>Review local files. Nothing is applied or deployed.</p>
+<details id="projectDiscover">
+<summary>Find manifests in a folder</summary>
+<p>Only file names are checked locally. Pick a project and review the list before sharing any content.</p>
+<label>Application folder<input type="file" webkitdirectory id="projectFolder"></label>
+<div id="projectChoices"></div>
+</details>
 <label>Project type<select id="projectKind">
 <option value="maven">Java · Maven or Gradle</option>
 <option value="npm">Node.js · npm</option>

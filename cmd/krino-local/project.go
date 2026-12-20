@@ -33,19 +33,20 @@ type projectRequest struct {
 }
 
 type projectReview struct {
-	Kind     string                 `json:"kind"`
-	Maven    []string               `json:"maven_requests,omitempty"`
-	Checks   []string               `json:"checks,omitempty"`
-	Tool     string                 `json:"tool,omitempty"`
-	LockOnly map[string][2]string   `json:"transitive,omitempty"`
-	Compared int                    `json:"compared_packages,omitempty"`
-	Inputs   map[string]string      `json:"inputs"`
-	Files    []plan.ChangeSet       `json:"files"`
-	Targets  map[string][2]string   `json:"targets"`
-	Holds    []string               `json:"holds,omitempty"`
-	Research string                 `json:"research,omitempty"`
-	Expires  time.Time              `json:"expires,omitzero"`
-	Matches  []report.PinComparison `json:"matches,omitempty"`
+	Kind         string                 `json:"kind"`
+	MavenModules map[string][2]string   `json:"maven_modules,omitempty"`
+	Maven        []string               `json:"maven_requests,omitempty"`
+	Checks       []string               `json:"checks,omitempty"`
+	Tool         string                 `json:"tool,omitempty"`
+	LockOnly     map[string][2]string   `json:"transitive,omitempty"`
+	Compared     int                    `json:"compared_packages,omitempty"`
+	Inputs       map[string]string      `json:"inputs"`
+	Files        []plan.ChangeSet       `json:"files"`
+	Targets      map[string][2]string   `json:"targets"`
+	Holds        []string               `json:"holds,omitempty"`
+	Research     string                 `json:"research,omitempty"`
+	Expires      time.Time              `json:"expires,omitzero"`
+	Matches      []report.PinComparison `json:"matches,omitempty"`
 }
 
 var logicalFile = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_.-]*/){0,6}[a-zA-Z0-9_][a-zA-Z0-9_.-]*$`)
@@ -174,6 +175,7 @@ func (p *projectRequest) review(index *report.Research, now time.Time) (*project
 		}
 		view.Files = result.Files
 		view.Tool, view.Checks = result.Tool, result.Checks
+		view.MavenModules = result.MavenModules
 		if result.ResolverReady && result.Tool == "Maven" {
 			before, e1 := result.MavenRequest(false)
 			after, e2 := result.MavenRequest(true)
@@ -190,7 +192,15 @@ func (p *projectRequest) review(index *report.Research, now time.Time) (*project
 		view.Tool, view.Compared = result.Manager, result.ComparedPackages
 		view.Checks = []string{"Rebuild from the approved base. Compare the package transaction and check application startup and service health."}
 	case "pypi":
-		view.Files = p.pythonChanges()
+		if _, ok := p.Files["pyproject.toml"]; ok {
+			result, _, err := plan.CoordinatePEP621(p.Files, p.Targets)
+			if err != nil {
+				return nil, errors.New("Check project dependencies, exact constraints and the matching requirements.lock with SHA-256 pins.")
+			}
+			view.Files, view.LockOnly, view.Compared = result.Files, result.Transitive, result.Compared
+		} else {
+			view.Files = p.pythonChanges()
+		}
 		view.Tool = "pip"
 		view.Checks = []string{"Resolve the dependency graph from approved wheels. Regenerate hash locks and run client and service tests."}
 	default:
