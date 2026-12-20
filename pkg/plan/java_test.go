@@ -157,6 +157,8 @@ func TestJavaNativeTrial(t *testing.T) {
 		t.Skip("run the offline Java trial to supply Maven resolution evidence")
 	}
 	var records struct {
+		Source    string               `json:"original_pom"`
+		Updated   string               `json:"candidate_pom"`
 		Original  string               `json:"original"`
 		Candidate string               `json:"candidate"`
 		Recovery  string               `json:"recovery"`
@@ -168,11 +170,11 @@ func TestJavaNativeTrial(t *testing.T) {
 	if json.Unmarshal([]byte(raw), &records, json.RejectUnknownMembers(true)) != nil || records.Original != records.Recovery || records.Base != records.Reset {
 		t.Fatal("unexpected baseline")
 	}
-	doc := "<project>" + javaManagement(javaDep("lib", "1.1.0")) + "<dependencies>" + javaDep("client", "1.0.0") + "</dependencies></project>"
+	doc := "<project><modelVersion>4.0.0</modelVersion><groupId>lab</groupId><artifactId>ledger</artifactId><version>1.0.0</version>" + javaManagement(javaDep("lib", "1.1.0")) + "<dependencies>" + javaDep("client", "1.0.0") + "</dependencies></project>"
 	targets := map[string][2]string{"lab:client": {"1.0.0", "1.2.0"}, "lab:lib": {"1.1.0", "1.3.0"}}
-	p, _, err := CoordinateJava(map[string][]byte{"pom.xml": []byte(doc)}, targets)
-	if err != nil {
-		t.Fatal(err)
+	p, files, err := CoordinateJava(map[string][]byte{"pom.xml": []byte(doc)}, targets)
+	if err != nil || doc != records.Source || string(files["pom.xml"]) != records.Updated {
+		t.Fatal("native trial source does not match planned edits")
 	}
 	for candidate, want := range map[bool]string{false: records.Base, true: records.Next} {
 		req, err := p.MavenRequest(candidate)
