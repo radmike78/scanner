@@ -2,6 +2,8 @@
 
 [Choose a demo or engineering evaluation](docs/evaluation-readiness.md) · Run `./quickstart.sh doctor` on Linux before starting.
 
+[Run a controlled application trial](docs/application-trials.md) · Optional offline worker and separate reviewer login.
+
 [Evaluation changes and operator guides](docs/evaluation-notes.md)
 
 [Review a dependency change](docs/project-review.md) · [Feature status and limitations](docs/feature-completion.md)
