@@ -138,7 +138,7 @@ def exercise(browser, width, port, key, capture):
     task("Scan workloads")
     assert page.get_by_text("Krino native · Available").is_visible()
     for label in ("Trivy", "Clair image scans", "Grype", "Krino native CVE matching"):
-        page.get_by_text(label + " · Unavailable", exact=True).wait_for()
+        assert page.get_by_text(label + " · Unavailable").is_visible()
     home()
     click("Review risks")
     page.locator("button.finding").filter(has_text="DEMO-123").first.click()
