@@ -31,6 +31,30 @@ function buildExercise({el,api,$}){
       a.download='krino-exercise-'+data.record.ticket.slice(0,12)+'.json';
       a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
     }));
+    if(data.record.example==='build'&&data.record.state==='held'){
+      const panel=el('details'),fields=el('fieldset'),status=note('');
+      const label=el('label','Observer fingerprint from the worker log'),pin=el('input');
+      pin.autocomplete='off';pin.spellcheck=false;pin.maxLength=64;
+      label.append(pin);
+      const select=el('label','Private build outputs'),files=el('input');
+      files.type='file';files.multiple=true;select.append(files);
+      const check=button('Verify build files',async()=>{
+        fields.disabled=true;status.textContent='Verifying the signature and files on this device…';
+        try{
+          const digest=await verifyHeldBuild(data,pin.value.trim(),Array.from(files.files));
+          status.replaceChildren(el('strong','Signature and four files match'),note('Verified manifest · '+digest),
+            note('This verifies file integrity. Application and vulnerability checks remain separate.'));
+        }catch(err){status.textContent=err.message;}
+        finally{fields.disabled=false;}
+      });
+      status.setAttribute('role','status');
+      fields.oninput=()=>status.replaceChildren();
+      fields.append(label,select,check);
+      panel.append(el('summary','Verify private build files'),
+        note('Select held.tar, components.json, inventory.json and resolution.json from the approved transfer. Files stay on this device.'),
+        fields,status);
+      info.append(panel);
+    }
     return info;
   }
   function projectScope(target,p){
@@ -199,4 +223,42 @@ function buildExercise({el,api,$}){
     clearTimeout(timer);generation++;analyst=isAnalyst;last='';box.replaceChildren();
     if(active&&panel.open)refresh();
   };
+}
+
+// Validate against the signed payload and the fingerprint from a separate
+// channel. The downloaded archive is only hashed, never opened or uploaded.
+async function verifyHeldBuild(data,pin,files){
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
+  const decode=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0));
+  const parse=bytes=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+  check(globalThis.crypto?.subtle,'Use a supported browser on localhost to verify this signature.');
+  check(/^[a-f0-9]{64}$/.test(pin),'Enter the full lowercase observer fingerprint.');
+  const der=decode(data.evidence.public_der),payload=decode(data.evidence.payload),signature=decode(data.evidence.signature);
+  check(der.length===44&&await materialDigest(der)===pin,'The worker key does not match the supplied fingerprint.');
+  let verified=false;
+  try{
+    const key=await crypto.subtle.importKey('spki',der,'Ed25519',false,['verify']);
+    verified=await crypto.subtle.verify('Ed25519',key,signature,payload);
+  }catch{throw Error('Unable to verify the Ed25519 signature in this browser.');}
+  check(verified,'Invalid worker signature.');
+  const r=parse(payload);
+  check(r.schema==='krino.exercise/v1'&&r.tenant==='local'&&r.example==='build'&&r.state==='held'&&
+    r.ticket===data.record.ticket&&r.output===data.record.output&&r.build_sha256===data.record.build_sha256&&
+    r.build?.job_sha256===r.project?.job_sha256&&r.events?.map(e=>e.action).join('/')==='request/approve/held'&&
+    r.events[2].actor===pin,'The record does not match the current held build.');
+  const out=parse(decode(r.output));
+  check(out.build_sha256===r.build_sha256&&out.ticket===r.ticket&&/^sha256:[0-9a-f]{64}$/.test(out.manifest),
+    'The outcome does not match the approval.');
+  const input=new Map(files.map(file=>[file.name,file]));
+  const expected=[['inventory.json',out.inventory_sha256,1024*1024],['resolution.json',out.resolution_sha256,160*1024],
+    ['components.json',out.components_sha256,4*1024*1024],['held.tar',out.archive_sha256,64*1024*1024]];
+  check(files.length===4&&expected.every(([name])=>input.has(name)),'Select exactly the four named build outputs.');
+  for(const [name,digest,max] of expected){
+    const file=input.get(name);
+    check(file.size>0&&file.size<=max&&(name!=='held.tar'||file.size===out.bytes),name+' has an unexpected size.');
+    let bytes;
+    try{bytes=await file.arrayBuffer();}catch{throw Error('Cannot read '+name+'. Select the files again.');}
+    check(await materialDigest(bytes)===digest,name+' differs from the signed build.');
+  }
+  return out.manifest;
 }

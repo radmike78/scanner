@@ -69,3 +69,9 @@ bash scripts/test_held_runtime.sh "$PRIVATE_LAB_WHEELS"
 ```
 
 The test creates a minimal temporary CPython runtime from fixed local system files. It constructs a disposable freight calculation program through the signed worker path, verifies all four output hashes, rejects replay after restart and starts that exact candidate twice with networking and capabilities disabled. Each start must return 975 cents and find 113 trust roots in the installed certifi bundle. These values only apply to the fixed development case. The runtime is disposable, incomplete and unsuitable for reuse. The test does not accept arbitrary program sources, publish images or assert security closure. Retire the disposable environment and its local image store after testing.
+
+## Verify transferred files in the console
+
+Before clearing the held result, open **Evidence and worker identity → Verify private build files** on the authorized review workstation. Enter the observer fingerprint obtained separately from the trusted worker log. Select exactly held.tar, inventory.json, components.json and resolution.json from one approved private transfer. Keep the original filenames. Choose **Verify build files**. Use a current browser with Web Crypto Ed25519 support on localhost.
+
+The browser verifies the signed worker payload, request and approval sequence, ticket, job and build binding, archive size and four SHA-256 fingerprints locally. It does not unpack, upload or execute these files. Treat any mismatch as an unverified transfer. Preserve both copies and the signed record. A match does not grant permission to execute or release the image.
