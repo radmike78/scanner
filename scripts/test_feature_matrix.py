@@ -68,6 +68,29 @@ class FeatureMatrix(unittest.TestCase):
             with self.subTest(substitute), self.assertRaises(ValueError):
                 matrix.build(self.source.replace(original, substitute, 1), self.register)
 
+    def test_access_and_failure_references(self):
+        report = matrix.build(self.source, self.register)
+        features = [r for r in report["rows"] if "Directive" in r]
+        self.assertEqual(len(features), len(matrix.control_index(self.source)))
+        fields = [name for _, names in matrix.FEATURE_SECTIONS for name in names]
+        for row in features:
+            self.assertCountEqual(fields, set(row) - {"Area", "Name", "Status"})
+            self.assertTrue(row["Authorization"] and row["Failure handling"])
+            for name in ("Access source", "Failure source"):
+                target, symbol = row[name].split(" · ")
+                path, line = target.split(":")
+                raw = (matrix.DOCS.parent / path).read_text(encoding="utf-8")
+                self.assertIn(symbol + "(", raw.splitlines()[int(line) - 1])
+
+    def test_missing_or_misleading_controls(self):
+        control = next(line for line in self.source.splitlines() if line.startswith("| F01 |"))
+        for changed in ("", control + "\n" + control, control.replace("F01", "F999"),
+                        control.replace("auditRoute", "missingFunction"),
+                        control.replace("../cmd/", "../../cmd/"),
+                        control.replace(control.split("|")[3], " ")):
+            with self.subTest(change=changed), self.assertRaises(ValueError):
+                matrix.build(self.source.replace(control, changed, 1), self.register)
+
     def test_exit_traceability(self):
         for reference in ("F20–F62", "F21–F28", "F28–F20"):
             with self.subTest(reference), self.assertRaises(ValueError):

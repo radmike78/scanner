@@ -14,6 +14,7 @@ DELIVERY = ("Implementation", "Integration", "Development testing")
 VALIDATION = ("External operational validation", "Independent qualification")
 REFERENCES = ("Source", "Check", "Guide")
 INDEX = ("Scope", *DELIVERY, *VALIDATION, *REFERENCES)
+CONTROLS = ("Control for", "Authorization", "Failure handling", "Access source", "Failure source")
 EXITS = ("Exit criterion", "Development status", "Evidence needed for completion", "Features")
 GATES = ("Gate", "Available engineering evidence", "Owner's next action and missing proof")
 
@@ -65,6 +66,41 @@ def status_index(source):
     return statuses
 
 
+def control_index(source):
+    """Link reviewed decisions to named functions. Never import or run target code."""
+    result = {}
+    declarations = {}
+    link = re.compile(r"\[([A-Za-z_][A-Za-z_0-9]*)\]\(\.\./((?:pkg|internal|cmd|scripts|deploy)/"
+                      r"(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.(?:go|py|js))\)")
+    function = re.compile(r"^(?:func (?:\([^)]+\) )?|def |(?:async )?function )([A-Za-z_][A-Za-z_0-9]*)\(")
+    for _, row in read_rows(source, CONTROLS):
+        feature = row.pop("Control for")
+        if feature in result:
+            raise ValueError(f"Duplicate control for {feature}")
+        for field in ("Access source", "Failure source"):
+            ref = link.fullmatch(row[field])
+            if not ref:
+                raise ValueError(f"Invalid {field} for {feature}")
+            symbol, path = ref.groups()
+            if path not in declarations:
+                target = DOCS.parent / path
+                if not target.resolve().is_relative_to(DOCS.parent) or not target.is_file():
+                    raise ValueError(f"Missing control source for {feature}")
+                locations = {}
+                with target.open(encoding="utf-8") as stream:
+                    for i, line in enumerate(stream, 1):
+                        match = function.match(line)
+                        if match:
+                            locations.setdefault(match[1], []).append(i)
+                declarations[path] = locations
+            lines = declarations[path].get(symbol, [])
+            if len(lines) != 1:
+                raise ValueError(f"Missing or ambiguous control for {feature} in {path} ({symbol})")
+            row[field] = f"{path}:{lines[0]} · {symbol}"
+        result[feature] = row
+    return result
+
+
 def build(source, register, revision=None):
     """Reject truncated reports and unreviewed changes to the decision vocabulary."""
     if revision is not None and not re.fullmatch("[0-9a-f]{40}", revision):
@@ -96,6 +132,9 @@ def build(source, register, revision=None):
                 raise ValueError("Reversed feature range")
             referenced.update(f"F{i:02}" for i in range(int(first), int(last or first) + 1))
     statuses = status_index(source)
+    controls = control_index(source)
+    if controls.keys() != statuses.keys():
+        raise ValueError("Every feature needs reviewed authorization and failure handling")
     ids = set()
     for area, row in read_rows(source, FEATURES):
         feature, directive, *name = row.pop("Feature").split(" · ")
@@ -115,7 +154,7 @@ def build(source, register, revision=None):
         if mode not in ("Review", "Run", "Trial", "Open"):
             raise ValueError("Unknown execution status")
         cards.append({"Area": area, "Name": feature+" · "+" · ".join(name), "Status": mode,
-                      "Directive": directive, **statuses[feature], **row})
+                      "Directive": directive, **statuses[feature], **row, **controls[feature]})
     if not {f"F{i:02}" for i in range(1, 62)} <= ids:
         raise ValueError("Missing baseline features")
     if referenced != ids or ids != set(statuses):
@@ -133,6 +172,8 @@ header{display:flex;align-items:center;gap:13px;color:#335168;font-size:.88rem}
 header b{font-size:1rem;color:white;background:#006857;padding:5px 13px;border-radius:8px}
 h1{letter-spacing:-.035em;font-size:clamp(1.8rem,5vw,2.5rem);margin:22px 0 6px}
 h2{font-size:1.15rem;margin:28px 0 10px}
+h3{font-size:1rem;margin:20px 24px 0;color:#006155;border-top:1px solid #d5e0e7;padding-top:16px}
+h3+dl{margin-top:8px}
 p{margin:6px 0 12px;max-width:76ch;color:#445972}
 form{display:flex;gap:14px;align-items:end;flex-wrap:wrap;margin:22px 0 12px}
 label{font-size:.87rem;font-weight:650;flex:auto;min-width:0}
@@ -158,7 +199,7 @@ const form=document.querySelector('form'), q=document.querySelector('#q');
 const areas=Array.from(document.querySelectorAll('section'),section=>({
   section, title:section.querySelector('h2').textContent,
   rows:Array.from(section.querySelectorAll('details'),row=>({
-    row, text:Array.from(row.querySelectorAll('summary,dd'),n=>n.textContent).join(' ').toLowerCase()
+    row, text:Array.from(row.querySelectorAll('summary,dt,dd'),n=>n.textContent).join(' ').toLowerCase()
   }))
 }));
 function filter(){
@@ -189,6 +230,15 @@ def policy_hash(content):
     return "'sha256-" + b64encode(sha256(content.encode()).digest()).decode() + "'"
 
 
+FEATURE_SECTIONS = (
+    ("", ("Execution", "UI", "Remaining development")),
+    ("Access and safeguards", ("Authorization", "Failure handling", "Access source", "Failure source")),
+    ("Delivery", ("Scope", *DELIVERY, "Engineering validation")),
+    ("Qualification", ("External operational validation", "External", "Independent qualification", "Independent")),
+    ("Implementation references", ("Design", "Backend", "API or interface", *REFERENCES, "Directive")),
+)
+
+
 def render(data):
     groups = {}
     for row in data["rows"]:
@@ -200,7 +250,7 @@ def render(data):
 <title>Krino · Evaluation coverage</title><style>{STYLE}</style></head><body>
 <header><b>Krino</b> Evaluation · {label}</header><main>
 <h1>What you can evaluate</h1>
-<p>Explore {data['features']} capabilities and {data['criteria']} release criteria. Open a row to see the supported scope, engineering checks and remaining work.</p>
+<p>Explore {data['features']} capabilities and {data['criteria']} release criteria. Open a row to see the supported scope, access controls, error handling and remaining work.</p>
 <p>Review means a proposal or evidence check. Trial means a controlled exercise. Run means the named operation is available. Development status applies to the named scope. All 17 production gates remain open.</p>
 <form hidden><label>Search<input id="q" type="search" maxlength="128" placeholder="Try Python, AI or OIDC"></label>"""]
     stages = {f"{key} · {record[key]}" for record in data["rows"] if "Scope" in record
@@ -217,11 +267,19 @@ def render(data):
         for row in entries:
             title, status = escape(row["Name"]), escape(row["Status"])
             work = ",".join(f"{key} · {row[key]}" for key in DELIVERY if key in row)
-            out.append(f'<details data-mode="{status}" data-work="{escape(work)}"><summary>{title} <span>{status}</span></summary><dl>')
-            for key, value in row.items():
-                if key not in ("Area", "Name", "Status"):
-                    out.append(f"<dt>{escape(key)}</dt><dd>{escape(value)}</dd>")
-            out.append("</dl></details>")
+            out.append(f'<details data-mode="{status}" data-work="{escape(work)}"><summary>{title} <span>{status}</span></summary>')
+            if "Scope" in row:
+                sections = FEATURE_SECTIONS
+            else:
+                sections = [("", [k for k in row if k not in ("Area", "Name", "Status")])]
+            for heading, fields in sections:
+                if heading:
+                    out.append(f"<h3>{heading}</h3>")
+                out.append("<dl>")
+                for field in fields:
+                    out.append(f"<dt>{escape(field)}</dt><dd>{escape(row[field])}</dd>")
+                out.append("</dl>")
+            out.append("</details>")
         out.append("</section>")
     out.append(f"</main><script>{SCRIPT}</script></body></html>")
     return "\n".join(out)
