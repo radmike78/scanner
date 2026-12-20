@@ -33,7 +33,7 @@ Invoke sync from an administrator timer every minute. Each ID has a transactiona
 
 ## Pinned registry token service
 
-For registries that issue short-lived pull tokens through the [Distribution token protocol](https://distribution.github.io/distribution/spec/auth/token/), configure the exact HTTPS issuer and service name supplied by the administrator. With this option, use manual repository names, `catalog:false` and a dedicated read-only `credential_file`. Add the following field to **both** the connection and the private credential file.
+For registries that issue short-lived pull tokens through the [Distribution token protocol](https://distribution.github.io/distribution/spec/auth/token/), configure the exact HTTPS issuer and service name supplied by the administrator. Use a dedicated read-only `credential_file` with either manual repository names and `catalog:false` or an explicitly scoped project catalog below. Never use token exchange with a global catalog. Add the following field to **both** the connection and the private credential file.
 
 ```json
 "token_service": {"url":"https://registry.example:5443/service/token","service":"harbor-registry"}
@@ -51,6 +51,29 @@ The reader sends Basic credentials only to that configured token endpoint. It as
 | ECR, ACR and Artifact Registry | Provision a supported short-lived credential using approved external identity tooling. Rotate before expiry. No cloud credentials or token minting authority are needed in Krino. |
 
 Use `go test -count=1 -race ./pkg/registry` to exercise two disposable TLS endpoints, per-repository tokens, separate transfer grants, credential rotation, invalid scopes, rejection of challenge destinations and revocation. These tests establish protocol behavior only. Vendor interoperability and cloud identity integration require separate evaluation.
+
+## Harbor and Quay project catalogs
+
+When a global catalog is unavailable, a reader administrator can authorize listing a finite set of Harbor projects or Quay namespaces. This permits enumeration and metadata reads for **all repositories under each named project**, including nested repositories and future additions. Use manual selection for a smaller scope. Transfer still requires a separate exact grant and `catalog:false`.
+
+Example connection fields to replace the manual selection in a reader policy follow. Keep the registry host, CA, limits and separate manifest credential in place.
+
+```json
+{
+  "catalog": true,
+  "catalog_api": "harbor",
+  "catalog_credential_file": "/run/private/east-list.json",
+  "repositories": ["payments"]
+}
+```
+
+For Harbor, provision the private list file with `host`, `catalog_api` set to `harbor`, and a project robot's `username` and `password`. For Quay, set both API fields to `quay` and provide only `host`, `catalog_api` and the project API bearer `token` in the list file. Give this identity only the rights needed to list the authorized projects. Keep the separate registry read credential in its previous format. Rotate these credentials separately. A credential labeled for the catalog cannot be used as a registry login.
+
+The reader uses the same pinned HTTPS origin, TLS validation, deadlines and request budget. Harbor uses the v2.0 project repositories API with numbered pages. Quay uses the v1 repository API with a namespace and an encoded continuation token. No response can choose an endpoint. Each project is limited to 32 pages. Quay controls its own page size. At most 256 unique repositories may be returned across projects. Invalid, repeated or out-of-scope records and inconsistent counts stop enumeration before any tag or manifest queries. Only the exact returned names enter repository token selection. A global catalog is never a fallback.
+
+A 429 response with an explicit HTTP date or seconds in Retry-After permits a single retry up to three seconds later. It consumes another request and respects the configured rate and deadline. Longer delays, missing headers and a second throttle end this operation as incomplete. Use a longer polling interval for persistent throttling. Explicit BuildKit attestation descriptors with an unknown platform and an in-index image subject are omitted from runnable images. The reader does not verify those attestations. Malformed or orphan descriptors result in incomplete coverage.
+
+Run `go test -race -count=1 ./pkg/registry` to exercise both protocols against disposable HTTPS handlers, including cross-project rejection, pagination, separate tokens, throttling and attestation handling. These are protocol tests, with commercial deployments still to be qualified.
 
 ## Select and review
 
