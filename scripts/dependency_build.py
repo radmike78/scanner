@@ -68,7 +68,7 @@ def approved_files(job, result):
     files = {k: base64.b64decode(v, validate=True) for k, v in job["files"].items()}
     review = job["review"]
     require({k: sha(v) for k, v in files.items()} == review["inputs"])
-    key = "requirements.lock" if result["tool"] == "pip" else "package-lock.json"
+    key = resolver.pep621.locked_names(review)[1] if result["tool"] == "pip" else "package-lock.json"
     changed = {key}
     for row in review["files"]:
         name = row["name"]
@@ -268,7 +268,7 @@ def build(sources, job, result, entry):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             if python:
-                python_files(root, job, manifests["requirements.lock"], tree)
+                python_files(root, job, manifests[resolver.pep621.locked_names(job["review"])[1]], tree)
             else:
                 npm_files(root, job, manifests, tree)
         resolver.read_job(pin)

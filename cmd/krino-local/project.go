@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json/v2"
@@ -192,10 +193,12 @@ func (p *projectRequest) review(index *report.Research, now time.Time) (*project
 		view.Tool, view.Compared = result.Manager, result.ComparedPackages
 		view.Checks = []string{"Rebuild from the approved base. Compare the package transaction and check application startup and service health."}
 	case "pypi":
-		if _, ok := p.Files["pyproject.toml"]; ok {
-			result, _, err := plan.CoordinatePEP621(p.Files, p.Targets)
+		_, pyproject := p.Files["pyproject.toml"]
+		_, locked := p.Files["requirements.lock"]
+		if pyproject || locked || bytes.Contains(p.Files["requirements.txt"], []byte("--hash")) {
+			result, _, err := plan.CoordinateLockedPython(p.Files, p.Targets)
 			if err != nil {
-				return nil, errors.New("Check project dependencies, exact constraints and the matching requirements.lock with SHA-256 pins.")
+				return nil, errors.New("Check exact dependencies, optional constraints and the matching SHA-256 lock. Use one direct manifest and one lock.")
 			}
 			view.Files, view.LockOnly, view.Compared = result.Files, result.Transitive, result.Compared
 		} else {

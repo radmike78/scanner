@@ -58,3 +58,27 @@ func TestPEP621(t *testing.T) {
 		}
 	}
 }
+
+func TestLockedRequirements(t *testing.T) {
+	hash := " --hash=sha256:" + strings.Repeat("c", 64) + "\n"
+	targets := map[string][2]string{"api": {"1.2.0", "1.3.0"}, "tls": {"2.3.0", "2.4.0"}}
+	for _, name := range []string{"requirements.txt", "requirements.lock"} {
+		files := map[string][]byte{"requirements.in": []byte("api==1.2.0\n"), name: []byte("api==1.2.0" + hash + "tls==2.3.0" + hash), "constraints.txt": []byte("tls==2.3.0\n")}
+		p, out, err := CoordinateLockedPython(files, targets)
+		if err != nil || string(out["requirements.in"]) != "api==1.3.0\n" || string(out["constraints.txt"]) != "tls==2.4.0\n" || out[name] != nil || p.Compared != 2 || len(p.Transitive) != 1 || p.Transitive["tls"] != targets["tls"] {
+			t.Fatal(p, out, err)
+		}
+		for _, bad := range []string{"api==1.2.0\n-r other.txt\n", "api==1.1.0\n", "api==1.2.0\napi==1.2.0\n", "api==1.2.0"} {
+			changed := maps.Clone(files)
+			changed["requirements.in"] = []byte(bad)
+			if _, _, err := CoordinateLockedPython(changed, targets); err == nil {
+				t.Fatal("unsupported direct pins")
+			}
+		}
+		files["requirements.txt"] = files[name]
+		files["requirements.lock"] = files[name]
+		if _, _, err := CoordinateLockedPython(files, targets); err == nil {
+			t.Fatal("ambiguous lock")
+		}
+	}
+}

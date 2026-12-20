@@ -117,7 +117,7 @@ func NewProject(image, rev string, run Execute, pin string, raw []byte) (*Worker
 		}
 		inputs, changes, indirect = p.Inputs, p.Files, p.Transitive
 	case r.Kind == "pypi" && r.Tool == "pip":
-		p, _, err := plan.CoordinatePEP621(job.Files, r.Targets)
+		p, _, err := plan.CoordinateLockedPython(job.Files, r.Targets)
 		if err != nil {
 			return nil, refusedProject
 		}
@@ -181,6 +181,9 @@ func (w *Worker) accepted(data []byte, example string) bool {
 	lock := "package-lock.json"
 	if p.Tool == "pip" {
 		lock = "requirements.lock"
+		if _, ok := p.Inputs["requirements.txt"]; ok {
+			lock = "requirements.txt"
+		}
 		if len(r.Lock) > 8192 {
 			return false
 		}

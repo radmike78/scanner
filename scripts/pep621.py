@@ -72,9 +72,41 @@ def constrained(raw, graph, targets):
     return candidate
 
 
+def locked_names(review):
+    inputs = review["inputs"]
+    if "pyproject.toml" in inputs:
+        return "pyproject.toml", "requirements.lock"
+    if "requirements.in" in inputs and ("requirements.lock" in inputs or
+            ("requirements.txt" in inputs and review.get("compared_packages"))):
+        return "requirements.in", ("requirements.lock" if "requirements.lock" in inputs else "requirements.txt")
+    # Historical CLI projections describe edits to a TOML source.
+    return None, None
+
+
+def direct_requirements(raw, targets):
+    require(0 < len(raw) <= 8192 and raw.endswith(b"\n"), "direct requirements size")
+    original = {}
+    updated = {}
+    for line in raw.decode("ascii").split("\n")[:-1]:
+        name, eq, version = line.partition("==")
+        require(eq and len(name) <= 96 and len(original) < 64 and name not in original
+                and pythonlock.PROJECT.fullmatch(name) and pythonlock.RELEASE.fullmatch(version),
+                "invalid direct requirement")
+        original[name] = version
+        updated[name] = version
+        if name in targets:
+            old, new = targets[name]
+            require(old == version and pythonlock.RELEASE.fullmatch(new), "changed direct pin")
+            updated[name] = new
+    require(original and flat(original) == raw and len(flat(updated)) <= 8192, "direct requirements order")
+    return original, updated, flat(updated)
+
+
 def prepare(raw, review, baseline, pins, constraints=None):
     """Prepare an unapproved job from a reviewed, canonical hash lock."""
-    direct, _, _ = project(raw, review["targets"])
+    manifest, lock_name = locked_names(review)
+    parse = direct_requirements if manifest == "requirements.in" else project
+    direct, _, _ = parse(raw, review["targets"])
     remaining = direct.copy()
     indirect = {}
     previous = ""
@@ -95,11 +127,11 @@ def prepare(raw, review, baseline, pins, constraints=None):
     job = {"source": base64.b64encode(raw).decode(), "review": review, "transitive": indirect,
            "pins": pins, "baseline_lock_sha256": sha(baseline)}
     if constraints is not None:
-        require("pyproject.toml" in review["inputs"], "constraints need source review")
+        require(manifest, "constraints need source review")
         constrained(constraints, {**direct, **indirect}, review["targets"])
         job["constraints"] = base64.b64encode(constraints).decode()
-    if "pyproject.toml" in review["inputs"]:
-        inputs = {"pyproject.toml": sha(raw), "requirements.lock": sha(baseline)}
+    if manifest:
+        inputs = {manifest: sha(raw), lock_name: sha(baseline)}
         if constraints is not None:
             inputs["constraints.txt"] = sha(constraints)
         require(inputs == review["inputs"], "reviewed input mismatch")
@@ -191,9 +223,11 @@ def resolve(raw, approved_pin, source):
     from pip._vendor.packaging.specifiers import SpecifierSet
     from pip._vendor.packaging.version import Version
     import pip
-    supported = tomllib.loads(original.decode())["project"].get("requires-python", "")
+    manifest, lock_name = locked_names(review)
+    flat_source = manifest == "requirements.in"
+    supported = "" if flat_source else tomllib.loads(original.decode())["project"].get("requires-python", "")
     require(SpecifierSet(supported).contains(".".join(map(str, sys.version_info[:3]))), "Python version mismatch")
-    before, after, updated = project(original, targets)
+    before, after, updated = (direct_requirements if flat_source else project)(original, targets)
     indirect = job["transitive"]
     pins = job["pins"]
     pythonlock.check_graph(before, indirect, pins)
@@ -209,10 +243,10 @@ def resolve(raw, approved_pin, source):
     require(set(pins) == expected, "unexpected material")
     projections = {}
     extra = {}
-    if "pyproject.toml" in review["inputs"]:
-        inputs = {"pyproject.toml": sha(original), "requirements.lock": job["baseline_lock_sha256"]}
+    if manifest:
+        inputs = {manifest: sha(original), lock_name: job["baseline_lock_sha256"]}
         if before != after:
-            projections["pyproject.toml"] = (original, updated)
+            projections[manifest] = (original, updated)
         if "constraints" in job:
             raw_constraints = base64.b64decode(job["constraints"], validate=True)
             inputs["constraints.txt"] = sha(raw_constraints)
