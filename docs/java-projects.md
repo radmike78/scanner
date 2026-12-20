@@ -27,14 +27,33 @@ For a small example, save this fixture as `pom.xml`. Enter `lab:client` changing
 
 ## Offline Maven resolution
 
-Use a trusted JDK 21 with the source launcher, Go as pinned in the module with dependencies already cached and the approved Apache Maven 3.9.11 binary distribution. The test uses its bundled Resolver libraries. No third-party distribution is included. In a disposable, isolated environment run the following from the checkout.
+Use an isolated Linux account with a trusted JDK 21 including the source launcher and compiler module, Python 3.11+, OpenSSL 3, the pinned Go toolchain with dependencies already cached and an approved Apache Maven 3.9.11 binary distribution. Disallow external network access. No third-party distributions are included.
+
+The trial pins the names and SHA-256 hashes of the 51 resolver classpath JARs in the Maven Central binary archive. The SHA-512 of the reviewed tarball is `bcfe4fe305c962ace56ac7b5fc7a08b87d5abd8b7e89027ab251069faebee516b0ded8961445d6d91ec1985dfe30f8153268843c89aa392733d1a3ec956c9978`. Mount verified libraries and scripts read-only. Keep scratch private. Run from an approved checkout and set RESULTS to a new absolute directory under a protected parent.
 
 ```sh
-go test ./pkg/plan -run '^TestJava'
-python3 -IB scripts/java_trial.py "$MAVEN_HOME"
+set -eu
+umask 077
+mkdir -m 700 "$RESULTS"
+GOPROXY=off go test ./pkg/plan -run '^TestJava'
+python3 -IB scripts/java_trial.py "$MAVEN_HOME" --evidence "$RESULTS/receipt" >"$RESULTS/run.json"
 ```
 
-The second command creates four inert JARs, runs the actual Maven resolver without remote repositories, checks POM and JAR digests, reads the selected resources through the Java classpath, restores the original graph and tests two rejection paths. It cross-checks both requests and locks against the Go planner. The controlled test has no customer source, CVE qualification, container build or application compatibility verdict.
+The console proposal does not grant permission to execute uploaded source. This fixed exercise compiles only the Ledger application and libraries embedded in `java_compile.java`. It submits normalized requests to the native offline resolver, compares the exact before and after POM edits, checks resolved hashes against the generated library inventory and uses the same bytecode to build self-contained executable JARs. It compiles the candidate twice to check reproducibility. Every phase launches a fresh JVM. Prices are integer cents. The expected four totals are 325, 0, 30078 and 7200000075. The negative control has the candidate dependencies but miscounts the first order and returns 200. The receipt records a quarantine decision. No artifact is eligible for release. Recovery reuses the exact original artifact, lock and transaction results.
+
+Preserve the returned `pin` through a separate trusted channel. To verify the Ed25519 receipt, use that SHA-256 fingerprint of the public key in DER format. Verification hashes the delivered JARs without loading their code. The second command checks rejection of 17 substituted inputs and conclusions on disposable copies.
+
+```sh
+python3 -IB scripts/java_trial.py --verify "$RESULTS/receipt" --pin "$PIN" >"$RESULTS/replay.json"
+cmp "$RESULTS/run.json" "$RESULTS/replay.json"
+python3 -IB scripts/java_trial_checks.py "$RESULTS/receipt" "$PIN"
+```
+
+For a pre-provisioned worker, build the same planner test from the reviewed revision with `CGO_ENABLED=0 GOPROXY=off go test -c -o plan.test ./pkg/plan`. Mount it read-only at `/opt/krino/plan.test` and set `KRINO_JAVA_CHECK=/opt/krino/plan.test` instead of shipping a Go development environment. Every other override is rejected. Include the three trusted files `java_trial.py`, `java_compile.java`, `java_resolve.java` together. The optional output directory is published once. Omitting the evidence flag retains only the JSON result. Verification requires the full receipt.
+
+These test coordinates are synthetic. Temporary local signatures protect the engineering record. This exercise cannot verify an actual vulnerability, production build, signed image, customer compatibility, Gradle execution or an independent security verdict.
+
+## Comparing separately approved graphs
 
 For a separately approved single-module compile graph, reconstruct the proposal from authenticated inputs with `plan.CoordinateJava`. Export `JavaPlan.MavenRequest(false)` and `MavenRequest(true)` to the isolated resolver. Native resolution is unavailable for reactors and explicit scopes. The resolver receives normalized declarations in Maven order. No submitted project or plugin is run.
 

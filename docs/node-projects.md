@@ -34,3 +34,19 @@ Output contains base64 candidate manifests and lock, file hashes, version change
 ## Developer checks
 
 Run `go test ./pkg/plan -run Node` and `python3 -B scripts/test_node_resolve.py`. The latter exercises native npm with generated inert packages, a coordinated direct and transitive repair across two manifests, an incompatible range, stale evidence, holds, substituted input and prohibited source forms. It explicitly skips the native test without standalone npm 11. Tested with Node.js 24.22.3 and npm 11.19.1, including cacache 20.0.4. These operator-provided tools are outside the Krino distribution. Review upstream notices, licenses, advisories and cache compatibility before provision or redistribution.
+
+## Run a closed application trial
+
+This engineering exercise uses the same native lock resolver on a fixed public checkout, without accepting uploads or approving a customer project. Use an unprivileged Linux account, Python 3.11+, libseccomp.so.2, trusted Node 24 and standalone npm 11 with its bundled cacache. Run in private scratch with no credentials. No package registry, external project, Docker socket or network is needed.
+
+```sh
+umask 077
+set -C
+python3 -IB scripts/node_trial.py candidate >candidate-trial.json
+python3 -IB scripts/node_trial.py regression >regression-trial.json
+python3 -B scripts/test_node_trial.py
+```
+
+The worker applies file, CPU and descriptor budgets and denies socket creation, connection and io_uring creation before starting npm. It checks the reviewed application and package bytes, regenerates the lock, validates the complete graph and seeds a private content cache with the two pinned fixture packages. Native `npm ci` runs offline with lifecycle scripts and binary links disabled. The worker checks installed contents and the one allowed workspace symlink before exercising the local order calculator with restricted filesystem access. It repeats the candidate transactions in a fresh process and reinstalls the original into a new directory for recovery.
+
+Each receipt records the actual prices, lock and application digests, versions and decision. The good candidate remains held. The intentional regression adds one cent to each price, which must fail application tests and move the build into quarantine. A successful command for the regression means the negative control behaved correctly. Worker failures return a nonzero exit status. Trial files are discarded when the process finishes normally. The application digest covers source, installed contents, the reviewed lock and the workspace link. It is not an OCI image digest. This controlled local exercise provides no security verdict, release permission, customer build execution or production rollback.
