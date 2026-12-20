@@ -164,6 +164,19 @@ if ./quickstart.sh status; then exit 1; fi
 test "$first" != "$(job)"
 workspace_state 8080 0
 KRINO_DISPOSABLE_EVAL=1 "${BROWSER_PYTHON:-python3}" -IB scripts/audit_smoke.py
+# Export only the three service images. Use an ephemeral fixture signer.
+kit=$(mktemp -d)
+trap 'rm -rf -- "$kit"' EXIT
+./quickstart.sh export-images --offline-kit "$kit/media"
+openssl genpkey -algorithm ED25519 -out "$kit/key"
+openssl pkey -in "$kit/key" -pubout -outform DER -out "$kit/media/signer.der"
+openssl pkeyutl -sign -rawin -inkey "$kit/key" -in "$kit/media/images.json" -out "$kit/media/images.sig"
+./quickstart.sh uninstall --yes
+./quickstart.sh demo --offline-kit "$kit/media" \
+    --kit-pin "$(sha256sum "$kit/media/images.json" | cut -d' ' -f1)" \
+    --signer-pin "$(sha256sum "$kit/media/signer.der" | cut -d' ' -f1)"
+workspace_state 8080 0
+echo 'Signed offline console image restore passed'
 ./quickstart.sh uninstall --yes
 if podman volume exists krino-eval-data; then exit 1; fi
 echo 'Rootless lifecycle passed'

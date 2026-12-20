@@ -2,6 +2,7 @@
 import argparse
 import fcntl
 import http.client
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,13 @@ GRANT, INTERNAL = "krino-transfer-approved", "krino-eval-registry-net"
 LABEL = "io.krino.local-evaluation"
 RESOURCE = LABEL + "=v1"
 IMAGES = {PROCESSOR: "localhost/krino-eval-processor:local", DB: "localhost/krino-eval-db:local", WEB: "localhost/krino-eval-web:local"}
+
+
+def image_kit():
+    spec = importlib.util.spec_from_file_location("krino_kit", Path(__file__).with_name("kit.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def run(*args, show=False, check=True, timeout=40):
@@ -233,7 +241,7 @@ def main():
         return clair_service.main(sys.argv[2:], prerequisites, owned, run, pod, stop, wait, RESOURCE)
     parser = argparse.ArgumentParser(description="Krino local evaluation")
     parser.add_argument("action", nargs="?", default="start",
-                        choices=["start","doctor","demo","live","stop","logs","status","reviewer","reset","uninstall"])
+                        choices=["export-images","start","doctor","demo","live","stop","logs","status","reviewer","reset","uninstall"])
     parser.add_argument("--port", type=int, help="localhost port (default 8080 or KRINO_PORT)")
     parser.add_argument("--yes", action="store_true", help="authorize removal of evaluation data")
     parser.add_argument("--audit-pin", help="enable isolated package checks using an approved policy SHA-256")
@@ -244,7 +252,20 @@ def main():
     parser.add_argument("--build-pin", help="authorized source and runtime scope for a single held build")
     parser.add_argument("--project-pin", help="operator-approved offline resolution job SHA-256 for the demo worker")
     parser.add_argument("--trial-image", help="exact local SHA-256 of the optional disposable application worker")
+    parser.add_argument("--offline-kit", type=Path, help="private directory of prebuilt evaluation images")
+    parser.add_argument("--kit-pin", help="independently approved SHA-256 of images.json")
+    parser.add_argument("--signer-pin", help="trusted Ed25519 signer DER SHA-256")
+    parser.add_argument("--include", choices=("demo","scanner","registry"), help="services to export")
     args = parser.parse_args()
+    if args.action == "export-images":
+        if not args.offline_kit or args.kit_pin is not None or args.signer_pin is not None:
+            parser.error("Provide --offline-kit with a new output directory for export.")
+    elif args.include:
+        parser.error("--include is for export-images only.")
+    elif args.offline_kit or args.kit_pin is not None or args.signer_pin is not None:
+        if args.action not in ("demo","live") or not args.offline_kit or not all(
+                re.fullmatch("[0-9a-f]{64}", v or "") for v in (args.kit_pin, args.signer_pin)):
+            parser.error("Offline start requires demo or live, --offline-kit, --kit-pin and --signer-pin.")
     if args.trial_image is not None and (args.action != "demo" or not re.fullmatch("[a-f0-9]{64}", args.trial_image)):
         parser.error("Supply a full lowercase trial image ID with demo only.")
     if args.project_pin is not None and (not args.trial_image or not re.fullmatch("[a-f0-9]{64}", args.project_pin)):
@@ -271,6 +292,14 @@ def main():
     info = prerequisites()
     lock = os.open(info["store"]["graphRoot"], os.O_RDONLY)
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if requested == "export-images":
+        targets = dict(IMAGES)
+        if args.include in ("scanner", "registry"):
+            targets[AUDIT] = "localhost/krino-eval-audit:local"
+        if args.include == "registry":
+            targets[TRANSFER] = "localhost/krino-eval-transfer:local"
+        image_kit().export(args.offline_kit, targets, run("git", "rev-parse", "HEAD").stdout.strip(), owned, pod)
+        return
     if requested == "doctor":
         build(info, run("git", "rev-parse", "HEAD").stdout.strip(), check_only=True)
         print("Local prerequisites passed. Demonstration uses a synthetic sample.")
@@ -373,6 +402,8 @@ def main():
     if args.trial_image:
         trial_image(args.trial_image, revision)
         project = project_mount(args.project_pin) + candidate_mount(args.build_pin)
+    if args.offline_kit and any(containers.values()):
+        parser.error("Stop existing evaluation services before importing offline media.")
     if running and not trial and not args.trial_image and not transfer and not args.audit_pin and all(c["Config"]["Labels"].get("io.krino.revision")==revision for c in containers.values()):
         if actual == port and db_ready() and ready(port):
             access(port)
@@ -384,7 +415,12 @@ def main():
                 sock.bind(("127.0.0.1", port))
             except OSError as exc:
                 raise RuntimeError(f"Cannot bind port {port}. Try ./quickstart.sh --port 8181") from exc
-    build(info, revision)
+    if args.offline_kit:
+        build(info, revision, check_only=True)
+        identifiers = image_kit().restore(args.offline_kit, IMAGES, revision, args.kit_pin, args.signer_pin, owned, pod)
+        IMAGES.update(identifiers)
+    else:
+        build(info, revision)
     stop(containers)
     for name, obj in volumes.items():
         if not obj:
