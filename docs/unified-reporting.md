@@ -29,7 +29,7 @@ Support HTML/PDF summaries, CSV/JSON detailed exports, SARIF where applicable; e
 ## Acceptance criteria
 - Mixed workload scopes and application filters produce reproducible deduplicated counts.
 - Scanner agreement never suppresses single-source findings.
-- Missing/failed coverage remains visible at every summary level.
+- Missing/failed coverage remains visible at every summary level. The dashboard and print summary show positive observations during partial coverage. A dash or unknown count means the category could not be cleared, even when a different category has observations. Review the engine breakdown before comparing workloads.
 - Every priority has a human-readable rationale and traceable evidence.
 - Summary counts reconcile with drill-down and export.
 - Tenant boundaries and RBAC enforced on queries and exports.

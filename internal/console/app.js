@@ -427,6 +427,7 @@
       g.runs++;
       g.assets.add(r.asset);
       if (r.status !== 'complete') g.gaps++;
+      if (validity(r)) g.stale=true;
     }
     for (const f of list) {
       const g = groups.get(f.application);
@@ -441,6 +442,7 @@
     function draw(n) {
       box.replaceChildren(row(h2('Applications'), badge(quantity(sorted.length, 'application'))));
       for (const g of sorted.slice(0, n)) {
+        const gap=!g.runs||g.gaps||g.stale||p.snapshot_authentication?.policy_incomplete_runs;
         const name = el('strong', '', g.app);
         const open = btn(
           'app-name',
@@ -452,7 +454,7 @@
             el(
               'span',
               'muted',
-              quantity(g.assets.size, 'workload') + ' · ' + quantity(g.findings, 'finding'),
+              quantity(g.assets.size, 'workload') + ' · ' + observed(g.findings,'finding',gap),
             ),
           ),
           icon('chevron'),
@@ -462,8 +464,8 @@
           'coverage-link',
           () => go('inventory', { app: g.app, gaps: g.gaps > 0 }),
           badge(
-            g.gaps ? quantity(g.gaps, 'incomplete run') : 'All runs complete',
-            g.gaps ? 'gap' : 'ok',
+            g.gaps ? quantity(g.gaps, 'incomplete run') : gap?'Check coverage':'All runs complete',
+            gap ? 'gap' : 'ok',
           ),
           icon('chevron'),
         );
@@ -481,7 +483,7 @@
             'div',
             'app-row',
             open,
-            el('div', 'risk-group', el('span', '', g.high + ' high or urgent'), bar),
+            el('div', 'risk-group', el('span', '', gap&&!g.high?'Priority count unknown':g.high+' high or urgent'+(gap?' observed':'')), gap&&!g.high?null:bar),
             el('span', 'muted', quantity(g.disputes, 'disagreement')),
             cover,
           ),
@@ -592,13 +594,21 @@
   function metric(title,n,caption,action,tone=''){
     return btn('stat',action,el('span','',title),el('b',tone,n),el('small','',caption));
   }
+  function coverageGap() {
+    return !runs.length || total.incomplete_runs>0 || imageRuns.some(r=>validity(r)) ||
+      !!p.snapshot_authentication?.policy_incomplete_runs;
+  }
+  function observed(count,label,gap){
+    if(!gap)return quantity(count,label);
+    return count?quantity(count,label)+' observed':label+' count unknown';
+  }
   function metrics() {
-    const unknown=!list.length && (total.incomplete_runs||imageRuns.some(r=>validity(r)));
+    const unknown=coverageGap();
     const critical=list.filter(f=>f.Severity?.toLowerCase()==='critical').length;
     main.append(el('section','stats',
       metric('Workloads',total.assets,quantity(apps.length,'application'),()=>go('inventory')),
-      metric('Critical findings',critical||(unknown?'—':0),unknown?'Incomplete coverage':'Vulnerability severity',()=>go('risks','critical'),critical?'hot':''),
-      metric('High priority',high.length||(unknown?'—':0),'High or urgent findings',()=>go('risks','priority')),
+      metric('Critical findings',critical||(unknown?'—':0),unknown?(critical?'Observed · incomplete':'Incomplete coverage'):'Vulnerability severity',()=>go('risks','critical'),critical?'hot':''),
+      metric('High priority',high.length||(unknown?'—':0),unknown?(high.length?'Observed · incomplete':'Incomplete coverage'):'High or urgent findings',()=>go('risks','priority')),
       metric('Incomplete runs',total.incomplete_runs,completed+' of '+runs.length+' complete',()=>go('inventory'),total.incomplete_runs?'warn':'')));
   }
 
@@ -642,7 +652,7 @@
     const skipped=totals.not_assessed||0;
     const uncovered=practices.uncovered?.length||0;
     const workloadReview=(p.workload_checks||[]).filter(c=>!['reported','automated_pass'].includes(c.status)).length;
-    const incomplete=imageRuns.some(r=>validity(r))||total.incomplete_runs||missing||uncovered||skipped||p.snapshot_authentication?.policy_incomplete_runs;
+    const incomplete=coverageGap()||missing||uncovered||skipped;
     main.append(el('div','row wrap',el('h1','','Assessment results'),
       badge(incomplete?'Incomplete coverage':'Processed · supplied scope',incomplete?'gap':'ok')));
     main.append(text(stamp+' · '+(p.scope||'All supplied applications')));
@@ -781,8 +791,8 @@
       row(
         h2('Engine coverage'),
         badge(
-          total.incomplete_runs ? total.incomplete_runs + ' incomplete' : 'All reported',
-          total.incomplete_runs ? 'gap' : 'ok',
+          total.incomplete_runs ? total.incomplete_runs + ' incomplete' : coverageGap()?'Check validity':'All reported',
+          coverageGap() ? 'gap' : 'ok',
         ),
       ),
     );
@@ -2096,10 +2106,8 @@
       text(
         total.assets +
           ' workloads · ' +
-          list.length +
-          ' findings · ' +
-          high.length +
-          ' high or urgent · ' +
+          observed(list.length,'finding',coverageGap()) + ' · ' +
+          (coverageGap()&&!high.length?'priority count unknown':high.length+' high or urgent'+(coverageGap()?' observed':'')) + ' · ' +
           total.incomplete_runs +
           ' incomplete runs · ' +
           quantity(p.overlap.instances_with_disagreements, 'disagreement'),
