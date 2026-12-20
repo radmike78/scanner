@@ -4,6 +4,17 @@ Open **Integrations → registry → repository → Inspect → assessment → c
 
 For example, a vulnerable Log4j Core build could allow someone to run instructions through text the application logs. Check whether this application logs outside input through the affected component. If it can read invoices, check whether that path exposes them. Having only the API library does not establish this risk. A public report of exploitation warrants prompt investigation even if the local build is unknown. It does not document an incident here.
 
+## Compare saved findings with current intelligence
+
+In the registry or repository summary, expand **Public intelligence**. **KEV matches** counts distinct reported CVEs listed in the CISA Known Exploited Vulnerabilities catalog included with current signed research. Open **Source fingerprints** for the revision and catalog hashes. A listing documents exploitation somewhere. It cannot establish exposure in this application.
+
+- An exact CVE match and a pinned KEV source are both required. A positive count may cover only part of the reported set. With no positive matches, incomplete research shows **Unknown**. **None listed** requires a catalog lookup for every reported CVE in view. Missing assessments and incomplete scanner runs still limit the inventory.
+- A saved report can claim a listing absent from the current lookup. **KEV sources differ** identifies these exact CVEs. Compare dates and the original observations. An omitted CVE has unknown coverage and cannot establish disagreement or remediation.
+- One snapshot can contain several images. Each distinct application and manifest in the snapshot contributes its own findings. A second tag for the same image adds no duplicate instances. Prior snapshots remain in history.
+- Refresh the inventory after importing a new revision. When the current research expires, a loaded summary requests reassessment. The detail view requires a fresh read when the association, signed placement or research expires. The original report remains available.
+
+The analyst-only `/local/image-history` response preserves scanner mentions in `kev`. The optional per-image `research` object includes `retrieved`, `expires`, revision `sha256`, exact CVE matches in `matched`, the optional KEV source revision in `kev`, and its positive matches in `listed`. Empty lists may be omitted. These facts add no scanner runs, votes or approval.
+
 ## Evidence and decisions
 
 - Original scanner statements, approved public sources and reviewer observations have separate provenance. A source adds no scanner vote. The exact canonical CVE is the lookup key after existing normalization. An unmatched ID keeps its original evidence. The historical scenarios explain known issues even offline. They cannot supply current exploitation status, version applicability, patch approval or closure.
