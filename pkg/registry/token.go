@@ -87,9 +87,6 @@ func (r *receiver) exchange(ctx context.Context, path string) (string, string) {
 		return r.exchanged.value, ""
 	}
 	r.exchanged = scopedToken{}
-	if !r.reserve(ctx) {
-		return "", incomplete
-	}
 	issuer := r.auth.TokenService
 	query := url.Values{"service": {issuer.Service}, "scope": {"repository:" + repository + ":pull"}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, issuer.URL+"?"+query.Encode(), nil)
@@ -99,9 +96,9 @@ func (r *receiver) exchange(ctx context.Context, path string) (string, string) {
 	req.SetBasicAuth(r.auth.Username, r.auth.Password)
 	req.Header.Set("Accept", "application/json")
 	now := time.Now()
-	resp, err := r.client.Do(req)
-	if err != nil {
-		return "", "unavailable"
+	resp, state := r.read(req, time.Time{})
+	if state != "" {
+		return "", state
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {

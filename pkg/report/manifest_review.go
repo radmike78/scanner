@@ -38,9 +38,10 @@ type ManifestFinding struct {
 }
 
 type manifestSecurity struct {
-	User    *int64 `json:"runAsUser"`
-	NonRoot *bool  `json:"runAsNonRoot"`
-	Seccomp struct {
+	ProcMount string `json:"procMount"`
+	User      *int64 `json:"runAsUser"`
+	NonRoot   *bool  `json:"runAsNonRoot"`
+	Seccomp   struct {
 		Type string `json:"type"`
 	} `json:"seccompProfile"`
 	AppArmor struct {
@@ -60,7 +61,38 @@ type manifestSecurity struct {
 	} `json:"capabilities"`
 }
 
+type manifestMount struct {
+	Name        string `json:"name"`
+	Path        string `json:"mountPath"`
+	ReadOnly    bool   `json:"readOnly"`
+	SubPath     string `json:"subPath"`
+	SubPathExpr string `json:"subPathExpr"`
+	Propagation string `json:"mountPropagation"`
+}
+
+type manifestHandler struct {
+	HTTP struct {
+		Host string `json:"host"`
+	} `json:"httpGet"`
+	TCP struct {
+		Host string `json:"host"`
+	} `json:"tcpSocket"`
+}
+
 type manifestContainer struct {
+	Ports []struct {
+		Host int `json:"hostPort"`
+	} `json:"ports"`
+	Ready     manifestHandler `json:"readinessProbe"`
+	Live      manifestHandler `json:"livenessProbe"`
+	Startup   manifestHandler `json:"startupProbe"`
+	Lifecycle struct {
+		Start manifestHandler `json:"postStart"`
+		Stop  manifestHandler `json:"preStop"`
+	} `json:"lifecycle"`
+	EnvFrom []struct {
+		Secret *struct{} `json:"secretRef"`
+	} `json:"envFrom"`
 	Name      string           `json:"name"`
 	Image     string           `json:"image"`
 	Command   []string         `json:"command"`
@@ -77,27 +109,27 @@ type manifestContainer struct {
 			Secret *struct{} `json:"secretKeyRef"`
 		} `json:"valueFrom"`
 	} `json:"env"`
-	Mounts []struct {
-		Name     string `json:"name"`
-		ReadOnly bool   `json:"readOnly"`
-		Path     string `json:"mountPath"`
-	} `json:"volumeMounts"`
+	Mounts []manifestMount `json:"volumeMounts"`
 }
 
 type manifestPod struct {
 	OS struct {
 		Name string `json:"name"`
 	} `json:"os"`
-	Security    manifestSecurity    `json:"securityContext"`
-	HostIPC     bool                `json:"hostIPC"`
-	HostPID     bool                `json:"hostPID"`
-	HostNetwork bool                `json:"hostNetwork"`
-	Token       *bool               `json:"automountServiceAccountToken"`
-	Containers  []manifestContainer `json:"containers"`
-	Init        []manifestContainer `json:"initContainers"`
-	Ephemeral   []manifestContainer `json:"ephemeralContainers"`
-	Volumes     []struct {
-		Name  string `json:"name"`
+	Security        manifestSecurity    `json:"securityContext"`
+	HostIPC         bool                `json:"hostIPC"`
+	HostPID         bool                `json:"hostPID"`
+	SharedProcesses bool                `json:"shareProcessNamespace"`
+	HostNetwork     bool                `json:"hostNetwork"`
+	Token           *bool               `json:"automountServiceAccountToken"`
+	Containers      []manifestContainer `json:"containers"`
+	Init            []manifestContainer `json:"initContainers"`
+	Ephemeral       []manifestContainer `json:"ephemeralContainers"`
+	Volumes         []struct {
+		Name string `json:"name"`
+		CSI  *struct {
+			ReadOnly bool `json:"readOnly"`
+		} `json:"csi"`
 		Claim *struct {
 			ReadOnly bool `json:"readOnly"`
 		} `json:"persistentVolumeClaim"`
@@ -158,6 +190,9 @@ func ReviewWorkload(raw []byte) (*ManifestReview, error) {
 	if p.Token == nil || *p.Token {
 		add("token", "Container", "review", "API token automount is not disabled", "The effective token mount depends on the service account and admission. A token could expose the account's permissions.", "Disable automount if unused. Otherwise limit permissions and token audience.", "Check actual token mounts and the effective RBAC grants.", "kube")
 	}
+	if p.SharedProcesses {
+		add("shared-processes", "Container", "review", "Containers share process visibility", "A process may see another container's arguments or environment when permissions allow.", "Disable process sharing unless needed for supervision. Keep credentials out of arguments.", "Check effective process visibility with isolated test identities.", "kube")
+	}
 	volumes := map[string]string{}
 	for _, v := range p.Volumes {
 		if _, ok := volumes[v.Name]; ok || !workloadLabel.MatchString(v.Name) {
@@ -169,26 +204,33 @@ func ReviewWorkload(raw []byte) (*ManifestReview, error) {
 			kind = "host"
 		case v.Secret != nil:
 			kind = "secret"
-		case v.ReadOnlyConfig != nil || v.Claim != nil && v.Claim.ReadOnly:
+		case v.ReadOnlyConfig != nil || v.Claim != nil && v.Claim.ReadOnly || v.CSI != nil && v.CSI.ReadOnly:
 			kind = "config"
 		case v.Projected != nil:
 			kind = "config"
 			for _, s := range v.Projected.Sources {
-				if s.Secret != nil || s.Token != nil {
+				if s.Token != nil {
+					kind = "token"
+					break
+				}
+				if s.Secret != nil {
 					kind = "secret"
 				}
 			}
 		}
 		volumes[v.Name] = kind
 	}
+	groups := [][]manifestContainer{p.Containers, p.Init, p.Ephemeral}
+	storage := manifestStorage{types: volumes, writers: map[string][]volumeWriter{}}
+	storage.index(groups, object)
 	seen := map[string]bool{}
-	for i, group := range [][]manifestContainer{p.Containers, p.Init, p.Ephemeral} {
+	for i, group := range groups {
 		for _, c := range group {
 			if seen[c.Name] || !workloadLabel.MatchString(c.Name) || !label(c.Image) {
 				return nil, invalidManifest
 			}
 			seen[c.Name] = true
-			out.container(c, p.Security, volumes, i == 2)
+			out.container(c, p.Security, storage, i == 2)
 		}
 	}
 	// Keep urgent exposures first and declarations in input order within
@@ -211,7 +253,7 @@ func (r *ManifestReview) at(scope string) addManifestIssue {
 	}
 }
 
-func (r *ManifestReview) container(c manifestContainer, pod manifestSecurity, volumes map[string]string, ephemeral bool) {
+func (r *ManifestReview) container(c manifestContainer, pod manifestSecurity, storage manifestStorage, ephemeral bool) {
 	add := r.at(c.Name)
 	s := c.Security
 	var d WorkloadReview
@@ -270,25 +312,12 @@ func (r *ManifestReview) container(c manifestContainer, pod manifestSecurity, vo
 			add("limits", "Container", "review", "CPU and memory limits need review", "At least one limit is absent or unrecognized. A traffic spike may crowd out other work unless a separate budget applies.", "Size limits and requests from observed load. Include model startup where applicable.", "Check effective limits after admission and test peak load.", "resource")
 		}
 	}
-	host, modelWrite := false, false
-	for _, m := range c.Mounts {
-		switch volumes[m.Name] {
-		case "host":
-			host = true
-		case "secret":
-			d.SecretMount = true
-		case "storage":
-			if !m.ReadOnly {
-				d.Storage = "read-write"
-				if m.Path == "/models" || strings.HasPrefix(m.Path, "/models/") {
-					modelWrite = true
-				}
-			}
-		}
+	access := storage.permissions(c, add)
+	d.SecretMount = access.mountedCredential
+	if access.writable {
+		d.Storage = "read-write"
 	}
-	if host {
-		add("host-path", "Container", "high", "Node directory mounted", "Depending on its permissions the process could read or change node data.", "Replace hostPath with dedicated workload storage.", "Inspect effective mounts and test persistence in isolation.", "pss")
-	}
+	c.podRestrictions(add)
 	for _, g := range safeguards(d) {
 		// Omit Observed because it may contain an untrusted capability list.
 		why := g.Risk
@@ -297,19 +326,20 @@ func (r *ManifestReview) container(c manifestContainer, pod manifestSecurity, vo
 		}
 		add(g.Rule, "Container", "high", g.Title, why, g.Action, g.Verify, g.Source.Publisher+" · "+g.Source.Reference)
 	}
-	r.application(c, modelWrite)
+	r.application(c, storage, access)
 }
 
 var secretVariable = regexp.MustCompile(`(^|_)(PASS(WORD|WD)?|API_?KEY|TOKEN|PRIVATE_KEY|SECRET|CREDENTIALS?)$`)
 
 // Only compare fixed tokens. Do not evaluate shell syntax, environment
 // references or templates. Image basenames trigger review, never trust.
-func (r *ManifestReview) application(c manifestContainer, modelWrite bool) {
+func (r *ManifestReview) application(c manifestContainer, storage manifestStorage, access containerAccess) {
 	add := r.at(c.Name)
 	image, _, _ := strings.Cut(c.Image, "@")
 	image, _, _ = strings.Cut(image[strings.LastIndex(image, "/")+1:], ":")
 	var ai, vector, tools, remote, pickle bool
-	var authOff, insecure, plain, debug, listener, logs bool
+	var modelFlags modelOptions
+	var authOff, insecure, plain, debug, listener, logs, allDevices bool
 	switch image {
 	case "vllm-openai", "ollama", "tritonserver", "text-generation-inference", "text-embeddings-inference", "open-webui", "torchserve", "tensorflow-serving":
 		ai = true
@@ -327,6 +357,10 @@ func (r *ManifestReview) application(c manifestContainer, modelWrite bool) {
 		switch flag {
 		case "vllm", "ollama", "tritonserver", "vllm.entrypoints.openai.api_server":
 			ai = true
+		case "--allowed-local-media-path":
+			modelFlags.localMedia = modelFlags.localMedia || v != "" && !strings.HasPrefix(v, "--")
+		case "--enable-lora":
+			modelFlags.lora = modelFlags.lora || !eq || strings.EqualFold(v, "true")
 		case "--trust-remote-code":
 			remote = remote || !eq || v == "true"
 		case "--enable-auto-tool-choice":
@@ -334,8 +368,9 @@ func (r *ManifestReview) application(c manifestContainer, modelWrite bool) {
 		case "--host", "--address":
 			listener = listener || v == "0.0.0.0" || v == "::"
 		case "--api-key", "--password":
-			plain = plain || v != "" && !strings.HasPrefix(v, "$(")
-		case "--model", "--model-id", "--model-path":
+			plain = plain || v != "" && !strings.HasPrefix(v, "$(") && (eq || !strings.HasPrefix(v, "--"))
+		case "--model", "--model-id", "--model-path", "--model-repository":
+			modelFlags.path(v)
 			path := strings.ToLower(v)
 			pickle = pickle || strings.HasSuffix(path, ".pkl") || strings.HasSuffix(path, ".pickle") || strings.HasSuffix(path, ".joblib")
 		case "--enable-log-requests":
@@ -350,6 +385,12 @@ func (r *ManifestReview) application(c manifestContainer, modelWrite bool) {
 		v := strings.ToLower(e.Value)
 		on, off := v == "true" || v == "1", v == "false" || v == "0"
 		switch key {
+		case "NVIDIA_VISIBLE_DEVICES":
+			allDevices = allDevices || v == "all"
+		case "VLLM_ALLOW_RUNTIME_LORA_UPDATING":
+			modelFlags.mutable = modelFlags.mutable || on
+		case "MODEL_PATH", "MODEL_ID", "MODEL_DIR":
+			modelFlags.path(e.Value)
 		case "WEBUI_AUTH", "REQUIRE_AUTH":
 			authOff = authOff || off
 		case "AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED", "ALLOW_ANONYMOUS":
@@ -378,6 +419,10 @@ func (r *ManifestReview) application(c manifestContainer, modelWrite bool) {
 	if gpuDeclared(c.Resources.Limits) || gpuDeclared(c.Resources.Requests) {
 		add("accelerator", "Container", "review", "GPU allocation requested", "A request cannot establish device isolation, memory limits or driver compatibility.", "Bound device sharing and per-tenant capacity.", "Compare the loaded runtime with an authorized accelerator inventory and test resource limits.", "resource")
 	}
+	if allDevices {
+		add("gpu-visibility", "Container", "review", "All NVIDIA devices requested", "If the runtime honors this variable, the process may see more devices than intended. Scheduling and effective device access remain unknown.", "Delegate device selection to the approved device plugin and remove unrestricted overrides.", "Compare assigned and visible device identifiers in an isolated test job. Check tenant boundaries.", "NVIDIA Container Toolkit · GPU enumeration · NIST SP 800-53 Rev. 5 AC-6")
+	}
+	ai = ai || modelFlags.localMedia || modelFlags.lora || modelFlags.mutable
 	if !ai && !vector && !tools && !remote && !pickle {
 		return
 	}
@@ -394,6 +439,8 @@ func (r *ManifestReview) application(c manifestContainer, modelWrite bool) {
 	if pickle {
 		add("serialization", "AI", "high", "Model option references a pickle-like file", "If a loader deserializes an untrusted object, instructions may run under the workload identity.", "Keep the file inert. Require approved provenance and a reviewed data-only format.", "Verify the digest, signature, format and loader policy before any load.", "OWASP LLM03:2025 · Supply Chain")
 	}
+	modelWrite, shared := storage.modelAccess(c, &modelFlags)
+	modelFlags.findings(add, tools, access, shared)
 	if modelWrite {
 		add("model-storage", "AI", "review", "Model directory not mounted read-only", "A process with write permission could replace the files used on restart.", "Mount approved models read-only and separate generated caches.", "Check the mounted digest before startup and after restart.", "OWASP LLM03:2025 · Supply Chain")
 	}

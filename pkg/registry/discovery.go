@@ -23,18 +23,20 @@ import (
 )
 
 type Connection struct {
-	TokenService *TokenService `json:"token_service,omitempty"`
-	ID           string        `json:"id"`
-	Tenant       string        `json:"tenant"`
-	Host         string        `json:"host"`
-	Repositories []string      `json:"repositories"`
-	Catalog      bool          `json:"catalog"`
-	Credential   string        `json:"credential_file,omitempty"`
-	PullSecret   string        `json:"pull_secret,omitempty"`
-	CA           string        `json:"ca_file,omitempty"`
-	Rate         int           `json:"requests_per_second"`
-	Page         int           `json:"page_size"`
-	Interval     int           `json:"interval_seconds"`
+	CatalogAPI        string        `json:"catalog_api,omitempty"`
+	CatalogCredential string        `json:"catalog_credential_file,omitempty"`
+	TokenService      *TokenService `json:"token_service,omitempty"`
+	ID                string        `json:"id"`
+	Tenant            string        `json:"tenant"`
+	Host              string        `json:"host"`
+	Repositories      []string      `json:"repositories"`
+	Catalog           bool          `json:"catalog"`
+	Credential        string        `json:"credential_file,omitempty"`
+	PullSecret        string        `json:"pull_secret,omitempty"`
+	CA                string        `json:"ca_file,omitempty"`
+	Rate              int           `json:"requests_per_second"`
+	Page              int           `json:"page_size"`
+	Interval          int           `json:"interval_seconds"`
 }
 type Image struct {
 	Tag      string `json:"tag"`
@@ -54,6 +56,7 @@ type Discovery struct {
 	Repositories []Repository `json:"repositories"`
 }
 type credential struct {
+	CatalogAPI   string        `json:"catalog_api,omitempty"`
 	TokenService *TokenService `json:"token_service,omitempty"`
 	Host         string        `json:"host"`
 	Username     string        `json:"username"`
@@ -85,14 +88,17 @@ func (c Connection) Valid() bool {
 	if !slotID.MatchString(c.ID) || !slotID.MatchString(c.Tenant) || c.Host != strings.ToLower(c.Host) || strings.ContainsAny(c.Host, "/?#@%\\") || len(c.Host) > 253 || c.Rate < 1 || c.Rate > 50 || c.Page < 1 || c.Page > 100 || c.Interval < 60 || c.Interval > 86400 || len(c.Repositories) == 0 || len(c.Repositories) > 100 || c.Credential != "" && c.PullSecret != "" {
 		return false
 	}
-	if c.TokenService != nil && (!c.TokenService.valid() || c.Catalog || c.Credential == "" || c.PullSecret != "") {
+	if !c.validCatalog() {
+		return false
+	}
+	if c.TokenService != nil && (!c.TokenService.valid() || c.Catalog && c.CatalogAPI == "" || c.Credential == "" || c.PullSecret != "") {
 		return false
 	}
 	if _, err := credentialScope("https://" + c.Host); err != nil {
 		return false
 	}
 	for i, r := range c.Repositories {
-		if !repoValid(c.Host, r) || slices.Contains(c.Repositories[:i], r) {
+		if !repoValid(c.Host, r) || slices.Contains(c.Repositories[:i], r) || c.CatalogAPI != "" && !catalogNamespace.MatchString(r) {
 			return false
 		}
 	}
@@ -113,7 +119,7 @@ func (c Connection) connect() (*receiver, error) {
 	var a credential
 	if c.Credential != "" {
 		b, e := privatefile.Read(c.Credential, 16384)
-		if e != nil || json.Unmarshal(b, &a, json.RejectUnknownMembers(true)) != nil || a.Host != c.Host || strings.ContainsAny(a.Username, ":\r\n") || strings.ContainsAny(a.Token, " \r\n") || !(a.Token != "" && a.Username == "" && a.Password == "" || a.Token == "" && a.Username != "" && a.Password != "") {
+		if e != nil || json.Unmarshal(b, &a, json.RejectUnknownMembers(true)) != nil || a.Host != c.Host || a.CatalogAPI != "" || strings.ContainsAny(a.Username, ":\r\n") || strings.ContainsAny(a.Token, " \r\n") || !(a.Token != "" && a.Username == "" && a.Password == "" || a.Token == "" && a.Username != "" && a.Password != "") {
 			return nil, badConnection
 		}
 		// A rotating credential can neither opt into a token service nor
@@ -143,7 +149,7 @@ func (r *receiver) get(ctx context.Context, path string) ([]byte, http.Header, s
 	return r.request(ctx, path, 1<<20, nil, nil, nil)
 }
 func (r *receiver) reserve(ctx context.Context) bool {
-	if r.remaining == 0 {
+	if r.remaining == 0 || ctx.Err() != nil {
 		return false
 	}
 	r.remaining--
@@ -167,13 +173,6 @@ func (r *receiver) request(ctx context.Context, path string, limit int64, cached
 		}
 		bearer = token
 	}
-	if !r.reserve(ctx) {
-		return nil, nil, incomplete
-	}
-	// A rate-limit wait can outlast a short bearer lifetime.
-	if r.auth.TokenService != nil && !time.Now().Before(r.exchanged.until) {
-		return nil, nil, "authentication_failed"
-	}
 	req, e := http.NewRequestWithContext(ctx, "GET", "https://"+r.policy.Host+path, nil)
 	if e != nil {
 		return nil, nil, incomplete
@@ -187,9 +186,9 @@ func (r *receiver) request(ctx context.Context, path string, limit int64, cached
 	if cached != nil {
 		req.Header.Set("If-None-Match", cached.etag)
 	}
-	resp, e := r.client.Do(req)
-	if e != nil {
-		return nil, nil, "unavailable"
+	resp, state := r.read(req, r.exchanged.until)
+	if state != "" {
+		return nil, nil, state
 	}
 	// Discovery and manifests never follow redirects. A blob redirect
 	// requires an exact administrator-approved HTTPS authority. Start a
@@ -205,9 +204,9 @@ func (r *receiver) request(ctx context.Context, path string, limit int64, cached
 		if err != nil {
 			return nil, nil, incomplete
 		}
-		resp, e = r.client.Do(next)
-		if e != nil {
-			return nil, nil, "unavailable"
+		resp, state = r.read(next, time.Time{})
+		if state != "" {
+			return nil, nil, state
 		}
 		cached = nil
 		if resp.StatusCode != 200 {
@@ -300,9 +299,11 @@ func (r *receiver) list(ctx context.Context, repo string) ([]string, string) {
 }
 
 type descriptor struct {
-	Digest   string        `json:"digest"`
-	Size     int64         `json:"size"`
-	Platform *platformInfo `json:"platform"`
+	Media       string            `json:"mediaType"`
+	Annotations map[string]string `json:"annotations"`
+	Digest      string            `json:"digest"`
+	Size        int64             `json:"size"`
+	Platform    *platformInfo     `json:"platform"`
 }
 type platformInfo struct {
 	OS      string `json:"os"`
@@ -340,8 +341,12 @@ func (r *receiver) resolve(ctx context.Context, repo, tag, index string, d descr
 		if index != "" || len(m.Children) > 16 || m.Config.Digest != "" {
 			return nil, incomplete
 		}
+		runnable, ok := platformDescriptors(m.Children)
+		if !ok {
+			return nil, incomplete
+		}
 		var images []Image
-		for _, child := range m.Children {
+		for _, child := range runnable {
 			sub, s := r.resolve(ctx, repo, tag, hash, child)
 			if s != "" {
 				return images, incomplete
@@ -392,7 +397,16 @@ func (c Connection) Discover(ctx context.Context) Discovery {
 	defer cancel()
 	names := slices.Clone(c.Repositories)
 	out.State = "connected"
-	if c.Catalog {
+	if c.CatalogAPI != "" {
+		var state string
+		names, state = r.vendorRepositories(ctx)
+		if state != "" {
+			out.State = state
+			return out
+		}
+		// Only these exact repositories can request individual pull tokens.
+		r.policy.Repositories = names
+	} else if c.Catalog {
 		list, state := r.list(ctx, "")
 		names = nil
 		for _, s := range list {
@@ -433,4 +447,39 @@ func (c Connection) Discover(ctx context.Context) Discovery {
 		out.Repositories = append(out.Repositories, repo)
 	}
 	return out
+}
+
+// BuildKit commonly places attestations beside platform images in an OCI
+// index. Identify only explicit non-platform sidecars with a subject in the
+// same index. No attestation content is fetched or treated as verified.
+func platformDescriptors(children []descriptor) ([]descriptor, bool) {
+	images := make(map[string]bool)
+	var runnable []descriptor
+	var subjects []string
+	for _, d := range children {
+		if _, duplicate := images[d.Digest]; duplicate || d.Platform == nil || !shaID.MatchString(d.Digest) || d.Size <= 0 {
+			return nil, false
+		}
+		p := d.Platform
+		kind := d.Annotations["vnd.docker.reference.type"]
+		if kind == "attestation-manifest" {
+			if p.OS != "unknown" || p.Arch != "unknown" || p.Variant != "" || d.Media != oci+"manifest.v1+json" {
+				return nil, false
+			}
+			subjects = append(subjects, d.Annotations["vnd.docker.reference.digest"])
+			images[d.Digest] = false
+			continue
+		}
+		if p.OS == "unknown" || p.Arch == "unknown" {
+			return nil, false
+		}
+		images[d.Digest] = true
+		runnable = append(runnable, d)
+	}
+	for _, subject := range subjects {
+		if !images[subject] {
+			return nil, false
+		}
+	}
+	return runnable, len(runnable) > 0
 }
