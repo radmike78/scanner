@@ -32,3 +32,45 @@ Network policy coverage is opt-in with `--include-network-policies` on the exist
 ## Development tests
 
 Run `go test ./pkg/kube ./pkg/integrate`. With the pinned Kustomize 5.8.3 from scripts/dependency_checks.sh on PATH, use `KRINO_TEST_KUSTOMIZE=1 go test -count=1 -run '^TestKustomizeReviewRoundTrip$' ./pkg/kube`. The offline test renders a local Deployment both ways and checks failed preconditions on the wrong digest. A separate TLS fixture covers read-only collection, redaction, optional policy access and replay. Neither test qualifies admission, live rollout, recovery in a cluster or administrator approval.
+
+## Edit Helm or Kustomize source
+
+Open **My assessments → Project review → Kubernetes** with an analyst session. Select the authorized original workload and preview the change. Expand **Edit Helm values or Kustomize source** in the result. Select the original owner file from the same approved revision and confirm it is sanitized. Choose **Review source**, inspect the proposed edit, then **Save source draft**. Keep the ZIP private. It contains the entire edited owner file and a review with hashes. The original files remain unchanged.
+
+Use a simple original name such as `deployment.yaml`, with no path or traversal. Owner files are limited to 128 KiB. The rendered workload and each comparison file can be up to 256 KiB each. Keep signed staging receipt review separate.
+
+### Kustomize
+
+Use `kustomization.yaml` or `kustomization.yml` with one local resource named exactly like the selected workload. Save as block YAML ending in a newline. Example for a change to `deployment.yaml` in the same directory
+
+```yaml
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+```
+
+Krino appends a targeted JSON patch to the owner file. The patch tests the resource identity, container and image before editing the selected image or security settings. A different base, another resource, generators, plugins, remote paths and existing transformations require separate review. No directories or URLs are loaded by the processor.
+
+### Helm
+
+Start with one workload rendered from the authorized release and an image-only change. Use `values.yaml`, `values.yml` or `values.json`. Supply a top-level `image` string pinned to the exact repository and digest or a mapping like this one, replacing the illustrative digest with the actual original
+
+```yaml
+image:
+  repository: registry.example/team/web
+  digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+```
+
+Only the unique digest token changes. Unrelated fields and comments stay intact. A separate tag, ambiguous image values, duplicate use of the image in this workload and template expressions require manual review. Chart templates, dependencies and hooks are never executed by the processor. A matching value alone cannot prove the chart uses it or that other workloads are unaffected.
+
+### Verify the proposed and reverse changes
+
+1. In an approved offline review environment, copy the draft over the owner in a disposable checkout. Render the same application with the same pinned renderer, chart, inputs and namespace. Restore the original owner and render again. Keep the original input and both results.
+2. In the console, leave the original workload and original owner selected. Expand **Compare rendered workloads**. Supply the candidate workload and optionally the recovered workload. Confirm authorization again and choose **Review source**.
+3. Krino compares the entire parsed candidate to its computed change and the recovered object to the original. It allows formatting or key order differences. An unexpected field, container, version or security change stops the comparison. A matching result records hashes of the supplied files. It cannot establish who produced them, verify a repository revision or demonstrate a running recovery.
+4. Save the source review with the original revision, chart and renderer fingerprints. Before submitting a GitOps change through the usual protected branch review, compare **all** chart outputs, enforce repository ownership and validate the exact change through the separately authorized staging process. Reversal restores the original file from source control after recovery approval.
+
+The analyst-only `POST /local/project` route accepts the existing authorized `kubernetes` request with exact file hashes. For owner review include the original manifest, the owner under a supported filename and optional rendered documents named `candidate.rendered.yaml` and `recovered.rendered.yaml`. Recovery requires a candidate. A successful response adds `owner`, including the byte edit, draft digest and linked proposal fingerprint. Recompute the draft against the original bytes and verify its digest before use. A document fingerprint grants no permissions.
+
+Run `go test ./pkg/kube ./cmd/krino-local -run 'TestOwnerReview|TestManifestOwnerRoute'` for source and authorization regressions. With the pinned binaries from `scripts/dependency_checks.sh`, use `KRINO_TEST_KUSTOMIZE=1 KRINO_TEST_HELM=1 go test -count=1 -run '^TestOwnerRenderers$' ./pkg/kube` to render controlled original, candidate and recovered fixtures. The authenticated browser check exercises draft ZIP integrity and comparison against supplied fixtures. None of these checks establishes live deployment or approval.

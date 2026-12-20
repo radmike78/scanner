@@ -2,7 +2,7 @@
 
 // Compare only declarations on the exact submitted and rendered documents.
 // A removed warning does not imply a change in the live workload.
-function showManifest({r,el,details,download,output,note}) {
+function showManifest({r,el,details,download,output,note,body,api,current}) {
   const {original,change,candidate,hold}=r;
   const linked=change && candidate && !hold &&
     change.source_sha256===original.sha256 && change.candidate_sha256===candidate.sha256 &&
@@ -11,7 +11,7 @@ function showManifest({r,el,details,download,output,note}) {
   const high=review=>review.findings.filter(f=>f.priority==='high').length;
   const key=f=>f.scope+'/'+f.id;
   const proposed=new Set(linked ? candidate.findings.map(key) : []);
-  const current=new Set(original.findings.map(key));
+  const existing=new Set(original.findings.map(key));
   const returning=linked ? original.findings.filter(f=>!proposed.has(key(f))) : [];
   const heading=el('div','','trialHeading');
   heading.append(el('h2',identity),el('strong','Static review'));
@@ -51,6 +51,9 @@ function showManifest({r,el,details,download,output,note}) {
     output.append(list,note(change.impact),details('Validation and recovery',note(change.verify),note(change.recovery),
       ...returning.map(f=>note('Rollback may restore · '+f.scope+' · '+f.title))));
   }
+  if(linked&&!r.rollout&&body){
+    output.append(manifestOwner({change,body,api,current,el,note,details,download}));
+  }
   const controls=el('div','','actions');
   const stage=el('select'),category=el('select'),search=el('input');
   stage.setAttribute('aria-label','Manifest version');
@@ -82,7 +85,7 @@ function showManifest({r,el,details,download,output,note}) {
     items.replaceChildren();
     for (const f of rows){
       const state=linked && !after && !proposed.has(key(f)) ? ' · Absent in proposal' :
-        after && !current.has(key(f)) ? ' · New in proposal' : '';
+        after && !existing.has(key(f)) ? ' · New in proposal' : '';
       const title=(f.priority==='high'?'High':'Review')+' · '+f.scope+' · '+f.title+state;
       items.append(details(title,note(f.why),el('strong','Recommended action'),note(f.action),
         el('strong','How to check'),note(f.verify),note(f.category+' · '+f.reference)));
@@ -123,4 +126,99 @@ function showManifest({r,el,details,download,output,note}) {
       note('Review both patches against the exact source and obtain approval separately. This review never starts a rollout.'));
   }
   output.append(details('Evidence and downloads',...identifiers,note('Exports include all findings regardless of filters.'),exports));
+}
+
+// Reuse the authenticated project route and local byte-checked ZIP builder.
+// The proposal and supplied renders have no rollout authority.
+function manifestOwner({change,body,api,current,el,note,details,download}){
+  const panel=details('Edit Helm values or Kustomize source',
+    note(change.harden?'Choose kustomization.yaml with this workload as its only resource.':
+      'Choose kustomization.yaml with one workload or values.yaml with the matching repository and digest.'));
+  const fields=el('fieldset'),status=note(''),result=el('div');
+  status.setAttribute('role','status');
+  function pick(text){
+    const label=el('label',text),input=el('input');
+    input.type='file';
+    input.accept='.json,.yaml,.yml';
+    label.append(input);
+    fields.append(label);
+    return input;
+  }
+  const owner=pick('Source file'),candidate=pick('Candidate workload'),restored=pick('Recovered workload (optional)');
+  const compare=details('Compare rendered workloads',
+    note('After saving a draft, render it privately with approved tools. Include the recovered version to check a reversal.'),
+    candidate.parentElement,restored.parentElement);
+  compare.ontoggle=()=>{
+    if(!compare.open&&(candidate.files.length||restored.files.length)){
+      candidate.value=restored.value='';
+      owner.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+  };
+  fields.append(compare);
+  const consent=el('input'),agreement=el('label',' I can share these sanitized files with the local processor.','agree');
+  consent.type='checkbox';
+  agreement.prepend(consent);
+  const review=el('button','Review source','quiet');
+  review.type='button';
+  let epoch=0;
+  fields.oninput=event=>{
+    epoch++;
+    if(event.target!==consent)consent.checked=false;
+    status.textContent='';
+    result.replaceChildren();
+  };
+  fields.append(agreement,review);
+  panel.append(fields,status,result);
+  review.onclick=async()=>{
+    const turn=++epoch,active=()=>turn===epoch&&current()&&consent.checked;
+    fields.disabled=true;
+    result.replaceChildren();
+    status.textContent='Checking source…';
+    try{
+      const file=owner.files[0],after=candidate.files[0],recovery=restored.files[0];
+      if(!consent.checked||!file)throw Error('Choose an authorized source and confirm sharing.');
+      if(!/^(values\.(ya?ml|json)|kustomization\.ya?ml)$/.test(file.name))throw Error('Choose values.yaml, values.json or kustomization.yaml.');
+      if(recovery&&!after)throw Error('Include the candidate render when checking recovery.');
+      const request={...body,files:{...body.files},hashes:{...body.hashes}};
+      for(const [name,input] of [[file.name,file],['candidate.rendered.yaml',after],['recovered.rendered.yaml',recovery]]){
+        if(!input)continue;
+        if(Object.hasOwn(request.files,name))throw Error('Use a distinct name for the original workload.');
+        if(!input.size||input.size>(input===file?128:256)*1024)throw Error('Select a nonempty source up to 128 KiB and renders up to 256 KiB.');
+        const bytes=new Uint8Array(await input.arrayBuffer());
+        request.hashes[name]=await materialDigest(bytes);
+        let text='';
+        for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));
+        request.files[name]=btoa(text);
+      }
+      if(!active())return;
+      const response=await api('project',request);
+      if(!active())return;
+      const source=response.owner,edit=source?.edit;
+      if(source?.proposal_sha256!==change.proposal_sha256||source.workload_sha256!==change.source_sha256||
+         edit?.name!==file.name||edit.sha256!==request.hashes[file.name]||
+         source.candidate_render_sha256!==request.hashes['candidate.rendered.yaml']||
+         source.recovery_render_sha256!==request.hashes['recovered.rendered.yaml'])throw Error('Files or proposal changed. Review the workload again.');
+      const draft={owner:source,inputs:request.hashes,files:[{...edit,edits:[edit]}]};
+      const archive=await sourceCopies(request,draft);
+      if(!active())return;
+      const save=el('button','Save source draft','quiet');
+      save.type='button';
+      save.onclick=()=>{
+        if(!active())return;
+        const a=el('a'),url=URL.createObjectURL(archive);
+        a.href=url;
+        a.download='krino-workload-draft.zip';
+        a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+      };
+      status.textContent=source.tool+' · '+(recovery?'Both supplied renders match.':after?'Candidate render matches.':'Draft only. Render comparison pending.');
+      const buttons=el('div','','actions');
+      buttons.append(save,download('Save source review',source,'krino-source-review.json'));
+      result.append(note('Keep the private draft and original source for review and reversal. Check other resources separately.'),
+        buttons,details('Source change · '+file.name,note('Byte '+edit.byte_offset),
+          el('pre',edit.before+' → '+edit.after),note('Source SHA-256 · '+edit.sha256),note('Draft SHA-256 · '+edit.candidate_sha256)));
+    }catch(error){if(turn===epoch&&current())status.textContent=error.message;}
+    finally{fields.disabled=false;}
+  };
+  return panel;
 }

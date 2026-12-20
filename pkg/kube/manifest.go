@@ -22,6 +22,19 @@ var yamlReferences = regexp.MustCompile(`(^|[\s,\[{])([&*!]|<<:)`)
 // Manifest parses a single declarative workload for offline review. Unlike a
 // cluster export, the input must specify a supported API version and kind.
 func Manifest(raw []byte) (map[string]any, error) {
+	obj, err := decodeDocument(raw)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := PodTemplate(obj); err != nil {
+		return nil, err
+	}
+	return obj, nil
+}
+
+// decodeDocument gives rendered workloads and source files identical
+// duplicate-key, ambiguous YAML and size checks. Each caller limits its schema.
+func decodeDocument(raw []byte) (map[string]any, error) {
 	if len(raw) > 256<<10 || !utf8.Valid(raw) {
 		return nil, invalidManifest
 	}
@@ -54,11 +67,8 @@ func Manifest(raw []byte) (map[string]any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(src))
 	decoder.UseNumber()
 	var obj map[string]any
-	if decoder.Decode(&obj) != nil {
+	if decoder.Decode(&obj) != nil || obj == nil {
 		return nil, invalidManifest
-	}
-	if _, err := PodTemplate(obj); err != nil {
-		return nil, err
 	}
 	return obj, nil
 }
