@@ -16,7 +16,17 @@ image=$(awk '/^Image config /{print $3}' "$tmp/probe-build.log")
 [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]]
 cleanup() {
   if [[ -f "$tmp/server-id" ]]; then docker stop --time 12 "$(cat "$tmp/server-id")" >/dev/null || true; fi
-  if [[ -f "$tmp/image-loaded" ]]; then docker image rm "$image" >/dev/null; fi
+  if [[ -f "$tmp/image-loaded" ]]; then
+    # Docker can return from stop before asynchronous --rm has released
+    # the image. Wait for references to drain, never force their removal.
+    local attempt refs
+    for attempt in {1..50}; do
+      refs=$(timeout 3s docker container ls --all --quiet --filter "ancestor=$image") || return 1
+      [[ -n "$refs" ]] || break
+      sleep 0.1
+    done
+    docker image rm "$image" >/dev/null
+  fi
 }
 trap cleanup EXIT
 if ! docker image inspect "$image" >/dev/null 2>&1; then
