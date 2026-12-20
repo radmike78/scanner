@@ -137,6 +137,8 @@ func run(args []string) error {
 		return integrateCmd(args[1:])
 	case "autofix":
 		return autofixCmd(args[1:])
+	case "rebase-oci":
+		return rebaseOCI(args[1:])
 	case "rebase":
 		return rebaseCmd(args[1:])
 	case "absorb":
@@ -215,6 +217,7 @@ func writeUsage(w io.Writer) {
   krino scan      IMAGE [--platform linux/amd64] [--db DIR] [--offline] [--format text|json|sarif] [--output FILE]
   krino autofix   IMAGE --candidate IMAGE --containerfile PATH
                   [--write DIR | --github owner/repo [--dry-run]] [--no-proof]
+  krino rebase-oci --tenant TEAM --input INPUTDIR --authority ED25519_PUBLIC_HEX --output NEWDIR
   krino rebase    IMAGE --candidate IMAGE [--list-tags] [flags as for scan]
   krino absorb    BUNDLE BUNDLE [BUNDLE...]
   krino plan      --bundle FILE [--format text|markdown|json] [--mission low|medium|high] [--vex FILE --vex-author NAME]
