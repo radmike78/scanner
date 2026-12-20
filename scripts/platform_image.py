@@ -108,15 +108,27 @@ def build(directory):
                       "github.com/docker/cli", "github.com/docker/docker-credential-helpers",
                       "github.com/google/go-containerregistry", "github.com/opencontainers/go-digest",
                       "github.com/sirupsen/logrus", "go.yaml.in/yaml/v2",
-                      "golang.org/x/sys", "sigs.k8s.io/yaml"):
+                      "golang.org/x/sys", "sigs.k8s.io/yaml",
+                      "github.com/opencontainers/image-spec", "github.com/fxamacker/cbor/v2",
+                      "github.com/x448/float16", "golang.org/x/sync", "gopkg.in/inf.v0",
+                      "sigs.k8s.io/json"):
             location = build_evidence.command("go", "list", "-mod=readonly", "-m", "-f", "{{.Dir}}", name)
         else:
-            raise ValueError("review additional module license")
+            raise ValueError("review additional module license for " + name)
         notices = ["LICENSE"]
         if name in ("github.com/docker/cli", "go.yaml.in/yaml/v2"):
             notices.append("NOTICE")
         if name == "go.yaml.in/yaml/v2":
             notices.append("LICENSE.libyaml")
+        if name in ("stdlib", "golang.org/x/sys", "golang.org/x/sync"):
+            notices.append("PATENTS")
+        if name == "github.com/klauspost/compress":
+            notices.extend(["internal/snapref/LICENSE", "zstd/internal/xxhash/LICENSE.txt"])
+        if name == "github.com/opencontainers/go-digest":
+            notices.append("LICENSE.docs")
+        if name in ("k8s.io/apimachinery", "k8s.io/utils"):
+            base = ("internal/" if name == "k8s.io/utils" else "") + "third_party/forked/golang/"
+            notices.extend([base + "LICENSE", base + "PATENTS"])
         for notice in notices:
             files[f"licenses/{name}/{notice}"] = (Path(location) / notice).read_bytes()
     archive, manifest, identity = make_image(files, revision)
