@@ -236,3 +236,20 @@ func TestScopedRepairAdvice(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoricalTrustReview(t *testing.T) {
+	now := time.Now().UTC()
+	for _, component := range []string{"python:certifi:2024.6.2", "other:certifi:2024.6.2"} {
+		f := Instance{Identity: Identity{Advisory: "CVE-2024-39689", Component: component, Installed: "2024.6.2", Kind: "container"}, Proposal: "2024.7.4"}
+		f.Risk = Rank(f)
+		f.Intelligence = investigate(f)
+		p := Portfolio{Captured: now, Findings: []Instance{f}}
+		p.ExplainAt(now)
+		out := p.Findings[0].Response
+		x := out.Explanation
+		if out.Hold == "" || x.Next != out.Hold || x.Advice == nil || !strings.Contains(x.Advice.Protect, "certificate") ||
+			strings.Contains(x.Reason, "active trust list is unknown") != strings.HasPrefix(component, "python:") {
+			t.Fatal(x)
+		}
+	}
+}

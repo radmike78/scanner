@@ -1,5 +1,9 @@
 # Assessment workspace
 
+## Read a finding
+
+Open a vulnerability and check the application, component and response. **Executive** separates the likely harm and priority from the immediate protections. Expand **Exposure, delays and verification** for the evidence limits and functional test. **Priority factors and coverage** separates reporting engines from engines with complete checks. A partial engine can report a finding without proving the full image was covered. Use **Administrator** to inspect change and rollback guidance and **Security engineer** for evidence. A scanner proposal needs separate review before a candidate can be approved.
+
 ## Start with an offline dashboard
 
 Build from the private checkout with the Go version in go.mod. Run the

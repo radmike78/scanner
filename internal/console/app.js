@@ -824,6 +824,11 @@
     breakdown.append(el('div','split',queue,cover),byApplication());
     main.append(breakdown);
   }
+  function componentLabel(f){
+    const name=f.component||'Component unknown';
+    if(!f.installed||name.endsWith(':'+f.installed)||name.endsWith('@'+f.installed))return name;
+    return name+' · '+f.installed;
+  }
   function findingRow(f) {
     return btn(
       'finding',
@@ -832,7 +837,7 @@
         'div',
         'identity',
         el('strong', '', f.advisory),
-        el('span', 'muted', f.application + ' · ' + f.component + ' ' + f.installed),
+        el('span', 'muted', f.application + ' · ' + componentLabel(f)),
       ),
       badge(f.Level, f.Level),
       el('span', 'sources', f.engines.length + ' / ' + f.overlap.expected_engines + ' sources'),
@@ -969,10 +974,15 @@
       if(q.incident_review)answer.append(note('Incident response required',q.next_step));
       const x=f.response?.explanation;
       if(role==='Executive' && x){
-        answer.append(kv('Why this matters',x.summary),kv('Application',x.application),kv('Why this priority',x.reason),kv('Response',f.response.direction),kv('Recommended action',x.next),kv('If deferred',x.delay));
-        if(x.advice)answer.append(kv('Temporary protection if affected',x.advice.protect),kv('Repair to test if affected',x.advice.repair));
-        if(x.conditions_text)answer.append(kv('Access conditions',x.conditions_text));
-        if(x.verification)answer.append(kv('Functional checks',x.verification));
+        answer.append(kv('Why this matters',x.summary),kv('Why this priority',x.reason));
+        if(x.advice)answer.append(kv('Temporary protection if affected',x.advice.protect));
+        answer.append(kv('Recommended action',x.next));
+        if(x.advice)answer.append(kv('Repair to test if affected',x.advice.repair));
+        const context=el('details','box',el('summary','','Exposure, delays and verification'),
+          kv('Application',x.application),kv('If deferred',x.delay));
+        if(x.conditions_text)context.append(kv('Access conditions',x.conditions_text));
+        if(x.verification)context.append(kv('Functional checks',x.verification));
+        answer.append(context);
       } else if(role==='Executive'){
         answer.append(kv('Applicability',q.applicability),kv('Possible impact',q.consequence),
           kv('If deferred',q.incident_review?'The incident may continue. Escalate now.':f.signed_decision?'Review the disposition again at expiry.':'Exposure remains unresolved until the evidence or affected build changes.'),
@@ -1016,12 +1026,13 @@
       'div',
       'stack',
       row(badge(f.Level, f.Level), el('strong', '', f.application)),
+      kv('Component',componentLabel(f)),
+      f.response?.direction?kv('Response',f.response.direction):null,
       f.intelligence ? intelligence(f) : null,
-      h2('Why this priority'),text(f.Reasons.join(' ')),
-      kv('Workload', f.asset),
-      kv('Component', f.component + ' ' + f.installed),
-      kv('Severity', f.Severity),
-      kv('Reporting engines', f.engines.length + ' of ' + f.overlap.expected_engines),
+      el('details','box',el('summary','','Priority factors and coverage'),
+        text(f.Reasons.join(' ')),kv('Workload', f.asset),kv('Severity', f.Severity),
+        kv('Reporting engines', f.engines.length + ' of ' + f.overlap.expected_engines),
+        kv('Complete checks', (f.overlap.complete_engines??0)+' of '+f.overlap.expected_engines)),
     );
     if(s.Lab)body.append(note('Vendor advisory',f.evidence[0].impact),kv('Scope','Installed trust bundle only. Network reachability and local compromise remain unknown.'));
     if (f.overlap.shared_lineages)
@@ -1040,7 +1051,8 @@
     if (s.Evaluation) body.append(download('/sample.json', 'Original sample evidence'));
     if (f.conflicting_proposals)
       body.append(note('Conflicting fixes', 'Resolve the disagreement before proposing a change.'));
-    if (f.proposal) body.append(h2('Proposed change'), text(f.proposal), workflow(f));
+    if (f.proposal) body.append(h2('Proposed change'), kv('Reported version',f.proposal),
+      text('A scanner proposal alone does not establish vendor support or compatibility.'), workflow(f));
     const index=(p.campaigns||[]).findIndex(c=>c.finding_indices.includes(f.id));
     if(index>=0)body.append(link('Review campaign',()=>go('verify',index)));
     if(f.proposal){
