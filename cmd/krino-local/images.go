@@ -19,6 +19,7 @@ import (
 // Saved observations, never a current verdict. A tag, repository name,
 // component name or file SBOM digest cannot establish an image match.
 type imageRecord struct {
+	Research     *imageResearch       `json:"research,omitempty"`
 	Links        []platform.ImageLink `json:"links,omitempty"`
 	Observations int                  `json:"observations"`
 	Urgent       int                  `json:"urgent"`
@@ -42,6 +43,36 @@ type imageRecord struct {
 	KEV          []string             `json:"kev"`
 	Disputes     int                  `json:"disputes"`
 	Priority     string               `json:"priority"`
+}
+
+// Scanner claims remain in imageRecord.KEV. A public catalog lookup is
+// separate evidence and can only cover observed CVEs in this one image.
+type imageResearch struct {
+	Revision  string                 `json:"sha256"`
+	Retrieved time.Time              `json:"retrieved"`
+	Expires   time.Time              `json:"expires"`
+	KEV       *report.SignalRevision `json:"kev,omitempty"`
+	Matched   []string               `json:"matched,omitempty"`
+	Listed    []string               `json:"listed,omitempty"`
+}
+
+func (r *imageRecord) correlate(index *report.Research, now time.Time) {
+	r.Research = nil
+	if index == nil || len(r.CVEs) == 0 || now.Before(index.Retrieved) || !now.Before(index.Expires) {
+		return
+	}
+	result := &imageResearch{Revision: index.Digest, Retrieved: index.Retrieved, Expires: index.Expires, KEV: index.KEV}
+	for _, id := range r.CVEs {
+		rec, ok := index.Records[id]
+		if !ok {
+			continue
+		}
+		result.Matched = append(result.Matched, id)
+		if index.KEV != nil && rec.Listed {
+			result.Listed = append(result.Listed, id)
+		}
+	}
+	r.Research = result
 }
 
 var manifestID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -200,6 +231,7 @@ func (s *localService) reviewImages(ctx context.Context) ([]*imageRecord, int, s
 			p.ExplainAt(now)
 		}
 		for _, row := range imageRecords(j, p) {
+			row.correlate(p.Research, now)
 			for _, l := range links[j.ID] {
 				if l.Snapshot != row.Snapshot || l.Profile != row.Profile || l.Image.Digest != row.Manifest || row.Conflict || row.Platform != "" && row.Platform != l.Image.Platform {
 					return nil, 409, "Inconsistent registry association"

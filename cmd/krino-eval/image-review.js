@@ -45,7 +45,7 @@ function imageReview({el, api, projects, taskCard, box, redraw, back, combine, s
     return a;
   };
   let index=new Map(), issue='Checking saved assessments…', generation=0;
-  let state=null, opened=0, expiry;
+  let state=null, opened=0, expiry, researchExpiry;
   const matches=(img,r)=>!r.platform_conflict&&(!r.platform||r.platform===img.platform);
   function records(img){return (index.get(img.digest)||[]).filter(r=>matches(img,r));}
   function eligible(img){
@@ -65,6 +65,9 @@ function imageReview({el, api, projects, taskCard, box, redraw, back, combine, s
   function totals(images){
     const latest=new Map(), unique=new Set(), linked=new Set(), affected=new Set();
     const cves=new Set(), kev=new Set(), ids=new Set(), seen=new Set();
+    const matched=new Set(),checked=new Set(),listed=new Set();
+    const now=Date.now();
+    let revision=null,expired=false;
     let example=false,partial=0,instances=0,priority=0,last=0,observations=0,disputes=0,urgent=0,stale=0;
     for(const img of images){
       const key=JSON.stringify([scope(img).repository,img.digest,img.platform]);
@@ -82,8 +85,11 @@ function imageReview({el, api, projects, taskCard, box, redraw, back, combine, s
       if(aged(r)){stale++;continue;}
       linked.add(key);
       if(r.instances)affected.add(key);
-      if(seen.has(r.snapshot))continue;
-      seen.add(r.snapshot);
+      // One snapshot can include several applications and images. Deduplicate
+      // an alias of the same observation without dropping its siblings.
+      const observation=JSON.stringify([r.snapshot,r.manifest,r.application]);
+      if(seen.has(observation))continue;
+      seen.add(observation);
       if(r.example)example=true;
       if(r.complete<r.engines.length)partial++;
       last=Math.max(last,Date.parse(r.captured));
@@ -95,8 +101,22 @@ function imageReview({el, api, projects, taskCard, box, redraw, back, combine, s
       for(const id of r.advisories||[])ids.add(id);
       for(const id of r.cves||[])cves.add(id);
       for(const id of r.kev||[])kev.add(id);
+      const research=r.research;
+      if(!research)continue;
+      if(!(Date.parse(research.retrieved)<=now&&now<Date.parse(research.expires))){
+        expired=true;
+        continue;
+      }
+      revision=research;
+      for(const id of research.matched||[]){
+        matched.add(id);
+        if(research.kev)checked.add(id);
+      }
+      if(research.kev)for(const id of research.listed||[])listed.add(id);
     }
-    return {example,count:unique.size,missing:unique.size-linked.size,partial,instances,priority:levels[priority],last,
+    const differing=[...kev].filter(id=>checked.has(id)&&!listed.has(id)).sort();
+    return {example,count:unique.size,missing:unique.size-linked.size,partial,instances,priority:expired?'Reassess':levels[priority],last,
+      revision,expired,matched:matched.size,checked:checked.size,listed:[...listed].sort(),differing,
       cves:cves.size,kev:kev.size,observed:seen.size,affected:affected.size,unique:ids.size,observations,disputes,urgent,stale};
   }
   const cveLabel=t=>issue?'Unknown':!t.observed?'Not assessed':t.cves?String(t.cves):t.partial||t.missing?'Unknown':'None reported';
@@ -104,7 +124,22 @@ function imageReview({el, api, projects, taskCard, box, redraw, back, combine, s
     const t=totals(images);
     const div=el('div');
     div.append(metrics([['Images',t.count],['Reported CVEs',cveLabel(t)],
-      ['Finding instances',t.instances||'—'],['KEV listed',t.kev||'—'],['Report priority',t.priority||'—']]));
+      ['Finding instances',t.instances||'—'],['KEV matches',t.listed.length||(!t.cves?'—':t.checked<t.cves?'Unknown':'None listed')],['Report priority',t.priority||'—']]));
+    if(t.cves){
+      const source=t.revision;
+      const coverage=details('Public intelligence · '+t.checked+' of '+t.cves+(t.cves===1?' CVE':' CVEs')+' checked against KEV',
+        note('KEV listings in saved reports · '+t.kev+'. Public research adds no scanner votes. Missing matches cannot establish safety.'));
+      if(source)coverage.append(
+        note('Signed research · '+t.matched+' matched · expires '+stamp(source.expires)),
+        note(source.kev?'CISA Known Exploited Vulnerabilities · published '+stamp(source.kev.published):'No approved KEV catalog in this revision.'));
+      else coverage.append(note(t.expired?'Research is outside its validity window. Refresh to recalculate priority.':'No approved research available for this view.'));
+      if(t.listed.length)coverage.append(note('Exploitation documented globally · '+t.listed.join(', ')+'. Application exposure is separate.'));
+      if(t.differing.length)coverage.append(note('Reported as listed but absent from the matched catalog · '+t.differing.join(', ')+'. Preserve both sources and compare publication dates.'));
+      if(source)coverage.append(details('Source fingerprints',note('Research retrieved '+stamp(source.retrieved)),
+        el('code','Revision SHA-256 · '+source.sha256),...(source.kev?[note('Catalog SHA-256'),el('code',source.kev.sha256)]:[])));
+      if(t.expired||t.differing.length)div.append(badge(t.expired?'Refresh intelligence':'KEV sources differ',true));
+      div.append(coverage);
+    }
     if(t.stale||t.partial)div.append(note('Earlier findings remain in image history. Missing or partial observations cannot establish remediation.'));
     if(t.observed)div.append(details('Observed scope and disagreements',
       note(t.unique+' distinct advisories · '+t.affected+' affected repository images · '+t.observations+
@@ -113,13 +148,14 @@ function imageReview({el, api, projects, taskCard, box, redraw, back, combine, s
     if(t.stale)div.append(badge('Older than 24 hours · reassessment needed',true));
     if(t.example)div.append(badge('Includes synthetic evidence',true));
     div.append(note(issue||[
-      t.missing+' images without a matching assessment',t.partial+' partial reports',
+      t.missing+(t.missing===1?' image':' images')+' without a matching assessment',t.partial+(t.partial===1?' partial report':' partial reports'),
       t.last?'Last capture '+stamp(t.last):'No matching capture'
     ].join(' · ')));
     return div;
   }
   async function sync(){
     const request=++generation;
+    clearTimeout(researchExpiry);
     index=new Map();
     issue='Checking saved assessments…';
     reset();
@@ -133,6 +169,13 @@ function imageReview({el, api, projects, taskCard, box, redraw, back, combine, s
         if(!index.has(r.manifest))index.set(r.manifest,[]);
         index.get(r.manifest).push(r);
       }
+      // Every row in a replay shares a single pinned revision. Recalculate
+      // the visible summary at expiry without starting a new assessment.
+      const research=rows.find(r=>r.research)?.research;
+      const delay=Date.parse(research?.expires)-Date.now();
+      if(delay>0)researchExpiry=setTimeout(()=>{
+        if(request===generation&&!state?.record)redraw();
+      },Math.min(delay,86400000));
       issue='';
     }catch(e){
       if(request!==generation)return;
@@ -232,15 +275,26 @@ function imageReview({el, api, projects, taskCard, box, redraw, back, combine, s
           note('Reviewer '+w.reviewer+' · '+w.evidence_ref+' · '+stamp(w.observed_at)),
           note('Key '+w.reviewer_sha256+' · review '+w.document_sha256),
           note('Checked '+stamp(w.checked_at)+' · expires '+stamp(w.valid_until)+'. Scanner coverage remains independently unverified.')));
-        const delay=Date.parse(w.valid_until)-Date.now();
+      }else panel.append(note(s.p.context_notice||'Runtime identity and exposure unknown.'));
+      // Report, signed placement and association can have different clocks.
+      // Do not leave derived repair advice active past the first boundary.
+      const research=s.p.public_research;
+      const limits=[];
+      if(w)limits.push([Date.parse(w.valid_until),'Workload review expired.']);
+      if(l)limits.push([Date.parse(l.due),'Registry mapping expired.']);
+      if(research)limits.push([Date.parse(research.expires),'Public research expired.']);
+      if(limits.length){
+        const [until,reason]=limits.sort(([a],[b])=>a-b)[0];
+        const delay=until-Date.now();
+        const invalid=limits.some(([at])=>!Number.isFinite(at))||research&&!(Date.parse(research.retrieved)<=Date.now());
         const expire=()=>{
           if(state!==s||!panel.isConnected)return;
-          panel.replaceChildren(badge('Workload review expired. Reload to reassess.',true),
+          panel.replaceChildren(badge((invalid?'Check review timestamps.':reason)+' Reload to reassess.',true),
             button('Return to image',()=>open(s.repo,img)));
         };
-        if(delay<=0){expire();return true;}
-        expiry=setTimeout(expire,Math.min(delay,86400000));
-      }else panel.append(note(s.p.context_notice||'Runtime identity and exposure unknown.'));
+        if(invalid||delay<=0){expire();return true;}
+        expiry=setTimeout(expire,Math.min(delay,2147483647));
+      }
     }
     if(focus)title.focus();
     if(s.finding)finding(panel,s);
