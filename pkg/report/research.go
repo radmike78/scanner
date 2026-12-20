@@ -70,8 +70,17 @@ var errResearch = errors.New("invalid or outdated public research")
 // record. Only controlled fields are projected, never titles, links or prose.
 func VerifyResearch(doc, sig, key io.Reader, pin string, now time.Time) (*Research, error) {
 	raw, signer, err := authenticate(doc, sig, key, 16<<20)
+	if err != nil {
+		return nil, errResearch
+	}
+	return parseResearch(raw, signer, pin, now)
+}
+
+// Only authenticated bytes may enter the parser. Historical comparison
+// never returns an expired index to a consumer.
+func parseResearch(raw []byte, signer, pin string, now time.Time) (*Research, error) {
 	var d researchFile
-	if err != nil || contextHash(raw) != pin || json.Unmarshal(raw, &d, json.RejectUnknownMembers(true)) != nil || d.Schema != "krino.research/v1" || d.Retrieved.IsZero() || d.Retrieved.After(now) || !d.Expires.After(now) || d.Expires.After(d.Retrieved.Add(24*time.Hour)) || len(d.Entries) == 0 || len(d.Entries) > 256 {
+	if contextHash(raw) != pin || json.Unmarshal(raw, &d, json.RejectUnknownMembers(true)) != nil || d.Schema != "krino.research/v1" || d.Retrieved.IsZero() || d.Retrieved.After(now) || !d.Expires.After(now) || d.Expires.After(d.Retrieved.Add(24*time.Hour)) || len(d.Entries) == 0 || len(d.Entries) > 256 {
 		return nil, errResearch
 	}
 	if !d.KEV.valid("cisa-kev", d) || !d.EPSS.valid("epss", d) {

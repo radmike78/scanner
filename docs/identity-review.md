@@ -52,6 +52,52 @@ bin/krino console-state --config "$CONFIG" preflight
 
 Confirm a disposable member can access only its assigned scope. Check that a removed group, expired observation or changed realm denies access. Group removal can take effect only after outstanding tokens expire or the server's local authorization changes. For immediate revocation, stop the affected listener, remove compromised keys and the member's mapping or apply the [certificate revocation procedure](assessment-console.md#enterprise-certificate-binding-and-rotation), preflight and restart. Do not relax required federation to recover service. Keep tokens, private configuration and identifiers out of reports.
 
+## Suspend a directory member or require fresh authentication
+
+For local enforcement before a token expires, optionally add this member to the server's `federation.directory` configuration. Keep the file and its path off user workstations. The server enforces its own policy even if the workstation omits this setting.
+
+```json
+{
+  "revocations": {
+    "path": "/etc/krino/private/directory-status.json",
+    "sha256": "<64 lowercase hex digits from the approved file>"
+  }
+}
+```
+
+Create the file with the configured realm and exactly one entry for each subject in `required_groups`. Replace the example timestamp with the approved Unix second. The limit is 256 KiB.
+
+```json
+{
+  "schema": "krino.directory-revocations/v1",
+  "realm": "evaluation-forest",
+  "subjects": {
+    "reader-328": {"state":"active","checked_after":1799999900},
+    "reviewer-515": {"state":"suspended"}
+  }
+}
+```
+
+- **Active** requires a signed directory check strictly later than the positive cutoff. Where SAML is required, its authentication time must also be later. Refreshing an access token with old evidence fails.
+- **Suspended** denies every new request from this subject. All other group, certificate, token, tenant and local role requirements continue to apply.
+
+Use an administrator-controlled local directory on every replica. Give the service account read access to the private regular file and no write access to its parent directory. With `POLICY` set to the configured absolute path, `REVIEWED` to the approved document, `APPROVED_SHA256` to its separately recorded digest and `SERVICE_USER` to the console account, install atomically as the administrator.
+
+```sh
+set -eu
+umask 077
+next=$(mktemp "${POLICY}.XXXXXX")
+install -m 0400 -o "$SERVICE_USER" -- "$REVIEWED" "$next"
+printf '%s  %s\n' "$APPROVED_SHA256" "$next" | sha256sum -c -
+mv -T -- "$next" "$POLICY"
+```
+
+At startup the pin must match every byte, including whitespace. During service, administrators may replace the file to raise cutoffs or suspend subjects. The verifier checks on each authorization, including reused TLS connections and reauthorization before a ledger commit. A missing, unsafe, malformed, incomplete or less restrictive file denies all directory access until a valid file restores at least the last observed restrictions. This mechanism does not cancel work already authorized or synchronize replicas. Verify denial with a previously valid token on every replica.
+
+Record each change outside the service and update the protected startup pin before restarting. Never restore an older file and pin together. To restore a suspended member, stop the listener, authorize a new cutoff after incident response, revoke compromised credentials, update the file and pin, run preflight and restart. Check that old tokens fail and that a fresh sign-in permits only the intended role.
+
+## Regression checks
+
 Run the Linux regression tests against generated test certificates and local services.
 
 ```sh

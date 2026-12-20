@@ -46,3 +46,37 @@ Use an isolated approved builder with immutable base and signed repository metad
 Compare SBOMs and runtime configuration with the original, exercise affected service transactions after restart and reassess both manifests with current approved intelligence. Quarantine on unexplained drift, a failed application check or new unacceptable risk. Use separate recovery approval to restore the prior digest and reassess any returned exposure. See [image qualification](image-qualification.md) for existing controlled builds. The new EL9 and UBI path covers source review and comparison of supplied inventories. Native DNF solving, entitled content and candidate execution on EL9 require separate provisioned environments.
 
 Run `go test -count=1 -run '^TestLinux' ./pkg/plan` for controlled engineering checks.
+
+## Check the EL9 package solution offline
+
+For an approved, existing x86-64 RHEL 9 or UBI 9 installation, a worker operator can check whether the requested security updates solve together. This step uses the DNF 4 Python API even for a microdnf recipe. It has no installation path. It never runs the recipe or package scripts, imports keys into the system database, downloads packages or lifts the hold on a preview. There is no browser dispatch to this worker.
+
+1. Save a review of **Containerfile** alone. Choose package changes only. Bind both that review and the installed application image digest to the authorized tenant. The application digest and the FROM digest serve different purposes.
+2. On a trusted system check subscription and redistribution rights, Red Hat key fingerprints, repository signatures and freshness, approved product stream and RHSA applicability. Resolve superseding advisories there. Record the original repository evidence and how the subset below was selected. Never copy subscription credentials into the worker.
+3. Mount the following exact files under `/input` on immutable, read-only media. Exclude extra files, symlinks and host mounts. Supply only the frozen package database from the original installation, never a mounted application root.
+4. Have the authorization controller review and pin a job for this input set. It must authenticate the operator and approval, check the approved image-to-RPMDB association, protect against replay and supply the lowercase SHA-256 of the **exact job bytes** from a separate trusted channel. A hash provided by the job author cannot confer permission.
+
+| File | Contents |
+|---|---|
+| `review.json`, `Containerfile` | Saved review and corresponding unmodified recipe, at most 128 KiB each |
+| `baseline/var/lib/rpm/rpmdb.sqlite` | Frozen standalone RPMDB without journal dependencies, at most 128 MiB. Match the worker's `rpm --eval '%{_dbpath}'`, using `baseline/usr/lib/sysimage/rpm` if configured there |
+| `vendor.asc` | Approved Red Hat package verification key, at most 128 KiB |
+| `updateinfo.xml` | Authenticated security update subset, at most 1 MiB |
+| `0.rpm`, `1.rpm`, … | One signed replacement per changed binary in ascending ASCII name order, at most 128 MiB each and 256 MiB total |
+
+Use UTF-8 unnamespaced `updates/update` records of type `security` with an `id` and `pkglist/collection/package` elements. Preserve name, epoch, version, release, arch, source RPM in `src` and the `sum` child with type `sha256`. Reject ambiguous binary matches. If required fields are absent, hold the review. A normalized subset needs its own authenticated binding to the source evidence.
+
+Use the `scope()` example in [the tests](../scripts/test_linux_resolve.py) as the field reference for a JSON job up to 32 KiB. Replace all synthetic values and hashes. Use schema `krino.el9-resolution/v1`, `tenant`, platform `linux/amd64`, family `ubi9` or `rhel9`, `baseline` as the original application digest with `sha256:` prefix, UTC `issued` and `expires` ending in Z within 24 hours, `advisories` mapping each changed binary to an RHSA identifier, and `hashes` mapping each filename above by basename to lowercase SHA-256 hex.
+
+Run once in a disposable non-root offline worker with trusted EL9 Python 3.9+, python3-dnf, python3-rpm, rpm, rpmkeys and libseccomp. Pin the worker and code, drop capabilities, disable external networking and provide no secrets or runtime sockets. Use private bounded scratch, cgroup memory and process limits and a controller timeout. Start with 512 MiB scratch, 1 GiB memory, 32 processes and two minutes as unmeasured development budgets. The helper further denies socket creation and limits CPU time and individual file writes. Fail closed on exhaustion.
+
+```sh
+umask 077
+set -C
+env -i PATH=/usr/bin HOME=/tmp LC_ALL=C /usr/bin/python3 -IB scripts/linux_resolve.py \
+  "$APPROVED_JOB_SHA256" < job.json > resolution.json
+```
+
+Accept output for review only after a zero exit and matching job digest. Retain the controller's signed input bindings alongside the result. The worker replays edits and verifies RPM signatures in an ephemeral keyring, checks each advisory build, verifies installed constraints and rejects any unplanned DNF additions, removals or architecture changes. The `resolution_only` record covers the local DNF solution with weak dependencies disabled. It cannot establish vendor applicability, the final microdnf transaction, application health or vulnerability closure. Compare the actual rebuilt inventory separately using the procedure above.
+
+`python3 -B scripts/test_linux_resolve.py` checks decision boundaries using synthetic inputs. Native solver execution on entitled media remains unqualified.

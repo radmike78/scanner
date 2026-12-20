@@ -10,9 +10,11 @@ import (
 // The issuer maps an active AD or LDAP account to an immutable group ID.
 // Neither group membership nor an ID token can add a member or assign a role.
 type directoryPolicy struct {
-	Realm    string            `json:"realm"`
-	Age      int64             `json:"max_age_seconds"`
-	Required map[string]string `json:"required_groups"`
+	Revocations  jsontext.Value `json:"revocations,omitempty"`
+	restrictions *directoryRestrictions
+	Realm        string            `json:"realm"`
+	Age          int64             `json:"max_age_seconds"`
+	Required     map[string]string `json:"required_groups"`
 }
 
 type directoryMembership struct {
@@ -40,6 +42,13 @@ func parseDirectory(raw jsontext.Value) (*directoryPolicy, error) {
 		if !identifier(sub) || !directoryID.MatchString(group) {
 			return nil, errConfig
 		}
+	}
+	if p.Revocations != nil {
+		guard, err := openDirectoryRestrictions(&p)
+		if err != nil {
+			return nil, errConfig
+		}
+		p.restrictions = guard
 	}
 	return &p, nil
 }
@@ -71,5 +80,6 @@ func (v *verifier) acceptsDirectory(c accessToken, subject string, now int64) bo
 		entry.Realm == v.directory.Realm && entry.Group == group &&
 		entry.Checked > 0 && entry.Checked <= c.Issued &&
 		c.Expires-entry.Checked <= v.directory.Age &&
-		c.Expires <= entry.Until && now < entry.Until
+		c.Expires <= entry.Until && now < entry.Until &&
+		v.directory.restrictions.allows(v.directory, subject, entry.Checked, c.SAML)
 }
