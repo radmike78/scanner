@@ -59,7 +59,7 @@ This optional Linux evaluation path removes the need to place a tar for each ima
 
 1. Provision an isolated test registry with a trusted TLS certificate on a rootless internal bridge. Use two identities. Give the metadata reader list and metadata permissions for the test repositories. Give the transfer identity read-only pull permissions on only the exact repositories. Do not reuse a publisher credential. Use the [reader procedure](registry-profiles.md) with the local manager and tenant `local`. Keep the reader separate from the transfer container. Neither a saved catalog export nor a shared tag grants access.
 2. In the audit policy above add an `origin` object to each registry image and omit its tar. For example use `"origin":{"registry":"lab","authority":"registry.test:5443","repository":"lab/certifi"}`. Keep the application, digest, platform and approved advisory files. Review and pin these exact bytes. Local items without an origin continue to require the archive.
-3. Provision a different private directory, TRANSFER, with policy.json, reader CA and private read-only pull credential. Files must be regular files, mode 0600, with no symbolic links. For Basic credentials use the exact host, username and password in the [registry credential format](registry-profiles.md). A scoped bearer token or exact-host pull secret also works. The public connection ID and host must match discovery. A transfer connection must have `catalog:false`, explicit repository names and a credential. Use matching grants for every transferred image. Replace every placeholder below.
+3. Provision a different private directory, TRANSFER, with policy.json, reader CA and private read-only pull credential. Files must be regular files, mode 0600, with no symbolic links. For Basic credentials use the exact host, username and password in the [registry credential format](registry-profiles.md). A scoped bearer token or exact-host pull secret also works. For a [pinned token service](registry-profiles.md#pinned-registry-token-service), use a separate relay identity and pin the issuer and service on both the transfer connection and its credential. On the internal bridge the token endpoint must be served by the authorized registry itself. No external issuer or additional bridge member is required. The public connection ID and host must match discovery. A transfer connection must have `catalog:false`, explicit repository names and a credential. Use matching grants for every transferred image. Replace every placeholder below.
 
 ```json
 {
@@ -149,3 +149,17 @@ This constructs inert archives from actual wheel contents. The single advisory m
 One active selection per evaluation, up to four tasks, 120 seconds per engine, 150 seconds for the worker batch. Sequential runs share this total budget. The worker uses 512 MiB temporary storage and a 1 MiB report cap per engine. Larger reports fail closed. Cancellation stops the request and external process groups. Native decoding may finish a bounded read before stopping. Schema 10 persists progress and accepts one active digest per tenant at a time. A transport failure can retry once after five seconds. A processor restart can reclaim an expired 30-second lease. Both count against the two-attempt maximum. Recovery restarts the approved operation. It never appends observations to a previous attempt. A cancelled or expired claim cannot save a late result. A failed check or changed approval requires a fresh review. Cancellation of active work propagates on progress or heartbeat. Once the report job is submitted, follow it in History. After submission PostgreSQL stores the normalized snapshot with engine states, observations, report hashes, inventory hash, policy, platform and expiry. By default raw scanner bytes are transient. With retention enabled, the processor archives validated originals before submission. Failed or unavailable engines supply no vulnerability claims.
 
 S0 remains open for verified per-engine inventories, independent retention review, signed coverage v2, private offline four-engine trials with independent ground truth, resource measurements and production registry qualification. See [the engineering handoff](s0-acceptance.md). No deployment or independent remediation closure is authorized.
+
+### Inspect approved feeds
+
+In the local analyst console open **System health → Image scanners**. Expand an
+engine to see its worker policy, reader, issue date and database fingerprint.
+Access ends at the earlier of the policy and feed expiries. The worker still
+checks the actual database at execution. A current entry alone proves neither
+execution nor coverage.
+
+Set the optional `basis` on each feed in the pinned policy to `historical`
+for regression snapshots, `synthetic` for fixtures or `evaluation` for an
+authorized evaluation feed. The operator declares the origin. Omitted values
+show as **Origin unspecified**. Updating this field changes the policy bytes
+and requires a fresh approved pin. No signing key or credential belongs here.

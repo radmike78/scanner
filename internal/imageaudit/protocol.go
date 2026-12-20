@@ -32,11 +32,24 @@ func (i Image) Valid() bool {
 	return (!i.Remote() || i.Origin.Valid()) && app.MatchString(i.Application) && len(i.Digest) == 71 && i.Digest[:7] == "sha256:" && Pin.MatchString(i.Digest[7:]) && slices.Contains([]string{"linux/amd64", "linux/arm64", "linux/arm64/v8"}, i.Platform)
 }
 
+// FeedIdentity is an operator declaration, not proof that a scanner ran.
+type FeedIdentity struct {
+	Reader string    `json:"reader"`
+	Digest string    `json:"sha256"`
+	Issued time.Time `json:"issued"`
+	Basis  string    `json:"basis,omitempty"`
+}
+
+func (f FeedIdentity) Valid(until time.Time) bool {
+	return f.Reader != "" && len(f.Reader) <= 40 && Pin.MatchString(f.Digest) && !f.Issued.IsZero() && until.After(f.Issued) && until.Sub(f.Issued) <= 24*time.Hour && (f.Basis == "" || f.Basis == "synthetic" || f.Basis == "historical" || f.Basis == "evaluation")
+}
+
 type Catalog struct {
-	Policy  string               `json:"policy"`
-	Expires time.Time            `json:"expires"`
-	Images  []Image              `json:"images"`
-	Feeds   map[string]time.Time `json:"feeds"`
+	Identities map[string]FeedIdentity `json:"identities,omitempty"`
+	Policy     string                  `json:"policy"`
+	Expires    time.Time               `json:"expires"`
+	Images     []Image                 `json:"images"`
+	Feeds      map[string]time.Time    `json:"feeds"`
 }
 type Selection struct {
 	Image   Image    `json:"image"`

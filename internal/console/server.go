@@ -303,6 +303,9 @@ func configureState(c config, recoveryTarget string) (*http.Server, error) {
 			}
 		}
 	}
+	if !srv.verifier.coversSubjects(subjects) {
+		return nil, errConfig
+	}
 	return &http.Server{Addr: srv.host, Handler: srv, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192,
 		TLSConfig: &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool, SessionTicketsDisabled: true},
 		ErrorLog:  log.New(io.Discard, "", 0)}, nil

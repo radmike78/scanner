@@ -22,11 +22,13 @@ type AdvisorySource struct {
 	Total     int       `json:"total_ranges"`
 }
 type PackageAssessment struct {
-	Source   string `json:"source"`
-	Name     string `json:"package"`
-	Version  string `json:"version"`
-	State    string `json:"state"`
-	Boundary string `json:"fixed_boundary,omitempty"`
+	Source      string `json:"source"`
+	Name        string `json:"package"`
+	Version     string `json:"version"`
+	State       string `json:"state"`
+	Introduced  string `json:"introduced_boundary,omitempty"`
+	Boundary    string `json:"fixed_boundary,omitempty"`
+	NoFixListed bool   `json:"no_fix_listed,omitempty"`
 }
 type vendorIndex struct {
 	deb      map[[2]string]PackageAssessment
@@ -62,9 +64,28 @@ type githubBulletin struct {
 			Name      string `json:"name"`
 			Ecosystem string `json:"ecosystem"`
 		} `json:"package"`
-		Range string `json:"vulnerable_version_range"`
-		Fixed string `json:"first_patched_version"`
+		Range string    `json:"vulnerable_version_range"`
+		Fixed githubFix `json:"first_patched_version"`
 	} `json:"vulnerabilities"`
+}
+
+// A missing or empty property is not the same as an explicit JSON null.
+type githubFix struct {
+	explicit bool
+	version  string
+}
+
+func (f *githubFix) UnmarshalJSON(raw []byte) error {
+	var value *string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return err
+	}
+	*f = githubFix{explicit: true}
+	if value != nil {
+		f.version = *value
+		f.explicit = f.version != ""
+	}
+	return nil
 }
 
 var ghsaID = regexp.MustCompile(`^GHSA-([a-z0-9]{4}-){2}[a-z0-9]{4}$`)
@@ -74,8 +95,56 @@ var sourceRelease = regexp.MustCompile(`^([0-9]{1,8}:)?[0-9][A-Za-z0-9.+~]*(-[A-
 var numericRelease = regexp.MustCompile(`^[0-9]{1,9}(\.[0-9]{1,9}){0,5}$`)
 var stableRelease = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$`)
 var nodePackage = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+var scopedNPM = regexp.MustCompile(`^@[a-z0-9][a-z0-9._~-]*/[a-z0-9][a-z0-9._~-]*$`)
 var modulePath = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]+(\.[a-z]+)(/[A-Za-z0-9][A-Za-z0-9_.-]*)+$`)
 var libraryName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+(:[a-zA-Z0-9_.-]+)?$`)
+
+// Keep names exact for GitHub, OSV and package manager lookups. Only the
+// leading scope delimiter changes in the canonical, versionless PURL. Never
+// unescape untrusted paths or treat a bare package as another scope's alias.
+func advisoryPURL(kind, name string) string {
+	switch kind {
+	case "maven":
+		name = strings.Replace(name, ":", "/", 1)
+	case "npm":
+		if strings.HasPrefix(name, "@") {
+			name = "%40" + name[1:]
+		}
+	}
+	return "pkg:" + kind + "/" + name
+}
+
+// Match only the reviewed package and normalized range. A contradictory
+// second assertion on that same branch invalidates the proposed boundary.
+// Separate release branches can have different, legitimate fix versions.
+func (g *githubBulletin) confirms(family, name, lo, fix, last string) bool {
+	var expected string
+	switch {
+	case fix != "":
+		expected = "< " + fix
+	case last != "":
+		expected = "<= " + last
+	default:
+		expected = ">= " + lo
+	}
+	if lo != "0" && (last != "" || fix != "") {
+		expected = ">= " + lo + ", " + expected
+	}
+	found := false
+	for _, v := range g.Entries {
+		if v.Package.Name != name || v.Package.Ecosystem != family {
+			continue
+		}
+		if v.Range != expected && !(lo == "0" && fix == "" && last == "" && v.Range == ">= 0.0.0") {
+			continue
+		}
+		if !v.Fixed.explicit || v.Fixed.version != fix {
+			return false
+		}
+		found = true
+	}
+	return found
+}
 
 func (r *Record) addPackages(id string, deb, github []byte, osv [][]byte, at time.Time) bool {
 	if deb == nil && github == nil && osv == nil {
@@ -140,17 +209,32 @@ func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time)
 			continue
 		}
 		events := a.Ranges[0].Events
-		if len(events) != 2 || len(events[0]) != 1 || len(events[1]) != 1 {
+		if len(events) < 1 || len(events) > 2 || len(events[0]) != 1 {
 			continue
 		}
-		lo, fix := events[0]["introduced"], events[1]["fixed"]
-		if lo == "" || !vendorVersion.MatchString(fix) {
+		lo := events[0]["introduced"]
+		var fix, last string
+		if len(events) == 2 {
+			fix, last = events[1]["fixed"], events[1]["last_affected"]
+			if len(events[1]) != 1 || fix == "" && last == "" {
+				continue
+			}
+		}
+		// An open range never authorizes extrapolation beyond the
+		// explicit version list. Debian still requires a source boundary.
+		if lo == "" || fix != "" && !vendorVersion.MatchString(fix) || gh == nil && fix == "" {
 			continue
 		}
 		note := PackageAssessment{Source: src.ID, Name: p.Name, Boundary: fix, State: "listed affected"}
 		if gh == nil {
-			if lo != "0" || !debSource.MatchString(p.Name) || !sourceRelease.MatchString(fix) || !debRelease.MatchString(p.Ecosystem) {
+			if !debSource.MatchString(p.Name) || !sourceRelease.MatchString(fix) || !debRelease.MatchString(p.Ecosystem) {
 				continue
+			}
+			if lo != "0" {
+				if len(lo) > 128 || !sourceRelease.MatchString(lo) || match.Compare("deb", lo, fix) >= 0 {
+					continue
+				}
+				note.Introduced = lo
 			}
 			if p.PURL != "" {
 				dist := map[string]string{"Debian:11": "bullseye", "Debian:12": "bookworm", "Debian:13": "trixie", "Debian:14": "forky"}[p.Ecosystem]
@@ -182,33 +266,30 @@ func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time)
 		if family == "npm" || family == "rust" || family == "rubygems" || family == "nuget" {
 			validName = nodePackage.MatchString(p.Name)
 		}
-		if strict && (!stableRelease.MatchString(fix) || lo != "0" && !stableRelease.MatchString(lo)) {
+		if family == "npm" && scopedNPM.MatchString(p.Name) {
+			validName = true
+		}
+		validVersion := numericRelease.MatchString
+		if strict {
+			validVersion = stableRelease.MatchString
+		}
+		if family == "" || !validName || len(a.Versions) == 0 || lo != "0" && !validVersion(lo) ||
+			fix != "" && !validVersion(fix) || last != "" && !validVersion(last) {
 			continue
 		}
-		if family == "" || !validName || len(a.Versions) == 0 || !numericRelease.MatchString(fix) || (!numericRelease.MatchString(lo) && lo != "0") {
-			continue
-		}
-		if p.PURL != "" && p.PURL != "pkg:"+kind+"/"+strings.Replace(p.Name, ":", "/", 1) {
+		if p.PURL != "" && p.PURL != advisoryPURL(kind, p.Name) {
 			return false
 		}
-		expected := ">= " + lo + ", < " + fix
-		if lo == "0" {
-			expected = "< " + fix
-		}
-		agreed := false
-		for _, v := range gh.Entries {
-			if v.Package.Name == p.Name && v.Package.Ecosystem == family && v.Range == expected && v.Fixed == fix {
-				agreed = true
-			}
-		}
+		agreed := gh.confirms(family, p.Name, lo, fix, last)
 		if agreed {
+			note.NoFixListed = fix == ""
 			src.Supported++
 		} else {
 			note.State = "unconfirmed range"
 			note.Boundary = ""
 		}
 		for _, version := range a.Versions {
-			if !numericRelease.MatchString(version) || strict && !stableRelease.MatchString(version) {
+			if !validVersion(version) {
 				continue
 			}
 			if len(r.vendor.upstream) >= 4096 {
@@ -217,7 +298,10 @@ func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time)
 			key := coordinate{kind, p.Name, version}
 			n := note
 			n.Version = version
-			if prior, ok := r.vendor.upstream[key]; ok && prior != n || match.Compare(family, version, lo) < 0 || match.Compare(family, version, fix) >= 0 {
+			if prior, ok := r.vendor.upstream[key]; ok && prior != n || match.Compare(family, version, lo) < 0 ||
+				fix != "" && match.Compare(family, version, fix) >= 0 ||
+				last != "" && match.Compare(family, version, last) > 0 {
+				n.NoFixListed = false
 				n.State = "unconfirmed range"
 				n.Boundary = ""
 			}
@@ -240,6 +324,11 @@ func (r Record) assess(scope *PackageScope, review *FindingReview) *PackageAsses
 			return nil
 		}
 		v.Version = review.SourceVersion
+		// A source below a branch's introduction does not establish a
+		// negative verdict. It has no matching evidence on this branch.
+		if v.Introduced != "" && match.Compare("deb", v.Version, v.Introduced) < 0 {
+			return nil
+		}
 		switch match.Compare("deb", v.Version, v.Boundary) {
 		case 0:
 			v.State = "matches Debian fixed boundary"
@@ -279,11 +368,7 @@ func (r *Research) indexPackages(id string, rec Record) bool {
 		r.packages = map[string][]advisoryHit{}
 	}
 	for k, v := range rec.vendor.upstream {
-		name := k.name
-		if k.kind == "maven" {
-			name = strings.Replace(name, ":", "/", 1)
-		}
-		purl := "pkg:" + k.kind + "/" + name + "@" + k.version
+		purl := advisoryPURL(k.kind, k.name) + "@" + k.version
 		r.count++
 		if r.count > 50000 {
 			return false
@@ -302,7 +387,13 @@ func (r *Research) InventoryMatches(p *Portfolio, now time.Time) ([]InventoryMat
 	var out []InventoryMatch
 	for _, pkg := range p.Imports[0].File.Packages {
 		for _, hit := range r.packages[pkg.PURL] {
-			if pkg.Version != hit.note.Version || pkg.Name != hit.note.Name && !strings.HasSuffix(hit.note.Name, ":"+pkg.Name) {
+			// Some SBOM producers store the scope separately. A leaf
+			// can only match after the complete canonical PURL lookup.
+			name := hit.note.Name
+			if scopedNPM.MatchString(name) && pkg.Name != name {
+				_, name, _ = strings.Cut(name, "/")
+			}
+			if pkg.Version != hit.note.Version || pkg.Name != name && !strings.HasSuffix(name, ":"+pkg.Name) {
 				continue
 			}
 			if len(out) >= 4096 {

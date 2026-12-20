@@ -28,6 +28,7 @@ import (
 )
 
 type approval struct {
+	Basis     string               `json:"basis,omitempty"`
 	Grype     report.GrypeSnapshot `json:"grype_snapshot,omitzero"`
 	Issued    time.Time            `json:"issued"`
 	Expires   time.Time            `json:"expires"`
@@ -85,7 +86,7 @@ func load(root, pin string, now time.Time) (*worker, error) {
 	if e != nil || hash(raw) != pin || json.Unmarshal(raw, &p, json.RejectUnknownMembers(true)) != nil || !p.Limits.Valid() || p.Tenant != "local" || !now.Before(p.Expires) || p.Expires.After(now.Add(24*time.Hour)) || len(p.Images) < 1 || len(p.Images) > 32 {
 		return nil, invalid
 	}
-	cat := audit.Catalog{Policy: pin, Expires: p.Expires, Images: p.Images, Feeds: map[string]time.Time{}}
+	cat := audit.Catalog{Identities: map[string]audit.FeedIdentity{}, Policy: pin, Expires: p.Expires, Images: p.Images, Feeds: map[string]time.Time{}}
 	seen := map[string]bool{}
 	for _, img := range p.Images {
 		if !img.Valid() || seen[img.Digest] {
@@ -97,6 +98,11 @@ func load(root, pin string, now time.Time) (*worker, error) {
 		if f.Grype.DatabaseBudget(name, versions[name], f.Digest, f.Issued, f.Expires) == 0 || (f.Grype.Bytes != 0 && f.Grype.Scope != p.Tenant) || versions[name] == "" || !audit.Pin.MatchString(f.Digest) || f.Issued.IsZero() || f.Issued.After(now) || !f.Expires.After(f.Issued) || f.Expires.Sub(f.Issued) > 24*time.Hour {
 			return nil, invalid
 		}
+		entry := audit.FeedIdentity{Reader: versions[name], Digest: f.Digest, Issued: f.Issued, Basis: f.Basis}
+		if !entry.Valid(f.Expires) {
+			return nil, invalid
+		}
+		cat.Identities[name] = entry
 		cat.Feeds[name] = f.Expires
 	}
 	return &worker{relay: registry.RelaySocket, root: root, catalog: cat, feeds: p.Feeds, busy: make(chan struct{}, 1), limits: p.Limits}, nil

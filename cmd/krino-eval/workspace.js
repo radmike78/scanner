@@ -85,6 +85,31 @@
   };
   let approvals, auditBusy=false, requested=[], targets=[], watching=[], queueTimer, queueGeneration=0;
   const auditNames={krino:'Krino',trivy:'Trivy',grype:'Grype',clair:'Clair'};
+  function feedBasis(f){
+    return ({historical:'Historical regression',synthetic:'Synthetic data',evaluation:'Evaluation feed'})[f?.basis]||'Origin unspecified';
+  }
+  let feedRequest=0;
+  async function feedStatus(){
+    const current=++feedRequest, box=$('feedStatus');
+    box.replaceChildren(el('p','Reading worker policy…'));
+    try{
+      const c=await api('image-audit');
+      if(current!==feedRequest)return;
+      box.replaceChildren(el('p','Policy as of '+new Date().toLocaleTimeString()+'. The worker rechecks each database when a scan runs.'));
+      for(const [key,label] of Object.entries(auditNames)){
+        const expiry=c.feeds[key], item=c.identities?.[key];
+        const until=Math.min(Date.parse(expiry),Date.parse(c.expires));
+        const state=!expiry?'Unavailable':until<=Date.now()?'Expired':feedBasis(item);
+        const line=el('details');
+        line.append(el('summary',label+' · '+state));
+        if(expiry)line.append(el('p','Policy access ends '+new Date(until).toLocaleString()));
+        else line.append(el('p','No feed approved for this engine.'));
+        if(item)line.append(el('p','Reader '+item.reader+' · Issued '+new Date(item.issued).toLocaleString()),el('code',item.sha256));
+        box.append(line);
+      }
+    }catch(e){if(current===feedRequest)box.replaceChildren(el('p',e.message));}
+  }
+  $('inspectFeeds').onclick=feedStatus;
   const selectedEngines=()=>Array.from($('auditChecks').querySelectorAll(':checked'),x=>x.value);
   const auditNote=text=>{$('auditMessage').textContent=text;};
   function auditLock(busy){
@@ -152,7 +177,7 @@
       for(const [name,label] of Object.entries(auditNames)){
         const input=el('input'),row=el('label','','agree'),until=c.feeds[name];
         input.type='checkbox';input.value=name;input.checked=!!until&&Date.parse(until)>Date.now();
-        const status=!until?'unavailable':!input.checked?'expired':'approved until '+new Date(until).toLocaleString();
+        const status=!until?'unavailable':!input.checked?'expired':feedBasis(c.identities?.[name])+' · until '+new Date(Math.min(Date.parse(until),Date.parse(c.expires))).toLocaleString();
         row.append(input,label+' · '+status);
         $('auditChecks').append(row);
       }
@@ -1069,6 +1094,9 @@
     }
     $('shortcuts').hidden=!analyst;
     $('system').hidden=tab!=='health';
+    $('feedPanel').hidden=!analyst;
+    if(analyst&&tab==='health')feedStatus();
+    else{feedRequest++;$('feedStatus').replaceChildren();}
     $('catalog').hidden=tab!=='integrations';
     $('intro').hidden=tab!=='history';
     if(guided) {

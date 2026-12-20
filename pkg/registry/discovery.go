@@ -23,17 +23,18 @@ import (
 )
 
 type Connection struct {
-	ID           string   `json:"id"`
-	Tenant       string   `json:"tenant"`
-	Host         string   `json:"host"`
-	Repositories []string `json:"repositories"`
-	Catalog      bool     `json:"catalog"`
-	Credential   string   `json:"credential_file,omitempty"`
-	PullSecret   string   `json:"pull_secret,omitempty"`
-	CA           string   `json:"ca_file,omitempty"`
-	Rate         int      `json:"requests_per_second"`
-	Page         int      `json:"page_size"`
-	Interval     int      `json:"interval_seconds"`
+	TokenService *TokenService `json:"token_service,omitempty"`
+	ID           string        `json:"id"`
+	Tenant       string        `json:"tenant"`
+	Host         string        `json:"host"`
+	Repositories []string      `json:"repositories"`
+	Catalog      bool          `json:"catalog"`
+	Credential   string        `json:"credential_file,omitempty"`
+	PullSecret   string        `json:"pull_secret,omitempty"`
+	CA           string        `json:"ca_file,omitempty"`
+	Rate         int           `json:"requests_per_second"`
+	Page         int           `json:"page_size"`
+	Interval     int           `json:"interval_seconds"`
 }
 type Image struct {
 	Tag      string `json:"tag"`
@@ -53,12 +54,14 @@ type Discovery struct {
 	Repositories []Repository `json:"repositories"`
 }
 type credential struct {
-	Host     string `json:"host"`
-	Username string `json:"username"`
-	Password string `json:"password"`
-	Token    string `json:"token"`
+	TokenService *TokenService `json:"token_service,omitempty"`
+	Host         string        `json:"host"`
+	Username     string        `json:"username"`
+	Password     string        `json:"password"`
+	Token        string        `json:"token"`
 }
 type receiver struct {
+	exchanged scopedToken
 	policy    Connection
 	client    *http.Client
 	auth      credential
@@ -80,6 +83,9 @@ func repoValid(host, repo string) bool {
 }
 func (c Connection) Valid() bool {
 	if !slotID.MatchString(c.ID) || !slotID.MatchString(c.Tenant) || c.Host != strings.ToLower(c.Host) || strings.ContainsAny(c.Host, "/?#@%\\") || len(c.Host) > 253 || c.Rate < 1 || c.Rate > 50 || c.Page < 1 || c.Page > 100 || c.Interval < 60 || c.Interval > 86400 || len(c.Repositories) == 0 || len(c.Repositories) > 100 || c.Credential != "" && c.PullSecret != "" {
+		return false
+	}
+	if c.TokenService != nil && (!c.TokenService.valid() || c.Catalog || c.Credential == "" || c.PullSecret != "") {
 		return false
 	}
 	if _, err := credentialScope("https://" + c.Host); err != nil {
@@ -110,6 +116,15 @@ func (c Connection) connect() (*receiver, error) {
 		if e != nil || json.Unmarshal(b, &a, json.RejectUnknownMembers(true)) != nil || a.Host != c.Host || strings.ContainsAny(a.Username, ":\r\n") || strings.ContainsAny(a.Token, " \r\n") || !(a.Token != "" && a.Username == "" && a.Password == "" || a.Token == "" && a.Username != "" && a.Password != "") {
 			return nil, badConnection
 		}
+		// A rotating credential can neither opt into a token service nor
+		// reroute an existing Basic login on its own.
+		if c.TokenService != nil {
+			if a.TokenService == nil || *a.TokenService != *c.TokenService || a.Username == "" {
+				return nil, badConnection
+			}
+		} else if a.TokenService != nil {
+			return nil, badConnection
+		}
 	} else if c.PullSecret != "" {
 		entries, e := LoadPullSecret(c.PullSecret)
 		entry, ok := entries[Normalize(c.Host)]
@@ -127,26 +142,45 @@ const incomplete = "incomplete"
 func (r *receiver) get(ctx context.Context, path string) ([]byte, http.Header, string) {
 	return r.request(ctx, path, 1<<20, nil, nil, nil)
 }
-func (r *receiver) request(ctx context.Context, path string, limit int64, cached *cachedLayer, hosts []string, dst io.Writer) ([]byte, http.Header, string) {
+func (r *receiver) reserve(ctx context.Context) bool {
 	if r.remaining == 0 {
-		return nil, nil, incomplete
+		return false
 	}
 	r.remaining--
 	if wait := time.Until(r.next); wait > 0 {
 		select {
 		case <-ctx.Done():
-			return nil, nil, incomplete
+			return false
 		case <-time.After(wait):
 		}
 	}
 	r.next = time.Now().Add(time.Second / time.Duration(r.policy.Rate))
+	return true
+}
+
+func (r *receiver) request(ctx context.Context, path string, limit int64, cached *cachedLayer, hosts []string, dst io.Writer) ([]byte, http.Header, string) {
+	bearer := r.auth.Token
+	if r.auth.TokenService != nil {
+		token, state := r.exchange(ctx, path)
+		if state != "" {
+			return nil, nil, state
+		}
+		bearer = token
+	}
+	if !r.reserve(ctx) {
+		return nil, nil, incomplete
+	}
+	// A rate-limit wait can outlast a short bearer lifetime.
+	if r.auth.TokenService != nil && !time.Now().Before(r.exchanged.until) {
+		return nil, nil, "authentication_failed"
+	}
 	req, e := http.NewRequestWithContext(ctx, "GET", "https://"+r.policy.Host+path, nil)
 	if e != nil {
 		return nil, nil, incomplete
 	}
 	req.Header.Set("Accept", "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/json, application/octet-stream")
-	if r.auth.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+r.auth.Token)
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
 	} else if r.auth.Username != "" {
 		req.SetBasicAuth(r.auth.Username, r.auth.Password)
 	}

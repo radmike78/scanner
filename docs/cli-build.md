@@ -53,6 +53,8 @@ supply-chain validation remain open. No SLSA level is asserted.
 
 ## Private offline evaluation package
 
+For media transport after signing, use [export and import](offline-delivery.md).
+
 On an approved Linux amd64 build host, use the exact clean private
 checkout, locked Go toolchain, preloaded verified module cache, Git,
 OpenSSL 3 and Python 3.11 or newer. The builder disables Go module

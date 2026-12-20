@@ -93,7 +93,16 @@ func TestApproval(t *testing.T) {
 	if _, e = w.run(context.Background(), s, func(audit.Event) {}); e == nil {
 		t.Fatal("missing archive")
 	}
+	fixed := p
+	fixed.Feeds = map[string]approval{"trivy": {Issued: now, Expires: p.Expires, Digest: hash(nil), Basis: "historical"}}
+	ready, err := open(fixed)
+	if err != nil || ready.catalog.Identities["trivy"].Digest != hash(nil) || ready.catalog.Identities["trivy"].Basis != "historical" {
+		t.Fatal("missing feed provenance")
+	}
 	for _, change := range []func(*policy){
+		func(v *policy) {
+			v.Feeds = map[string]approval{"trivy": {Issued: now, Expires: p.Expires, Digest: hash(nil), Basis: "verified"}}
+		},
 		func(v *policy) { v.Tenant = "other" },
 		func(v *policy) { v.Images = append(v.Images, img) },
 		func(v *policy) { v.Expires = now },

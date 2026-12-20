@@ -32,7 +32,7 @@ def stage(root):
     # Lifetime of this disposable fixture, never a refresh of the advisory.
     now = datetime.now(timezone.utc)
     expiry = (now + timedelta(minutes=20)).isoformat()
-    feed = dict(issued=now.isoformat(), expires=expiry, ecosystem="npm",
+    feed = dict(basis="historical", issued=now.isoformat(), expires=expiry, ecosystem="npm",
                 sha256=sha((root / "npm.zip").read_bytes()))
     policy = json.dumps(dict(tenant="local", expires=expiry, images=images, feeds=dict(krino=feed))).encode()
     (root / "policy.json").write_bytes(policy)
@@ -59,6 +59,7 @@ def check():
         return json.loads(data) if code < 400 else None
 
     cat = request("image-audit")
+    assert cat["identities"]["krino"]["basis"] == "historical"
     for i, image in enumerate(cat["images"]):
         selected = ["krino"] if not i else ["krino", "trivy", "grype", "clair"]
         selection = dict(image=image, policy=cat["policy"], engines=selected,
