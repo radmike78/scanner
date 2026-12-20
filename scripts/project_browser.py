@@ -127,6 +127,45 @@ spec:
     with page.expect_download() as saved:
         output.get_by_text("Recovery patch", exact=True).click()
     assert json.loads(saved.value.path().read_bytes()) == review["change"]["rollback_patch"]
+    output.get_by_text("Edit Helm values or Kustomize source", exact=True).click()
+    owner = output.locator("details").filter(has=page.get_by_text("Review source", exact=True))
+    source = b"apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - deployment.yaml\n"
+    owner.locator("input[type=file]").first.set_input_files(
+        {"name": "kustomization.yaml", "mimeType": "text/plain", "buffer": source})
+    owner.get_by_role("checkbox").check()
+    with page.expect_response("**/local/project") as draft:
+        owner.get_by_text("Review source", exact=True).click()
+    edit = draft.value.json()["owner"]["edit"]
+    assert edit["name"] == "kustomization.yaml"
+    with page.expect_download() as saved:
+        owner.get_by_text("Save source draft", exact=True).click()
+    with zipfile.ZipFile(saved.value.path()) as archive:
+        assert set(archive.namelist()) == {"review.json", "draft/kustomization.yaml"}
+        assert archive.read("draft/kustomization.yaml") == source[:-1] + edit["after"].encode()
+        assert json.loads(archive.read("review.json"))["owner"] == draft.value.json()["owner"]
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if capture:
+        capture("manifest-owner")
+    owner.get_by_text("Compare rendered workloads", exact=True).click()
+    proposed = data.replace("privileged: true", """privileged: false
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          capabilities: {drop: [ALL]}
+          seccompProfile: {type: RuntimeDefault}""")
+    for field, doc in (("Candidate workload", proposed), ("Recovered workload (optional)", data)):
+        owner.get_by_label(field, exact=True).set_input_files(
+            {"name": "render.yaml", "mimeType": "text/plain", "buffer": doc.encode()})
+    assert not owner.get_by_role("checkbox").is_checked()
+    owner.get_by_role("checkbox").check()
+    with page.expect_response("**/local/project") as compared:
+        owner.get_by_text("Review source", exact=True).click()
+    assert compared.value.ok, compared.value.text()
+    assert compared.value.json()["owner"]["recovery_render_sha256"] == review["original"]["sha256"]
+    owner.get_by_text("Kustomize · Both supplied renders match.", exact=True).wait_for()
+    if capture:
+        capture("manifest-renders")
+    owner.get_by_role("checkbox").uncheck()
+    assert not owner.get_by_text("Save source draft", exact=True).count()
     page.fill("#manifestContainer", "missing")
     page.click("#previewProject")
     output.get_by_text("Change on hold", exact=True).wait_for()

@@ -247,7 +247,7 @@ function projectReview({el,api,$}) {
       if(turn!==epoch)return;
       const result=await api('project',body);
       if(turn!==epoch)return;
-      if(body.kind==='kubernetes')showManifest({r:result,el,details,download,output,note});
+      if(body.kind==='kubernetes')showManifest({r:result,el,details,download,output,note,body,api,current:()=>epoch===turn&&consent.checked});
       else if(body.kind==='headers')headers(result);
       else if(body.kind==='trial')trialReview(result);
       else show(result,body,turn);
