@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 from . import fixtures
 import clair_service
@@ -111,9 +112,20 @@ def main(args, prerequisites, owned, run, pod, stop, wait, resource):
             raise RuntimeError("Unexpected comparison output")
         if os.getenv("GITHUB_ACTIONS") == "true":
             print("Checking the console worker separately on the two synthetic fixtures.",flush=True)
-            subprocess.run([*sandbox,"--entrypoint","/dispatch","-e","KRINO_FIXED_DISPATCH=1",image,
-                            "-test.run=^TestComparisonDispatch$","-test.v","-test.timeout=90s"],
-                           input=clair_service.ticket(run, server+"-db"), check=True, timeout=100)
+            # Each 15-selection group gets its own 20-second Clair ticket.
+            # Keep the original whole-matrix time budget and fail on any gap.
+            deadline = time.monotonic() + 80
+            for fixture in ("affected", "patched"):
+                for mode in ("sequential", "concurrent"):
+                    group = fixture + "-" + mode
+                    token = clair_service.ticket(run, server+"-db")
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise RuntimeError("Comparison deadline exceeded")
+                    subprocess.run([*sandbox, "--entrypoint", "/dispatch", "-e", "KRINO_FIXED_DISPATCH=1",
+                                    "-e", "KRINO_FIXED_GROUP="+group, image,
+                                    "-test.run=^TestComparisonDispatch$", "-test.v", "-test.timeout=20s"],
+                                   input=token, check=True, timeout=min(20, remaining))
         if opts.output:
             with os.fdopen(os.open(opts.output,os.O_EXCL|os.O_CREAT|os.O_WRONLY,0o600),"wb") as out:
                 out.write(result.stdout)
