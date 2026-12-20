@@ -231,6 +231,10 @@ def access(port):
 
 
 def main():
+    if sys.argv[1:2] == ["scanner-media"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import scanner_media
+        return scanner_media.main(sys.argv[2:], prerequisites, owned, pod, INPUT, RESOURCE)
     if sys.argv[1:2] == ["compare"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from compare import launch as lab
@@ -239,7 +243,7 @@ def main():
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import clair_service
         return clair_service.main(sys.argv[2:], prerequisites, owned, run, pod, stop, wait, RESOURCE)
-    parser = argparse.ArgumentParser(description="Krino local evaluation")
+    parser = argparse.ArgumentParser(description="Krino local evaluation", epilog="Use scanner-media --help to inspect or install approved offline media.")
     parser.add_argument("action", nargs="?", default="start",
                         choices=["export-images","start","doctor","demo","live","stop","logs","status","reviewer","reset","uninstall"])
     parser.add_argument("--port", type=int, help="localhost port (default 8080 or KRINO_PORT)")
@@ -334,8 +338,12 @@ def main():
         IMAGES[TRANSFER] = "localhost/krino-eval-transfer:local"
     network = "none"
     if args.audit_pin:
-        if not owned("volume", INPUT):
-            parser.error("Stage the approved offline volume first.")
+        media = owned("volume", INPUT)
+        if not media:
+            parser.error("Stage the approved offline volume first. See ./quickstart.sh scanner-media --help.")
+        if (media.get("Driver") != "local" or media.get("Options") or
+                (media.get("Labels") or {}).get("io.krino.policy", args.audit_pin) != args.audit_pin):
+            parser.error("Use local private scanner storage matching the approved policy.")
         if args.audit_clair:
             peer = "krino-eval-audit-peer"
             obj = owned("container", peer)
