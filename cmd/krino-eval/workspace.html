@@ -17,6 +17,25 @@
 <a href="#assess/all" id="guidedLink">New assessment</a><a href="#history" id="historyLink">History</a><a href="#clusters">Kubernetes</a><a href="#project">Project review</a><a href="#campaigns">Remediation</a><a href="#health" id="healthLink">System health</a>
 <a href="#integrations">Integrations</a>
 </div>
+<details id="toolsMenu" hidden>
+<summary>Find a task</summary>
+<div class="taskGroups">
+<div id="toolAssess"><h3>Assess</h3>
+<a href="#integrations" data-focus="registryChoice">Browse registries</a>
+<a href="#scan" data-focus="auditImage">Scan approved images</a>
+<a href="#assess/practices/kubernetes" data-focus="workloadType">Kubernetes best practices</a>
+<a href="#assess/security/ai" data-focus="workloadType">AI workload inventory</a>
+<a href="#project" data-kind="headers" data-focus="projectFiles">Application headers</a>
+<a href="#project" data-kind="kubernetes" data-focus="projectFiles">Workload configuration</a>
+<a href="#project" data-kind="trial" data-focus="projectFiles">Signed AI results</a></div>
+<div><h3>Review</h3>
+<a href="#campaigns" data-focus="exercise">Controlled trials</a>
+<a href="#campaigns" data-focus="buildInventory">Candidate evidence</a>
+<a href="#history" data-focus="historyTools">Assessment reports</a>
+<a href="#campaigns" data-focus="taskQuery">Campaigns and deadlines</a>
+<a href="#health" data-focus="system">Worker health</a>
+<a href="#health" data-focus="inspectFeeds" id="feedTask">Scanner databases</a></div>
+</div></details>
 <p id="notice" role="alert"></p>
 <button type="button" id="retry" class="quiet" hidden>Retry connection</button>
 <div id="sampling" hidden>
@@ -371,6 +390,22 @@
 <div id="shortcuts" class="actions" hidden><a href="#native" id="nativeLink">Native assessment</a><a href="#import" id="importLink">Import evidence</a></div>
 <div class="row"><h2>Assessment history</h2><button class="quiet" id="refresh">Refresh</button></div>
 <p id="count"></p>
+<details id="historyTools" hidden><summary>Filter and export reports</summary>
+<div class="registryControls">
+<label>Find an assessment<input id="historySearch" type="search" maxlength="150" placeholder="Name, source, type or job ID"></label>
+<label>Report coverage<select id="historyFilter">
+<option value="all">All jobs</option><option value="reported">Findings count available</option>
+<option value="incomplete">Incomplete coverage</option><option value="inventory">Inventory, posture or unknown</option>
+<option value="pending">Waiting or running</option><option value="unusable">No usable report</option>
+</select></label>
+<label>Sort by<select id="historyOrder"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="label">Name</option></select></label>
+<button class="quiet" type="button" id="historyClear">Clear filters</button></div>
+<p id="historyTally" role="status"></p>
+<div id="historyActions" hidden>
+<p>Exports cover the selected jobs. An image can appear more than once. An empty count means unknown. Keep these local records private.</p>
+<div class="actions"><button id="historyCSV" class="quiet">Export history CSV</button>
+<button id="historyJSON" class="quiet">Export history JSON</button>
+<button id="historyPrint" class="quiet">Print history</button></div></div></details>
 <details id="software" hidden><summary>Search software inventory</summary>
 <form id="softwareForm"><label>Application, package, version, license or digest
 <input type="search" id="softwareQuery" maxlength="150" placeholder="e.g. certifi"></label>

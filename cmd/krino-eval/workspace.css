@@ -251,3 +251,10 @@ select,input {max-width:100%;min-width:0}
 #pairReceipt code {margin-bottom:12px;overflow-wrap:anywhere}
 #pairReceipt summary {cursor:pointer}
 #pairReceipt .actions {margin-bottom:16px}
+
+#toolsMenu {border-top:0;padding:0;margin:12px 0 20px}
+#toolsMenu summary {width:fit-content}
+.taskGroups {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:16px;margin-top:16px}
+.taskGroups a {display:block;width:fit-content;padding:10px 2px}
+#historyTools .registryControls {align-items:center}
+#historyActions {margin-bottom:14px}

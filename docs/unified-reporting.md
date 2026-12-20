@@ -552,3 +552,11 @@ verified false-positive review supplies an external suppression. Missing
 policy or scanner coverage sets executionSuccessful to false when the
 assessment records gaps. Check this flag even for an empty results list.
 Use the signed originals for verification and keep exports tenant-private.
+
+## Search and export local history
+
+In My assessments open **Find a task** and choose **Assessment reports**. Once the first assessment is saved, use **Filter and export reports** to search by name, source, type, job ID or revision. Sort by submission time or name. Clear filters to restore all jobs. Opening an assessment gives the supporting report. Comparing captures still uses the full authorized history, including earlier records hidden by filters.
+
+CSV, JSON and print (including Save as PDF in Chromium) cover the displayed jobs only. Exports retain the capture identity and local report path. Share them only with authorized recipients. Search text stays in memory. These unsigned summaries count jobs, so repeat scans can cover the same asset. Partial captures keep their report links and positive counts. Empty counts are unknown. Neither a failed job nor a posture-only observation supplies a clean vulnerability assessment.
+
+Analysts can also use **Find a task** to open the registry picker, scanner, workload checks, signed AI observations and scanner policy. The integrations view reads approved database availability when its engine panel opens. Reopen it to refresh. Policy availability does not guarantee successful execution.

@@ -635,15 +635,15 @@
   function outcome(job) {
     if (job.origin === 'Native · OCI inventory') return 'Inventory only · Vulnerabilities not assessed';
     if (job.origin.startsWith('Native')) return 'Posture only';
-    if (job.instances == null || (!job.instances && job.gaps)) return 'Vulnerability status unknown';
+    if (job.instances == null || (!job.instances && (job.gaps!==0||job.state==='partial'))) return 'Vulnerability status unknown';
     return job.instances + (job.instances === 1 ? ' reported finding' : ' reported findings');
   }
   function render(job, jobs, analyst) {
     const entry = el('article');
     const header = el('div', '', 'row');
     header.append(el('h3', job.label || 'Job ' + job.id.slice(0,8)),
-      el('span', job.state === 'complete' ? (job.gaps ? 'Incomplete coverage' : 'Processed') : job.state.replaceAll('_',' '),
-        job.state === 'complete' && !job.gaps ? 'badge' : 'badge warn'));
+      el('span', ['complete','partial'].includes(job.state) ? (job.gaps!==0||job.state==='partial' ? 'Incomplete coverage' : 'Processed') : job.state.replaceAll('_',' '),
+        job.state === 'complete' && job.gaps===0 ? 'badge' : 'badge warn'));
     entry.append(header, el('div', job.origin, 'origin'), el('time', 'Submitted ' + new Date(job.created).toLocaleString()));
     if(job.profile_id)entry.append(el('p','Saved report profile · '+job.profile_id));
     if (job.captured) {
@@ -978,11 +978,33 @@
     }
     const engines=el('details');
     engines.append(el('summary','Vulnerability engines and identity'));
-    for(const [name,required] of [['Trivy','Verified database and isolated worker'],['Grype','Compatible database and isolated worker'],
-      ['Clair image scans','Live image scanning requires an updated matcher, authorized image access and a scan worker. See service checks above.'],['Krino native CVE matching','Verified feeds and authorized inventory'],
-      ['Enterprise identity','Tenant enrollment and trusted certificates in the enterprise deployment']]){
-      engines.append(el('h3',name+' · Unavailable'),el('p',required));
-    }
+    const content=el('div');
+    engines.append(content);
+    let request=0;
+    engines.ontoggle=async()=>{
+      const version=++request;
+      if(!engines.open)return;
+      content.replaceChildren(el('p','Checking scanner policy…'));
+      let policy;
+      if(analyst){
+        try{policy=await api('image-audit');}catch{}
+      }
+      if(!engines.isConnected||version!==request)return;
+      content.replaceChildren(el('p',!analyst?'Scanner configuration is visible to analysts only.':
+        policy?'Policy as of '+new Date().toLocaleTimeString()+'. Execution checks each database again.':
+        'Scanner policy unavailable. Check the worker in System health.'));
+      if(analyst){
+        for(const [id,name] of [['trivy','Trivy'],['clair','Clair image scans'],['grype','Grype'],['krino','Krino native CVE matching']]){
+          const availability=policy?.feeds&&scannerAvailability(policy,id,Date.now());
+          const state=availability?.valid?[feedBasis(policy.identities?.[id]),availability.issue].filter(Boolean).join(' · '):
+            availability?.issue||'Unavailable';
+          content.append(el('h3',name+' · '+state));
+          if(availability?.valid)content.append(el('p','Policy access ends '+new Date(availability.until).toLocaleString()));
+        }
+        const details=el('a','Check database details →');details.href='#health';content.append(details);
+      }
+      content.append(el('h3','Enterprise identity · Unavailable'),el('p','Local evaluation uses separate analyst and reviewer keys.'));
+    };
     $('connections').append(engines);
   }
   const taskStates = {
@@ -1276,6 +1298,31 @@
     }
   }
   $('reloadDesk').onclick=loadCampaigns;
+  const historyView=historyControls({el,$,render});
+  let shortcut=null;
+  function focusTask(analyst){
+    const link=shortcut;shortcut=null;
+    if(!link||link.hash!==location.hash||link.closest('[hidden]'))return;
+    if(analyst&&link.dataset.kind&&$('projectKind').value!==link.dataset.kind){
+      $('projectKind').value=link.dataset.kind;
+      $('projectKind').dispatchEvent(new Event('change'));
+    }
+    const dest=$(link.dataset.focus);
+    const target=dest.closest('[hidden]')||dest.disabled?
+      document.querySelector('.switch a[aria-current="page"]'):dest;
+    if(!target)return;
+    if(target.tagName==='DETAILS')target.open=true;
+    const node=target.tagName==='DETAILS'?target.querySelector('summary'):target;
+    if(node.tabIndex<0)node.tabIndex=-1;
+    node.focus({preventScroll:true});node.scrollIntoView({block:'center'});
+  }
+  $('toolsMenu').onclick=e=>{
+    const link=e.target.closest('a[data-focus]');
+    if(!link||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+    e.preventDefault();shortcut=link;$('toolsMenu').open=false;
+    if(location.hash===link.hash)focusTask(inventoryAnalyst);
+    else location.hash=link.hash;
+  };
   function view(analyst,jobs) {
     const [dest,scope,technology]=location.hash.slice(1).split('/');
     const common=['health','history','integrations','campaigns'];
@@ -1417,8 +1464,10 @@
       if(step===4) $('next').disabled=locked;
       if(jobs.length>=limit && step<5) notice('Local job limit reached. Export assessments before resetting the evaluation.');
       $('count').textContent = jobs.length + ' of ' + limit + ' evaluation jobs · Stored on this computer';
-      $('list').replaceChildren(...jobs.map(j => render(j, jobs, analyst)));
-      if (!jobs.length) $('list').append(el('p', 'No local assessments yet. The synthetic demo is kept separate.'));
+      historyView(jobs,analyst);
+      $('toolsMenu').hidden=false;
+      $('toolAssess').hidden=$('feedTask').hidden=!analyst;
+      focusTask(analyst);
       const pending = jobs.filter(j => ['queued','running'].includes(j.state)).length;
       if (!$('system').hidden) {
         const system = await api('system');

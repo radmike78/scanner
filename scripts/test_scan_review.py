@@ -11,6 +11,26 @@ ROOT = Path(__file__).resolve().parents[1] / "cmd/krino-eval"
 
 class BatchReview(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node required")
+    def test_history(self):
+        script = (ROOT / "history.js").read_text()
+        subprocess.run(["node"], input=script + """
+const assert=require('node:assert/strict');
+const fields={origin:'Imported',created:'2026-01-01',captured:'2025-12-01',gaps:0,instances:0,state:'complete'};
+const jobs=[{...fields,id:'1',label:'Keep'}, {...fields,id:'2',state:'partial',label:'Also keep'},
+  {...fields,id:'3',state:'failed',captured:null},{...fields,id:'4',state:'running',captured:null},
+  {...fields,id:'5',origin:'Native · OCI inventory'},{...fields,id:'6',gaps:1,instances:2}];
+const all=historyReport(jobs,'','all','newest','as-of');
+assert.deepEqual(all.counts,{reported:1,incomplete:2,pending:1,unusable:1,inventory:1});
+assert.deepEqual(all.records.map(r=>r.reported_instances),[0,null,null,null,null,2]);
+assert.equal(all.records[2].report,null);
+const pick=historyReport(jobs,'KEEP','incomplete','oldest','as-of');
+assert.equal(pick.records.length,1);
+assert.equal(pick.records[0].report,'/local/report/2/view');
+assert(pick.search_applied);
+assert(!JSON.stringify(pick).includes('KEEP'));
+""", text=True, check=True, timeout=10)
+
+    @unittest.skipUnless(shutil.which("node"), "Node required")
     def test_scope(self):
         script = (ROOT / "scan-review.js").read_text()
         subprocess.run(["node"], input=script + """
@@ -106,5 +126,15 @@ assert.equal(scannerAvailability({...c,expires:soon},'trivy',now+100000).issue,'
             self.assertEqual([len(a) for a in requests], [32, 2])
             self.assertEqual([a[0]['selection']['policy'] for a in requests], ['a'*64, 'b'*64])
             self.assertEqual([s['links'][0]['image'] for batch in requests for s in batch], rows)
+            page.locator('#toolsMenu summary').click()
+            page.get_by_role('link', name='AI workload inventory').click()
+            page.wait_for_selector('#workloadType')
+            self.assertEqual(page.input_value('#workloadType'), 'ai')
+            self.assertTrue(page.locator('#workloadType').evaluate("e=>document.activeElement===e"))
+            page.locator('#toolsMenu summary').click()
+            page.get_by_role('link', name='Application headers').click()
+            page.wait_for_selector('#projectFiles')
+            self.assertEqual(page.input_value('#projectKind'), 'headers')
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
             self.assertFalse(errors, errors)
             browser.close()
