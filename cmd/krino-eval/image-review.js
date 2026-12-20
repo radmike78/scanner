@@ -633,3 +633,41 @@ function imageReview({el, api, projects, taskCard, box, redraw, back, combine, s
   }
   return {sync,reset,draw,open,summary,totals,cveLabel,records};
 }
+
+// Compare observations within the same authorized registry only. A tag can
+// reference many platforms and a new alias can point to an existing digest.
+function compareRegistry(item,pair,now){
+  const valid=r=>r?.data?.state==='connected' && r.data.id===item.data.id &&
+    r.data.host===item.data.host && Array.isArray(r.data.repositories) &&
+    r.data.repositories.length<=256 && Number.isSafeInteger(r.seq) && r.seq>0;
+  if(!valid(item)||pair?.length!==2||!pair.every(valid)||
+     pair[0].seq!==item.seq||pair[1].seq>=item.seq||Date.parse(item.due)<=now||
+     !Number.isFinite(Date.parse(item.due))||pair[0].at!==item.at||pair[0].due!==item.due||
+     !(Date.parse(pair[1].at)<=Date.parse(item.at)))return null;
+  function inventory(row){
+    const pins=new Map(), repos=new Set(),digest=/^sha256:[a-f0-9]{64}$/;
+    for(const repo of row.data.repositories){
+      if(repo.state!=='connected'||!repo.name||repos.has(repo.name)||
+         !Array.isArray(repo.images)||repo.images.length>256)return null;
+      repos.add(repo.name);
+      for(const img of repo.images){
+        const id=JSON.stringify([repo.name,img.tag,img.platform]);
+        if(pins.has(id)||!img.tag||!img.platform||!digest.test(img.digest)||
+            (img.index!==undefined&&!digest.test(img.index)))return null;
+        pins.set(id,{img,repo:repo.name});
+      }
+    }
+    return pins;
+  }
+  const previous=inventory(pair[1]),recorded=inventory(pair[0]),current=inventory(item);
+  if(!previous||!recorded||!current||recorded.size!==current.size)return null;
+  const rows=[];
+  for(const [id,{img,repo}] of current){
+    const old=previous.get(id)?.img, copy=recorded.get(id)?.img;
+    if(!copy||img.digest!==copy.digest||img.index!==copy.index)return null;
+    previous.delete(id);
+    const label=!old?'New observation':old.digest!==img.digest?'Moved tag':old.index!==img.index?'Index changed':'';
+    if(label)rows.push({label,img,repo,old});
+  }
+  return {rows,missing:previous.size};
+}

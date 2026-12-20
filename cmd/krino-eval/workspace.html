@@ -168,6 +168,9 @@
 <label>Find repository<input type="search" id="repoQuery" maxlength="120" placeholder="Filter by name"></label>
 <label>Sort repositories<select id="repoSort"><option value="name">Name</option><option value="cves">Most reported CVEs</option><option value="count">Most images</option><option value="last">Latest capture</option></select></label>
 </div>
+<details id="deltaPanel" hidden><summary>Changes since the previous sync</summary>
+<p id="deltaState" role="status"></p><div id="deltaActions"></div>
+</details>
 <div id="registryBody"></div>
 <p id="registryBasis">Only explicitly linked observations count. Latest capture per application and repository digest. Aliases count once. Disputed claims remain visible. Feed currency and runtime exposure are unverified.</p>
 <p id="selectedScope" role="status"></p>

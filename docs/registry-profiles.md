@@ -144,3 +144,25 @@ For an indexed tag, review each architecture separately. An approval can require
 After a connected read, use **Scan image** or select repositories and tags and choose **Scan selected images**. Review every alias and the matching application, digest and platform. Each manifest requires either a local archive or a separate [private transfer grant](approved-images.md#transfer-an-authorized-package-image) for its exact repository and platform. An imported catalog or permission to list tags cannot authorize acquisition. A changed capture requires a fresh selection. A registry request retains the exact selected rows for association. **Refresh approved images** switches to local-only selection.
 
 Check that the same digest under another registry or unselected alias has no automatic association. Follow the selected row through **Inspect**, the worker mapping and component to the advisory and remediation task. The source download is a normalized worker snapshot. The mapping is unsigned. Optional encrypted originals stay on the processor. Signed coverage and independent closure remain open.
+
+## Select changed images
+
+After two scheduled polls, open **Integrations**, refresh assessments and
+choose the registry. Expand **Changes since the previous sync**. This compares
+the last two stored observations for that connection. It does not contact the
+registry. Expand a row to see the previous and current platform digests and
+optional parent indexes. A newly visible alias may refer to existing content.
+Rows no longer observed can reflect scope or permission changes. Their absence
+establishes neither removal nor remediation.
+
+For up to 32 changed rows, **Select these rows instead** replaces the current
+selection and opens the review. For larger sets, narrow the selection in the
+repository list. Choose **Scan selected images** to check eligibility, scanners
+and schedule before submitting. The normal worker still requires explicit
+acquisition authorization for every selected image.
+
+The analyst-only local API `GET /local/registry-pair/{id}` returns the two
+latest tenant records in descending sequence order. A failure between successful
+polls, a stale current inventory or a conflicting platform identity prevents
+selection through comparison. Refresh after the next complete sync. An imported
+catalog has no authenticated history and cannot use this shortcut.
