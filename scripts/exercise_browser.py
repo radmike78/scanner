@@ -9,7 +9,7 @@ def exercise(analyst, reviewer, scenarios, save):
     a=analyst.locator("#exerciseBody")
     b=reviewer.locator("#exerciseBody")
     for scenario in scenarios:
-        approval="Approve dependency resolution" if scenario=="resolve" else "Approve trial and recovery"
+        approval="Approve candidate build" if scenario=="build" else "Approve dependency resolution" if scenario=="resolve" else "Approve trial and recovery"
         a.get_by_role("button",name="Refresh trial").click()
         a.get_by_label("Exercise application").select_option(scenario)
         with analyst.expect_response("**/local/exercise") as request:
@@ -42,6 +42,14 @@ def exercise(analyst, reviewer, scenarios, save):
         b.get_by_role("button",name="Clear this trial").wait_for()
         save(scenario,"result",reviewer,result)
         assert record["state"]==expected
+        if scenario=="build":
+            import base64
+            raw=json.loads(base64.b64decode(record["output"],validate=True))
+            assert raw["ticket"]==pending["ticket"]
+            assert raw["build_sha256"]==pending["build_sha256"]
+            assert record["build"]==pending["build"] and raw["files"]>0
+            assert raw["manifest"]!=pending["build"]["base_manifest"]
+            b.get_by_text("Image built · Validation pending").wait_for()
         if scenario=="resolve":
             import base64
             import hashlib

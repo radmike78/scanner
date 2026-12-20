@@ -1,0 +1,61 @@
+# Build a private application image
+
+Use this optional evaluation profile to turn a reviewed dependency change into an OCI archive. The console has separate request and approval roles. Only the isolated worker receives source and dependency bytes. The resulting image stays in private storage pending application and security tests.
+
+## Prepare the build
+
+1. Use a disposable workstation with rootless Podman. Prepare the approved toolchain image and worker following [application trials](application-trials.md). Use the worker from this exact checkout. Confirm JDK 21 with compiler and jdeps modules for Java, npm 11 with Node for JavaScript, and pip, Python 3 and libseccomp for Python. Use only compatible, reviewed packages and runtimes.
+2. Select a project in **Project review**. Review the proposed edits and [prepare the private job](project-resolve.md). Leave that panel open. The authorized project job supplies the manifests, lock and dependency material. The source archive supplies only the application code.
+3. From an approved clean checkout, export only the reviewed source paths. For example, use the first command below for a small Python service at a pinned commit, or the second from a sanitized local directory. Keep the output outside that directory. The operator must check the tree, file list, provenance, licensing, absence of secrets and the digest of the transferred bytes. Exclude Git filters and export substitutions. Never run a customer build script to prepare this archive.
+
+```sh
+git archive --format=tar "$REVIEWED_COMMIT" -- src/app.py src/catalog.py > ../source.tar
+tar --format=ustar -cf ../source.tar src/app.py src/catalog.py
+```
+
+The worker reads relative regular files from uncompressed tar without filesystem extraction. Use at most 512 source files of at most 1 MiB each, 4 MiB of content and 5 MiB for the archive. Avoid hidden paths, links, devices, duplicate names and embedded archives. Use one language per request. See [Python and npm](dependency-build.md), [Java](java-build.md) and the [OCI runtime contract](oci-assembly.md) for supported layouts. No build from an arbitrary Dockerfile, plugin, lifecycle hook or shell command is authorized here.
+
+4. In **Prepare a candidate build**, select source.tar and the approved runtime.tar. Enter the trusted platform manifest digest and entry file or Java main class. Choose **Save build request**. The browser computes fingerprints locally and saves build.json. The file picker does no remote upload. An accepted request format alone does not prove the archive is usable.
+5. Pass the private inputs and fingerprints through your approved channel. The operator must verify job.json, source.tar, runtime.tar and build.json against the review, including each hash inside build.json. Verify the entry, dependencies, manifest, source revision, tenant, toolchain and expiry. Each authorization needs a unique nonce. A digest supplied by the uploader cannot authorize construction.
+
+## Stage one approved request
+
+Use fresh operator-owned local volumes in a dedicated evaluation account. Keep at least 256 MiB free for a held result plus storage for the project and toolchain. Apply a host volume quota. Never share these volumes between tenants. First follow the project volume creation steps in [offline resolution](project-resolve.md), stopping before starting the console. Run the following in the private staging directory. Set APPROVED_BUILD_SHA256 from the authenticated operator decision.
+
+```sh
+set -eu
+test "$(sha256sum build.json | cut -c1-64)" = "$APPROVED_BUILD_SHA256"
+test "$(sha256sum job.json | cut -c1-64)" = "$APPROVED_JOB_SHA256"
+mountpoint=$(podman volume inspect --format '{{.Mountpoint}}' krino-eval-project)
+for f in build.json source.tar runtime.tar; do
+  test -f "$f" && test ! -L "$f" || exit 1
+  podman unshare install -o 70 -g 70 -m 0400 "$f" "$mountpoint/$f"
+done
+podman volume create --label io.krino.local-evaluation=v1 \
+  --label "io.krino.build=$APPROVED_BUILD_SHA256" krino-eval-candidates
+dest=$(podman volume inspect --format '{{.Mountpoint}}' krino-eval-candidates)
+podman unshare chown 70:70 "$dest"
+podman unshare chmod 0700 "$dest"
+cd "$KRINO"
+./quickstart.sh demo --trial-image "$TRIAL_ID" --project-pin "$APPROVED_JOB_SHA256" \
+  --build-pin "$APPROVED_BUILD_SHA256"
+```
+
+Demo vulnerability records remain synthetic. The opt-in worker performs real offline construction. It runs as UID 70 with no network, no manager socket, read-only inputs, two CPUs, 1536 MiB memory, 192 processes and 384 MiB temporary storage. The resolver and compiler also have process and time limits. Use a private operator-reviewed mirror to prepare material before staging. No credentials go into the worker.
+
+## Request and inspect the result
+
+1. In **Remediation → Run a controlled remediation trial**, choose **Approved project · Build candidate**. Compare both fingerprints and the dependency changes. Choose **Request trial**.
+2. A different reviewer signs in separately, compares the scoped inputs and expiry and selects **Approve candidate build** or **Reject**. Approval expires within ten minutes or earlier with the scope. Either role can cancel. A started attempt consumes the output slot even on interruption. Never delete the reservation to retry. Reconcile the attempt, preserve the audit trail and obtain a fresh authorization.
+3. Save the signed record before clearing or stopping. Compare its observer key against the worker log through a trusted channel. Inspect the private results with the following commands using the stored variables from staging.
+
+```sh
+python3 -IB scripts/verify_exercise.py "$RECORD" --pin "$OBSERVER_SHA256"
+podman unshare sha256sum "$dest/$APPROVED_BUILD_SHA256"/{held.tar,inventory.json,resolution.json}
+```
+
+Require the signed build scope, operator fingerprints, request, distinct approval and held event. Compare the signed ticket, archive, file inventory and resolution hashes. Require the exact manifest when submitting the archive for separate assessment. A cancelled, failed, stale or unverified result must remain isolated. The observer uses a temporary evaluation key. Preserve the approved inputs and evidence under the tenant's retention policy.
+
+Stop the evaluation with `./quickstart.sh stop`. Neither stop nor clear authorizes removal of operator data. After archiving required evidence, obtain separate data-removal approval before retiring these exact volumes. Do not reuse the same authorization on a new volume.
+
+**Limitations.** This path assembles a non-root application layer on a compatible runtime. It does not start customer code, claim application compatibility or vulnerability closure, publish an image, or deploy a workload. Separate application tests, independent security assessment, recovery review and release approval remain required.

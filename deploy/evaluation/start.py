@@ -93,6 +93,18 @@ def prerequisites():
     return info
 
 
+def candidate_mount(pin):
+    if pin is None:
+        return []
+    name = "krino-eval-candidates"
+    volume = owned("volume", name)
+    if (not volume or volume.get("Driver") != "local" or volume.get("Options")
+            or (volume.get("Labels") or {}).get("io.krino.build") != pin):
+        raise RuntimeError("Provision a private local candidate volume for this build fingerprint.")
+    return ["-v", name + ":/opt/krino/candidates:rw,Z,nocopy,nodev,nosuid,noexec",
+            "-e", "KRINO_BUILD_PIN=" + pin]
+
+
 def project_mount(pin):
     if pin is None:
         return []
@@ -229,6 +241,7 @@ def main():
     parser.add_argument("--transfer-pin", help="enable a separate restricted OCI transfer relay")
     parser.add_argument("--audit-clair", action="store_true", help="join the dedicated offline Clair network namespace")
     parser.add_argument("--review-build", action="store_true", help="attach provisioned isolated review volumes during live evaluation")
+    parser.add_argument("--build-pin", help="authorized source and runtime scope for a single held build")
     parser.add_argument("--project-pin", help="operator-approved offline resolution job SHA-256 for the demo worker")
     parser.add_argument("--trial-image", help="exact local SHA-256 of the optional disposable application worker")
     args = parser.parse_args()
@@ -236,6 +249,8 @@ def main():
         parser.error("Supply a full lowercase trial image ID with demo only.")
     if args.project_pin is not None and (not args.trial_image or not re.fullmatch("[a-f0-9]{64}", args.project_pin)):
         parser.error("Supply a full lowercase project digest with --trial-image in demo only.")
+    if args.build_pin is not None and (not args.project_pin or not re.fullmatch("[a-f0-9]{64}", args.build_pin)):
+        parser.error("Supply a full lowercase build digest with --project-pin in demo only.")
     if args.review_build and (args.action != "live" or not args.retain_originals):
         parser.error("Private build review requires live evaluation with original evidence retention.")
     requested = args.action
@@ -357,7 +372,7 @@ def main():
     revision = run("git", "rev-parse", "HEAD").stdout.strip()
     if args.trial_image:
         trial_image(args.trial_image, revision)
-        project = project_mount(args.project_pin)
+        project = project_mount(args.project_pin) + candidate_mount(args.build_pin)
     if running and not trial and not args.trial_image and not transfer and not args.audit_pin and all(c["Config"]["Labels"].get("io.krino.revision")==revision for c in containers.values()):
         if actual == port and db_ready() and ready(port):
             access(port)

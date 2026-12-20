@@ -37,6 +37,14 @@ class TrialLauncher(unittest.TestCase):
         for other in (None,{},dict(volume,Options={"type":"bind"}),dict(volume,Labels={}),dict(volume,Driver="remote")):
             with patch.object(launch,"owned",return_value=other),self.assertRaises(RuntimeError):
                 launch.project_mount(pin)
+        output=dict(volume,Labels={"io.krino.build":pin})
+        with patch.object(launch,"owned",return_value=output):
+            self.assertIn("KRINO_BUILD_PIN="+pin,launch.candidate_mount(pin))
+        for rejected in [volume,dict(output,Options={"device":"/"}),dict(output,Driver="remote")]:
+            with patch.object(launch,"owned",return_value=rejected),self.assertRaises(RuntimeError):
+                launch.candidate_mount(pin)
+        result=subprocess.run([ROOT/"quickstart.sh","demo","--build-pin",pin],capture_output=True,timeout=10)
+        self.assertIn(b"with --project-pin",result.stderr)
         result=subprocess.run([ROOT/"quickstart.sh","demo","--project-pin",pin],capture_output=True,timeout=10)
         self.assertIn(b"with --trial-image",result.stderr)
 

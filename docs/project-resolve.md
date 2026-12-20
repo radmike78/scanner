@@ -85,3 +85,5 @@ The worker volume is private, read-only and non-executable. This opt-in mode has
 2. A different reviewer signs in separately, verifies the same scope, job and expiry and chooses **Approve dependency resolution** or **Reject**. A request expires in at most ten minutes. Either user may cancel running work.
 3. Save the signed record and any generated lock before clearing. Match its fingerprint with the worker log. Run `python3 -IB scripts/verify_exercise.py RECORD --pin OBSERVER_SHA256` and compare any lock digest with `sha256sum`. For Maven inspect each module’s before and after inventory hashes. The temporary key only authenticates this exercise. Successful resolution leaves the candidate on hold.
 4. Stop the evaluation before retiring the volume. After saving necessary evidence and obtaining data removal approval, remove **only** the project volume with `podman volume rm krino-eval-project`. Stopping the console does not erase operator data.
+
+For separate approval to assemble a candidate OCI image, see [Build a private application image](project-build.md).
