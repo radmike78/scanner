@@ -18,6 +18,7 @@ def fixtures(source):
                 thresholds=dict(ready_us=2000000, latency_us=250000, min_requests_s=4, wall_ms=30000))
     plan["runtime_inventory"] = True
     if (source/"console.pem").exists():
+        plan["recovery_review"] = True
         plan["console"] = hashed(source/"console.pem", 512)
     (source/"plan.json").write_bytes(encode(plan))
 

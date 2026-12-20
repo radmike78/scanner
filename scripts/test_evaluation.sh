@@ -17,7 +17,21 @@ with socket.socket() as sock:
     run = subprocess.run(['./quickstart.sh','--port',str(sock.getsockname()[1])],capture_output=True)
     assert run.returncode and b'Cannot bind port' in run.stderr, 'port preflight failed'
 PY
-./quickstart.sh
+./quickstart.sh doctor
+if ./quickstart.sh live; then exit 1; fi
+python3 -IB - <<'CHECK'
+import json,resource,subprocess,time
+def free():
+    return int(subprocess.check_output(["df","-B1","--output=avail",subprocess.check_output(
+        ["podman","info","--format","{{.Store.GraphRoot}}"],text=True).strip()],text=True).splitlines()[-1])
+before=free()
+start=time.monotonic()
+subprocess.run(["./quickstart.sh","demo"],check=True)
+elapsed=time.monotonic()-start
+usage=resource.getrusage(resource.RUSAGE_CHILDREN)
+print("Cold demo",json.dumps(dict(seconds=round(elapsed,3),storage_delta_bytes=before-free(),
+    child_cpu_seconds=usage.ru_utime+usage.ru_stime,largest_child_kib=usage.ru_maxrss)))
+CHECK
 ./quickstart.sh status
 if check=$(./quickstart.sh clair status); then exit 1; fi
 [[ "$check" == *"Local Clair: stopped"* ]]

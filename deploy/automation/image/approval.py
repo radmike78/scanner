@@ -14,9 +14,10 @@ def decision(folder, action, identity, permit):
         return None
     hashed(path, 512)
     raw = path.read_bytes()
+    purpose = "approve-recovery" if action == "approve" and permit.get("recovery_review") else action
     line, sig = raw[:-64], raw[-64:]
     require(len(raw) <= 512 and re.fullmatch(
-        rb"krino-build-v1 " + action.encode() + b" " + identity.encode() + rb" [a-f0-9]{64} [0-9]{10}", line),
+        rb"krino-build-v1 " + purpose.encode() + b" " + identity.encode() + rb" [a-f0-9]{64} [0-9]{10}", line),
         "decision scope")
     _, _, _, actor, stamp = line.split()
     require(permit["issued"] <= int(stamp) <= time.time() < permit["expires"], "expired approval")

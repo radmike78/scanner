@@ -158,6 +158,10 @@ def authorize(root, pin, tenant, now):
         require(plan["runtime_inventory"] is True and
                 sum("python-plan.json" in j["inputs"] for j in plan["jobs"])==1, "invalid inventory request")
         extra.add("runtime_inventory")
+    if "recovery_review" in plan:
+        require(plan["recovery_review"] is True and plan.get("runtime_inventory") is True
+                and "console" in plan, "invalid recovery review")
+        extra.add("recovery_review")
     if "console" in plan:
         require(DIGEST.fullmatch(plan["console"]) and plan["console"] != pin
                 and sum("python-plan.json" in j["inputs"] for j in plan["jobs"]) == 1, "invalid gate")

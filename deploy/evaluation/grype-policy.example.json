@@ -1,0 +1,12 @@
+{
+  "scope": "local",
+  "floor": 1,
+  "reserve": 1073741824,
+  "revoked": [],
+  "accepted": {},
+  "storage": {
+    "archive_bytes": 280000000,
+    "database_bytes": 3758096384,
+    "schemas": {}
+  }
+}
