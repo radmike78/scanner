@@ -34,18 +34,23 @@ type imageStage struct {
 	Generation float64           `json:"sbom_s"`
 }
 type imageProbe struct {
-	Client        *bool   `json:"python_client,omitempty"`
-	Release       string  `json:"release"`
-	Prediction    string  `json:"prediction"`
-	Authorization string  `json:"authorization"`
-	Storage       string  `json:"storage"`
-	UID           int     `json:"uid"`
-	Transactions  int     `json:"transactions"`
-	Ready         int     `json:"ready_us"`
-	Latency       int     `json:"latency_us"`
-	Rate          float64 `json:"requests_s"`
-	Wall          float64 `json:"wall_ms"`
-	Passed        bool    `json:"passed"`
+	Bundle    string   `json:"bundle_sha256,omitempty"`
+	Utils     string   `json:"requests_utils_sha256,omitempty"`
+	Withdrawn []string `json:"withdrawn_roots,omitzero"`
+
+	Installed     map[string]string `json:"installed_python,omitempty"`
+	Client        *bool             `json:"python_client,omitempty"`
+	Release       string            `json:"release"`
+	Prediction    string            `json:"prediction"`
+	Authorization string            `json:"authorization"`
+	Storage       string            `json:"storage"`
+	UID           int               `json:"uid"`
+	Transactions  int               `json:"transactions"`
+	Ready         int               `json:"ready_us"`
+	Latency       int               `json:"latency_us"`
+	Rate          float64           `json:"requests_s"`
+	Wall          float64           `json:"wall_ms"`
+	Passed        bool              `json:"passed"`
 }
 type imageReceipt struct {
 	Family     string                `json:"family"`
@@ -103,20 +108,21 @@ type imageJob struct {
 	Delta       map[string][]string `json:"delta"`
 }
 type imagePlan struct {
-	Link       string            `json:"link,omitempty"`
-	Original   string            `json:"original,omitempty"`
-	Workload   string            `json:"workload,omitempty"`
-	Console    string            `json:"console,omitempty"`
-	Schema     string            `json:"schema"`
-	Tenant     string            `json:"tenant"`
-	Nonce      string            `json:"nonce"`
-	Owner      string            `json:"owner"`
-	Archive    map[string]string `json:"archive"`
-	Issued     int64             `json:"issued"`
-	Expires    int64             `json:"expires"`
-	Workers    int               `json:"workers"`
-	Jobs       []jsontext.Value  `json:"jobs"`
-	Thresholds map[string]int    `json:"thresholds"`
+	RuntimeInventory bool              `json:"runtime_inventory,omitempty"`
+	Link             string            `json:"link,omitempty"`
+	Original         string            `json:"original,omitempty"`
+	Workload         string            `json:"workload,omitempty"`
+	Console          string            `json:"console,omitempty"`
+	Schema           string            `json:"schema"`
+	Tenant           string            `json:"tenant"`
+	Nonce            string            `json:"nonce"`
+	Owner            string            `json:"owner"`
+	Archive          map[string]string `json:"archive"`
+	Issued           int64             `json:"issued"`
+	Expires          int64             `json:"expires"`
+	Workers          int               `json:"workers"`
+	Jobs             []jsontext.Value  `json:"jobs"`
+	Thresholds       map[string]int    `json:"thresholds"`
 }
 
 func imageDecode(b []byte, out any) bool {
@@ -262,7 +268,7 @@ func ReviewImage(dir, layouts, tenant, authority, recorder, assessor, release, a
 	}
 	before := d.checkImage("original", r.Original, key, recorder, j, images)
 	after := d.checkImage("candidate", r.Candidate, key, recorder, j, images)
-	repair, valid := d.pythonEvidence(j, r, before, after)
+	repair, valid := d.pythonEvidence(j, r, before, after, p.RuntimeInventory)
 	if !approvedDelta(before, after, j.Delta) || !valid {
 		return result, badTrial
 	}

@@ -84,9 +84,16 @@ func TestComparisonDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := []string{"clair", "krino", "trivy", "grype"}
+	// The disposable runner supplies a fresh short-lived credential for each
+	// fixed image and mode. Never accept a manifest or service from the runner.
+	group := os.Getenv("KRINO_FIXED_GROUP")
+	completed := 0
 	start := time.Now()
 	for i, img := range p.Images {
 		for _, mode := range []string{"sequential", "concurrent"} {
+			if group != "" && group != []string{"affected-", "patched-"}[i]+mode {
+				continue
+			}
 			for mask := 1; mask < 1<<len(names); mask++ {
 				var engines []string
 				expected := map[string]bool{}
@@ -108,9 +115,13 @@ func TestComparisonDispatch(t *testing.T) {
 					}
 					delete(expected, r.Engine)
 				}
+				completed++
 				t.Log("synthetic worker", mode, engines, "observations per engine", 1-i, "mask", mask, "elapsed_us", time.Since(at).Microseconds())
 			}
 		}
+	}
+	if group == "" && completed != 60 || group != "" && completed != 15 {
+		t.Fatal("incomplete comparison")
 	}
 	t.Log("synthetic dispatch wall", time.Since(start))
 	for _, who := range []int{syscall.RUSAGE_SELF, syscall.RUSAGE_CHILDREN} {

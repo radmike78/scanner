@@ -892,16 +892,24 @@
           root.append(note(b.Targets['python:'+pkg]+' · '+pkg+' '+pair[0]+' → '+pair[1]));
         }
         root.append(plan,more('Impact and required checks',
+          note('CVE-2024-39689 · The original certificate bundle trusts GLOBALTRUST, a withdrawn authority. If the application relies on that bundle, a certificate issued through that authority could be accepted. Test required TLS connections after rebuilding.'),
+          note('CVE-2024-47081 · Requests can select credentials for the wrong destination when it uses a local .netrc file with certain URLs. Keep credentials out of the application home directory and test authentication against approved endpoints.'),
+          note('These are conditional effects. Runtime credential use, network exposure and exploitation of this application have not been established.'),
+          note('Sources · OSV GHSA-248v-346w-9cwc and GHSA-9hjg-9r4m-mvj7. The approved trial versions are not a general support recommendation.'),
           note('Changing trusted certificates can interrupt connections. Changes to request handling can affect authentication. Check the client, service transactions and restart behavior.'),
           note('The lab regenerates the lock offline, compares inventories and restores the original image. A working client cannot prove a vulnerability was fixed.')));
         const result=b.result;
         if(result){
           const row=result.record;
+          const installed=row.tests.original.installed_python;
           root.append(el('h3','Verified trial record'),
             note('Application '+(result.application?'passed':'failed')+' · Recovery '+(result.recovery?'passed':'failed')),
             note('Independent security decision · '+(result.independently_qualified?'Verified for this trial':'Unverified')),
             more('Inventory, tests and signed evidence',
               note('Candidate '+row.candidate.manifest),note('Signed record '+result.record_sha256),
+              ...(installed?[note('Runtime packages matched the lock and SBOM in all four application checks. This does not establish vulnerability closure.'),
+                note('Two withdrawn certificate roots were present at baseline, absent after repair and restart, and present after restoring the original. The Requests module and certificate bundle matched their approved file hashes.'),
+                ...Object.keys(installed).sort().map(pkg=>note(pkg+' · '+installed[pkg]+' → '+row.tests.candidate.installed_python[pkg]+' · Restart '+row.tests.restart.installed_python[pkg]+' · Recovery '+row.tests.recovery.installed_python[pkg]))]:[]),
               note(row.original.package_count+' original and '+row.candidate.package_count+' candidate packages · '+Object.keys(row.changes).length+' changes'),
               note('Original lock '+row.original.lock_sha256),note('Candidate lock '+row.candidate.lock_sha256),
               ...Object.entries(row.tests).map(([k,t])=>note(k+' · '+t.transactions+' transactions · '+(t.passed?'passed':'failed'))),

@@ -26,14 +26,15 @@ type Authentication struct {
 // Each engine owns its own inventory. Feed validity must enclose the
 // entire coverage policy window, including any delayed replay.
 type ImageEvidence struct {
-	Manifest      string    `json:"manifest"`
-	Platform      string    `json:"platform"`
-	Inventory     string    `json:"inventory_sha256"`
-	Packages      int       `json:"package_count"`
-	Configuration string    `json:"configuration_sha256"`
-	Database      string    `json:"database_sha256"`
-	Issued        time.Time `json:"database_issued_at"`
-	Expires       time.Time `json:"database_expires_at"`
+	Grype         GrypeSnapshot `json:"grype_snapshot,omitzero"`
+	Manifest      string        `json:"manifest"`
+	Platform      string        `json:"platform"`
+	Inventory     string        `json:"inventory_sha256"`
+	Packages      int           `json:"package_count"`
+	Configuration string        `json:"configuration_sha256"`
+	Database      string        `json:"database_sha256"`
+	Issued        time.Time     `json:"database_issued_at"`
+	Expires       time.Time     `json:"database_expires_at"`
 }
 
 // Compare database validity by instant. Offset spelling and the verifier's
@@ -74,7 +75,7 @@ func (c *coveragePolicy) imageScope(a requiredAsset) bool {
 			return false
 		}
 		x := e.Image
-		if x == nil || x.Manifest != a.ID || !imagePlatform.MatchString(x.Platform) || (platform != "" && platform != x.Platform) ||
+		if x == nil || x.Grype.DatabaseBudget(e.Engine, e.Version, x.Database, x.Issued, x.Expires) == 0 || x.Manifest != a.ID || !imagePlatform.MatchString(x.Platform) || (platform != "" && platform != x.Platform) ||
 			x.Packages <= 0 || !imageHash(x.Inventory) || !imageHash(x.Configuration) || !imageHash(x.Database) ||
 			x.Issued.IsZero() || x.Issued.After(c.From) || x.Expires.Before(c.Expires) || e.Lineage == "" {
 			return false

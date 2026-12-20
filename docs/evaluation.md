@@ -276,3 +276,10 @@ Krino workload assessment, detection accuracy and performance evidence.
 ### Optional build review
 
 Keep the rootless quickstart unchanged for a clean checkout. The demonstration does not provision private feeds, image pull authority or a builder. Use the [disposable two-role Python exercise](image-qualification.md#approve-the-coordinated-python-candidate-in-chromium) separately. Public fixture intelligence exercises orchestration. Unavailable scanners, stale data and absent attestations leave coverage incomplete. Never attach private credentials to the public workflow.
+
+## Choose the evaluation scope
+
+* **Demonstration** uses the documented rootless quickstart with example reports. No private feed authority or cloud login is required.
+* **Live assessment** requires separately provisioned pull permission, approved worker inputs and current per-engine evidence. The console shows missing coverage. A default installation cannot independently assess a registry workload.
+* **Engineering qualification** uses disposable test identities, approved public application inputs and explicit construction approval. The same-workload private acceptance exercise requires independently managed assessment identities and signed observations at all three phases.
+* **Production** remains disabled. No evaluation permission authorizes promotion or deployment.

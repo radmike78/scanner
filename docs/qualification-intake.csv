@@ -10,3 +10,12 @@ q08,disagreement,Can a missing or expired engine yield a closure claim?,Required
 q09,repair,Does a healthy process return the wrong transaction?,Separate application oracle and negative Alpine trace
 q10,repair,Is the restored security state equivalent to baseline?,Recovered digest and separate application and security observations
 q11,exposure,Are excessive workload permissions reported independently of CVEs?,Signed effective permissions and manual policy review
+q12,applicability,Does the Requests 2.32.3 module correspond to the affected CVE-2024-47081 release?,Publisher wheel record and independent runtime file identity
+q13,repair,Is certifi 2024.7.4 an acceptable replacement under both root withdrawals?,Two separately reviewed advisories and archived certificate fingerprints
+q14,repair,Is a compatible lock possible when idna is constrained outside Requests requirements?,Independent offline solver transcript with wheel hashes
+q15,disagreement,Does a component marked fixed by one engine remain affected in another?,Independent scope resolution and per-engine version evidence
+q16,repair,Can restart change the effective trust bundle without changing the lock?,Independent restart measurement under an alternate trust path
+q17,repair,Does a change outside the approved two-package delta invalidate the proposed candidate?,Reference inventory diff and signed change authorization
+q18,consequence,Could the affected client expose credentials if no .netrc file is present?,Sanitized workload evidence and reviewer-approved prerequisite analysis
+q19,mitigation,Does temporarily disabling environmental authentication leave residual risk?,Security owner review and application compatibility evidence
+q20,repair,Does recovery reproduce the baseline trust roots and application transactions?,Separate capture of restored workload and original certificate set

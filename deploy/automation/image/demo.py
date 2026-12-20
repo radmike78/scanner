@@ -16,6 +16,7 @@ def fixtures(source):
     plan = dict(archive=verified(source), schema="krino.image-lab/v1", tenant="evaluation", owner="lab", nonce=secrets.token_hex(32),
                 issued=now, expires=now+2400, jobs=jobs, workers=2,
                 thresholds=dict(ready_us=2000000, latency_us=250000, min_requests_s=4, wall_ms=30000))
+    plan["runtime_inventory"] = True
     if (source/"console.pem").exists():
         plan["console"] = hashed(source/"console.pem", 512)
     (source/"plan.json").write_bytes(encode(plan))
@@ -29,6 +30,11 @@ def check(source, root):
         require(row["state"] == ("quarantined" if job["negative"] else "validation pending"), "wrong result")
         require(row["tests"]["recovery"]["passed"] and row["tests"]["candidate"]["passed"] != job["negative"]
                 and row["tests"]["restart"]["passed"] != job["negative"], "unexpected application result")
+        if "python-plan.json" in job["inputs"]:
+            from pythonlock import TRANSITIVE, VERSIONS
+            for name in ("original","candidate","restart","recovery"):
+                versions={**TRANSITIVE, **{k:v[int(name in ("candidate","restart"))] for k,v in VERSIONS.items()}}
+                require(row["tests"][name]["installed_python"]==versions, "missing signed runtime observation")
         require(row["security"]=="unverified" and not row["production_authorized"], "unexpected authorization")
 
 

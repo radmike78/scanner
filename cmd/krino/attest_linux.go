@@ -65,9 +65,12 @@ func attestImages(args []string) error {
 		}
 		defer files[i].Close()
 	}
-	open := func(_, _, kind, pin string) (io.ReadCloser, error) {
+	open := func(_, engine, kind, pin string) (io.ReadCloser, error) {
 		limit := int64(2 << 30)
-		if kind == "database" {
+		if kind == "database" && engine == "grype" {
+			// Stat ceiling only. The signed policy bounds actual reads in deriveImageCoverage.
+			limit = report.GrypeCeiling
+		} else if kind == "database" {
 			limit = report.ImageDatabaseLimit
 		}
 		f, _, err := fileguard.LocalFile(root, pin, limit, true)

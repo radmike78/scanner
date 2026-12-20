@@ -107,3 +107,38 @@ func TestApproval(t *testing.T) {
 		}
 	}
 }
+
+func TestScopedGrypePolicy(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now().UTC().Truncate(time.Second)
+	pin := hash([]byte("immutable"))
+	g := report.GrypeSnapshot{Scope: "local", Decision: pin, Compatibility: pin, Schema: pin, Reader: report.GrypeReader, Database: pin, Bytes: 2924519424, Issued: now.Unix(), Expires: now.Unix() + 600}
+	settings := policy{Tenant: "local", Images: []audit.Image{{Application: "Unit", Platform: "linux/amd64", Digest: "sha256:" + hash(nil)}}, Expires: now.Add(time.Minute)}
+	for _, bad := range []string{"", "tenant", "digest", "expiry", "size", "unapproved"} {
+		f := approval{Grype: g, Digest: pin, Issued: now, Expires: now.Add(10 * time.Minute)}
+		switch bad {
+		case "tenant":
+			f.Grype.Scope = "other"
+		case "digest":
+			f.Digest = hash(nil)
+		case "expiry":
+			f.Grype.Expires--
+		case "size":
+			f.Grype.Bytes = 5 << 30
+		case "unapproved":
+			f.Grype.Compatibility = ""
+		}
+		settings.Feeds = map[string]approval{"grype": f}
+		raw, err := json.Marshal(settings)
+		if err != nil || os.WriteFile(filepath.Join(dir, "policy.json"), raw, 0600) != nil {
+			t.Fatal("fixture")
+		}
+		if _, err = load(dir, hash(raw), now); (err == nil) != (bad == "") {
+			t.Fatalf("unexpected admission %q", bad)
+		}
+	}
+	db := filepath.Join(dir, "db")
+	if os.WriteFile(db, []byte("immutable"), 0600) != nil || !pinnedSize(db, pin, 9, 9) || pinnedSize(db, pin, 10, 10) || pinnedSize(db, pin, 8, 8) {
+		t.Fatal("exact length")
+	}
+}

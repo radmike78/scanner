@@ -176,3 +176,20 @@ class RepairReview(unittest.TestCase):
         grades["reference"] = b.digest(ref)
         with self.assertRaises(ValueError):
             b.repair_score(ref, grades, 30)
+
+
+class ReviewIntake(unittest.TestCase):
+    def test_first_blind_batch(self):
+        import csv
+        from collections import Counter
+        docs=Path(__file__).resolve().parents[1]/"docs"
+        with (docs/"qualification-intake.csv").open() as f:
+            rows=list(csv.DictReader(f))
+        self.assertEqual([r["id"] for r in rows],[f"q{i:02d}" for i in range(1,21)])
+        guide=(docs/"qualification-review.md").read_text()
+        for key,count in Counter(r["category"] for r in rows).items():
+            self.assertLessEqual(count,b.QUOTAS[key])
+        for row in rows:
+            self.assertEqual(set(row),{"id","category","review_question","required_independent_comparator"})
+            self.assertTrue(all(row.values()))
+            self.assertEqual(guide.count("| "+row["id"]+" |"),1)
