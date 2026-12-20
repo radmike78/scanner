@@ -4,6 +4,7 @@
 // this route. Never turn an uploaded project into an executable input.
 function buildExercise({el,api,$}){
   const samples={
+    build:['Approved project · Build candidate','Resolve offline, assemble the application and save a private OCI image. No application code runs.'],
     resolve:['Approved project · Offline resolution','Resolve the operator-pinned dependency graph. No application code runs and no deployment changes.'],
     node:['Node.js · npm workspace','Update pricing 1.0.0 → 1.0.1 and scale 1.0.0 → 1.1.0. Rebuild the lock, install offline and check four totals.'],
     regression:['Node.js · broken checkout','Use pricing 1.0.2 with a deliberate one-cent error. The application must fail its checks.'],
@@ -33,7 +34,8 @@ function buildExercise({el,api,$}){
     return info;
   }
   function projectScope(target,p){
-    target.append(el('strong',p.tool+' · '+Object.keys(p.targets).length+' requested changes'));
+    const count=Object.keys(p.targets).length;
+    target.append(el('strong',p.tool+' · '+count+(count===1?' requested change':' requested changes')));
     for(const [name,pair] of Object.entries(p.targets))target.append(note(name+' '+pair.join(' → ')));
     target.append(note('Job SHA-256 · '+p.job_sha256),note('Operator-supplied research expires '+new Date(p.expires).toLocaleString()));
     const evidence=el('details');
@@ -41,8 +43,26 @@ function buildExercise({el,api,$}){
     for(const [file,digest] of Object.entries(p.inputs))evidence.append(note(file+' · '+digest));
     target.append(evidence);
   }
+  function buildScope(target,r){
+    target.append(note('Start from '+r.build.entry+' · Authorized until '+new Date(r.build.expires).toLocaleString()),
+      note('Match the build fingerprint with the operator’s approval.'),el('code',r.build_sha256));
+    const digests=el('details');
+    digests.append(el('summary','Source and runtime'),note('Source archive · '+r.build.source_sha256),
+      note('Runtime archive · '+r.build.runtime_sha256),note('Base manifest · '+r.build.base_manifest));
+    target.append(digests);
+  }
   function results(record){
     const raw=read(record.output);
+    if(record.example==='build'){
+      box.append(note(raw.files+' application files · '+raw.bytes.toLocaleString()+' bytes in held.tar'),
+        note('Candidate image'),el('code',raw.manifest),
+        note('Private worker storage only. Test the application and reassess this digest before any release decision.'));
+      const d=el('details');
+      d.append(el('summary','Verify the saved files'),note('Archive · '+raw.archive_sha256),
+        note('Inventory · '+raw.inventory_sha256),note('Resolution · '+raw.resolution_sha256));
+      box.append(d);
+      return;
+    }
     if(record.example==='resolve'){
       if(raw.tool==='Maven'){
         box.append(note('Maven '+raw.version+' · '+Object.keys(raw.modules).length+' resolved modules'));
@@ -101,7 +121,8 @@ function buildExercise({el,api,$}){
         for(const name of r.examples)select.add(new Option(samples[name][0],name));
         select.onchange=()=>{
           help.replaceChildren(note(samples[select.value][1]));
-          if(select.value==='resolve')projectScope(help,r.project);
+          if(['resolve','build'].includes(select.value))projectScope(help,r.project);
+          if(select.value==='build')buildScope(help,r);
         };
         select.onchange();
         actions.append(button('Request trial',()=>refresh({op:'request',ticket:r.ticket,example:select.value}),false));
@@ -110,11 +131,17 @@ function buildExercise({el,api,$}){
     }else{
       const [title,description]=samples[r.example];
       box.append(el('h3',title),note(description));
-      const solving=r.example==='resolve';
-      if(solving)projectScope(box,r.project);
+      const building=r.example==='build', solving=building||r.example==='resolve';
+      let review;
+      if(building&&r.state==='held'){
+        review=el('details');
+        review.append(el('summary','Approved inputs and dependency changes'));
+      }
+      if(solving)projectScope(review||box,r.project);
+      if(building)buildScope(review||box,r);
       if(r.state==='pending'){
         box.append(note('Waiting for reviewer approval until '+new Date(r.until).toLocaleTimeString()+(solving?'. Compare the job fingerprint to the separate authorization.':'. The trial includes restoration of the original fixture.')));
-        if(!analyst){act(solving?'Approve dependency resolution':'Approve trial and recovery','approve');act('Reject','reject',true);}
+        if(!analyst){act(building?'Approve candidate build':solving?'Approve dependency resolution':'Approve trial and recovery','approve');act('Reject','reject',true);}
         else{
           box.append(note('In a separate browser profile, sign in with the reviewer key and open Remediation.'));
           act('Withdraw request','cancel',true);
@@ -128,8 +155,14 @@ function buildExercise({el,api,$}){
           state.held=r.project.tool==='Maven'?'Dependencies resolved · Build pending':'Lock regenerated · Build pending';
           state.cancelled='Resolution cancelled';
         }
+        if(building){
+          state.held='Image built · Validation pending';
+          state.cancelled='Build cancelled · No release authorized';
+          state.failed='Build held · Check the source, runtime, offline inputs and storage. A started build needs a fresh authorization.';
+        }
         box.append(el('strong',state[r.state]||'Unknown outcome'));
         if(r.output) results(r);
+        if(review)box.append(review);
         if(!analyst)act('Clear this trial','clear',true);
         box.append(note('Save the signed record before clearing or stopping the worker. This temporary trial grants no release approval.'));
       }

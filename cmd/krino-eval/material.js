@@ -85,7 +85,7 @@ function resolutionPanel({review,files,current,el,details,note}){
     input.type='file';
     if(review.tool==='Maven')input.webkitdirectory=true;
     else{input.multiple=true;input.accept=review.tool==='npm'?'.tgz':'.whl';}
-    input.onchange=()=>{status.textContent='';};
+    input.onchange=()=>{status.replaceChildren();};
     label.append(input);
     fields.append(label);
     return input;
@@ -102,11 +102,59 @@ function resolutionPanel({review,files,current,el,details,note}){
       link.download='job.json';
       link.click();
       setTimeout(()=>URL.revokeObjectURL(url),30000);
-      status.replaceChildren(note('Send this fingerprint for separate operator review. No build has been authorized.'),el('code',digest));
+      status.replaceChildren(note('Send this fingerprint for separate operator review. No build has been authorized.'),el('code',digest),
+        constructionPanel({review,digest,current,el,details,note}));
     }catch(error){status.textContent=error.message;}
     finally{fields.disabled=false;}
   };
   fields.append(save);
   panel.append(fields,status);
   return panel;
+}
+
+async function constructionScope(review,digest,source,runtime,base,entry){
+  if(!resolutionSupported(review)||!resolutionCurrent(review)||!/^[a-f0-9]{64}$/.test(digest))throw Error('Start with a current job.');
+  if(!/^sha256:[a-f0-9]{64}$/.test(base))throw Error('Enter the approved platform manifest digest including sha256:.');
+  if(!(source?.size>=1536&&source.size<=5*1024*1024&&runtime?.size>=1536&&runtime.size<=64*1024*1024)||
+     source.size%512||runtime.size%512)throw Error('Select both uncompressed tar archives within the stated limits.');
+  const main=review.tool==='Maven',ext=review.tool==='npm'?/\.(?:js|mjs|cjs)$/:/\.py$/;
+  if(entry.length>180||!(main?/^[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*$/.test(entry):
+    entry.split('/').every(part=>/^[a-zA-Z0-9_][\w.-]{0,89}$/.test(part))&&ext.test(entry)))throw Error('Enter a supported application entry.');
+  const data={schema:'krino.build/v1',job_sha256:digest,source_sha256:await materialDigest(await source.arrayBuffer()),
+    runtime_sha256:await materialDigest(await runtime.arrayBuffer()),base_manifest:base,entry,
+    expires:review.expires,nonce:await materialDigest(crypto.getRandomValues(new Uint8Array(32)))};
+  if(!resolutionCurrent(review))throw Error('The review expired. Start again.');
+  const bytes=new TextEncoder().encode(JSON.stringify(data));
+  return {bytes,digest:await materialDigest(bytes)};
+}
+
+function constructionPanel({review,digest,current,el,details,note}){
+  const box=details('Prepare a candidate build',note('Use approved files only. The archives stay on this device. The isolated worker checks their contents after operator staging.'));
+  const fields=el('fieldset'),status=el('div'),save=el('button','Save build request','quiet');
+  const field=(name,archive=false)=>{
+    const label=el('label',name),input=el('input');
+    if(archive){input.type='file';input.accept='.tar';}
+    input.oninput=()=>status.replaceChildren();
+    label.append(input);fields.append(label);
+    return input;
+  };
+  const source=field('Source tar · 5 MiB maximum',true),runtime=field('OCI runtime tar · 64 MiB maximum',true),
+    base=field('Base image manifest digest'),entry=field(review.tool==='Maven'?'Fully qualified main class':'Relative application entry file');
+  save.type='button';
+  status.setAttribute('role','status');
+  save.onclick=async()=>{
+    fields.disabled=true;
+    status.textContent='Checking build inputs locally…';
+    try{
+      const request=await constructionScope(review,digest,source.files[0],runtime.files[0],base.value.trim(),entry.value.trim());
+      if(!current()||!box.isConnected)return;
+      const link=el('a'),url=URL.createObjectURL(new Blob([request.bytes],{type:'application/json'}));
+      link.href=url;link.download='build.json';link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+      status.replaceChildren(note('Build fingerprint · Obtain separate approval before staging.'),el('code',request.digest));
+    }catch(error){status.textContent=error.message;}
+    finally{fields.disabled=false;}
+  };
+  fields.append(save);box.append(fields,status);
+  return box;
 }

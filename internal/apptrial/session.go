@@ -31,18 +31,20 @@ type Event struct {
 	At     time.Time `json:"at"`
 }
 type Record struct {
-	Project  *Project  `json:"project,omitempty"`
-	Schema   string    `json:"schema"`
-	Tenant   string    `json:"tenant"`
-	Image    string    `json:"worker_sha256"`
-	Revision string    `json:"revision"`
-	Examples []string  `json:"examples"`
-	Ticket   string    `json:"ticket"`
-	Example  string    `json:"example,omitempty"`
-	State    string    `json:"state"`
-	Events   []Event   `json:"events"`
-	Until    time.Time `json:"until,omitzero"`
-	Output   []byte    `json:"output,omitempty"`
+	Build    *BuildScope `json:"build,omitempty"`
+	BuildPin string      `json:"build_sha256,omitempty"`
+	Project  *Project    `json:"project,omitempty"`
+	Schema   string      `json:"schema"`
+	Tenant   string      `json:"tenant"`
+	Image    string      `json:"worker_sha256"`
+	Revision string      `json:"revision"`
+	Examples []string    `json:"examples"`
+	Ticket   string      `json:"ticket"`
+	Example  string      `json:"example,omitempty"`
+	State    string      `json:"state"`
+	Events   []Event     `json:"events"`
+	Until    time.Time   `json:"until,omitzero"`
+	Output   []byte      `json:"output,omitempty"`
 }
 type Envelope struct {
 	Payload   []byte `json:"payload"`
@@ -62,7 +64,7 @@ func (a Action) Allowed(role string) bool {
 		return false
 	}
 	if a.Op == "request" {
-		return role == "analyst" && (a.Example == "resolve" || a.Example == "node" || a.Example == "regression" || a.Example == "java" || a.Example == "python" || a.Example == "python-regression" || a.Example == "kubernetes")
+		return role == "analyst" && (a.Example == "build" || a.Example == "resolve" || a.Example == "node" || a.Example == "regression" || a.Example == "java" || a.Example == "python" || a.Example == "python-regression" || a.Example == "kubernetes")
 	}
 	if a.Example != "" {
 		return false
@@ -93,14 +95,17 @@ func Verify(env Envelope, pin string) (Record, bool) {
 
 type Execute func(context.Context, string) ([]byte, error)
 type Worker struct {
-	project  *Project
-	expected map[string]string
-	mu       sync.Mutex
-	key      ed25519.PrivateKey
-	public   []byte
-	current  Record
-	run      Execute
-	cancel   context.CancelFunc
+	build     *BuildScope
+	buildPin  string
+	construct Build
+	project   *Project
+	expected  map[string]string
+	mu        sync.Mutex
+	key       ed25519.PrivateKey
+	public    []byte
+	current   Record
+	run       Execute
+	cancel    context.CancelFunc
 }
 
 func New(image, rev string, run Execute) (*Worker, error) {
@@ -128,6 +133,11 @@ func (w *Worker) reset() {
 	w.current = Record{Schema: "krino.exercise/v1", Tenant: "local", Image: w.current.Image, Revision: w.current.Revision, Examples: []string{"node", "regression", "java", "python", "python-regression", "kubernetes"}, Ticket: hash(nonce[:]), State: "idle"}
 	if w.project != nil {
 		w.current.Project = w.project
+		if w.build != nil {
+			w.current.Build = w.build
+			w.current.BuildPin = w.buildPin
+			w.current.Examples = append(w.current.Examples, "build")
+		}
 		w.current.Examples = append(w.current.Examples, "resolve")
 	}
 }
@@ -138,7 +148,7 @@ func (w *Worker) update(a Action, role, id string, now time.Time) bool {
 	}
 	switch a.Op {
 	case "request":
-		if r.State != "idle" || a.Example == "resolve" && (w.project == nil || !now.Before(w.project.Expires)) {
+		if r.State != "idle" || a.Example == "build" && (w.build == nil || !now.Before(w.build.Expires)) || a.Example == "resolve" && (w.project == nil || !now.Before(w.project.Expires)) {
 			return false
 		}
 		// Rotate the approval challenge only after the exact example is fixed.
@@ -146,11 +156,18 @@ func (w *Worker) update(a Action, role, id string, now time.Time) bool {
 		rand.Read(nonce[:])
 		r.Ticket = hash(nonce[:])
 		r.Example = a.Example
-		if a.Example != "resolve" {
+		if a.Example != "build" {
+			r.Build = nil
+			r.BuildPin = ""
+		}
+		if a.Example != "resolve" && a.Example != "build" {
 			r.Project = nil
 		}
 		r.State = "pending"
 		r.Until = now.Add(10 * time.Minute)
+		if r.Build != nil && r.Build.Expires.Before(r.Until) {
+			r.Until = r.Build.Expires
+		}
 		if r.Example == "resolve" && w.project.Expires.Before(r.Until) {
 			r.Until = w.project.Expires
 		}
@@ -168,7 +185,7 @@ func (w *Worker) update(a Action, role, id string, now time.Time) bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 		w.cancel = cancel
 		r.State = "running"
-		go w.execute(ctx, r.Example)
+		go w.execute(ctx, r.Example, r.Ticket)
 	case "cancel":
 		if r.State == "running" {
 			r.State = "cancelling"
@@ -191,8 +208,15 @@ func (w *Worker) update(a Action, role, id string, now time.Time) bool {
 	r.Events = append(r.Events, Event{a.Op, actor(role, id), now})
 	return true
 }
-func (w *Worker) execute(ctx context.Context, example string) {
-	data, err := w.run(ctx, example)
+func (w *Worker) execute(ctx context.Context, example, ticket string) {
+	var data []byte
+	var err error
+	var commit func() error
+	if example == "build" {
+		data, commit, err = w.candidate(ctx, ticket)
+	} else {
+		data, err = w.run(ctx, example)
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	defer w.cancel()
@@ -200,7 +224,11 @@ func (w *Worker) execute(ctx context.Context, example string) {
 	switch {
 	case r.State == "cancelling":
 		r.State = "cancelled"
-	case err != nil || ctx.Err() != nil || !w.accepted(data, example):
+	case err != nil || ctx.Err() != nil:
+		r.State = "failed"
+	case example == "build" && (!time.Now().Before(w.build.Expires) || commit() != nil):
+		r.State = "failed"
+	case example != "build" && !w.accepted(data, example):
 		r.State = "failed"
 	default:
 		r.State = "held"
@@ -208,6 +236,12 @@ func (w *Worker) execute(ctx context.Context, example string) {
 			r.State = "quarantined"
 		}
 		r.Output = data
+	}
+	if example == "build" {
+		// Clearing the record cannot re-arm a consumed approval on this worker.
+		w.build = nil
+		w.buildPin = ""
+		w.construct = nil
 	}
 	r.Events = append(r.Events, Event{r.State, w.Pin(), time.Now().UTC()})
 }

@@ -20,10 +20,17 @@ import (
 
 var refused = errors.New("trial unavailable")
 
-type limited struct{ data bytes.Buffer }
+type limited struct {
+	data  bytes.Buffer
+	limit int
+}
 
 func (b *limited) Write(p []byte) (int, error) {
-	if b.data.Len()+len(p) > 160<<10 {
+	limit := b.limit
+	if limit == 0 {
+		limit = 160 << 10
+	}
+	if b.data.Len()+len(p) > limit {
 		return 0, refused
 	}
 	return b.data.Write(p)
@@ -57,19 +64,13 @@ func execute(ctx context.Context, example, projectPin string) ([]byte, error) {
 	default:
 		return nil, refused
 	}
-	// None of the console keys, signing material or operator environment is inherited.
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "LANG=C", "HOME=/tmp", "GOMAXPROCS=2", "KRINO_JAVA_CHECK=/opt/krino/plan.test", "KRINO_STAGE_DEMO=1"}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.WaitDelay = 3 * time.Second
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	var b limited
-	cmd.Stdout = &b
-	if err := cmd.Run(); err != nil {
+	raw, err := invoke(cmd, 160<<10)
+	if err != nil {
 		return nil, refused
 	}
 	if example == "kubernetes" {
 		var receipt []byte
-		for line := range bytes.Lines(b.data.Bytes()) {
+		for line := range bytes.Lines(raw) {
 			if data, ok := bytes.CutPrefix(line, []byte("KRINO_STAGE_RECEIPT=")); ok {
 				if receipt != nil {
 					return nil, refused
@@ -79,7 +80,21 @@ func execute(ctx context.Context, example, projectPin string) ([]byte, error) {
 		}
 		return receipt, nil
 	}
-	return bytes.TrimSpace(b.data.Bytes()), nil
+	return bytes.TrimSpace(raw), nil
+}
+
+func invoke(cmd *exec.Cmd, limit int) ([]byte, error) {
+	// None of the console keys, signing material or operator environment is inherited.
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "LANG=C", "HOME=/tmp", "GOMAXPROCS=2", "KRINO_JAVA_CHECK=/opt/krino/plan.test", "KRINO_STAGE_DEMO=1"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = 3 * time.Second
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	b := limited{limit: limit}
+	cmd.Stdout = &b
+	if err := cmd.Run(); err != nil {
+		return nil, refused
+	}
+	return b.data.Bytes(), nil
 }
 
 func main() {
@@ -92,6 +107,10 @@ func main() {
 func configuredWorker() (*apptrial.Worker, error) {
 	image, revision := os.Getenv("KRINO_TRIAL_IMAGE"), os.Getenv("KRINO_TRIAL_REVISION")
 	pin := os.Getenv("KRINO_PROJECT_PIN")
+	buildPin := os.Getenv("KRINO_BUILD_PIN")
+	if pin == "" && buildPin != "" {
+		return nil, refused
+	}
 	if pin == "" {
 		return apptrial.New(image, revision, run)
 	}
@@ -115,7 +134,11 @@ func configuredWorker() (*apptrial.Worker, error) {
 	// Bind the exact startup authorization in memory. No environment
 	// changes, socket arguments or approval request can substitute a new pin.
 	approved := func(ctx context.Context, example string) ([]byte, error) { return execute(ctx, example, pin) }
-	return apptrial.NewProject(image, revision, approved, pin, data)
+	w, err := apptrial.NewProject(image, revision, approved, pin, data)
+	if err == nil && buildPin != "" {
+		err = enable(w, buildPin, data)
+	}
+	return w, err
 }
 
 func serve() error {

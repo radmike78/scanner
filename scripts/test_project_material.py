@@ -24,6 +24,19 @@ const f=(name,data,webkitRelativePath='')=>({name,size:data.length,webkitRelativ
  const make=(extra={},groups=[[wheel]],ok=true)=>resolutionJob({...r,...extra},files,groups,()=>ok);
  const result=await make();
  assert.equal(await materialDigest(result.bytes),result.digest);
+ const tar=f('source.tar',new Uint8Array(4096)),runtime=f('runtime.tar',new Uint8Array(8192));
+ const manifest='sha256:'+digest('c');
+ const build=await constructionScope(r,result.digest,tar,runtime,manifest,'src/main.py');
+ const auth=JSON.parse(new TextDecoder().decode(build.bytes));
+ assert.equal(auth.source_sha256,await materialDigest(await tar.arrayBuffer()));
+ assert.equal(auth.runtime_sha256,await materialDigest(await runtime.arrayBuffer()));
+ assert.equal(auth.job_sha256,result.digest);
+ assert.equal(build.digest,await materialDigest(build.bytes));
+ for(const entry of ['../run.py','main.js','./main.py','main.py --unsafe']){
+    await assert.rejects(constructionScope(r,result.digest,tar,runtime,manifest,entry));
+ }
+ await assert.rejects(constructionScope(r,result.digest,tar,runtime,'latest','main.py'));
+ await assert.rejects(constructionScope(r,result.digest,{size:6<<20},runtime,manifest,'main.py'));
  const job=JSON.parse(new TextDecoder().decode(result.bytes));
  assert.deepEqual(job.files,files);
  assert.equal(job.pins[wheel.name],await materialDigest(bytes('sample')));
