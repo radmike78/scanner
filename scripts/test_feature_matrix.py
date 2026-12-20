@@ -40,6 +40,34 @@ class FeatureMatrix(unittest.TestCase):
         with self.assertRaises(ValueError):
             matrix.build(self.source, self.register, "arbitrary label")
 
+    def test_status_and_evidence(self):
+        data = matrix.build(self.source, self.register)
+        for row in data["rows"]:
+            if "Directive" not in row:
+                continue
+            self.assertTrue(row["Name"].startswith(row["Scope"].split(" · ")[0] + " · "))
+            for key in matrix.DELIVERY:
+                self.assertIn(row[key], {"Partial", "Open", "Complete"})
+            for key in matrix.VALIDATION:
+                self.assertEqual(row[key], "Pending")
+            for key in matrix.REFERENCES:
+                self.assertTrue((matrix.DOCS.parent / row[key]).is_file())
+        html = matrix.render(data)
+        self.assertIn("Implementation · Partial", html)
+        self.assertIn("Integration · Open", html)
+        self.assertIn("Development testing · Complete", html)
+
+    def test_unreviewed_status_or_reference(self):
+        for original, substitute in (("Pending | Pending", "Pending | Approved"),
+                                     ("Pending | Pending", "Approved | Pending"),
+                                     ("F01 · Engines", "F02 · Engines"),
+                                     ("../internal/evidencebatch/batch.go", "../../internal/evidencebatch/batch.go"),
+                                     ("../internal/evidencebatch/batch.go", "../missing/batch.go"),
+                                     ("Partial | Partial | Partial", "Live | Partial | Partial")):
+            self.assertIn(original, self.source)
+            with self.subTest(substitute), self.assertRaises(ValueError):
+                matrix.build(self.source.replace(original, substitute, 1), self.register)
+
     def test_exit_traceability(self):
         for reference in ("F20–F62", "F21–F28", "F28–F20"):
             with self.subTest(reference), self.assertRaises(ValueError):

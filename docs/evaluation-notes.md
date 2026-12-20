@@ -3,6 +3,18 @@
 Use the [evaluation procedure](evaluation-readiness.md) and the same login and
 roles. This development tree has no production release approval.
 
+## Project and inventory evaluation
+
+Start with the [installation procedure](evaluation-readiness.md). Select the exact reviewed revision before starting the local services. An installation from a Git bundle requires a Git clone of the bundle because the launcher builds from the committed tree.
+
+1. Open **My assessments → Kubernetes**. Add a [sanitized runtime export](kube-inventory.md). Select a cluster and namespace, then inspect the running image and any authorized report for that exact digest. A missing association means coverage is unknown.
+2. In **Project review**, choose an application folder and inspect the suggested manifests. Enter proposed versions and review holds. Keep the original files unchanged. **Draft files** includes a private review and edited copies.
+3. If a current review allows it, [prepare a private job](project-resolve.md) locally. The operator must approve the package set, pin the job and attach it to the offline worker. Authenticated analysts request resolution and separate reviewers approve, reject or cancel it under **Remediation**. Save the evidence and compare the application files before any separate build.
+4. For compatible images without sources, operators can [rebase reviewed OCI archives](image-only.md). The output remains on hold. The [recovery procedure](evaluation-recovery.md) separately stages signed database backups for isolated restore checks.
+5. In **Remediation**, review deadlines, exceptions and assessment dates before exporting a [filtered campaign report](fleet-export.md). Opening a report makes no changes to ownership, exceptions or deadlines.
+
+These are engineering workflows. The demo runs without customer systems. Live scanning still needs approved scanner data, credentials scoped to the selected repositories and separately authorized acquisition. An offline dependency resolution does not run or test customer code.
+
 ## Analyst workflow
 
 1. Start with a finding or open [Project review](project-review.md). Compare exact inputs for [Java](java-projects.md), [npm](node-projects.md), [Python](pep621.md) or [Linux images](linux-projects.md). Resolve dependencies only in the separately authorized workspace. An edit proposal can still fail resolution, build or testing.
