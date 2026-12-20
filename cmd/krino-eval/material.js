@@ -3,7 +3,9 @@
 // Material is intentionally selected outside the upload form. No file or
 // package identifiers cross the network. An operator still authorizes bytes.
 function resolutionSupported(r) {
-  return (r.kind==='pypi'&&r.tool==='pip'&&Object.hasOwn(r.inputs,'pyproject.toml'))||
+  return (r.kind==='pypi'&&r.tool==='pip'&&(Object.hasOwn(r.inputs,'pyproject.toml')||
+    (r.compared_packages>0&&Object.hasOwn(r.inputs,'requirements.in')&&
+      (Object.hasOwn(r.inputs,'requirements.lock')||Object.hasOwn(r.inputs,'requirements.txt')))))||
     (r.kind==='npm'&&r.tool==='npm')||
     (r.kind==='maven'&&r.tool==='Maven'&&(r.maven_requests?.length===2||Object.keys(r.maven_modules||{}).length>0));
 }

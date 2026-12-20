@@ -13,7 +13,7 @@ from test_pep621 import fixture_wheel
 
 def review(files, targets, direct, count):
     rows = []
-    for name in ("pyproject.toml", "constraints.txt"):
+    for name in ("pyproject.toml", "requirements.in", "constraints.txt"):
         if name not in files:
             continue
         data = files[name]

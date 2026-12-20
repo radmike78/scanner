@@ -2,6 +2,12 @@
 
 Krino can assemble a reviewed dependency update together with an application's own source files. It uses pip or npm in private scratch and compares the installed files to the approved artifacts. The worker never imports the application or runs its package scripts. The output remains on hold for separately authorized application tests and vulnerability reassessment.
 
+## Existing pip projects
+
+In Project review choose Python. Select either pyproject.toml and requirements.lock, or requirements.in with exactly one of requirements.txt and requirements.lock. Include constraints.txt if used. A requirements.in source lists exact direct pins. The lock contains every direct and transitive dependency with one approved wheel hash each. Use lowercase normalized package names in sorted order, one per line with a final newline. The lock format is `package==1.2.3 --hash=sha256:<64 lowercase hexadecimal digits>`.
+
+The worker verifies the approved graph, runs pip offline for both versions, compares the baseline lock byte for byte, regenerates the candidate lock under the original name and verifies wheel contents after installation. Missing or extra wheels, incompatible pins, noncanonical locks and ambiguous input are rejected. A plain requirements.txt without hashes can still be previewed alongside requirements.in but cannot authorize a build. Includes, environment markers, indexes, source distributions and arbitrary install options are unsupported. Do not strip real constraints to make a project fit.
+
 ## Select the inputs
 
 1. Prepare the [approved project](project-resolve.md) on a dedicated, non-root Linux worker. Pin the runtime, dependency tools, original manifests, original lock and both dependency graphs. Require separate construction authorization for the reviewed source archive, application entry, runtime image and job fingerprint.

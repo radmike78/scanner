@@ -107,7 +107,7 @@ function buildExercise({el,api,$}){
         box.append(note('Compare the inventories with the approved artifacts. Build, application tests and security reassessment remain pending.'));
         return;
       }
-      const lock=raw.tool==='pip'?'requirements.lock':'package-lock.json';
+      const lock=raw.tool==='pip'?(Object.hasOwn(raw.files,'requirements.txt')?'requirements.txt':'requirements.lock'):'package-lock.json';
       box.append(note(raw.tool+' '+raw.version+' · '+lock),note('SHA-256 · '+raw.lock_sha256));
       const files=el('details');
       files.append(el('summary','Resolved file fingerprints'));

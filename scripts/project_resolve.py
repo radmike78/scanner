@@ -61,12 +61,13 @@ def check_wheels(pins):
 
 def python_lock(job):
     require(set(job) == {"review", "files", "pins"})
-    require(set(job["files"]) in ({"pyproject.toml", "requirements.lock"},
-                                  {"pyproject.toml", "requirements.lock", "constraints.txt"}))
+    manifest, lock_name = pep621.locked_names(job["review"])
+    require(manifest and set(job["files"]) in ({manifest, lock_name},
+                                              {manifest, lock_name, "constraints.txt"}))
     require(all(len(v) <= 176 << 10 for v in job["files"].values()))
     files = {name: base64.b64decode(data, validate=True) for name, data in job["files"].items()}
     check_wheels(job["pins"])
-    payload = pep621.prepare(files["pyproject.toml"], job["review"], files["requirements.lock"],
+    payload = pep621.prepare(files[manifest], job["review"], files[lock_name],
                              job["pins"], files.get("constraints.txt"))
     # Only the outer, pre-authorized digest confers permission. The inner digest
     # guards deterministic conversion into the existing wheel resolver format.
@@ -75,7 +76,7 @@ def python_lock(job):
     require(lock.endswith(b"\n") and all(re.fullmatch(
         rb"[a-z0-9-]{1,96}==[0-9.]{1,30} --hash=sha256:[0-9a-f]{64}", row)
         for row in lock[:-1].split(b"\n")))
-    hashes = {"pyproject.toml": solved["candidate_sha256"], "requirements.lock": solved["candidate_lock_sha256"]}
+    hashes = {manifest: solved["candidate_sha256"], lock_name: solved["candidate_lock_sha256"]}
     if "constraints.txt" in files:
         hashes["constraints.txt"] = solved["candidate_constraints_sha256"]
     return "pip", solved["pip"], lock, hashes
@@ -141,7 +142,7 @@ def resolve(pin):
         return result
     require(kind in ("pypi", "npm"))
     tool, version, lock, files = python_lock(job) if kind == "pypi" else npm_lock(raw, job)
-    lock_name = "requirements.lock" if tool == "pip" else "package-lock.json"
+    lock_name = pep621.locked_names(job["review"])[1] if tool == "pip" else "package-lock.json"
     require(0 < len(lock) <= MAX_LOCK and VERSION.fullmatch(version) and files[lock_name] == sha(lock))
     require(set(files) == set(job["files"]) and all(PIN.fullmatch(v) for v in files.values()))
     read_job(pin)

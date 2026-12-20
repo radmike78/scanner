@@ -11,7 +11,7 @@ function projectReview({el,api,$}) {
     kubernetes:['Select one rendered YAML or JSON workload to check container, application and AI settings. No cluster access is needed.'],
     maven:['Select pom.xml files or Gradle dependency declarations and their supported locks. Give modules distinct relative names.','group:artifact'],
     npm:['Select package.json and package-lock.json (v3). Include each workspace manifest under its relative name.','Package'],
-    pypi:['Choose pyproject.toml with requirements.lock and optional constraints.txt, or use exact pins in requirements.in and requirements.txt.','Package'],
+    pypi:['Use pyproject.toml with requirements.lock or requirements.in with a SHA-256 lock in requirements.txt or requirements.lock. Exact pins without a hash lock support preview only.','Package'],
     linux:['Select a digest-pinned Containerfile or Dockerfile. For a base change use FROM and two sha256 digests.','Package or FROM']
   };
   let epoch=0;

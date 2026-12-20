@@ -33,7 +33,7 @@ function sourceFolders({el,$,choose,reset}) {
         title='npm';kind='npm';accept=/^(.*\/)?package(-lock)?\.json$/;
       }else if(/^(requirements\.(in|txt)|pyproject\.toml)$/.test(name)){
         title='Python';kind='pypi';
-        accept=byPath.has(prefix+'pyproject.toml')?/^(pyproject\.toml|requirements\.lock|constraints\.txt)$/:/^requirements\.(in|txt)$/;
+        accept=byPath.has(prefix+'pyproject.toml')?/^(pyproject\.toml|requirements\.lock|constraints\.txt)$/:/^(requirements\.(in|txt|lock)|constraints\.txt)$/;
       }else if(['Containerfile','Dockerfile'].includes(name)){
         title=name;kind='linux';accept={test:n=>n===name};
       }else continue;

@@ -79,10 +79,18 @@ class Build(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("KRINO_PEP621_WHEELS"), "pinned wheels unavailable")
     def test_python(self):
+        for manifest, lock_name in (("pyproject.toml", "requirements.lock"), ("requirements.in", "requirements.txt"),
+                                    ("requirements.in", "requirements.lock")):
+            with self.subTest(manifest=manifest, lock=lock_name):
+                self.python_case(manifest, lock_name)
+
+    def python_case(self, manifest, lock_name):
         source = b'[project]\nname="shipping"\nversion="3.0"\ndependencies=["requests==2.32.3"]\n'
         graph = assembly.resolver.pep621.pythonlock
         before = dict(graph.TRANSITIVE, certifi="2024.6.2", requests="2.32.3")
-        files = {"pyproject.toml": source, "requirements.lock": lock(before, graph.PINS),
+        if manifest == "requirements.in":
+            source = b"requests==2.32.3\n"
+        files = {manifest: source, lock_name: lock(before, graph.PINS),
                  "constraints.txt": b"certifi==2024.6.2\n"}
         proposal = review(files, graph.VERSIONS, {"requests"}, len(before))
         job = dict(review=proposal, pins=graph.PINS, files={k: node.b64(v) for k, v in files.items()})
@@ -95,10 +103,10 @@ class Build(unittest.TestCase):
             tree = self.invoke(root, pin, "src/app.py", {"src/app.py": b"raise Exception('must never run')\n"})
             self.assertIn("requests/__init__.py", tree)
             self.assertIn("certifi/cacert.pem", tree)
-            self.assertIn(b"2.32.4", tree["pyproject.toml"])
+            self.assertIn(b"2.32.4", tree[manifest])
             self.assertEqual(tree["constraints.txt"], b"certifi==2026.11.20\n")
             self.assertFalse(any(k.startswith("bin/") for k in tree))
-            self.assertEqual(tree["requirements.lock"], lock(dict(before, requests="2.32.4", certifi="2026.11.20"), graph.PINS))
+            self.assertEqual(tree[lock_name], lock(dict(before, requests="2.32.4", certifi="2026.11.20"), graph.PINS))
 
     def test_workspace(self):
         npm = shutil.which("npm")

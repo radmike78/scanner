@@ -157,13 +157,30 @@ func pepRows(data []byte, locked bool) map[string]pepPin {
 // A lock cannot be patched in place because every changed wheel needs a new
 // independently approved digest. The old lock is always an immutable input.
 func CoordinatePEP621(sources map[string][]byte, targets map[string][2]string) (*PEP621Plan, map[string][]byte, error) {
-	bad := errors.New("static PEP 621 pins, constraints and the canonical hash lock must agree")
+	return coordinateLocked(sources, targets, "pyproject.toml", "requirements.lock")
+}
+
+// CoordinateLockedPython preserves a customer's requirements filenames while
+// treating the hash lock as immutable evidence for the native two-graph solve.
+func CoordinateLockedPython(sources map[string][]byte, targets map[string][2]string) (*PEP621Plan, map[string][]byte, error) {
+	if _, ok := sources["pyproject.toml"]; ok {
+		return CoordinatePEP621(sources, targets)
+	}
+	lock := "requirements.txt"
+	if _, ok := sources["requirements.lock"]; ok {
+		lock = "requirements.lock"
+	}
+	return coordinateLocked(sources, targets, "requirements.in", lock)
+}
+
+func coordinateLocked(sources map[string][]byte, targets map[string][2]string, manifest, lock string) (*PEP621Plan, map[string][]byte, error) {
+	bad := errors.New("direct pins, constraints and the canonical hash lock must agree")
 	if len(sources) < 2 || len(sources) > 3 || len(targets) == 0 || len(targets) > 64 {
 		return nil, nil, bad
 	}
 	p := &PEP621Plan{Inputs: map[string]string{}, Transitive: map[string][2]string{}}
 	for name, data := range sources {
-		if name != "pyproject.toml" && name != "requirements.lock" && name != "constraints.txt" || len(data) > 128<<10 {
+		if name != manifest && name != lock && name != "constraints.txt" || len(data) > 128<<10 {
 			return nil, nil, bad
 		}
 		input := SourceInput{name, fingerprint(data)}
@@ -173,7 +190,10 @@ func CoordinatePEP621(sources map[string][]byte, targets map[string][2]string) (
 		p.Inputs[name] = input.SHA256
 	}
 	direct := pepDirect(sources["pyproject.toml"])
-	locked := pepRows(sources["requirements.lock"], true)
+	if manifest == "requirements.in" {
+		direct = pepRows(sources[manifest], false)
+	}
+	locked := pepRows(sources[lock], true)
 	if direct == nil || locked == nil {
 		return nil, nil, bad
 	}
@@ -187,7 +207,7 @@ func CoordinatePEP621(sources map[string][]byte, targets map[string][2]string) (
 		}
 	}
 	result := map[string][]byte{}
-	for _, name := range []string{"pyproject.toml", "constraints.txt"} {
+	for _, name := range []string{manifest, "constraints.txt"} {
 		data, exists := sources[name]
 		if !exists {
 			continue
@@ -234,7 +254,7 @@ func CoordinatePEP621(sources map[string][]byte, targets map[string][2]string) (
 			cursor = edit.Offset + len(edit.Before)
 		}
 		updated.Write(data[cursor:])
-		if fingerprint(updated.Bytes()) != change.Candidate || name == "constraints.txt" && updated.Len() > 8192 {
+		if fingerprint(updated.Bytes()) != change.Candidate || name != "pyproject.toml" && updated.Len() > 8192 {
 			return nil, nil, bad
 		}
 		p.Files = append(p.Files, *change)

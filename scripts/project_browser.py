@@ -59,6 +59,8 @@ def projects(page, capture=None):
 
     version = "1.0.0"
     pins = [("client", version, "1.0.2")]
+    preview("pypi", {"requirements.in": "client==1.0.0\n",
+                     "requirements.txt": "client==1.0.0 --hash=sha256:"+"a"*64+"\n"}, pins)
     preview("maven", {"build.gradle": "dependencies {\n implementation 'org.example:client:1.0.0'\n}\n"},
             [("org.example:client", version, "1.0.2")])
     root = {"name": "shop", "version": version, "dependencies": {"client": version}}
