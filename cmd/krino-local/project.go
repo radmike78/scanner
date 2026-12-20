@@ -171,12 +171,7 @@ func (p *projectRequest) pythonChanges() []plan.ChangeSet {
 	inputs := map[string][]byte{}
 	matched := map[string]bool{}
 	var changes []plan.ChangeSet
-	total := 0
 	for name, data := range p.Files {
-		total += len(data)
-		if total > 1<<20 {
-			return false
-		}
 		input := plan.SourceInput{Name: name, SHA256: p.Hashes[name]}
 		inputs[input.SHA256] = data
 		var edits []plan.Edit
