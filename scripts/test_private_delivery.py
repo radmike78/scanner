@@ -125,7 +125,10 @@ class Delivery(unittest.TestCase):
         for f in self.media.iterdir():
             raw = f.read_bytes()
             f.chmod(0o600)
-            f.write_bytes(b"X"+raw[1:])
+            # A random signature can already begin with any fixed sentinel.
+            self.assertTrue(raw, f.name)
+            f.write_bytes(bytes([raw[0] ^ 1]) + raw[1:])
+            self.assertNotEqual(f.read_bytes(), raw, f.name)
             with self.assertRaises((ValueError, subprocess.CalledProcessError)):
                 self.receive()
             self.assertEqual(list(self.incoming.iterdir()), [])
