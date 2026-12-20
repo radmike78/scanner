@@ -44,7 +44,8 @@ def check(browser, width, document, mixed, outputs):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
     assert page.locator("h1").inner_text() == "What are you looking to do?"
-    assert page.locator(".stat b").all_inner_texts() == ["2", "0", "2", "3"]
+    assert page.locator(".stat b").all_inner_texts() == ["2", "—", "2", "3"]
+    assert page.locator(".stat small").all_inner_texts()[1:3] == ["Incomplete coverage", "Observed · incomplete"]
     fits()
     if outputs and width in (1280, 390):
         page.screenshot(path=outputs / f"overview-{width}.png", full_page=True)
@@ -128,6 +129,11 @@ def check(browser, width, document, mixed, outputs):
         if outputs:
             (outputs / "assessment.pdf").write_bytes(pdf)
     page.set_content(mixed)
+    breakdown()
+    missing = page.locator(".app-row", has_text="</template>")
+    assert "Priority count unknown" in missing.inner_text()
+    assert "finding count unknown" in missing.inner_text()
+    assert not missing.locator("progress").count()
     tools()
     page.get_by_text("Kubernetes · kubernetes").click()
     assert page.get_by_text("Check namespace scope", exact=False).is_visible()
