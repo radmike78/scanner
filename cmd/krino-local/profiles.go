@@ -34,7 +34,12 @@ func (s *localService) registries(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Analyst key required", 403)
 		return
 	}
-	b, e := s.db.List(r.Context(), "registries", r.PathValue("id"), 0)
+	query := "registries"
+	if r.Pattern == "GET /local/registry-pair/{id}" {
+		query = "registry-pair"
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	b, e := s.db.List(r.Context(), query, r.PathValue("id"), 0)
 	if e != nil {
 		http.Error(w, "Registry history unavailable", 503)
 		return

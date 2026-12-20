@@ -145,6 +145,12 @@ func verifyProfiles(t *testing.T, a *Store) {
 	if b, e := a.List(ctx, "registries", "", 0); e != nil || !bytes.Contains(b, []byte("west")) || !bytes.Contains(b, []byte("east")) || bytes.Contains(b, []byte("absent")) {
 		t.Fatal("registry history", e)
 	}
+	if b, err := a.List(ctx, "registry-pair", "east", 0); err != nil || !bytes.Contains(b, []byte("east")) || bytes.Contains(b, []byte("west")) {
+		t.Fatal("missing pinned registry history", err)
+	}
+	if b, err := other.List(ctx, "registry-pair", "east", 0); err != nil || strings.TrimSpace(string(b)) != "[]" {
+		t.Fatal("foreign pair", err)
+	}
 	t.Log("PostgreSQL import profiles, duplicate prevention, poll scheduling and tenant isolation passed")
 }
 

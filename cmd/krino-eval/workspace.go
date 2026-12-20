@@ -12,6 +12,7 @@ import (
 	"time"
 )
 
+var registryPairPath = regexp.MustCompile(`^/local/registry-pair/[a-z][a-z0-9_-]{0,47}$`)
 var localPath = regexp.MustCompile(`^/local/([a-z0-9-]+/)*[a-z0-9-]*([.][a-z]+)?$`)
 
 // The browser cannot supply a destination, forwarding headers or identity.
@@ -57,7 +58,7 @@ var resources = map[string]struct{ kind, content string }{
 }
 
 func forward(w http.ResponseWriter, r *http.Request, transport *http.Transport, path, role, credential string) {
-	if !localPath.MatchString(path) || len(path) > 180 || r.URL.RawPath != "" {
+	if (!localPath.MatchString(path) && !registryPairPath.MatchString(path)) || len(path) > 180 || r.URL.RawPath != "" {
 		http.NotFound(w, r)
 		return
 	}

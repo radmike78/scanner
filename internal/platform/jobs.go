@@ -268,6 +268,13 @@ func (s *Store) List(ctx context.Context, kind, id string, after int64) ([]byte,
 	var rows *sql.Rows
 	var err error
 	switch kind {
+	case "registry-pair":
+		if !streamLabel.MatchString(id) {
+			return nil, invalid
+		}
+		// Compare adjacent observations only, including failures. An older
+		// successful poll cannot stand in for a partial observation.
+		rows, err = s.db.QueryContext(ctx, "SELECT entry FROM krino.registry_history($1) AS pair(entry) ORDER BY (entry->>'seq')::bigint DESC LIMIT 2", id)
 	case "registries":
 		rows, err = s.db.QueryContext(ctx, "SELECT * FROM krino.registry_history($1)", id)
 	case "streams":

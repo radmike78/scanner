@@ -289,7 +289,10 @@
         if(offline)return;
         loadCatalog(rows,false);
         const pos=rows.findIndex(x=>x.data.id===id);
-        if(pos>=0)$('registryChoice').selectedIndex=pos;
+        if(pos>=0){
+          $('registryChoice').selectedIndex=pos;
+          $('registryChoice').onchange();
+        }
       }catch{
         loadCatalog([],false);
         $('connectionNote').textContent='Refresh failed. Registry access unavailable.';
@@ -432,7 +435,7 @@
       const now=Date.now();
       const future=rows.map(x=>Date.parse(x.due)).filter(t=>t>now);
       if(future.length)expiry=setTimeout(()=>{
-        images.reset();redraw();invalidate();
+        resetComparison();images.reset();redraw();invalidate();
       },Math.min(86400000,Math.min(...future)-now+1));
     };
     if(!offline)invalidate();
@@ -440,7 +443,75 @@
     $('connectionNote').textContent='No registry inventories. Ask an administrator to sync a read-only connection or open a local export.';
     $('registryChoice').onchange();
   }
-  $('registryChoice').onchange=()=>{images.reset();selected.clear();activeRepo='';hubPage=0;$('repoQuery').value='';redraw();};
+  const delta=$('deltaPanel'),changes=$('deltaActions'),status=$('deltaState');
+  let comparison=0;
+  function resetComparison(){
+    comparison++;
+    delta.open=false;
+    changes.replaceChildren();
+    status.textContent='';
+    delta.hidden=offline||!inventories.length;
+  }
+  delta.ontoggle=async()=>{
+    const generation=++comparison, current=()=>inventories[$('registryChoice').selectedIndex];
+    const item=current();
+    changes.replaceChildren();
+    if(!delta.open||!item||offline)return;
+    status.textContent='Comparing saved discoveries…';
+    try{
+      if(!/^[a-z][a-z0-9_-]{0,47}$/.test(item.data.id))throw Error();
+      const pair=await api('registry-pair/'+item.data.id);
+      if(comparison!==generation||current()!==item||offline)return;
+      const report=compareRegistry(item,pair,Date.now());
+      if(!report){
+        status.textContent='Refresh to compare two consecutive complete syncs. A current connected inventory is required.';
+        return;
+      }
+      const {rows,missing}=report;
+      status.textContent=rows.length+' new or changed tag and platform rows since '+new Date(pair[1].at).toLocaleString()+
+        '. '+missing+' no longer observed. Permissions and repository scope can change between syncs.';
+      if(!rows.length)return;
+      const pins=new Set(rows.map(t=>t.img.digest));
+      if(pins.size<=32 && rows.length<=32){
+        const select=el('button','Select these '+rows.length+' rows instead','quiet');
+        select.type='button';
+        select.onclick=()=>{
+          if(comparison!==generation||current()!==item||offline||Date.parse(item.due)<=Date.now()){
+            resetComparison();return;
+          }
+          selected=new Set(rows.map(t=>t.img));
+          activeRepo='';images.reset();redraw();
+          $('reviewSelection').open=true;
+          $('reviewSelection').querySelector('summary').focus();
+        };
+        changes.append(select);
+      }else changes.append(el('p','Select a smaller scope in the repository list.'));
+      const list=el('div');
+      changes.append(list);
+      function page(start){
+        list.replaceChildren();
+        for(const {label,img,repo,old} of rows.slice(start,start+10)){
+          const detail=el('details');
+          detail.append(el('summary',label+' · '+repo+':'+img.tag+' · '+img.platform));
+          for(const [name,value] of [['Previous',old],['Current',img]]){
+            if(value)detail.append(el('p',name),el('code',value.digest));
+            if(value?.index)detail.append(el('p',name+' index'),el('code',value.index));
+          }
+          list.append(detail);
+        }
+        for(const [name,next] of [['Earlier changes',start-10],['More changes',start+10]]){
+          if(next<0||next>=rows.length)continue;
+          const button=el('button',name,'quiet');
+          button.type='button';button.onclick=()=>{page(next);list.querySelector('summary')?.focus();};
+          list.append(button);
+        }
+      }
+      page(0);
+    }catch{
+      if(comparison===generation)status.textContent='Inventory comparison unavailable. Refresh assessments before selecting changes.';
+    }
+  };
+  $('registryChoice').onchange=()=>{resetComparison();images.reset();selected.clear();activeRepo='';hubPage=0;$('repoQuery').value='';redraw();};
   $('repoQuery').oninput=()=>{images.reset();activeRepo='';hubPage=0;redraw();};
   $('localCatalog').onchange=async event=>{
     const file=event.target.files[0];if(!file)return;
