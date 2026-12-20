@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def projects(page, capture=None):
-    page.click('a[href="#project"]')
+    page.get_by_role('link', name='Project review', exact=True).click()
 
     def preview(kind, files, pins):
         page.select_option("#projectKind", kind)
@@ -85,7 +85,7 @@ def projects(page, capture=None):
 
 
 def manifest_review(page, capture=None):
-    page.click('a[href="#project"]')
+    page.get_by_role('link', name='Project review', exact=True).click()
     page.select_option("#projectKind", "kubernetes")
     data = """apiVersion: apps/v1
 kind: Deployment
@@ -177,7 +177,7 @@ spec:
 
 
 def headers_review(page, capture=None):
-    page.click('a[href="#project"]')
+    page.get_by_role('link', name='Project review', exact=True).click()
     page.select_option("#projectKind", "headers")
     doc = dict(schema="krino.headers/v1", application="shop", transport="https", status=200,
                audience="browser", complete=True, headers=[dict(name="Content-Type", value="text/html")])
@@ -229,7 +229,7 @@ def inference_review(page, capture=None, observations=None):
             files = {"plan.json": contract, "observations.json": raw.read_bytes(), "signature.txt": base64.b64encode(sig)}
     else:
         files, pin = observations
-    page.click('a[href="#project"]')
+    page.get_by_role('link', name='Project review', exact=True).click()
     page.select_option("#projectKind", "trial")
     page.fill("#trialPin", pin)
     page.set_input_files("#projectFiles", [dict(name=name, mimeType="text/plain", buffer=data)

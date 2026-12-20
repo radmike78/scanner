@@ -4,7 +4,7 @@ import json
 
 def exercise(analyst, reviewer, scenarios, save):
     for page in (analyst, reviewer):
-        page.locator('a[href="#campaigns"]').click()
+        page.get_by_role('link', name='Remediation', exact=True).click()
         page.locator("#exercise summary").first.click()
     a=analyst.locator("#exerciseBody")
     b=reviewer.locator("#exerciseBody")
