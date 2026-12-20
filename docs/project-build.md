@@ -59,3 +59,13 @@ Require the signed build scope, operator fingerprints, request, distinct approva
 Stop the evaluation with `./quickstart.sh stop`. Neither stop nor clear authorizes removal of operator data. After archiving required evidence, obtain separate data-removal approval before retiring these exact volumes. Do not reuse the same authorization on a new volume.
 
 **Limitations.** This path assembles a non-root application layer on a compatible runtime. It does not start customer code, claim application compatibility or vulnerability closure, publish an image, or deploy a workload. Separate application tests, independent security assessment, recovery review and release approval remain required.
+
+## Repeat the disposable runtime check
+
+On a clean x86-64 Ubuntu 24.04 worker with rootless Podman, the stock system Python, pip in the build interpreter, libseccomp, Go and both approved certifi wheels from deploy/automation/lab/build.sh, run the following from the repository root.
+
+```sh
+bash scripts/test_held_runtime.sh "$PRIVATE_LAB_WHEELS"
+```
+
+The test creates a minimal temporary CPython runtime from fixed local system files. It constructs a disposable freight calculation program through the signed worker path, verifies all three output hashes, rejects replay after restart and starts that exact candidate twice with networking and capabilities disabled. Each start must return 975 cents and find 113 trust roots in the installed certifi bundle. These values only apply to the fixed development case. The runtime is disposable, incomplete and unsuitable for reuse. The test does not accept arbitrary program sources, publish images or assert security closure. Retire the disposable environment and its local image store after testing.

@@ -37,3 +37,15 @@ pin=${pin%% *}
 cd ../..
 KRINO_DISPOSABLE_PACKAGE_IMAGE="$id" KRINO_DISPOSABLE_PACKAGE_CATALOG="$pin" \
     go test -v -count=1 -run '^TestRootlessPackageLab$' ./internal/automation
+
+# Reuse the pinned public inputs already in the disposable lab. No downloads,
+# credentials, writable bind mounts or external image names enter this step.
+mkdir "$ctx/wheels"
+for version in 2024.6.2 2026.11.20; do
+    name="certifi-$version-py3-none-any.whl"
+    podman --remote=false run --pull=never --rm --network=none --http-proxy=false --image-volume=ignore \
+      --read-only --read-only-tmpfs=false --ipc=private --security-opt=no-new-privileges --cap-drop=all \
+      --user=65534:65534 --pids-limit=32 --memory=128m --cpus=1 --timeout=10 \
+      --entrypoint=/bin/cat "$1" "/opt/lab/wheels/$name" >"$ctx/wheels/$name"
+done
+KRINO_TEST_ASSEMBLY_ONLY=0 bash scripts/test_held_runtime.sh "$ctx/wheels"
