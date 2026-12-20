@@ -138,7 +138,7 @@ def exercise(browser, width, port, key, capture):
     task("Scan workloads")
     assert page.get_by_text("Krino native · Available").is_visible()
     for label in ("Trivy", "Clair image scans", "Grype", "Krino native CVE matching"):
-        assert page.get_by_text(label + " · Unavailable").is_visible()
+        page.get_by_text(label + " · Unavailable", exact=True).wait_for()
     home()
     click("Review risks")
     page.locator("button.finding").filter(has_text="DEMO-123").first.click()
@@ -193,7 +193,7 @@ def exercise(browser, width, port, key, capture):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_text("Vulnerability engines and identity",exact=True).click()
     for label in ("Trivy", "Clair image scans", "Grype", "Krino native CVE matching"):
-        assert page.get_by_text(label + " · Unavailable").is_visible()
+        page.get_by_text(label + " · Unavailable", exact=True).wait_for()
     page.locator("#connections summary").filter(has_text="VMware").click()
     page.locator("#connections details").filter(has_text="VMware").get_by_role("link").click()
     page.wait_for_selector("#next")
