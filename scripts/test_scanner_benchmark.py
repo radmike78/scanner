@@ -186,6 +186,10 @@ class ReviewIntake(unittest.TestCase):
         with (docs/"qualification-intake.csv").open() as f:
             rows=list(csv.DictReader(f))
         self.assertEqual([r["id"] for r in rows],[f"q{i:02d}" for i in range(1,21)])
+        with (docs/"qualification-oracles.csv").open() as f:
+            checks=list(csv.DictReader(f))
+        self.assertEqual([r["id"] for r in rows],[r["id"] for r in checks])
+        self.assertTrue(all(None not in r and all(r.values()) for r in checks))
         guide=(docs/"qualification-review.md").read_text()
         for key,count in Counter(r["category"] for r in rows).items():
             self.assertLessEqual(count,b.QUOTAS[key])

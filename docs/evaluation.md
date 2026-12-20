@@ -1,5 +1,7 @@
 # Local evaluation operations
 
+[Evaluation modes and operator setup](evaluation-readiness.md) · Linux supports `./quickstart.sh demo` and a separately provisioned `live` mode.
+
 **Registry inventories and assessment profiles.** In Integrations, open an authorized inventory export, select repositories or digests and save the expected reports. Import saved results and check missing coverage in My assessments. Follow the [reader setup, resource limits and timer guide](registry-profiles.md). Keep registry credentials outside the browser and evaluation pod.
 
 For authorized package images use the [optional transfer and retention procedure](approved-images.md#transfer-an-authorized-package-image). The default installation has neither registry pull authority nor an archive key.

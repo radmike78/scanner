@@ -47,6 +47,20 @@ def owned(kind, name):
     return obj
 
 
+def review_mounts():
+    # Fixed, administrator-created volumes. No caller paths or container API.
+    args = []
+    for purpose in ("root", "control", "source", "progress", "public", "layouts", "decisions"):
+        name = "krino-review-" + purpose
+        volume = owned("volume", name)
+        if not volume or volume.get("Driver") != "local" or volume.get("Options"):
+            raise RuntimeError("Missing or unsupported private review volume: " + name)
+        target = "/build-lab" if purpose == "root" else "/build-lab/" + purpose
+        flags = "rw" if purpose == "decisions" else "ro"
+        args.extend(["-v", name + ":" + target + ":" + flags + ",z,nocopy,nodev,nosuid,noexec"])
+    return args
+
+
 def transfer_network():
     # Accept only a pre-provisioned isolated bridge. Resolve by ID to
     # prevent a name replacement between validation and container launch.
@@ -78,7 +92,7 @@ def prerequisites():
     return info
 
 
-def build(info, revision):
+def build(info, revision, *, check_only=False):
     pending = []
     for name, image in IMAGES.items():
         current = owned("image", image)
@@ -92,12 +106,16 @@ def build(info, revision):
     if len(os.sched_getaffinity(0)) < 2 or available < (2048 if pending else 768) * 1024:
         raise RuntimeError("Provide two available CPUs and free 2 GiB RAM for builds or 768 MiB for startup.")
     free = shutil.disk_usage(info["store"]["graphRoot"]).free
+    if check_only:
+        print(f"Rootless Podman · {host['cpus']} CPUs · {host['memTotal']//1024**2} MiB RAM · {free//1024**2} MiB free in image storage")
     if not pending:
         if free < 512 * 1024**2:
             raise RuntimeError("Free 512 MiB in rootless Podman storage.")
         return
     if free < 4 * 1024**3:
         raise RuntimeError("Free 4 GiB in rootless Podman storage before building.")
+    if check_only:
+        return
     with tempfile.TemporaryDirectory() as tmp:
         # A clean, allowlisted context, excluding local files and Git credentials.
         archive = Path(tmp) / "source.tar"
@@ -179,14 +197,24 @@ def main():
         return clair_service.main(sys.argv[2:], prerequisites, owned, run, pod, stop, wait, RESOURCE)
     parser = argparse.ArgumentParser(description="Krino local evaluation")
     parser.add_argument("action", nargs="?", default="start",
-                        choices=["start","stop","logs","status","reviewer","reset","uninstall"])
+                        choices=["start","doctor","demo","live","stop","logs","status","reviewer","reset","uninstall"])
     parser.add_argument("--port", type=int, help="localhost port (default 8080 or KRINO_PORT)")
     parser.add_argument("--yes", action="store_true", help="authorize removal of evaluation data")
     parser.add_argument("--audit-pin", help="enable isolated package checks using an approved policy SHA-256")
     parser.add_argument("--retain-originals", action="store_true", help="encrypt scan inputs in an operator-managed volume")
     parser.add_argument("--transfer-pin", help="enable a separate restricted OCI transfer relay")
     parser.add_argument("--audit-clair", action="store_true", help="join the dedicated offline Clair network namespace")
+    parser.add_argument("--review-build", action="store_true", help="attach provisioned isolated review volumes during live evaluation")
     args = parser.parse_args()
+    if args.review_build and (args.action != "live" or not args.retain_originals):
+        parser.error("Private build review requires live evaluation with original evidence retention.")
+    requested = args.action
+    if requested == "live" and not args.audit_pin:
+        parser.error("Live evaluation needs a separately authorized worker policy. No scanner started.")
+    if requested == "demo" and args.audit_pin:
+        parser.error("Use live with an approved policy.")
+    if requested in ("demo", "live"):
+        args.action = "start"
     if args.audit_pin is not None and (args.action != "start" or not re.fullmatch("[0-9a-f]{64}", args.audit_pin)):
         parser.error("Supply a SHA-256 pin with start only.")
     if args.transfer_pin is not None and (not args.audit_pin or not re.fullmatch("[0-9a-f]{64}", args.transfer_pin)):
@@ -198,18 +226,27 @@ def main():
     info = prerequisites()
     lock = os.open(info["store"]["graphRoot"], os.O_RDONLY)
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if requested == "doctor":
+        build(info, run("git", "rev-parse", "HEAD").stdout.strip(), check_only=True)
+        print("Local prerequisites passed. Demonstration uses a synthetic sample.")
+        for name, label in [(INPUT, "Scanner media"), (GRANT, "Registry permission")]:
+            status = "present, approval unverified" if owned("volume", name) else "not provisioned"
+            print(label + " · " + status)
+        return
     containers = {name: owned("container", name) for name in (WEB, PROCESSOR, DB)}
     running = all(c and c["State"]["Running"] for c in containers.values())
-    retention = []
+    retention = review_mounts() if args.review_build else []
     if args.retain_originals:
         if not owned("volume", "krino-originals-key") or not owned("volume", "krino-originals"):
             parser.error("Provision both private retention volumes before enabling capture.")
-        retention = ["-e", "KRINO_RETAIN=/capture", "-v", "krino-originals-key:/capture/keys:ro,Z",
+        retention += ["-e", "KRINO_RETAIN=/capture", "-v", "krino-originals-key:/capture/keys:ro,Z",
                      "-v", "krino-originals:/capture/store:Z"]
     worker = owned("container", AUDIT)
     if worker:
         containers[AUDIT] = worker
     transfer = owned("container", TRANSFER)
+    if requested == "demo" and (worker or transfer):
+        parser.error("A scanner or transfer service exists. Stop that evaluation before starting demo.")
     if transfer:
         containers[TRANSFER] = transfer
     if args.transfer_pin:
@@ -250,6 +287,11 @@ def main():
     if args.action == "status":
         if running and db_ready() and ready(actual):
             print(f"Ready at http://localhost:{actual}")
+            if worker:
+                print("Scanner worker running. Check approvals and feed dates in New assessment."
+                      if worker["State"]["Running"] else "Scanner worker stopped. Live coverage unavailable.")
+            else:
+                print("Demo · synthetic sample and local review. No isolated image scanner.")
             return
         print("Stopped or unavailable. Run ./quickstart.sh to start or recover.")
         sys.exit(1)
@@ -312,6 +354,8 @@ def main():
     launch(WEB, "128m", "--tmpfs", "/run/evaluation:rw,nosuid,nodev,noexec,size=1m,mode=1777", "-v", CHANNEL+":/channel:ro,z", "-v", EXCHANGE+":/exchange:ro,z", "-e", f"LOCAL_PORT={port}",
            "-p", f"127.0.0.1:{port}:8080")
     def stack_ready():
+        if args.audit_pin and not owned("container", AUDIT)["State"]["Running"]:
+            raise RuntimeError("Scanner stopped. No live coverage. Check worker policy and approved media.")
         if args.transfer_pin and not owned("container", TRANSFER)["State"]["Running"]:
             raise RuntimeError("Transfer relay stopped. Check the grant, pin and private volume permissions.")
         if not owned("container", PROCESSOR)["State"]["Running"]:

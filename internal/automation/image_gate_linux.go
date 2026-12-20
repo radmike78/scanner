@@ -49,13 +49,22 @@ func gatePublic(raw []byte) ed25519.PublicKey {
 	return pub
 }
 
+// One signature covers the isolated build and return to this exact baseline.
+// Older receipts remain replayable without asserting recovery authorization.
+func (p imagePlan) decisionPurpose(action string) string {
+	if action == "approve" && p.RecoveryReview {
+		return "approve-recovery"
+	}
+	return action
+}
+
 func gateDecision(raw []byte, pub ed25519.PublicKey, action, id string, p imagePlan, now int64) (string, int64) {
 	n := len(raw) - ed25519.SignatureSize
 	if n <= 0 || len(pub) != ed25519.PublicKeySize || !ed25519.Verify(pub, raw[:n], raw[n:]) {
 		return "", 0
 	}
 	fields := strings.Split(string(raw[:n]), " ")
-	if len(fields) != 5 || fields[0] != "krino-build-v1" || fields[1] != action || fields[2] != id || !hash.MatchString(fields[3]) {
+	if len(fields) != 5 || fields[0] != "krino-build-v1" || fields[1] != p.decisionPurpose(action) || fields[2] != id || !hash.MatchString(fields[3]) {
 		return "", 0
 	}
 	stamp, err := strconv.ParseInt(fields[4], 10, 64)
@@ -73,6 +82,7 @@ func (d packet) approvedBuild(p imagePlan, o buildOffer, now int64) bool {
 }
 
 type buildView struct {
+	RecoveryReview                  bool
 	Offer                           buildOffer
 	Identity, Repair, State, Tenant string
 	Expires                         int64
@@ -200,7 +210,10 @@ func inspectBuild(root, tenant, role, actor string, cmd buildCommand, now int64,
 		}
 	}
 	id := o.identity()
-	v := &buildView{Offer: o, Identity: id, Tenant: tenant, Expires: p.Expires, Proposal: replay, Targets: job.Targets, Repair: replay.RepairDigest(tenant, job.Platform, o.Original, job.Targets)}
+	if p.RecoveryReview && !p.RuntimeInventory {
+		return nil, denied
+	}
+	v := &buildView{RecoveryReview: p.RecoveryReview, Offer: o, Identity: id, Tenant: tenant, Expires: p.Expires, Proposal: replay, Targets: job.Targets, Repair: replay.RepairDigest(tenant, job.Platform, o.Original, job.Targets)}
 	if v.Repair == "" || (tenant == "local" && (p.Original != o.Original || !hash.MatchString(p.Workload) || p.Link == "")) {
 		return nil, denied
 	}
@@ -298,6 +311,14 @@ func inspectBuild(root, tenant, role, actor string, cmd buildCommand, now int64,
 	if cmd.Identity != v.Identity || cmd.Repair != v.Repair {
 		return nil, denied
 	}
+	if cmd.Action == "approve-recovery" {
+		if !p.RecoveryReview {
+			return nil, denied
+		}
+		cmd.Action = "approve"
+	} else if cmd.Action == "approve" && p.RecoveryReview {
+		return nil, denied
+	}
 	if actors[cmd.Action] == actor {
 		return v, nil
 	}
@@ -313,7 +334,7 @@ func inspectBuild(root, tenant, role, actor string, cmd buildCommand, now int64,
 	if !ok || !priv.Public().(ed25519.PublicKey).Equal(pub) {
 		return nil, denied
 	}
-	data := []byte(fmt.Sprintf("krino-build-v1 %s %s %s %d", cmd.Action, v.Identity, actor, now))
+	data := []byte(fmt.Sprintf("krino-build-v1 %s %s %s %d", p.decisionPurpose(cmd.Action), v.Identity, actor, now))
 	// Publish complete decision files without replacing an existing decision.
 	tmp := cmd.Action + ".pending"
 	if err := reserve(dec.root, tmp, append(data, ed25519.Sign(priv, data)...)); err != nil {

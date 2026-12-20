@@ -1,5 +1,7 @@
 # Krino
 
+[Choose a demo or engineering evaluation](docs/evaluation-readiness.md) · Run `./quickstart.sh doctor` on Linux before starting.
+
 Krino brings workload findings together, explains what to fix first and
 shows the evidence behind each recommendation. Development focuses on
 Kubernetes, OCI containers and AI workloads. See the [current scope and

@@ -1,5 +1,7 @@
 # Consolidated requirements, traceability and release readiness
 
+[Evaluation track decisions](evaluation-readiness.md) · The four evaluation levels do not change any of the 17 external gates.
+
 2026-12-20 · **Hold for commercial and government use.** This is the sole
 delivery backlog for Krino. Design documents provide detail.
 The priority of each parent requirement also applies to its extensions.

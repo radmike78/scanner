@@ -1,0 +1,21 @@
+id,input,engineering_expectation,reference
+q01,certifi 2024.6.2 in the signed Python original,Report the withdrawn GLOBALTRUST root if the exact affected bundle is loaded,https://osv.dev/vulnerability/GHSA-248v-346w-9cwc
+q02,Debian 12 openssh 1:9.2p1-2+deb12u3,Respect the distribution fix for the exact source package and suite,https://security-tracker.debian.org/tracker/CVE-2024-6387
+q03,urllib3 2.5.0 transitive entry in original.requirements.lock,Require complete coordinates and reviewed affected interval before assigning a miss,https://pypi.org/project/urllib3/2.5.0/
+q04,Two distinct original certifi claims with different repair boundaries,Preserve both and hold an unresolved disagreement,pkg/report TestPackageResearchDisagreement
+q05,coordinated/python-plan.json plus both locks,Require exactly two changes and a separate closure disposition,deploy/automation/image/replay.py
+q06,Duplicate incompatible constraints for one direct dependency,Reject a conflicting plan before construction,scripts/test_image_lab.py test_graph_input
+q07,Base change with an additional uncontrolled dependency,Hold when new risk cannot be excluded,internal/automation TestReplacementAcrossResearch
+q08,Expired required feed on one selected engine,Preserve incomplete coverage without a closure claim,pkg/report TestSignedCoveragePreservesFailures
+q09,negative/record.json healthy start and broken prediction,Quarantine the failed application even after package replacement,deploy/automation/image/demo.py
+q10,debian/record.json baseline and recovery,Separate functional recovery from restoration of security findings,deploy/automation/image/replay.py
+q11,Authorized effective grants and network selection for a pod,Compare privileges and reachability separately from CVEs,https://kubernetes.io/docs/concepts/security/rbac-good-practices/
+q12,requests 2.32.3 wheel and runtime requests/utils.py,Compare imported file against affected wheel without inferring credential exposure,https://osv.dev/vulnerability/GHSA-9hjg-9r4m-mvj7
+q13,certifi 2024.7.4 against both withdrawal records,Do not accept the first repair boundary without checking the second,https://pypi.org/project/certifi/2024.7.4/
+q14,Requests 2.32.4 with idna==4.0.0 and only approved offline wheels,Reject the incompatible range and retain resolver failure,https://pypi.org/pypi/requests/2.32.4/json
+q15,Conflicting explicit fixed and affected statements on one package,Retain each attribution pending adjudication,internal/automation TestImageClaimsNoImpliedFix
+q16,Unchanged lock with a different effective CA path on restart,Compare effective trust independently of the lock,https://requests.readthedocs.io/en/latest/user/advanced/#ssl-cert-verification
+q17,Changed transitive lock outside authorized delta,Reject unauthorized dependency drift,scripts/test_image_lab.py test_indirect_change
+q18,Requests original with independently confirmed absent netrc,Do not assert disclosure through the missing prerequisite,https://osv.dev/vulnerability/GHSA-9hjg-9r4m-mvj7
+q19,Requests session trust_env disabled with disposable proxy and trust tests,Record mitigation and check operational side effects separately from repair,https://requests.readthedocs.io/en/latest/user/authentication/#netrc-authentication
+q20,coordinated/record.json and matching hashes across restoration,Expect the two original roots back and twenty successful recovery transactions,internal/automation TestFourRuntimeObservations

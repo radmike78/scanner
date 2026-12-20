@@ -19,6 +19,11 @@ import (
 )
 
 func TestBuildGate(t *testing.T) {
+	t.Run("original", func(t *testing.T) { testGate(t, false) })
+	t.Run("recovery", func(t *testing.T) { testGate(t, true) })
+}
+
+func testGate(t *testing.T, recovery bool) {
 	root := t.TempDir()
 	if os.Chmod(root, 0700) != nil {
 		t.Fatal("mode")
@@ -49,7 +54,7 @@ func TestBuildGate(t *testing.T) {
 	put("control/console.key", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: raw}))
 	put("control/authority.pin", []byte(put("source/authority.pem", ap)))
 	now := time.Now().Unix()
-	p := imagePlan{Original: "sha256:" + digest(ap), Workload: digest(pub), Link: "test", Schema: "krino.image-lab/v1", Console: put("decisions/console.pem", pub), Tenant: "local", Nonce: digest(pub), Issued: now - 10, Expires: now + 600}
+	p := imagePlan{RecoveryReview: recovery, RuntimeInventory: recovery, Original: "sha256:" + digest(ap), Workload: digest(pub), Link: "test", Schema: "krino.image-lab/v1", Console: put("decisions/console.pem", pub), Tenant: "local", Nonce: digest(pub), Issued: now - 10, Expires: now + 600}
 	j := imageJob{Family: "alpine", Platform: "linux/amd64", Action: pythonAction, Inputs: map[string]string{}, Delta: map[string][]string{}, Targets: map[string]string{}}
 	files := map[string][]byte{}
 	var changes []plan.ChangeSet
@@ -91,6 +96,9 @@ func TestBuildGate(t *testing.T) {
 	if _, err = inspectBuild(root, "other", "analyst", a, buildCommand{}, now, nil); err == nil {
 		t.Fatal("cross tenant")
 	}
+	if view.RecoveryReview != recovery {
+		t.Fatal("wrong decision scope")
+	}
 	current := false
 	gate := BuildGate(root, "local", func(_ context.Context, link, original, workload, repair string) bool {
 		return current && link == p.Link && original == o.Original && workload == p.Workload && repair == view.Repair
@@ -118,7 +126,24 @@ func TestBuildGate(t *testing.T) {
 	current = false
 	post("approver", b, "approve", view.Identity, 409)
 	current = true
-	post("approver", b, "approve", view.Identity, 204)
+	if recovery {
+		post("approver", b, "approve", view.Identity, 409)
+		post("analyst", a, "approve-recovery", view.Identity, 409)
+		post("approver", a, "approve-recovery", view.Identity, 409)
+		post("approver", b, "approve-recovery", view.Identity, 204)
+		post("approver", b, "approve-recovery", view.Identity, 204)
+		rawDecision, e := os.ReadFile(filepath.Join(root, "decisions/approve"))
+		if e != nil || !bytes.HasPrefix(rawDecision, []byte("krino-build-v1 approve-recovery ")) {
+			t.Fatal("recovery purpose missing")
+		}
+		p.RecoveryReview = false
+		if who, _ := gateDecision(rawDecision, gatePublic(pub), "approve", view.Identity, p, now+1); who != "" {
+			t.Fatal("downgrade")
+		}
+	} else {
+		post("approver", b, "approve-recovery", view.Identity, 409)
+		post("approver", b, "approve", view.Identity, 204)
+	}
 	post("approver", a, "approve", view.Identity, 409)
 	post("approver", b, "refer", view.Identity, 409)
 	if _, e := inspectBuild(root, "local", "analyst", a, buildCommand{"stop", view.Identity, view.Repair}, p.Expires, nil); e == nil {

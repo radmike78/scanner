@@ -886,25 +886,58 @@
           plan.append(el('strong',f.name),...f.edits.map(x=>note('Byte '+x.byte_offset+' · '+x.before+' → '+x.after)),
             note('Input '+f.sha256),note('Proposed '+f.candidate_sha256));
         }
-        root.replaceChildren(el('span','Isolated Python trial · '+b.Tenant,'badge'),el('h2','Candidate construction'),
-          el('strong',b.State),note('The signed plan covers one disposable application. Publication and deployment are disabled.'));
-        for(const [pkg,pair] of Object.entries(b.Proposal.direct)){
-          root.append(note(b.Targets['python:'+pkg]+' · '+pkg+' '+pair[0]+' → '+pair[1]));
+        const result=b.result;
+        const header=el('div','','trialHeading');
+        header.append(el('h2','Candidate construction'),el('strong',b.State));
+        const context=el('p','Python application · '+b.Tenant+' · '+b.Offer.original.slice(7,19),'trialContext');
+        root.replaceChildren(header,context);
+        if(result){
+          const outcomes=el('div','','trialOutcomes');
+          for(const [label,passed] of [['Application',result.application],['Recovery',result.recovery],['Independent security',result.independently_qualified]]){
+            const text=passed?'Passed':label==='Independent security'?'Unverified':'Failed';
+            const item=el('div',label);
+            item.append(el('strong',text,passed?'ok':'hold'));
+            outcomes.append(item);
+          }
+          root.append(outcomes);
+        }
+        const changes=el('div','','trialChanges');
+        const packages=Object.entries(b.Proposal.direct).sort(([a],[z])=>a.localeCompare(z));
+        for(const [pkg,pair] of packages){
+          const item=el('div');
+          item.append(el('strong',pkg),el('span',pair[0]+' → '+pair[1]),el('span',b.Targets['python:'+pkg]));
+          changes.append(item);
+        }
+        root.append(changes);
+        const risk=el('div','','returnRisk');
+        const observed=result?.record.tests.recovery.installed_python;
+        risk.append(el('h3',observed?'What recovery restored':'If you restore the original'));
+        if(observed){
+          risk.append(note('The two withdrawn trust roots returned. Both were absent after repair and restart.'));
+        }else{
+          risk.append(note('Restoring this image brings back the old dependencies. Their security risks may return too.'));
+        }
+        const known=b.Targets['python:certifi']==='CVE-2024-39689' && b.Targets['python:requests']==='CVE-2024-47081';
+        if(known)risk.append(note('The client may trust a withdrawn certificate authority or send saved credentials to the wrong site. Restrict connections and remove stored credentials until the repair is reapplied.'));
+        risk.append(note('Retest the restored service and reassess both packages. Configuration changes and restored CVEs need separate evidence.'));
+        root.append(risk);
+        if(result?.findings?.length){
+          const outcomes=more('Independent findings for this trial');
+          for(const f of result.findings)outcomes.append(note(f.advisory+' · '+f.component+' · '+f.state+' · '+f.why));
+          root.append(outcomes);
         }
         root.append(plan,more('Impact and required checks',
+          ...(known?[
           note('CVE-2024-39689 · The original certificate bundle trusts GLOBALTRUST, a withdrawn authority. If the application relies on that bundle, a certificate issued through that authority could be accepted. Test required TLS connections after rebuilding.'),
           note('CVE-2024-47081 · Requests can select credentials for the wrong destination when it uses a local .netrc file with certain URLs. Keep credentials out of the application home directory and test authentication against approved endpoints.'),
           note('These are conditional effects. Runtime credential use, network exposure and exploitation of this application have not been established.'),
-          note('Sources · OSV GHSA-248v-346w-9cwc and GHSA-9hjg-9r4m-mvj7. The approved trial versions are not a general support recommendation.'),
+          note('Sources · OSV GHSA-248v-346w-9cwc and GHSA-9hjg-9r4m-mvj7. The approved trial versions are not a general support recommendation.')]:[]),
           note('Changing trusted certificates can interrupt connections. Changes to request handling can affect authentication. Check the client, service transactions and restart behavior.'),
           note('The lab regenerates the lock offline, compares inventories and restores the original image. A working client cannot prove a vulnerability was fixed.')));
-        const result=b.result;
         if(result){
           const row=result.record;
           const installed=row.tests.original.installed_python;
-          root.append(el('h3','Verified trial record'),
-            note('Application '+(result.application?'passed':'failed')+' · Recovery '+(result.recovery?'passed':'failed')),
-            note('Independent security decision · '+(result.independently_qualified?'Verified for this trial':'Unverified')),
+          root.append(
             more('Inventory, tests and signed evidence',
               note('Candidate '+row.candidate.manifest),note('Signed record '+result.record_sha256),
               ...(installed?[note('Runtime packages matched the lock and SBOM in all four application checks. This does not establish vulnerability closure.'),
@@ -913,7 +946,6 @@
               note(row.original.package_count+' original and '+row.candidate.package_count+' candidate packages · '+Object.keys(row.changes).length+' changes'),
               note('Original lock '+row.original.lock_sha256),note('Candidate lock '+row.candidate.lock_sha256),
               ...Object.entries(row.tests).map(([k,t])=>note(k+' · '+t.transactions+' transactions · '+(t.passed?'passed':'failed'))),
-              ...(result.findings||[]).map(f=>note(f.advisory+' · '+f.state+' · '+f.why)),
               ...(result.holds||[]).map(note)));
           const comparisons=more('Before, candidate and recovery evidence');
           for(const phase of ['before','candidate','recovery']){
@@ -936,14 +968,27 @@
         }
         const labels={request:'Request candidate build',approve:'Approve isolated build',stop:'Stop and quarantine',reject:'Reject candidate',refer:'Refer for separate release review'};
         const actions=el('div','','actions');
+        const consent=el('input');
+        consent.type='checkbox';
+        root.append(note('Disposable trial only. Publication and deployment are disabled.'));
         for(const action of b.Actions||[]){
           const button=el('button',labels[action],action==='reject'||action==='stop'?'quiet':'');
           button.type='button';
+          const recovery=action==='approve' && b.RecoveryReview;
+          if(recovery){
+            const label=el('label','','restoreConsent');
+            label.append(consent,'I authorize the isolated build and recovery test on this original image.');
+            root.append(label);
+            button.disabled=true;
+            consent.onchange=()=>{ button.disabled=!consent.checked; };
+          }
           button.onclick=async()=>{
+            if(recovery&&!consent.checked)return;
+            consent.disabled=true;
             clearTimeout(buildTimer);
             for(const btn of actions.children)btn.disabled=true;
             try{
-              await api('build',{Action:action,Identity:b.Identity,Repair:b.Repair});
+              await api('build',{Action:recovery?'approve-recovery':action,Identity:b.Identity,Repair:b.Repair});
               root.dataset.version='';
               await loadBuild();
             }catch(e){root.dataset.version='';root.replaceChildren(note(e.message+' Refresh before retrying.'));}
