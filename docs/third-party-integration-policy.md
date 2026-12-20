@@ -249,3 +249,11 @@ with this change. Preserve applicable Apache-2.0 notices.
 ### Offline Python compatibility trial
 
 Test-only public universal wheels use exact SHA-256 pins in deploy/automation/image/pythonlock.py. Requests 2.32.3 and 2.32.4 use Apache-2.0, charset-normalizer 3.4.2 and urllib3 2.5.0 use MIT, idna 3.10 uses BSD-3-Clause and the two certifi releases retain their CA bundle license notices. The idna wheel includes LICENSE.md even when Syft emits no license assertion. Preserve upstream notices. No wheels are vendored, added to the management runtime or published with the review packet. The pins support isolated historical testing only. Require fresh compatibility, licensing, advisory and vendor-support review before any different use or distribution.
+
+### Kubernetes validation in the evaluation image
+
+Manifest review also links these four modules in krino-platform. The
+image builder includes their root Apache-2.0 LICENSE files. The pinned
+sources reviewed were apimachinery v0.37.3, klog/v2 v2.140.0, k8s.io/utils
+v0.0.0-20261023123148-ca04ba58ecab and go-logr/logr v1.4.4. None shipped
+a root NOTICE. Release and distribution review remains separate.

@@ -104,6 +104,7 @@ def build(directory):
         if name == "stdlib":
             location = build_evidence.command("go", "env", "GOROOT")
         elif name in ("github.com/klauspost/compress", "github.com/lib/pq",
+                      "github.com/go-logr/logr", "k8s.io/apimachinery", "k8s.io/klog/v2", "k8s.io/utils",
                       "github.com/docker/cli", "github.com/docker/docker-credential-helpers",
                       "github.com/google/go-containerregistry", "github.com/opencontainers/go-digest",
                       "github.com/sirupsen/logrus", "go.yaml.in/yaml/v2",
