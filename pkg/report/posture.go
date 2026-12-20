@@ -252,11 +252,16 @@ func (a *assessment) ai(e *AIEvidence) bool {
 	a.add("Accelerator inventory", status, supplied(e.GPU)+" · driver "+supplied(e.Driver)+" · CUDA "+supplied(e.CUDA), "Compare with approved vendor advisories and package findings.")
 	a.flag("Public inference", e.Public, "Review network scope and restrict public access.")
 	if e.Authentication == nil {
-		a.add("Inference authentication", "missing", "Unknown", "Obtain service authentication evidence.")
+		action := "Keep access private until the identity checks on the gateway and direct service are documented. Verify denied requests with a disposable identity."
+		a.add("Inference authentication", "missing", "Unknown", action)
 	} else if !*e.Authentication {
-		a.add("Inference authentication", "review", "Reported disabled", "Require authenticated access before serving requests.")
+		action := "Require authenticated access before serving requests. Check direct routes, enforce per-identity quotas and test allowed and denied sessions."
+		if e.Public != nil && *e.Public {
+			action = "Public service and disabled authentication are both reported. If no gateway enforces identity, unauthorized callers could consume capacity. Restrict the route while restoring sign-in. " + action
+		}
+		a.add("Inference authentication", "review", "Reported disabled", action+" OWASP API2:2023 and LLM10:2025.")
 	} else {
-		a.add("Inference authentication", "reported", "Reported enabled", "Validate authorization separately.")
+		a.add("Inference authentication", "reported", "Reported enabled", "Validate authorization separately. Test tenant, model and tool permissions with different disposable identities. A successful sign-in alone establishes none of these rights.")
 	}
 	if len(e.Models) == 0 {
 		a.add("Model inventory", "missing", "No artifacts listed", "Collect an inert artifact manifest.")
@@ -271,7 +276,7 @@ func (a *assessment) ai(e *AIEvidence) bool {
 		if m.Digest == "" || m.Provenance == "" || m.Signature == "" {
 			status = "missing"
 		}
-		if m.Signature == "invalid" || m.Signature == "unsigned" || slices.Contains([]string{"pickle", "pkl", "joblib", "pytorch_pickle"}, strings.ToLower(m.Format)) {
+		if m.Signature == "invalid" || m.Signature == "unsigned" || m.objectSerialization() {
 			status = "review"
 		}
 		if v := m.Measurement; v != nil {
@@ -282,9 +287,35 @@ func (a *assessment) ai(e *AIEvidence) bool {
 				fmt.Sprintf("Producer reports DSSE verification of %d bytes · signer SPKI SHA-256 %s · builder ID SHA-256 %s · envelope SHA-256 %s", v.Bytes, v.SPKI, v.Builder, v.Envelope),
 				"Recheck the envelope and artifact against independent trust inputs. A signature does not establish model safety.")
 		}
-		a.add("Model artifact · "+m.Name, status, m.Format+" · SHA-256 "+supplied(m.Digest)+" · signature claim "+supplied(m.Signature)+" · provenance SHA-256 "+supplied(m.Provenance), "Keep artifacts inert. Verify provenance, signature and safe loading policy independently.")
+		a.add("Model artifact · "+m.Name, status, m.Format+" · SHA-256 "+supplied(m.Digest)+" · signature claim "+supplied(m.Signature)+" · provenance SHA-256 "+supplied(m.Provenance), m.remediation())
 	}
 	return a.inference(e)
+}
+
+func (m ModelEvidence) objectSerialization() bool {
+	return slices.Contains([]string{"pickle", "pkl", "joblib", "pytorch_pickle"}, strings.ToLower(m.Format))
+}
+
+// An inventory can include a producer receipt. Replaying a snapshot does
+// not authenticate the model or establish that the running service loaded it.
+func (m ModelEvidence) remediation() string {
+	var action string
+	switch {
+	case m.Signature == "invalid":
+		action = "Isolate the reported invalid artifact. Preserve the bytes and envelope for review. Restore the prior approved model and loader together if the service depends on it."
+	case m.Signature == "unsigned":
+		action = "Keep the unsigned file inert. Obtain an approved signed build and compare the exact bytes to the signed subject before loading."
+	case m.Digest == "" || m.Provenance == "" || m.Signature == "":
+		action = "Hold loading. Capture the exact file digest and signed provenance. Check the signer and builder against independently configured trust inputs."
+	case m.Measurement == nil:
+		action = "The signature claim lacks a measurement receipt. Recheck the original envelope and file with verify-model using an approved public key and builder."
+	default:
+		action = "Recheck the producer receipt against the original file, envelope and approved trust inputs. Compare the runtime digest after restart."
+	}
+	if m.objectSerialization() {
+		action += " Deserialization could run code even for signed files. Request a reviewed data-only build and test loader and output compatibility in isolation."
+	}
+	return action + " Guidance · OWASP LLM03:2025."
 }
 
 func (a *assessment) controls(items []ControlEvidence, at time.Time) bool {

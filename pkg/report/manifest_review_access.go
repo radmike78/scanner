@@ -72,12 +72,14 @@ type containerAccess struct {
 
 func (m manifestStorage) permissions(c manifestContainer, add addManifestIssue) containerAccess {
 	var a containerAccess
-	var host, propagation bool
+	var host, propagation, mutableImage bool
 	for _, v := range c.Mounts {
 		propagation = propagation || v.Propagation == "Bidirectional"
 		switch m.types[v.Name] {
 		case "host":
 			host = true
+		case "mutable-image":
+			mutableImage = true
 		case "token":
 			a.token = true
 			a.mountedCredential = true
@@ -86,6 +88,9 @@ func (m manifestStorage) permissions(c manifestContainer, add addManifestIssue) 
 		case "storage":
 			a.writable = a.writable || !v.ReadOnly
 		}
+	}
+	if mutableImage {
+		add("volume-pin", "Container", "review", "Mounted artifact lacks a SHA-256 pin", "A later pod may receive different files even when the application image stays pinned.", "Set volumes[].image.reference to the approved repository and @sha256 digest. Keep the last reviewed digest for rollback.", "Confirm node support for image volumes. Verify each mounted artifact and its signature in staging after recreation.", "Kubernetes v1.33 · Image volumes · NIST SP 800-53 Rev. 5 SI-7")
 	}
 	if host {
 		add("host-path", "Container", "high", "Node directory mounted", "Depending on its permissions the process could read or change node data.", "Replace hostPath with dedicated workload storage.", "Inspect effective mounts and test persistence in isolation.", "pss")
@@ -114,6 +119,10 @@ func (m manifestStorage) permissions(c manifestContainer, add addManifestIssue) 
 type modelOptions struct {
 	localMedia, lora, mutable, incomplete bool
 	paths                                 []string
+	mediaPaths                            []string
+	repository, pickle, mutableImage      bool
+	tokenizerRepository                   bool
+	revision, code, tokenizer             modelRevision
 }
 
 func (m *modelOptions) path(arg string) {
@@ -171,6 +180,9 @@ func (m manifestStorage) modelAccess(c manifestContainer, opts *modelOptions) (s
 	for _, v := range opts.modelMounts(c.Mounts) {
 		if kind := m.types[v.Name]; kind == "" {
 			opts.incomplete = true
+			continue
+		} else if kind == "mutable-image" {
+			opts.mutableImage = true
 			continue
 		} else if kind != "storage" && kind != "host" {
 			continue
