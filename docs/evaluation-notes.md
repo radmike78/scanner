@@ -7,6 +7,7 @@ roles. This development tree has no production release approval.
 
 1. Start with a finding or open [Project review](project-review.md). Compare exact inputs for [Java](java-projects.md), [npm](node-projects.md), [Python](pep621.md) or [Linux images](linux-projects.md). Resolve dependencies only in the separately authorized workspace. An edit proposal can still fail resolution, build or testing.
 2. Review [workload settings and AI indicators](workload-posture.md) or [response headers](application-headers.md). These checks use supplied configuration. They do not send network probes, execute models or certify compliance.
+   Compare [signed AI test results](ai-trials.md) separately from workload settings.
 3. Compare [Kubernetes changes and recovery risks](kube-changes.md) before exporting a patch. No change is applied to a cluster.
 4. Filter the [campaign report](fleet-export.md) to the owner or deadline of interest. Keep the scope with each export.
 

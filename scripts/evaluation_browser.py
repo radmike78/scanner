@@ -237,6 +237,7 @@ def workspace(browser, port, key, reviewer, capture=False):
     project_checks["projects"](analyst)
     project_checks["manifest_review"](analyst)
     project_checks["headers_review"](analyst)
+    project_checks["inference_review"](analyst)
 
     def submit(kind, path, expected):
         if not analyst.locator("#format").is_visible():
