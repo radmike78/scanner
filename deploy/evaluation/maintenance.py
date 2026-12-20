@@ -76,7 +76,7 @@ def environment(mode, image, data, pin):
     if mode == "backup":
         args.extend(["-v", data+":/var/lib/postgresql/data:nocopy,nodev,nosuid,noexec"])
     else:
-        args.extend(["-i", "--tmpfs=/var/lib/postgresql/data:rw,noexec,nodev,nosuid,size=768m,uid=70,gid=70,mode=0700"])
+        args.extend(["-i", "--tmpfs=/var/lib/postgresql/data:rw,noexec,nodev,nosuid,size=768m,mode=1777"])
     script = Path(__file__).with_name("maintenance.sh").read_text(encoding="utf8")
     return [*args, "--entrypoint=/bin/sh", image, "-ec", script, "maintenance", mode, pin or ""]
 
@@ -135,6 +135,15 @@ def main(argv, revision, prerequisites, owned, database, data):
                                check=True, timeout=450)
                 print("Signature, restore, migrations, role readiness and evaluation audit replay passed.")
                 print("The disposable restore has ended. No cutover or service startup.")
+    except subprocess.CalledProcessError as exc:
+        # Never forward database or runtime stderr, paths, or argv to the console.
+        stage = {31: "private input staging", 32: "signature and archive verification",
+                 33: "disposable database initialization", 34: "private PostgreSQL startup",
+                 35: "role creation", 36: "transactional restore", 37: "schema migration",
+                 38: "scoped login readiness", 39: "audit replay",
+                 125: "rootless container initialization"}.get(exc.returncode, "maintenance process")
+        raise RuntimeError("Maintenance stopped during " + stage +
+                           ". Check private storage, media and role scope. Quarantine any partial backup.") from None
     except (subprocess.SubprocessError, tarfile.TarError, OSError, ValueError):
         raise RuntimeError("Maintenance failed. Check stopped services, approved media, storage and role scope. "
                            "Quarantine any partial backup.") from None

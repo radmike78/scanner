@@ -74,4 +74,7 @@ with (root/"input.tar").open("xb") as tape:
 PYTEST
 if PGDATA="$tmp/wrong" sh "$script" rehearse "$(printf '%064d' 0)" <"$tmp/input.tar"; then exit 1; fi
 test ! -e "$tmp/wrong/cluster"
+test -z "$(ls -A "$tmp/wrong")"
+chmod 1777 "$tmp/copy"
 PGDATA="$tmp/copy" sh "$script" rehearse "$pin" <"$tmp/input.tar"
+test "$(stat -c %a "$tmp"/copy/restore.????????)" = 700

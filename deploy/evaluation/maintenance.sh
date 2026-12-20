@@ -13,6 +13,16 @@ cleanup() {
         pg_ctl -D "$PGDATA" -m fast -w stop >/dev/null
     fi
 }
+stage=31
+finish() {
+    status=$?
+    trap - EXIT
+    if test "$status" != 0; then status=$stage; fi
+    if test "$started" = yes; then cleanup || status=40; fi
+    exit "$status"
+}
+started=no
+trap finish EXIT
 case "$mode" in
     backup)
         test "$(cat "$PGDATA/PG_VERSION")" = 17
@@ -23,10 +33,19 @@ case "$mode" in
     rehearse)
         # Input is always a bounded tar created in trusted host scratch.
         tar xf -
+        cat >/dev/null
+        exec </dev/null
+        stage=32
         krino-platform verify-recovery --dump "$scratch/database.dump" --tenant evaluation \
           --audit "$scratch/audit.log" --checkpoint "$scratch/checkpoint.json" \
           --manifest "$scratch/manifest.json" --signature "$scratch/manifest.sig" \
           --key "$scratch/trusted.pem" --approved-sha256 "$2" >/dev/null
+        stage=33
+        # Rootless runtimes differ in support for explicit uid/gid tmpfs
+        # options. Create an owner-only directory inside the empty mount.
+        test ! -e "$base/cluster"
+        private=$(mktemp -d "$base/restore.XXXXXXXX")
+        export PGDATA="$private/cluster"
         test ! -e "$PGDATA"
         initdb --no-locale -E UTF8 --auth-local=peer --auth-host=reject --username=bootstrap >/dev/null
         ;;
@@ -37,8 +56,9 @@ for role in bootstrap migration manager worker reader local_manager local_proces
     printf 'maintenance %s %s\n' "$(id -un)" "$role" >>ident
     printf '{"host":"%s","database":"platform","user":"%s","port":5432}\n' "$PGHOST" "$role" >"$role"
 done
+stage=34
 pg_ctl -w -l "$scratch/startup.log" -o "-c listen_addresses='' -c unix_socket_directories=$PGHOST -c unix_socket_permissions=0700 -c hba_file=$scratch/access -c ident_file=$scratch/ident -c max_connections=20 -c shared_buffers=16MB" start >/dev/null
-trap cleanup EXIT
+started=yes
 if test "$mode" = backup; then
     tenants=$(psql -XAtq -v ON_ERROR_STOP=1 -c 'SELECT DISTINCT tenant FROM krino.members ORDER BY 1')
     test "$tenants" = "$(printf 'evaluation\nlocal')"
@@ -50,6 +70,7 @@ if test "$mode" = backup; then
         --dump "$scratch/database.dump" >manifest.json
     tar cf - database.dump audit.log checkpoint.json manifest.json
 else
+    stage=35
     psql -Xq -v ON_ERROR_STOP=1 -d postgres <<'SQL'
 CREATE ROLE migration LOGIN;
 CREATE ROLE manager LOGIN;
@@ -60,11 +81,15 @@ CREATE ROLE local_processor LOGIN;
 CREATE ROLE local_reviews LOGIN;
 CREATE DATABASE platform OWNER migration;
 SQL
+    stage=36
     pg_restore --exit-on-error --single-transaction -d platform database.dump
+    stage=37
     krino-platform migrate --config "$scratch/migration" >/dev/null
+    stage=38
     for role in manager worker reader local_manager local_processor local_reviews; do
         krino-platform ready --config "$scratch/$role" >/dev/null
     done
+    stage=39
     krino-platform audit-backup --config "$scratch/manager" --output "$scratch/replayed.log" \
         --prior "$scratch/checkpoint.json" >replayed.json
     cmp audit.log replayed.log

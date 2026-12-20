@@ -19,6 +19,8 @@ class Maintenance(unittest.TestCase):
         self.assertIn("--pull=never", args)
         self.assertIn("--cap-drop=all", args)
         self.assertNotIn("-v", args)
+        self.assertIn("--tmpfs=/var/lib/postgresql/data:rw,noexec,nodev,nosuid,size=768m,mode=1777", args)
+        self.assertIn('mktemp -d "$base/restore.XXXXXXXX"', args[-4])
         self.assertTrue(all("forbidden" not in x for x in args))
         self.assertIn("verify-recovery", args[-4])
         db = maintenance.environment("backup", "a"*64, "database", None)
