@@ -9,7 +9,7 @@ import unittest
 class CandidateFiles(unittest.TestCase):
     def test_signed_outputs(self):
         folder = Path(__file__).resolve().parents[1] / "cmd/krino-eval"
-        source = "\n".join((folder / f).read_text() for f in ["exercise.js", "material.js", "build-inventory.js"])
+        source = "\n".join((folder / f).read_text() for f in ["exercise.js", "material.js", "build-inventory.js", "paired-findings.js"])
         checks = r"""
 const assert=require('node:assert/strict');
 globalThis.crypto??=require('node:crypto').webcrypto;
@@ -95,6 +95,39 @@ const b64=obj=>Buffer.from(JSON.stringify(obj)).toString('base64');
     assert.equal(pairedScanReport(pair,{...batch,...invalid},rows),null);
   assert.equal(pairedScanReport(pair,batch,[rows[0],rows[0]]),null);
   assert.equal(pairedScanReport(pair,batch,rows.slice(1)),null);
+  const digests=[report.inputs.original.manifest,report.inputs.candidate.manifest];
+  const queue={policy:pin,application:'a',platform:'linux/amd64',mode:'concurrent',
+    receipt_sha256:report.receipt_sha256,ticket,build_sha256:build,
+    feed_declarations:{krino:{reader:'r',sha256:job,basis:'synthetic'},clair:null},
+    phases:['original','candidate','repeat'].map((phase,i)=>({phase,job:'j'+i,scan_id:'s'+i,
+      manifest:digests[i%2],state:'submitted',engines:{krino:'partial',clair:'failed'}}))};
+  const reports=queue.phases.map(({manifest:asset},i)=>{
+    const common={asset,application:'a',kind:'container'};
+    const run={...common,lineage:'linux/amd64 concurrent policy='+pin+' inventory='+build+' expires=2021-09-01T03:00:00Z'};
+    return {snapshot_sha256:pin,captured_at:'2021-09-01T01:00:00Z',coverage:[
+      {...run,engine:'krino',feed:job,version:'r',status:'partial',source_sha256:pin,observations:1},
+      {...run,engine:'clair',status:'failed',observations:0}],
+      instances:[{...common,advisory:i===1?'new':'prior',component:'a',installed:'2',reporting_engines:['krino'],
+        overlap:{disagreements:['versions']},review_priority:{level:'Review'},evidence:[{engine:'krino'}]}]};
+  });
+  const compared=compareScanEvidence(queue,reports,report);
+  assert.equal(compared.findings[0].repeated,true);
+  assert.deepEqual(compared.findings[0].original.conflicts,['versions']);
+  assert.equal(compared.findings[1].result,'Candidate only');
+  assert.equal(compared.coverage[1].observations,null);
+  assert(compared.warnings.includes('krino · synthetic'));
+  assert(compared.warnings.includes('krino · expired evidence'));
+  for(const change of [{engine:'grype'},{asset:digests[0]},{application:'other'},{observations:2},
+                       {lineage:'wrong'},{status:'failed'}]){
+     const bad=structuredClone(reports);
+     Object.assign(bad[1].coverage[0],change);
+     assert.throws(()=>compareScanEvidence(queue,bad,report));
+  }
+  const drift=structuredClone(reports);
+  drift[1].coverage[0].feed=pin;
+  assert(compareScanEvidence(queue,drift,report).warnings.some(w=>w.includes('differs between images')));
+  assert.throws(()=>compareScanEvidence(queue,reports.slice(0,2),report));
+  assert.throws(()=>compareScanEvidence(queue,reports,{...report,ticket:job}));
   data.evidence.payload=b64({...record,state:'quarantined'});
   await assert.rejects(verifyHeldBuild(data,pin,files),/signature/);
 })().catch(err=>{console.error(err);process.exitCode=1});

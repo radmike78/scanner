@@ -110,7 +110,19 @@ function pairedScanReport(pair,batch,rows){
     phases.push({phase:i?'candidate':'original',scan_id:row.id,manifest:expected,job:row.job||null,
       state:row.state,engines:Object.fromEntries(batch.engines.map(name=>[name,row.engines?.[name]||'unknown']))});
   }
-  return {schema:'krino.paired-scan/v1',scope:'Local queue snapshot only. No security closure.',
+  const image=records[0].selection.image;
+  if(records.some(r=>r.selection.image.platform!==image.platform||r.selection.image.application!==image.application))return null;
+  if(batch.repeat){
+    const matches=rows.filter(r=>r.id===batch.repeat);
+    if(matches.length!==1||batch.ids.includes(batch.repeat))return null;
+    const row=matches[0],s=row.selection;
+    if(s.image.digest!==pair.digests[0]||s.image.origin||s.image.application!==image.application||
+      s.image.platform!==image.platform||s.policy!==batch.policy||s.mode!==batch.mode||
+      JSON.stringify(s.engines)!==JSON.stringify(batch.engines))return null;
+    phases.push({phase:'repeat',scan_id:row.id,manifest:s.image.digest,job:row.job||null,state:row.state,
+      engines:Object.fromEntries(batch.engines.map(name=>[name,row.engines?.[name]||'unknown']))});
+  }
+  return {application:image.application,platform:image.platform,schema:'krino.paired-scan/v1',scope:'Local queue snapshot only. No security closure.',
     as_of:new Date().toISOString(),receipt_sha256:pair.receipt,ticket:pair.ticket,
     build_sha256:pair.build,policy:batch.policy,mode:batch.mode,feed_declarations:batch.feeds,phases};
 }
@@ -170,7 +182,7 @@ function inventoryReview({el,$,onScan,canScan}){
       if(canScan()){
         const scan=el('button','Review paired scan');
         scan.type='button';
-        scan.onclick=()=>onScan({receipt:report.receipt_sha256,ticket:report.ticket,build:report.build_sha256,
+        scan.onclick=()=>onScan({inventory:report,receipt:report.receipt_sha256,ticket:report.ticket,build:report.build_sha256,
           digests:[report.inputs.original.manifest,report.inputs.candidate.manifest]});
         buttons.append(scan);
         result.append(el('p','Scanning requires separate approval for both local images. Choose scanners and confirm on the next screen.'));

@@ -245,3 +245,9 @@ select,input {max-width:100%;min-width:0}
  #buildInventoryForm fieldset {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
  #buildInventoryForm label {margin:0}
 }
+
+#pairReceipt .pairedDifferences {width:100%;min-width:0}
+#pairReceipt code, #pairReceipt article a, #scanHistory article>strong {display:block}
+#pairReceipt code {margin-bottom:12px;overflow-wrap:anywhere}
+#pairReceipt summary {cursor:pointer}
+#pairReceipt .actions {margin-bottom:16px}
