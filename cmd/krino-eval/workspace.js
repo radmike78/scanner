@@ -277,6 +277,7 @@
   const subjects=new WeakMap();
   const scope=img=>subjects.get(img);
   const uniquePins=()=>new Set([...selected].map(img=>img.digest));
+  clusterInventory({el,api,$});
   const projects=projectReview({el,api,$});
   const images=imageReview({el,api,projects,taskCard,box:$('registryBody'),redraw,scope,
     back:()=>{activeRepo='';redraw();},
@@ -1189,7 +1190,7 @@
   function view(analyst,jobs) {
     const [dest,scope,technology]=location.hash.slice(1).split('/');
     const common=['health','history','integrations','campaigns'];
-    const tab=common.includes(dest)?dest:!analyst?'history':['native','import','scan','project'].includes(dest)?dest:'assess';
+    const tab=common.includes(dest)?dest:!analyst?'history':['native','import','scan','project','clusters'].includes(dest)?dest:'assess';
     for(const item of document.querySelectorAll('.switch a')){
       item.hidden=!analyst&&!common.includes(item.hash.slice(1));
       if(item.hash.slice(1).split('/')[0]===tab) item.setAttribute('aria-current','page');
@@ -1214,6 +1215,8 @@
     $('project').hidden=tab!=='project';
     if(tab!=='project')projects.clear();
     else $('jobs').hidden=true;
+    $('clusters').hidden=tab!=='clusters';
+    if(tab==='clusters')$('jobs').hidden=true;
     $('desk').hidden=tab!=='campaigns';
     exercise(tab==='campaigns',analyst);
     deskAnalyst=analyst;

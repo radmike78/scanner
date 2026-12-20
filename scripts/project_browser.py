@@ -187,3 +187,40 @@ def inference_review(page, capture=None, observations=None):
     page.click("#historyLink")
     page.locator("#importLink").wait_for()
     return report
+
+
+def cluster_exports(page):
+    """Review two synthetic, exported inventories using the real local API."""
+    page.click('a[href="#clusters"]')
+    digest = "sha256:" + "a" * 64
+    pod = {"metadata": {"name": "web", "uid": "pod-one", "namespace": "team",
+                        "annotations": {"example": "not-for-export"}},
+           "spec": {"containers": [{"name": "api", "image": "registry.example/lab/app:1"}]},
+           "status": {"phase": "Running", "containerStatuses": [
+               {"name": "api", "ready": True, "state": {"running": {}},
+                "imageID": "registry.example/lab/app@" + digest}]}}
+    data = json.dumps({"apiVersion": "v1", "kind": "PodList", "items": [pod]}).encode()
+    for cluster in ("test-west", "test-east"):
+        if cluster == "test-east":
+            page.click("#clusters > details > summary")
+        page.fill("#clusterName", cluster)
+        page.set_input_files("#clusterExport", {"name": "pods.json", "mimeType": "application/json", "buffer": data})
+        page.check("#clusterConsent")
+        with page.expect_response("**/local/kube-inventory") as receipt:
+            page.click("#clusterReview")
+        assert receipt.value.ok and "not-for-export" not in receipt.value.text()
+        assert receipt.value.json()["rows"][0]["digest"] == digest
+        page.locator("#clusterOutput summary").filter(has_text=cluster).first.wait_for()
+    page.get_by_text("2 running containers", exact=True).wait_for()
+    page.select_option("#clusterChoice", "test-east")
+    page.select_option("#clusterNamespace", "team")
+    page.fill("#clusterSearch", "api")
+    page.locator("#clusterOutput details > summary").first.click()
+    page.locator("#clusterOutput").get_by_text(digest, exact=True).wait_for()
+    old = page.viewport_size
+    page.set_viewport_size({"width": 320, "height": 900})
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    page.set_viewport_size(old)
+    page.click("#historyLink")
+    page.locator("#clusterOutput").wait_for(state="hidden")
+    assert digest not in page.locator("#clusters").text_content()

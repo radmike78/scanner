@@ -234,6 +234,7 @@ def workspace(browser, port, key, reviewer, capture=False):
     import runpy
     import pathlib
     project_checks = runpy.run_path(str(pathlib.Path(__file__).with_name("project_browser.py")))
+    project_checks["cluster_exports"](analyst)
     project_checks["projects"](analyst)
     project_checks["manifest_review"](analyst)
     project_checks["headers_review"](analyst)

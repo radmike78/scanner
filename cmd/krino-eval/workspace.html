@@ -14,7 +14,7 @@
 <h1>My assessments</h1>
 <p id="intro">Assess the local worker or use an authorized export.</p>
 <div class="switch" aria-label="Assessment views" role="navigation">
-<a href="#assess/all" id="guidedLink">New assessment</a><a href="#history" id="historyLink">History</a><a href="#project">Project review</a><a href="#campaigns">Remediation</a><a href="#health" id="healthLink">System health</a>
+<a href="#assess/all" id="guidedLink">New assessment</a><a href="#history" id="historyLink">History</a><a href="#clusters">Kubernetes</a><a href="#project">Project review</a><a href="#campaigns">Remediation</a><a href="#health" id="healthLink">System health</a>
 <a href="#integrations">Integrations</a>
 </div>
 <p id="notice" role="alert"></p>
@@ -24,6 +24,7 @@
 <progress id="progress"></progress>
 <button type="button" class="quiet" id="cancel">Cancel sampling</button>
 </div>
+<section id="clusters" aria-label="Kubernetes inventory" hidden></section>
 <section id="project" aria-labelledby="projectTitle" hidden>
 <form id="projectForm">
 <fieldset id="projectFields">
