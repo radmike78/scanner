@@ -140,5 +140,10 @@ func (v *verifier) allows(h http.Header, subject string, der []byte, at time.Tim
 		return false
 	}
 	digest := sha256.Sum256(der)
-	return v.acceptsDirectory(c, subject, now) && v.acceptsSAML(c.SAML, c.Issued, c.Expires, now) && c.Issuer == v.config.Issuer && c.Audience == v.config.Audience && c.Client == v.config.Client && c.Subject == subject && identifier(c.ID) && c.Scope == "krino" && c.Confirmation.Certificate == base64.RawURLEncoding.EncodeToString(digest[:])
+	// Rule out mistaken issuer, tenant or certificate binding before reading
+	// any administrator-managed emergency restrictions.
+	return c.Issuer == v.config.Issuer && c.Audience == v.config.Audience && c.Client == v.config.Client &&
+		c.Subject == subject && identifier(c.ID) && c.Scope == "krino" &&
+		c.Confirmation.Certificate == base64.RawURLEncoding.EncodeToString(digest[:]) &&
+		v.acceptsSAML(c.SAML, c.Issued, c.Expires, now) && v.acceptsDirectory(c, subject, now)
 }

@@ -94,6 +94,8 @@ func run(args []string) error {
 		return poamCmd(args[1:])
 	case "attach-evidence":
 		return attachCmd(args[1:])
+	case "research-diff":
+		return researchDiff(os.Stdout, args[1:])
 	case "research-signals":
 		fs := flag.NewFlagSet("research-signals", flag.ContinueOnError)
 		kev := fs.String("kev", "", "approved local KEV file")
@@ -197,6 +199,7 @@ func writeUsage(w io.Writer) {
   krino engine-check [--tools-dir ABSOLUTE_PATH] [--parallel N] [--progress]  (local version diagnostics only)
   krino poam --snapshot FILE --plan FILE --output NEW_FILE
   krino attach-evidence --snapshot FILE --input FILE --output NEW_FILE [--packages EXPORT] [--format xccdf|oval|ckl|oscal|poam --asset ID]
+  krino research-diff --directory DIR --key PEM --prior HEX --next HEX
   krino research-signals [--kev FILE --kev-sha256 HEX] [--epss FILE --epss-sha256 HEX] < STAGED_JSON
   krino import-results --input FILE [--scanners LIST] [--output NEW_FILE] [--require-complete]
   krino report    (--snapshot FILE | --bundle FILE) [--previous FILE] [--application NAME] [--format json|html|csv|xlsx|sarif|dashboard] [--require-complete]

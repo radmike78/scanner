@@ -133,3 +133,21 @@ python3 -IB scripts/prepare_intelligence.py --stage-dir "$PENDING" \
 ```
 
 The threshold is 1–24 hours. Before the window it exits successfully without network retrieval. Inside the window it uses exactly the pinned public scope and stages a new pending file. Serialize runs and retain a single outstanding request per scope. Review, sign and advance the approved pin separately. Failure never extends validity. Neither workload data nor discovered IDs are sent. This does not obtain support assertions or register new sources automatically.
+
+## Check a signed update offline
+
+Before changing `research.current`, an operator can compare the last approved research bundle with its proposed replacement. This read-only check uses neither network access nor workload inventory. Give the operator both complete files in the private archive, each named `<sha256>.json`, with its corresponding 64-byte detached `<sha256>.sig`. Use a separate, trusted canonical Ed25519 PEM public key outside that directory. Require absolute paths without links, a private directory and files inaccessible to group and other users. Obtain both expected lowercase SHA-256 pins from the change record independently of the media.
+
+```sh
+umask 077
+krino research-diff --directory "$PRIVATE_ARCHIVE" --key "$RESEARCH_PUBLIC_KEY" \
+  --prior "$LAST_APPROVED_SHA256" --next "$PROPOSED_SHA256"
+```
+
+Use the same command in the receiving site's scheduler after each authorized delivery. Save stdout and exit status together in the change record.
+
+- Success produces a `krino.research-diff/v1` JSON document. Check `updated_sources` for changed CVE, NVD, GitHub, OSV or signal revisions. The sorted `reassess` list identifies public CVEs whose evidence or projected signals changed. A refreshed KEV or EPSS file alone need not change every CVE. An absent score is different from a score of zero.
+- A historical baseline may be authenticated for comparison only. If it has expired, the output marks `previous_expired` and requests a full replay. Expired research never becomes current through this command.
+- A decrease in coverage emits the affected sources under `missing_sources` and exits unsuccessfully. Hold the update for review. Do not interpret omissions as fixes. Invalid pins, stale incoming data, mismatched signatures, non-advancing retrieval times, publisher rollback, conflicting same-date revisions or inconsistent projections of an identical signal file fail the check. Never consume an unsuccessful result as approval.
+
+The check compares one pair under the same signer. A key rotation requires a separate trust review. It does not edit the pin, enqueue jobs or close findings. Follow **Approve, transfer and replay** and the fleet procedure above. Standalone in-memory readers keep publisher revision limits for up to 100,000 source identifiers across omissions during the process lifetime. The existing PostgreSQL ledger provides durable tenant-specific rollback checks. Neither the standalone check nor the pairwise comparison replaces that ledger.

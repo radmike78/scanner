@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"io"
+	"maps"
 	"os"
 	"regexp"
 	"sync"
@@ -21,6 +22,7 @@ type ResearchCache struct {
 	mu       sync.Mutex
 	index    *report.Research
 	key, sig []byte
+	floor    map[string]report.SignalRevision
 }
 
 func (c *ResearchCache) Load(ctx context.Context, db *Store, dir string, now time.Time, write bool) (*report.Research, string) {
@@ -64,7 +66,7 @@ func (c *ResearchCache) Load(ctx context.Context, db *Store, dir string, now tim
 			return nil, notice
 		}
 		if old := c.index; db == nil && old != nil && old.Digest != digest {
-			if !candidate.Retrieved.After(old.Retrieved) {
+			if !report.AdvancesResearch(old, candidate, c.floor) {
 				return nil, notice
 			}
 			for id, r := range candidate.Records {
@@ -77,6 +79,24 @@ func (c *ResearchCache) Load(ctx context.Context, db *Store, dir string, now tim
 	}
 	if now.Before(next.Retrieved) || !now.Before(next.Expires) || (db == nil && write) || db != nil && !db.acceptResearch(ctx, next, write) {
 		return nil, notice
+	}
+	// For processors without a database, retain the same source high-water
+	// marks for the process lifetime, including temporarily omitted sources.
+	if db == nil && next != c.index {
+		stamps := next.PublisherStamps()
+		total := len(c.floor)
+		for name := range stamps {
+			if _, ok := c.floor[name]; !ok {
+				total++
+			}
+		}
+		if total > 100000 {
+			return nil, notice
+		}
+		if c.floor == nil {
+			c.floor = map[string]report.SignalRevision{}
+		}
+		maps.Copy(c.floor, stamps)
 	}
 	c.index, c.key, c.sig = next, key, sig
 	return next, ""
@@ -110,21 +130,7 @@ func (s *Store) acceptResearch(ctx context.Context, r *report.Research, write bo
 	if err != nil || ok || !write {
 		return err == nil && ok
 	}
-	stamps := map[string]report.SignalRevision{}
-	for name, v := range map[string]*report.SignalRevision{"kev": r.KEV, "epss": r.EPSS} {
-		if v != nil {
-			stamps[name] = *v
-		}
-	}
-	for id, v := range r.Records {
-		stamps["cve/"+id] = report.SignalRevision{Digest: v.CVERevision, Published: v.Updated}
-		if v.NVD != "" {
-			stamps["nvd/"+id] = report.SignalRevision{Digest: v.NVDRevision, Published: v.Modified}
-		}
-		for _, a := range v.Sources {
-			stamps[id+"/"+a.ID] = report.SignalRevision{Digest: a.Revision, Published: a.Modified}
-		}
-	}
+	stamps := r.PublisherStamps()
 	raw, err := json.Marshal(stamps)
 	if err != nil {
 		return false
