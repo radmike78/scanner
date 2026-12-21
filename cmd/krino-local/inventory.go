@@ -13,17 +13,24 @@ import (
 	"github.com/radmike78/scanner/pkg/kube"
 )
 
+type runtimeWindow struct {
+	From    time.Time `json:"from"`
+	Through time.Time `json:"through"`
+	Samples int       `json:"samples"`
+}
+
 type runtimeRequest struct {
-	Repository string `json:"repository,omitzero"`
-	Action     string `json:"action,omitzero"`
-	Identity   string `json:"identity,omitzero"`
-	Proposal   string `json:"proposal,omitzero"`
-	Decision   string `json:"decision,omitzero"`
-	Confirm    bool   `json:"confirm,omitzero"`
-	Cluster    string `json:"cluster"`
-	Data       []byte `json:"data"`
-	SHA256     string `json:"sha256"`
-	Authorized bool   `json:"authorized"`
+	Trend      *runtimeWindow `json:"trend,omitzero"`
+	Repository string         `json:"repository,omitzero"`
+	Action     string         `json:"action,omitzero"`
+	Identity   string         `json:"identity,omitzero"`
+	Proposal   string         `json:"proposal,omitzero"`
+	Decision   string         `json:"decision,omitzero"`
+	Confirm    bool           `json:"confirm,omitzero"`
+	Cluster    string         `json:"cluster"`
+	Data       []byte         `json:"data"`
+	SHA256     string         `json:"sha256"`
+	Authorized bool           `json:"authorized"`
 }
 
 // A reference to an existing registry observation, never a workload claim.
@@ -47,13 +54,15 @@ type runtimeReport struct {
 }
 
 type runtimeReview struct {
-	Saved    bool               `json:"saved,omitzero"`
-	Until    time.Time          `json:"until,omitzero"`
-	Delta    *kube.RuntimeDelta `json:"delta,omitzero"`
-	Reader   *kube.ReaderScope  `json:"reader,omitzero"`
-	Captured *time.Time         `json:"captured,omitzero"`
-	Omitted  []string           `json:"omitted,omitzero"`
-	Record   *kube.ReaderRecord `json:"record,omitzero"`
+	Policy   []kube.PolicyObservation `json:"policy,omitzero"`
+	History  []kube.RuntimeSample     `json:"history,omitzero"`
+	Saved    bool                     `json:"saved,omitzero"`
+	Until    time.Time                `json:"until,omitzero"`
+	Delta    *kube.RuntimeDelta       `json:"delta,omitzero"`
+	Reader   *kube.ReaderScope        `json:"reader,omitzero"`
+	Captured *time.Time               `json:"captured,omitzero"`
+	Omitted  []string                 `json:"omitted,omitzero"`
+	Record   *kube.ReaderRecord       `json:"record,omitzero"`
 	kube.ExportInventory
 	Reviewed time.Time                `json:"reviewed"`
 	Matches  [][]string               `json:"matches"`
@@ -114,7 +123,7 @@ func (s *localService) clusterInventory(w http.ResponseWriter, r *http.Request) 
 	}
 	var req runtimeRequest
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
-	if err != nil || json.Unmarshal(body, &req, json.RejectUnknownMembers(true)) != nil || !req.Authorized || req.Action != "ownership" && req.Repository != "" || req.Action == "" && (req.Identity != "" || req.Proposal != "" || req.Decision != "" || req.Confirm) {
+	if err != nil || json.Unmarshal(body, &req, json.RejectUnknownMembers(true)) != nil || !req.Authorized || req.Action != "trend" && req.Trend != nil || req.Action != "ownership" && req.Repository != "" || req.Action == "" && (req.Identity != "" || req.Proposal != "" || req.Decision != "" || req.Confirm) {
 		http.Error(w, "Provide one authorized inventory export.", 400)
 		return
 	}
@@ -187,6 +196,15 @@ func (s *localService) clusterInventory(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		until = reply.Until
+		if req.Action == "trend" {
+			counts, ok := req.trendCounts(live, until, time.Now().UTC())
+			if !ok {
+				http.Error(w, "Saved observations changed or expired. Open the latest saved inventory and select the range again.", 409)
+				return
+			}
+			send(w, 200, counts)
+			return
+		}
 	}
 	var x kube.ExportInventory
 	if live != nil {
@@ -207,6 +225,7 @@ func (s *localService) clusterInventory(w http.ResponseWriter, r *http.Request) 
 	if live != nil {
 		result.Reader = &live.Scope
 		result.Saved = req.Action == "saved"
+		result.Policy, result.History = live.Policy, live.History
 		result.Delta = live.Delta
 		result.Until = until
 		result.Captured = &live.Captured
@@ -226,7 +245,7 @@ func (s *localService) clusterInventory(w http.ResponseWriter, r *http.Request) 
 }
 
 func (req runtimeRequest) query() (kube.ReaderQuery, bool) {
-	if len(req.Data) > 0 || req.SHA256 != "" || !req.Authorized || req.Action != "ownership" && req.Repository != "" {
+	if len(req.Data) > 0 || req.SHA256 != "" || !req.Authorized || req.Action != "trend" && req.Trend != nil || req.Action != "ownership" && req.Repository != "" {
 		return kube.ReaderQuery{}, false
 	}
 	alias, identity := req.Cluster, req.Identity
@@ -236,6 +255,13 @@ func (req runtimeRequest) query() (kube.ReaderQuery, bool) {
 			return kube.ReaderQuery{}, false
 		}
 		alias = req.Repository
+	case "trend":
+		if !req.Confirm || req.Decision != "" || req.Proposal != "" || alias == "" || len(alias) > 63 || len(identity) != 64 || !req.Trend.valid() {
+			return kube.ReaderQuery{}, false
+		}
+		// Export reopens the signed checkpoint with a fresh challenge. This action
+		// cannot trigger a cluster collection or use browser-supplied sample data.
+		return kube.FreshQuery("saved", alias, identity), true
 	case "catalog", "refresh", "saved":
 		if req.Confirm || req.Decision != "" || req.Proposal != "" || req.Action == "catalog" && (alias != "" || identity != "") || req.Action != "catalog" && (alias == "" || len(alias) > 63 || len(identity) != 64) {
 			return kube.ReaderQuery{}, false
@@ -249,4 +275,48 @@ func (req runtimeRequest) query() (kube.ReaderQuery, bool) {
 		return kube.ReaderQuery{}, false
 	}
 	return kube.FreshQuery(req.Action, alias, identity), true
+}
+
+func (w *runtimeWindow) valid() bool {
+	return w != nil && w.Samples >= 2 && w.Samples <= 13 && !w.From.IsZero() && w.From.Before(w.Through)
+}
+
+// Keep export fields independent of the signed record and RuntimeSample,
+// which contain identifying values, inventory digests and private metadata.
+type runtimeCounts struct {
+	Captured   time.Time `json:"captured"`
+	Running    int       `json:"running"`
+	Unresolved int       `json:"unresolved"`
+	Policies   int       `json:"policies"`
+	Drift      int       `json:"drift"`
+	Unknown    int       `json:"unknown"`
+	Omitted    int       `json:"omitted"`
+}
+
+func (req runtimeRequest) trendCounts(s *kube.ReaderSnapshot, until, now time.Time) ([]runtimeCounts, bool) {
+	w := req.Trend
+	if req.Action != "trend" || !req.Confirm || !req.Authorized || !w.valid() || s == nil ||
+		s.Scope.Alias != req.Cluster || s.Scope.Identity != req.Identity || s.Captured.After(now) || !s.Captured.Equal(w.Through) ||
+		len(s.History) < w.Samples-1 || !s.History[w.Samples-2].Captured.Equal(w.From) {
+		return nil, false
+	}
+	// Every retained observation expires at its own capture time plus the
+	// checkpoint's retention period. A range cannot shrink silently in transit.
+	ttl := until.Sub(s.Captured)
+	if ttl < 5*time.Minute || ttl > 7*24*time.Hour || !w.From.Add(ttl).After(now) {
+		return nil, false
+	}
+	current, err := s.CurrentSample()
+	if err != nil {
+		return nil, false
+	}
+	rows := make([]runtimeCounts, 0, w.Samples)
+	add := func(h kube.RuntimeSample) {
+		rows = append(rows, runtimeCounts{Captured: h.Captured.UTC(), Running: h.Running, Unresolved: h.Unresolved, Policies: s.Scope.PolicyCount, Drift: h.Drift, Unknown: h.Unknown, Omitted: h.Omitted})
+	}
+	for i := w.Samples - 2; i >= 0; i-- {
+		add(s.History[i])
+	}
+	add(current)
+	return rows, true
 }

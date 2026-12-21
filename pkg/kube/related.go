@@ -11,8 +11,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
-// ResourcePin is a namespaced precondition on an existing disposable
-// resource. Kubernetes resourceVersion values are compared as opaque strings.
+// ResourcePin identifies an approved object revision. The canary only accepts
+// namespaced pins. Kubernetes resourceVersion values are opaque strings.
 type ResourcePin struct {
 	Kind    string `json:"kind"`
 	Name    string `json:"name"`

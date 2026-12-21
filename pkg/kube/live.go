@@ -20,19 +20,23 @@ import (
 // RuntimeReader is installed on a separate operator host. Nothing in a
 // browser request can select a URL, namespace, token or additional API kind.
 type RuntimeReader struct {
-	SystemUID    string `json:"system_uid,omitzero"`
-	NamespaceUID string `json:"namespace_uid,omitzero"`
-	EverySeconds int    `json:"every_seconds,omitzero"`
-	Alias        string `json:"alias"`
-	Namespace    string `json:"namespace"`
-	Server       string `json:"server"`
-	CA           []byte `json:"ca"`
-	Token        string `json:"token"`
-	Controllers  bool   `json:"controllers"`
-	Nodes        bool   `json:"nodes"`
+	PolicyPins   []ResourcePin `json:"policy_pins,omitzero"`
+	SystemUID    string        `json:"system_uid,omitzero"`
+	NamespaceUID string        `json:"namespace_uid,omitzero"`
+	EverySeconds int           `json:"every_seconds,omitzero"`
+	Alias        string        `json:"alias"`
+	Namespace    string        `json:"namespace"`
+	Server       string        `json:"server"`
+	CA           []byte        `json:"ca"`
+	Token        string        `json:"token"`
+	Controllers  bool          `json:"controllers"`
+	Nodes        bool          `json:"nodes"`
 }
 
 type ReaderScope struct {
+	PolicyCount  int    `json:"policy_count,omitzero"`
+	ClusterPins  int    `json:"cluster_pins,omitzero"`
+	PolicySHA256 string `json:"policy_sha256,omitzero"`
 	SystemUID    string `json:"system_uid,omitzero"`
 	NamespaceUID string `json:"namespace_uid,omitzero"`
 	EverySeconds int    `json:"every_seconds,omitzero"`
@@ -44,11 +48,13 @@ type ReaderScope struct {
 }
 
 type ReaderSnapshot struct {
-	Delta     *RuntimeDelta  `json:"delta,omitzero"`
-	Scope     ReaderScope    `json:"scope"`
-	Captured  time.Time      `json:"captured"`
-	Omitted   []string       `json:"omitted"`
-	Inventory jsontext.Value `json:"inventory"`
+	Policy    []PolicyObservation `json:"policy,omitzero"`
+	History   []RuntimeSample     `json:"history,omitzero"`
+	Delta     *RuntimeDelta       `json:"delta,omitzero"`
+	Scope     ReaderScope         `json:"scope"`
+	Captured  time.Time           `json:"captured"`
+	Omitted   []string            `json:"omitted"`
+	Inventory jsontext.Value      `json:"inventory"`
 }
 
 var errReader = errors.New("invalid scoped Kubernetes reader or incomplete collection")
@@ -74,7 +80,14 @@ func (r RuntimeReader) client() (*kubeclient.Client, ReaderScope, error) {
 	if r.EverySeconds != 0 && (r.EverySeconds < 300 || r.EverySeconds > 86400) {
 		return nil, empty, errReader
 	}
-	return c, ReaderScope{Alias: r.Alias, Namespace: r.Namespace, Identity: id, Controllers: r.Controllers, Nodes: r.Nodes, SystemUID: r.SystemUID, NamespaceUID: r.NamespaceUID, EverySeconds: r.EverySeconds}, nil
+	hash, cluster, err := policyFingerprint(r.PolicyPins)
+	if err != nil || hash != "" && r.SystemUID == "" {
+		return nil, empty, errReader
+	}
+	if hash != "" {
+		id = checksum([]byte(id + "\npolicy-pins/v1\n" + hash))
+	}
+	return c, ReaderScope{PolicyCount: len(r.PolicyPins), ClusterPins: cluster, PolicySHA256: hash, Alias: r.Alias, Namespace: r.Namespace, Identity: id, Controllers: r.Controllers, Nodes: r.Nodes, SystemUID: r.SystemUID, NamespaceUID: r.NamespaceUID, EverySeconds: r.EverySeconds}, nil
 }
 
 // Read exactly the two namespace identities authorized by the operator.
@@ -180,6 +193,10 @@ func (r RuntimeReader) collect(ctx context.Context) (ReaderSnapshot, error) {
 			inputs = append(inputs, b)
 		}
 	}
+	out.Policy, err = r.readPolicy(ctx, c, bytesLeft)
+	if err != nil {
+		return ReaderSnapshot{}, errReader
+	}
 	data, _, err := runtimeList(r.Alias, r.Namespace, inputs, true)
 	if err != nil {
 		return ReaderSnapshot{}, errReader
@@ -235,7 +252,7 @@ func (s ReaderRecord) Verify(q ReaderQuery, pin string) (ReaderReply, error) {
 	}
 	if x := result.Snapshot; x != nil {
 		age := time.Since(x.Captured)
-		if (q.Action != "refresh" && q.Action != "saved") || q.Alias != x.Scope.Alias || q.Identity != x.Scope.Identity || age < -time.Minute ||
+		if !x.validPolicy() || (q.Action != "refresh" && q.Action != "saved") || q.Alias != x.Scope.Alias || q.Identity != x.Scope.Identity || age < -time.Minute ||
 			(q.Action == "refresh" && age > time.Minute) || (q.Action == "saved" && (x.Scope.NamespaceUID == "" || x.Scope.SystemUID == "" || !result.Until.After(time.Now()) || result.Until.Sub(x.Captured) > 7*24*time.Hour)) {
 			return ReaderReply{}, errReader
 		}

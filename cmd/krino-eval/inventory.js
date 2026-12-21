@@ -45,7 +45,7 @@ function clusterInventory({el,api,$,scanManifest}){
   fields.append(confirm,submit);
   const notice=note('');
   notice.setAttribute('role','status');
-  const output=el('div');
+  const output=el('div'),reconciliation=el('div');
   output.id='clusterOutput';
   output.hidden=true;
   const actions=el('div','','actions'),stats=el('div','','bar'),summary=note(''),rows=el('div'),pages=el('div','','actions');
@@ -69,6 +69,7 @@ function clusterInventory({el,api,$,scanManifest}){
     state.textContent='';
     output.hidden=true;
     rows.replaceChildren();
+    reconciliation.replaceChildren();
     pages.replaceChildren();
     stats.replaceChildren();
     cluster.replaceChildren();
@@ -84,7 +85,7 @@ function clusterInventory({el,api,$,scanManifest}){
   window.addEventListener('pagehide',()=>clear.onclick());
   const add=button('Add another cluster',()=>{panel.open=true;name.focus();});
   actions.append(add,clear);
-  output.append(stats,filters,summary,rows,pages,actions);
+  output.append(stats,filters,reconciliation,summary,rows,pages,actions);
   const live=el('details'),choices=el('div'),controls=el('div'),state=note('');
   const profiles=field('select','readerProfile','Approved cluster and namespace',choices);
   let discovered=[];
@@ -107,18 +108,20 @@ function clusterInventory({el,api,$,scanManifest}){
   });
   const permission=el('label','','agree'),allowed=el('input');
   allowed.type='checkbox';
-  permission.append(allowed,'I am authorized to review this namespace.');
+  permission.append(allowed,'I am authorized to review this namespace and the listed reader scope.');
   profiles.onchange=()=>{
     allowed.checked=false;
     const v=discovered[profiles.selectedIndex];
     saved.hidden=!v?.progress;
     if(!v)return;
     state.textContent='Reads Pods'+(v.controllers?', controllers':'')+(v.nodes?' and Node platforms':'')+'. Reader scope '+v.identity.slice(0,12)+'.';
+    if(v.policy_count)state.textContent+=' Checks '+v.policy_count+' named policy objects, including '+(v.cluster_pins||0)+' cluster-wide.';
     const p=v.progress;
     if(p){
       state.textContent+=v.every_seconds?' Scheduled every '+v.every_seconds+' seconds.':' Manual collection.';
       state.textContent+=' Last status · '+p.state;
       if(p.attempted)state.textContent+=' at '+diskTime(p.attempted);
+      if(v.policy_count&&p.state==='saved')state.textContent+=' · '+(p.drift||0)+' policy difference'+(p.drift===1?'':'s')+' · '+(p.unknown||0)+' unknown';
       if(p.next)state.textContent+=' · next due '+diskTime(p.next);
       if(p.until)state.textContent+=' · retained until '+diskTime(p.until);
     }
@@ -143,6 +146,7 @@ function clusterInventory({el,api,$,scanManifest}){
       const d=x.delta;
       const changes=d?'Since '+diskTime(d.captured)+' · '+[d.added+' added',d.absent+' no longer seen',d.replaced+' changed Pod UID',
         d.images+' changed image identity',d.owners+' changed owner',d.health+' changed health'].join(' · ')+(d.incomplete?' · partial evidence.':'.'):runtimeChanges(before,x);
+      if((x.policy?.length||0)!==(v.policy_count||0)||x.reader.policy_sha256!==v.policy_sha256)throw Error('Policy scope changed. Check the connection.');
       snapshots.set(x.cluster,x);
       cluster.replaceChildren(new Option('All clusters',''),...Array.from(snapshots.keys()).sort().map(n=>new Option(n,n)));
       search.value='';
@@ -224,6 +228,123 @@ function clusterInventory({el,api,$,scanManifest}){
         setTimeout(()=>URL.revokeObjectURL(url),30000);
     });
   }
+  function trendExport(x){
+    const box=el('div'),range=el('select'),label=el('label','Observations to export'),status=note('');
+    label.append(range);
+    status.setAttribute('role','status');
+    x.history.forEach((h,i)=>range.add(new Option('Latest '+(i+2)+' · from '+diskTime(h.captured),String(i+2))));
+    range.selectedIndex=x.history.length-1;
+    const agreement=el('label','','agree'),consent=el('input');
+    consent.type='checkbox';
+    agreement.append(consent,'I can export private counts for this reader.');
+    const json=button('Save trend JSON',()=>save('json')),csv=button('Save trend CSV',()=>save('csv'));
+    const printable=button('Save printable report',()=>save('html'));
+    json.disabled=csv.disabled=printable.disabled=true;
+    consent.onchange=()=>{json.disabled=csv.disabled=printable.disabled=!consent.checked;};
+    range.onchange=()=>{consent.checked=false;consent.onchange();status.textContent='';};
+    box.append(note('Unsigned counts and UTC times for this reader only. Container filters do not apply. Missing coverage and policy differences are separate counts.'),
+      label,agreement,json,csv,printable,status);
+    async function save(format){
+      if(!consent.checked||snapshots.get(x.cluster)!==x)return;
+      const samples=Number(range.value),from=x.history[samples-2].captured,through=x.captured;
+      consent.checked=false;
+      consent.onchange();
+      range.disabled=consent.disabled=true;
+      status.textContent='Rechecking saved observations…';
+      const current=()=>box.isConnected&&!root.hidden&&snapshots.get(x.cluster)===x;
+      try{
+        const rows=await api('kube-inventory',{action:'trend',cluster:x.cluster,identity:x.reader.identity,
+          trend:{from,through,samples},authorized:true,confirm:true});
+        if(!current())return;
+        const times=[...x.history.slice(0,samples-1).reverse().map(h=>h.captured),through];
+        const fields=['captured','running','unresolved','policies','drift','unknown','omitted'];
+        if(!Array.isArray(rows)||rows.length!==samples||rows.some((r,i)=>r.captured!==times[i]||
+            !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(r.captured)||
+            fields.slice(1).some(k=>!Number.isSafeInteger(r[k])||r[k]<0))){
+          throw Error('The report could not be matched to these observations.');
+        }
+        const counts=rows.map(r=>Object.fromEntries(fields.map(k=>[k,r[k]])));
+        const data=format==='html'?printableCounts(counts,fields):format==='csv'?[fields,...counts.map(r=>fields.map(k=>r[k]))].map(row=>row.join(',')).join('\r\n')+'\r\n':
+          JSON.stringify(counts,null,2)+'\n';
+        const type={csv:'text/csv;charset=utf-8',json:'application/json',html:'text/html;charset=utf-8'}[format];
+        const url=URL.createObjectURL(new Blob([data],{type}));
+        const a=el('a');
+        a.download='krino-kubernetes-counts.'+format;
+        a.href=url;
+        a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+        status.textContent='Prepared '+samples+' observations. Keep the file private.';
+      }catch(e){if(current())status.textContent=e.message;}
+      finally{range.disabled=consent.disabled=false;}
+    }
+    return box;
+  }
+  function printableCounts(counts,fields){
+    // Build a standalone table. Printing the console itself would expose
+    // unrelated inventory, workload names and other open readers.
+    const doc=document.implementation.createHTMLDocument('Kubernetes inventory trend');
+    const charset=doc.createElement('meta'),policy=doc.createElement('meta');
+    charset.setAttribute('charset','utf-8');
+    policy.httpEquiv='Content-Security-Policy';
+    policy.content="default-src 'none'; base-uri 'none'; form-action 'none'";
+    doc.head.prepend(charset,policy);
+    const table=el('table'),header=table.createTHead().insertRow();
+    table.createCaption().textContent='Historical counts for one reader, oldest first';
+    for(const name of ['Captured (UTC)','Running','Unresolved','Policies','Drift','Unknown','Omitted']){
+      const th=el('th',name);
+      th.scope='col';
+      header.append(th);
+    }
+    const body=table.createTBody();
+    for(const sample of counts){
+      const tr=body.insertRow();
+      for(const key of fields)tr.insertCell().textContent=String(sample[key]);
+    }
+    doc.body.append(el('h1',doc.title),note('Private · Unsigned summary · Use the signed observation for evidence.'),table,
+      note('Running counts containers. Unresolved counts running containers without a usable image digest.'),
+      note('Policies counts selected objects. Drift counts differences from the approved baseline. Unknown counts unavailable policy checks. Omitted counts unavailable inventory kinds.'),
+      note('Collection times may have gaps. These observations cannot establish effective permissions or remediation.'));
+    return '<!doctype html>'+doc.documentElement.outerHTML;
+  }
+  function observationsForReader(x){
+    const box=el('section'),label=x.cluster+' / '+x.reader.namespace;
+    if(x.policy?.length){
+      const drift=x.policy.filter(p=>['changed','replaced','deleting'].includes(p.state)).length;
+      const unknown=x.policy.filter(p=>p.state!=='matched').length-drift;
+      const panel=el('details');
+      panel.append(el('summary',label+' · '+drift+' policy difference'+(drift===1?'':'s')+' · '+unknown+' unknown'),
+        note('Observed '+diskTime(x.captured)+'. Compare these object versions with the approved baseline. Matching versions cannot prove effective permissions or network enforcement.'));
+      const status={matched:'Version matches',changed:'Version changed',replaced:'UID replaced',deleting:'Deletion pending',
+        forbidden:'Unknown · access denied',not_found:'Unknown · object or API unavailable'};
+      for(const p of x.policy){
+        const row=el('details'),a=p.expected;
+        const scope=['ClusterRole','ClusterRoleBinding'].includes(a.kind)?'Cluster-wide':x.reader.namespace;
+        row.append(el('summary',scope+' / '+a.kind+' / '+a.name+' · '+(status[p.state]||'Unknown')),
+          note('Approved UID '+a.uid+' · version '+a.resource_version));
+        if(p.uid)row.append(note('Observed UID '+p.uid+' · version '+p.resource_version));
+        panel.append(row);
+      }
+      box.append(panel);
+    }
+    if(x.history?.length){
+      const trend=el('details'),d=x.delta;
+      trend.append(el('summary',label+' · Earlier observations ('+x.history.length+')'),
+        note('Counts cover this reader’s full scope. Missing digests stay unresolved until observed again.'));
+      if(d)trend.append(note('Since '+diskTime(d.captured)+' · '+(d.digests_recovered||0)+' digests recovered · '+
+        (d.digests_lost||0)+' digests lost for containers running at both observations with the same Pod UID'+
+        (x.policy?.length?' · '+(d.policy_changes||0)+' policy observations changed.':'.')));
+      for(const h of x.history){
+        const row=el('details');
+        row.append(el('summary',diskTime(h.captured)+' · '+h.unresolved+' of '+h.running+' running without a usable digest'+
+          (x.policy?.length?' · '+h.drift+' policy difference'+(h.drift===1?'':'s')+' · '+h.unknown+' unknown':'')+
+          (h.omitted?' · '+h.omitted+' omitted kinds':'')),note('Inventory SHA-256'),el('code',h.inventory));
+        trend.append(row);
+      }
+      trend.append(trendExport(x));
+      box.append(trend);
+    }
+    return box;
+  }
   function draw(){
     clearTimeout(expiry);
     const query=search.value.trim().toLowerCase(),items=[],ids=new Set();
@@ -240,6 +361,7 @@ function clusterInventory({el,api,$,scanManifest}){
       soon=Math.min(soon,Date.parse(x.until));
     }
     const observations=filtered();
+    reconciliation.replaceChildren(...observations.filter(x=>x.reader&&(x.policy?.length||x.history?.length)).map(observationsForReader));
     for(const x of observations)x.rows.forEach((r,i)=>{
       if(namespace.value&&r.namespace!==namespace.value)return;
       if(query&&![r.pod,r.owner,r.container,r.repository,r.digest].some(s=>s?.toLowerCase().includes(query)))return;

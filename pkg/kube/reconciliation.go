@@ -20,6 +20,9 @@ import (
 // RuntimeDelta compares container slots. Replaced replicas are separate from
 // changes to the image of a slot. Missing evidence never establishes repair.
 type RuntimeDelta struct {
+	Recovered  int       `json:"digests_recovered,omitzero"`
+	Lost       int       `json:"digests_lost,omitzero"`
+	Policies   int       `json:"policy_changes,omitzero"`
 	Previous   string    `json:"previous"`
 	Captured   time.Time `json:"captured"`
 	Added      int       `json:"added"`
@@ -31,9 +34,59 @@ type RuntimeDelta struct {
 	Incomplete bool      `json:"incomplete"`
 }
 
+// RuntimeSample retains aggregate counts only, independently of the current
+// inventory. Never carry a previous digest into a newer inventory row.
+type RuntimeSample struct {
+	Captured   time.Time `json:"captured"`
+	Inventory  string    `json:"inventory"`
+	Running    int       `json:"running"`
+	Unresolved int       `json:"unresolved"`
+	Drift      int       `json:"drift"`
+	Unknown    int       `json:"unknown"`
+	Omitted    int       `json:"omitted"`
+}
+
+const historyLimit = 12
+
+func (s ReaderSnapshot) sample(inv ExportInventory) RuntimeSample {
+	x := RuntimeSample{Captured: s.Captured, Inventory: inv.SHA256, Omitted: len(s.Omitted)}
+	x.Drift, x.Unknown = s.policyCounts()
+	for _, row := range inv.Rows {
+		if row.State == "running" {
+			x.Running++
+			if row.Digest == "" || row.Conflict {
+				x.Unresolved++
+			}
+		}
+	}
+	return x
+}
+
+// CurrentSample applies the same checks and counting rules as the archive.
+func (s ReaderSnapshot) CurrentSample() (RuntimeSample, error) {
+	inv, err := s.Review()
+	if err != nil {
+		return RuntimeSample{}, err
+	}
+	return s.sample(inv), nil
+}
+
 // Review reduces an authenticated reader observation. A complete PodList
 // from the relay may legitimately be empty. Uploads still require Pods.
 func (s ReaderSnapshot) Review() (ExportInventory, error) {
+	if !s.validPolicy() || len(s.History) > historyLimit {
+		return ExportInventory{}, errReader
+	}
+	next := s.Captured
+	for _, sample := range s.History {
+		if sample.Captured.IsZero() || !sample.Captured.Before(next) || !hexPin.MatchString(sample.Inventory) ||
+			sample.Running < 0 || sample.Running > 1024 || sample.Unresolved < 0 || sample.Unresolved > sample.Running ||
+			sample.Drift < 0 || sample.Drift > s.Scope.PolicyCount || sample.Unknown < 0 || sample.Unknown > s.Scope.PolicyCount-sample.Drift ||
+			sample.Omitted < 0 || sample.Omitted > 7 {
+			return ExportInventory{}, errReader
+		}
+		next = sample.Captured
+	}
 	inv, err := reviewInventory(s.Scope.Alias, s.Inventory, true)
 	if err != nil {
 		return ExportInventory{}, errReader
@@ -63,11 +116,25 @@ func runtimeDelta(a, b *ReaderSnapshot) (*RuntimeDelta, error) {
 	}
 	type slot struct{ group, container, pod string }
 	d := &RuntimeDelta{Previous: before.SHA256, Captured: a.Captured, Incomplete: len(a.Omitted)+len(b.Omitted) > 0}
+	_, oldUnknown := a.policyCounts()
+	_, newUnknown := b.policyCounts()
+	d.Incomplete = d.Incomplete || oldUnknown+newUnknown > 0
+	for i, p := range a.Policy {
+		if p != b.Policy[i] {
+			d.Policies++
+		}
+	}
+	previous := a.sample(before)
+	d.Incomplete = d.Incomplete || previous.Unresolved > 0
+	b.History = append([]RuntimeSample{previous}, a.History[:min(len(a.History), historyLimit-1)]...)
 	old := make(map[slot]RuntimeRow, len(before.Rows))
 	for _, x := range before.Rows {
 		old[slot{x.Group, x.Container, x.Pod}] = x
 	}
 	for _, x := range after.Rows {
+		if x.State == "running" && x.Digest == "" {
+			d.Incomplete = true
+		}
 		k := slot{x.Group, x.Container, x.Pod}
 		prior, ok := old[k]
 		if !ok {
@@ -77,6 +144,12 @@ func runtimeDelta(a, b *ReaderSnapshot) (*RuntimeDelta, error) {
 		delete(old, k)
 		if prior.UID != x.UID {
 			d.Replaced++
+		} else if prior.State == "running" && x.State == "running" {
+			if prior.Digest == "" && x.Digest != "" {
+				d.Recovered++
+			} else if prior.Digest != "" && x.Digest == "" {
+				d.Lost++
+			}
 		}
 		if prior.Owner != x.Owner {
 			d.Owners++
@@ -93,6 +166,8 @@ func runtimeDelta(a, b *ReaderSnapshot) (*RuntimeDelta, error) {
 }
 
 type RuntimeProgress struct {
+	Drift     int       `json:"drift,omitzero"`
+	Unknown   int       `json:"unknown,omitzero"`
 	Alias     string    `json:"alias"`
 	State     string    `json:"state"`
 	Attempted time.Time `json:"attempted,omitzero"`
@@ -249,12 +324,28 @@ func (h *runtimeHistory) expire(now time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for name, x := range h.slots {
-		if x.Snapshot == nil || now.Before(x.Snapshot.Captured.Add(h.ttl)) {
+		if x.Snapshot == nil {
 			continue
 		}
-		x.Snapshot = nil
-		if x.State == "saved" {
-			x.State = "expired"
+		cutoff := now.Add(-h.ttl)
+		if !x.Snapshot.Captured.After(cutoff) {
+			x.Snapshot = nil
+			if x.State == "saved" {
+				x.State = "expired"
+			}
+		} else {
+			// Signed replies may still be serializing the old snapshot.
+			s := *x.Snapshot
+			for len(s.History) > 0 && !s.History[len(s.History)-1].Captured.After(cutoff) {
+				s.History = s.History[:len(s.History)-1]
+			}
+			if s.Delta != nil && !s.Delta.Captured.After(cutoff) {
+				s.Delta = nil
+			}
+			if s.Delta == x.Snapshot.Delta && len(s.History) == len(x.Snapshot.History) {
+				continue
+			}
+			x.Snapshot = &s
 		}
 		if h.save(x) != nil {
 			x.State = "storage"
@@ -287,6 +378,7 @@ func (h *runtimeHistory) summary(scopes []ReaderScope) []RuntimeProgress {
 			progress.State = e.State
 			progress.Attempted = e.Attempted
 			if e.State == "saved" && e.Snapshot != nil {
+				progress.Drift, progress.Unknown = e.Snapshot.policyCounts()
 				progress.Saved = e.Snapshot.Captured
 				progress.Until = e.Snapshot.Captured.Add(h.ttl)
 			}
@@ -313,6 +405,9 @@ func (r *RuntimeRelay) capture(ctx context.Context, i int) (*ReaderSnapshot, str
 		next := readerCheckpoint{Retention: int64(h.ttl / time.Second), Scope: scope, Attempted: now, State: "collection", Snapshot: prior.Snapshot}
 		if err == nil && x.Scope == scope {
 			x.Delta, err = runtimeDelta(prior.Snapshot, &x)
+			if x.Delta != nil && prior.State != "saved" {
+				x.Delta.Incomplete = true
+			}
 			if err == nil {
 				next.State = "saved"
 				next.Snapshot = &x

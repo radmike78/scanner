@@ -16,6 +16,8 @@ import (
 )
 
 type runtimeServer struct {
+	policy         http.HandlerFunc
+	unresolved     atomic.Bool
 	calls          atomic.Int32
 	namespaceReads atomic.Int32
 	empty          atomic.Bool
@@ -46,11 +48,18 @@ func (s *runtimeServer) profile(t *testing.T, alias string) RuntimeReader {
 			if s.replaced.Load() {
 				pod = strings.ReplaceAll(strings.ReplaceAll(pod, "pod-uid", "replacement"), `"ready":true`, `"ready":false`)
 			}
+			if s.unresolved.Load() {
+				pod = strings.Replace(pod, "docker-pullable://"+firstImage, "containerd://unresolved", 1)
+			}
 			if s.empty.Load() {
 				pod = ""
 			}
 			_, _ = w.Write([]byte(`{"apiVersion":"v1","kind":"PodList","metadata":{"resourceVersion":"5"},"items":[` + pod + `]}`))
 		default:
+			if s.policy != nil {
+				s.policy(w, r)
+				return
+			}
 			t.Error("unexpected endpoint")
 		}
 	}))

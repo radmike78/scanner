@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json/v2"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -102,5 +104,85 @@ func TestInventoryOperatorRequests(t *testing.T) {
 		if _, ok := req.query(); ok {
 			t.Fatal("relay accepted file")
 		}
+	}
+}
+
+func TestInventoryPolicyScopeIsOperatorOnly(t *testing.T) {
+	for _, field := range []string{"policy_pins", "policy", "history"} {
+		body := `{"authorized":true,"action":"refresh","cluster":"west","identity":"` + strings.Repeat("a", 64) + `","` + field + `":[]}`
+		req := httptest.NewRequest("POST", "/local/kube-inventory", strings.NewReader(body))
+		req.Header.Set("X-Local-Role", "analyst")
+		req.Header.Set("X-Local-Key", strings.Repeat("b", 64))
+		w := httptest.NewRecorder()
+		s := localService{pages: make(chan struct{}, 1)}
+		s.clusterInventory(w, req)
+		if w.Code != 400 {
+			t.Fatalf("analyst supplied %s, got HTTP %d", field, w.Code)
+		}
+	}
+}
+
+func TestInventoryTrendExport(t *testing.T) {
+	now := time.Now().UTC()
+	scope := kube.ReaderScope{Alias: "private-west", Identity: strings.Repeat("d", 64), Namespace: "private-ns", SystemUID: "private-system", NamespaceUID: "private-namespace", PolicyCount: 1}
+	pin := kube.ResourcePin{Kind: "Role", Name: "private-role", UID: "private-uid", Version: "private-version"}
+	pins, err := json.Marshal([]kube.ResourcePin{pin}, json.Deterministic(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope.PolicySHA256 = fmt.Sprintf("%x", sha256.Sum256(pins))
+	window := runtimeWindow{Samples: 2, From: now.Add(-10 * time.Minute), Through: now.Add(-time.Minute)}
+	req := runtimeRequest{Cluster: scope.Alias, Identity: scope.Identity, Action: "trend", Authorized: true, Confirm: true, Trend: &window}
+	s := &kube.ReaderSnapshot{Scope: scope, Captured: window.Through, Inventory: []byte(`{"apiVersion":"v1","kind":"PodList","items":[{"metadata":{"namespace":"private-ns","name":"private-pod","uid":"private-uid"},"spec":{"containers":[{"name":"app","image":"private-registry.example/app:latest"}]},"status":{"phase":"Running","containerStatuses":[{"name":"app","state":{"running":{}}}]}}]}`),
+		Policy: []kube.PolicyObservation{{Expected: pin, State: "forbidden"}}, Omitted: []string{"Node"},
+		History: []kube.RuntimeSample{{Captured: window.From, Inventory: strings.Repeat("a", 64), Running: 3, Unresolved: 2, Drift: 1}, {Captured: now.Add(-11 * time.Minute), Inventory: strings.Repeat("b", 64), Running: 9}},
+	}
+	q, ok := req.query()
+	if !ok || q.Action != "saved" || q.Alias != scope.Alias || q.Identity != scope.Identity {
+		t.Fatal(q)
+	}
+	until := s.Captured.Add(time.Hour)
+	rows, ok := req.trendCounts(s, until, now)
+	if !ok || len(rows) != 2 || rows[0].Running != 3 || rows[0].Drift != 1 || rows[1].Running != 1 || rows[1].Unresolved != 1 || rows[1].Policies != 1 || rows[1].Unknown != 1 || rows[1].Omitted != 1 {
+		t.Fatal(rows)
+	}
+	raw, err := json.Marshal(rows)
+	if err != nil || strings.Contains(string(raw), "private") || strings.Contains(string(raw), "Node") || strings.Contains(string(raw), "inventory") || strings.Contains(string(raw), strings.Repeat("a", 64)) {
+		t.Fatal("sensitive data in report", string(raw))
+	}
+	for _, adjust := range []func(*runtimeRequest){
+		func(r *runtimeRequest) { r.Authorized = false }, func(r *runtimeRequest) { r.Confirm = false }, func(r *runtimeRequest) { r.Action = "refresh" }, func(r *runtimeRequest) { r.Data = []byte("caller input") }, func(r *runtimeRequest) { r.Trend = nil }, func(r *runtimeRequest) { r.Trend.Samples = 14 }, func(r *runtimeRequest) { r.Trend.Samples = 1 }, func(r *runtimeRequest) { r.Trend.From = r.Trend.Through },
+	} {
+		bad, w := req, window
+		bad.Trend = &w
+		adjust(&bad)
+		if _, ok := bad.query(); ok {
+			t.Fatal("bad trend query")
+		}
+	}
+	for _, adjust := range []func(*runtimeRequest){
+		func(r *runtimeRequest) { r.Cluster = "other" }, func(r *runtimeRequest) { r.Identity = strings.Repeat("e", 64) }, func(r *runtimeRequest) { r.Trend.From = now.Add(-8 * time.Minute) }, func(r *runtimeRequest) { r.Trend.Through = now }, func(r *runtimeRequest) { r.Trend.Samples = 3 },
+	} {
+		bad, w := req, window
+		bad.Trend = &w
+		adjust(&bad)
+		if _, ok := bad.trendCounts(s, until, now); ok {
+			t.Fatal("changed scope or samples")
+		}
+	}
+	if _, ok := req.trendCounts(s, s.Captured.Add(10*time.Minute), now); ok {
+		t.Fatal("included expired sample")
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest("POST", "/local/kube-inventory", strings.NewReader(string(body)))
+	request.Header.Set("X-Local-Role", "approver")
+	request.Header.Set("X-Local-Key", strings.Repeat("c", 64))
+	w := httptest.NewRecorder()
+	(&localService{}).clusterInventory(w, request)
+	if w.Code != 403 || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal(w.Code)
 	}
 }

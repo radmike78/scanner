@@ -1,5 +1,6 @@
 """Offline console regression with a controlled reader and canary transport."""
 
+import csv
 import os
 import json
 import zipfile
@@ -27,9 +28,12 @@ class ClusterConsole(unittest.TestCase):
                 page.evaluate("""()=>{
                   const el=(tag,text='',css='')=>Object.assign(document.createElement(tag),{textContent:text,className:css});
                   const $=id=>document.getElementById(id);
-                  const reader={alias:'west',identity:'e'.repeat(64),namespace:'public'};
+                  const reader={alias:'west',identity:'e'.repeat(64),namespace:'public',policy_count:2,cluster_pins:1,policy_sha256:'f'.repeat(64)};
+                  const policy=[{expected:{kind:'Role',name:'view',uid:'old',resource_version:'3'},state:'changed',uid:'old',resource_version:'7'},
+                    {expected:{kind:'ClusterRole',name:'other',uid:'cl',resource_version:'5'},state:'forbidden'}];
                   const proposal='a'.repeat(64),decision='b'.repeat(64);
                   window.requests=[];
+                  const latest=new Date().toISOString(),previous=new Date(Date.now()-300000).toISOString();
                   let reads=0;
                   const api=async(path,q)=>{
                     if(path!=='kube-inventory'||!q.authorized)throw Error('wrong scope');
@@ -37,13 +41,20 @@ class ClusterConsole(unittest.TestCase):
                     switch(q.action){
                       case 'catalog':return {scopes:[{...reader,every_seconds:300}],schedule:[{alias:'west',state:'saved'}]};
                       case 'saved':
-                        return {cluster:q.cluster,pods:0,rows:[],matches:[],reports:{},reader,saved:true,
+                        return {cluster:q.cluster,pods:0,rows:[],matches:[],reports:{},reader,policy,saved:true,
+                            history:[{captured:previous,running:1,unresolved:1,drift:0,unknown:0,inventory:'f'.repeat(64)},
+                              {captured:new Date(Date.now()-600000).toISOString(),running:3,unresolved:0,drift:0,unknown:0,inventory:'a'.repeat(64)}],
                             delta:{captured:new Date().toISOString(),absent:1,added:0,images:0,owners:0,health:0,replaced:0},
-                            captured:new Date().toISOString(),until:new Date(Date.now()+60000).toISOString(),record:{example:true}};
+                            captured:latest,until:new Date(Date.now()+60000).toISOString(),record:{example:true}};
+                      case 'trend':
+                        if(!q.confirm||q.cluster!==reader.alias||q.identity!==reader.identity||q.trend.from!==previous||
+                           q.trend.through!==latest||q.trend.samples!==2)throw Error('bad export');
+                        return [{captured:previous,running:1,unresolved:1,policies:2,drift:0,unknown:0,omitted:1,extra:'=private'},
+                          {captured:latest,running:0,unresolved:0,policies:2,drift:1,unknown:1,omitted:0,extra:'=private'}];
                       case 'refresh':
                         if(q.cluster!==reader.alias||q.identity!==reader.identity)throw Error('bad identity');
                         return {cluster:q.cluster,pods:1,rows:[{namespace:'public',pod:'app',uid:String(++reads),
-                          container:'test',state:'running',ready:true}],matches:[[]],reports:{},reader,
+                          container:'test',state:'running',ready:true}],matches:[[]],reports:{},reader,policy,
                           captured:new Date().toISOString(),record:{example:true},omitted:['Node']};
                       case 'dispatch':case 'abort':
                         if(q.decision!==decision||!q.confirm)throw Error('not approved');
@@ -76,6 +87,44 @@ class ClusterConsole(unittest.TestCase):
                 self.assertIn("1 no longer seen", page.locator("#clusters").inner_text())
                 page.get_by_text("No pods observed", exact=False).wait_for()
                 page.get_by_role("button", name="Save signed snapshot").wait_for()
+                page.get_by_text("west / public · 1 policy difference · 1 unknown", exact=True).press("Enter")
+                page.get_by_text("Cluster-wide / ClusterRole / other · Unknown · access denied", exact=True).wait_for()
+                page.get_by_text("public / Role / view · Version changed", exact=True).press("Enter")
+                page.get_by_text("Observed UID old · version 7", exact=True).wait_for()
+                page.get_by_text("Earlier observations (2)", exact=False).press("Enter")
+                page.get_by_text("1 of 1 running without a usable digest", exact=False).wait_for()
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+                consent = page.get_by_label("I can export private counts")
+                consent.check()
+                page.get_by_label("Observations to export").select_option("2")
+                self.assertFalse(consent.is_checked())
+                for fmt in ("JSON", "CSV"):
+                    save = page.get_by_role("button", name="Save trend " + fmt)
+                    self.assertTrue(save.is_disabled())
+                    consent.check()
+                    with page.expect_download() as report:
+                        save.click()
+                    self.assertEqual(report.value.suggested_filename, "krino-kubernetes-counts." + fmt.lower())
+                    raw = report.value.path().read_text()
+                    self.assertNotIn("private", raw)
+                    self.assertNotIn("west", raw)
+                    if fmt == "JSON":
+                        rows = json.loads(raw)
+                        self.assertEqual([row["running"] for row in rows], [1, 0])
+                    else:
+                        self.assertEqual(list(csv.DictReader(raw.splitlines())), [{k: str(v) for k, v in row.items()} for row in rows])
+                consent.check()
+                with page.expect_download() as printable:
+                    page.get_by_role("button", name="Save printable report").click()
+                html = printable.value.path().read_text()
+                self.assertNotIn("west", html)
+                self.assertNotIn("=private", html)
+                self.assertIn("default-src 'none'", html)
+                self.assertNotIn("<script", html)
+                cells = page.evaluate("""html=>Array.from(new DOMParser().parseFromString(html,'text/html').querySelectorAll('tbody tr'),
+                  tr=>Array.from(tr.cells,c=>c.textContent))""", html)
+                self.assertEqual(cells, [[str(v) for v in row.values()] for row in rows])
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
                 page.locator("#clusterClear").click()
                 self.assertTrue(page.locator("#clusterOutput").is_hidden())
                 page.get_by_text("Disposable canary").press("Enter")
@@ -87,7 +136,7 @@ class ClusterConsole(unittest.TestCase):
                 start.click()
                 page.get_by_role("button", name="Stop and recover").click()
                 page.get_by_text("Stopping the trial", exact=False).wait_for()
-                self.assertEqual(page.evaluate("requests"), ["catalog", "refresh", "refresh", "saved", "trial", "dispatch", "abort"])
+                self.assertEqual(page.evaluate("requests"), ["catalog", "refresh", "refresh", "saved", "trend", "trend", "trend", "trial", "dispatch", "abort"])
                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
                 page.close()
             browser.close()
