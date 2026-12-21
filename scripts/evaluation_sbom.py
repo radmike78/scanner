@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_evidence import APPLICATIONS, command, main as evidence
+from build_evidence import APPLICATIONS, PROJECT, command, main as evidence
 
 
 def combined(boms, revision):
@@ -85,6 +85,11 @@ def collect(out):
     command("go", "mod", "verify")
     targets = ["./cmd/" + name for name in APPLICATIONS]
     fmt = "{{if .Module}}{{if not .Module.Main}}{{.Module.Path}}\t{{.Module.Version}}\t{{.Module.Dir}}\t{{.Dir}}{{end}}{{end}}"
+    if set(command("go", "list", "-f", "{{.ImportPath}}", "./cmd/...").splitlines()) != {
+            PROJECT + "/cmd/" + name for name in APPLICATIONS}:
+        raise ValueError("Review evaluation command coverage")
+    if command("go", "list", "-deps", "-f", fmt, "./cmd/krino-integrity"):
+        raise ValueError("Integrity utility now depends on non-standard modules")
     paths = {}
     for line in command("go", "list", "-deps", "-f", fmt, *targets).splitlines():
         name, version, folder, package = line.split("\t")

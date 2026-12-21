@@ -13,7 +13,10 @@ PROJECT = "github.com/radmike78/scanner"
 
 
 APPLICATIONS = {"krino": "CLI", "krino-platform": "platform service", "krino-eval": "evaluation console",
-                "krino-local": "local processor", "krino-audit": "assessment worker"}
+                "krino-local": "local processor", "krino-audit": "assessment worker",
+                "krino-routes": "application CI recorder", "krino-compare": "comparison worker",
+                "krino-trial": "remediation trial", "krino-integrity": "integrity utility",
+                "krino-recovery-stage": "recovery staging"}
 
 
 def command(*args):
@@ -32,7 +35,14 @@ def check_build(info, revision, toolchain, sums, name="krino"):
             or "Replace" in info["Main"] or info["GoVersion"] != toolchain):
         raise ValueError("unexpected application or toolchain")
     modules = {"stdlib": {"Version": toolchain}}
-    if not info["Deps"]:
+    deps = info.get("Deps")
+    # Only the integrity helper is intentionally stdlib-only. The evaluation
+    # collector also verifies its source import graph before accepting this.
+    if name == "krino-integrity":
+        if deps is not None and deps != []:
+            raise ValueError("unexpected integrity utility dependencies")
+        return modules
+    if not deps:
         raise ValueError("missing module inventory")
     for dep in info["Deps"]:
         name = dep["Path"]

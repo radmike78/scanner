@@ -13,8 +13,10 @@ class Distribution(unittest.TestCase):
         versions = {"stdlib": {"Version": "go1.27.5"}}
         reports = {name: inventory(versions, rev, "a"*64, name) for name in APPLICATIONS}
         bom = combined(reports, rev)
-        self.assertEqual(len(bom["components"]), 6)
-        self.assertEqual(len(bom["dependencies"][-1]["dependsOn"]), 5)
+        self.assertEqual(len(bom["components"]), len(APPLICATIONS) + 1)
+        self.assertEqual(set(APPLICATIONS), {p.name for p in
+                         (Path(__file__).resolve().parents[1] / "cmd").iterdir() if p.is_dir()})
+        self.assertEqual(len(bom["dependencies"][-1]["dependsOn"]), len(APPLICATIONS))
         with self.assertRaises(ValueError):
             combined(reports, "a"*40)
         reports["krino"]["components"][0]["version"] = "other"
