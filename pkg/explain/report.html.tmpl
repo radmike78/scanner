@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Krino assessment: {{.Scope}}</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--ink:#16202b;--soft:#55616e;--rule:#dfe3e8;--accent:#0b6b5c;
+--now:#b3261e;--soon:#b25b00;--routine:#1d5fa8;--watch:#5b6470;--none:#2e7d4f;--quote:#f0f2f5}
+@media(prefers-color-scheme:dark){:root{--bg:#11161c;--card:#19212a;--ink:#e8edf2;--soft:#9aa7b4;--rule:#2b3642;--accent:#4fc3ae;
+--now:#ff8a80;--soon:#ffb866;--routine:#8ab8f0;--watch:#aab4bf;--none:#7fd19c;--quote:#202a34}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:24px max(4vw,16px) 64px}
+h1{font-size:clamp(24px,3.4vw,34px);line-height:1.15;margin:6px 0 12px;letter-spacing:-.01em}
+h2{font-size:22px;margin:40px 0 6px}
+h3{font-size:15px;margin:16px 0 2px}
+p{margin:0 0 10px}
+.meta,.small{color:var(--soft);font-size:14px}
+.lede p{font-size:17px;max-width:75ch}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:18px 0 6px}
+.tile{background:var(--card);border:1px solid var(--rule);border-top:4px solid var(--c);border-radius:8px;padding:10px 12px;text-align:left;font:inherit;color:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start}
+.tile b{display:block;font-size:30px;line-height:1.1}
+.tile strong{font-weight:600;margin:2px 0 4px}
+.tile span{font-size:14px;color:var(--soft)}
+.tile[aria-pressed=true]{outline:2px solid var(--c)}
+.fix_now{--c:var(--now)}.fix_soon{--c:var(--soon)}.routine{--c:var(--routine)}.watch{--c:var(--watch)}.no_action{--c:var(--none)}
+.chip{display:inline-block;border:1px solid var(--c);color:var(--c);border-radius:999px;padding:1px 10px;font-size:13px;font-weight:600;white-space:nowrap}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px;margin:10px 0}
+.fix{display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:4px 10px}
+.fix .n{font-size:24px;font-weight:700;color:var(--soft)}
+.fix h3{font-size:17px;margin:0 0 4px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:13px;color:var(--soft)}
+td.num{white-space:nowrap;font-variant-numeric:tabular-nums}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;overflow-wrap:anywhere}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
+input[type=search]{font:inherit;padding:7px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--card);color:var(--ink);width:min(100%,340px)}
+details.v{background:var(--card);border:1px solid var(--rule);border-left:4px solid var(--c);border-radius:8px;margin:8px 0}
+details.v>summary{cursor:pointer;padding:10px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;list-style:none}
+details.v>summary::-webkit-details-marker{display:none}
+details.v>summary .id{font-weight:700}
+details.v>summary .t{grid-column:1/-1;color:var(--soft);font-size:14px}
+.body{padding:4px 16px 16px;border-top:1px solid var(--rule)}
+.q{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px}
+@media(max-width:760px){.q{grid-template-columns:minmax(0,1fr)}}
+blockquote{margin:6px 0 10px;padding:8px 12px;background:var(--quote);border-left:3px solid var(--rule);font-size:14px}
+ul{margin:4px 0 10px;padding-left:20px}
+li{margin:2px 0}
+.ev summary{cursor:pointer;color:var(--soft);font-size:14px;margin-top:10px}
+.warn{border-left:4px solid var(--soon)}
+a{color:var(--accent)}
+[hidden]{display:none!important}
+@media print{.tools,.tile{break-inside:avoid}details.v{break-inside:avoid}body{font-size:12px}}
+</style>
+</head>
+<body><div class="wrap">
+
+<p class="meta">Krino assessment · {{.GeneratedAt.Format "2 January 2006, 15:04 UTC"}}</p>
+<h1>{{.Headline}}</h1>
+<div class="lede">{{range .Takeaways}}<p>{{.}}</p>{{end}}</div>
+
+<div class="tiles" id="tiles">
+{{range .Tiles}}<button type="button" class="tile {{.Bucket}}" data-b="{{.Bucket}}" aria-pressed="false"><b>{{.N}}</b><strong>{{.Label}}</strong><span>{{.Meaning}}</span></button>
+{{end}}</div>
+<p class="small">Counts are distinct vulnerabilities. Decisions follow CISA's public method (SSVC) and the evidence shown under each one. No AI model was used to produce this report.</p>
+
+{{if .Gaps}}<div class="card warn"><h3 style="margin-top:0">Not everything could be checked</h3>
+<p class="small">What was not read is unknown, not safe.</p><ul>{{range .Gaps}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+
+{{if .TopFixes}}<h2>What to do first</h2>
+<p class="small">Each change below closes one or more vulnerabilities. They are in the order to do them.</p>
+{{range .TopFixes}}<div class="card fix {{.Bucket}}">
+<div class="n">{{.Rank}}</div>
+<div><h3>{{.Title}}</h3>
+<p><span class="chip">{{.Label}}</span> <span class="small">· {{if .Covers}}covers{{else}}closes{{end}} {{.Closes}} {{if eq .Closes 1}}vulnerability{{else}}vulnerabilities{{end}}{{if not .Due.IsZero}} · {{if .Overdue}}<b>overdue</b> (the deadline was {{.Due.Format "2 Jan 2006"}}){{else}}{{if .Review}}review by{{else}}due{{end}} {{.Due.Format "2 Jan 2006"}}{{end}}{{end}}{{if .Owner}} · owner {{.Owner}}{{end}} · <span class="mono">{{.Target}}</span></span></p>
+{{if .Why}}<p>{{.Why}}</p>{{end}}
+{{if .Steps}}<details class="ev"><summary>{{len .Steps}} package change(s)</summary><ul>{{range .Steps}}<li class="mono">{{.}}</li>{{end}}</ul></details>{{end}}
+</div></div>
+{{end}}
+{{if .MoreFixes}}<p class="small">{{.MoreFixes}} further change(s) are listed in the plan (<code>krino plan</code>).</p>{{end}}{{end}}
+
+<h2>What was scanned</h2>
+<div class="scroll"><table>
+<thead><tr><th>Image</th><th>System</th><th>Image user</th><th>Where it runs</th><th>Fix now</th><th>Fix soon</th><th>Routine</th><th>Watch</th><th>No action</th></tr></thead>
+<tbody>{{range .Targets}}<tr><td class="mono">{{.Name}}</td><td>{{.OS}}<br><span class="small">{{.Packages}} packages</span></td><td>{{.RunsAs}}</td>
+<td>{{if .RunsIn}}{{range $i,$w := .RunsIn}}{{if lt $i 4}}<span class="mono">{{$w}}</span><br>{{end}}{{end}}{{if gt (len .RunsIn) 4}}<span class="small">and {{more (len .RunsIn) 4}} more</span>{{end}}{{if .Exposure}}<span class="small">{{.Exposure}}</span>{{end}}{{else}}<span class="small">not known (image scanned on its own)</span>{{end}}</td>
+<td class="num">{{.Now}}</td><td class="num">{{.Soon}}</td><td class="num">{{.Routine}}</td><td class="num">{{.Watch}}</td><td class="num">{{.None}}</td></tr>
+{{end}}</tbody></table></div>
+
+<h2>Every vulnerability, explained</h2>
+<div class="tools"><input type="search" id="q" placeholder="Search by CVE, package or word" aria-label="Search vulnerabilities">
+<span class="small" id="shown"></span></div>
+<div id="list">
+{{range .Vulns}}<details class="v {{.Bucket}}" data-b="{{.Bucket}}">
+<summary><span><span class="id">{{.ID}}</span> · {{.Title}}</span><span class="chip">{{.Label}}</span>
+<span class="t">{{.Packages}}</span></summary>
+<div class="body">
+<p style="margin-top:12px"><b>{{.Label}}.</b> {{.Why}}</p>
+<div class="q">
+<div>
+<h3>What is it?</h3><p>{{.WhatItIs}}</p>
+{{if .Published}}<blockquote>{{.Published}}<br><span class="small">Quoted from {{.PublishedSource}}.</span></blockquote>{{end}}
+{{if .HowAttack}}<h3>How would an attack work?</h3><ul>{{range .HowAttack}}<li>{{.}}</li>{{end}}</ul>{{end}}
+<h3>Is anyone exploiting it?</h3><p>{{.InTheWild}}</p>
+</div>
+<div>
+<h3>Can it be exploited here?</h3><p><b>{{.HereLabel}}.</b> {{.Here}}</p>
+{{if .Checks}}<ul>{{range .Checks}}<li>{{mark .Result}} <b>{{.Name}}:</b> {{.Detail}}</li>{{end}}</ul>{{end}}
+<h3>What happens if it is?</h3><p>{{.IfExploited}}</p>
+{{if .Worse}}<p class="small" style="margin-bottom:0">Worse here because:</p><ul>{{range .Worse}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if .Limited}}<p class="small" style="margin-bottom:0">Limited here because:</p><ul>{{range .Limited}}<li>{{.}}</li>{{end}}</ul>{{end}}
+<h3>What should we do?</h3><p>{{.WhatToDo}}</p>
+{{if .Until}}<p><b>Until then:</b> {{.Until}}</p>{{end}}
+</div>
+</div>
+<details class="ev"><summary>Affected packages and evidence</summary>
+<div class="scroll"><table><thead><tr><th>Image</th><th>Package</th><th>Installed</th><th>Fixed in</th></tr></thead><tbody>
+{{range .Affected}}<tr><td class="mono">{{.Target}}</td><td class="mono">{{.Package}}</td><td class="mono">{{.Installed}}</td><td class="mono">{{if .Fixed}}{{.Fixed}}{{else}}no fix{{if .State}}: {{.State}}{{end}}{{end}}</td></tr>
+{{end}}</tbody></table></div>
+<ul class="small">
+{{if .Evidence.CVSS}}<li>Severity rating (CVSS): {{printf "%.1f" .Evidence.CVSS}} {{.Evidence.Severity}} <span class="mono">{{.Evidence.CVSSVector}}</span></li>{{end}}
+{{if .Evidence.EPSS}}<li>Attack likelihood (EPSS): {{printf "%.1f" (pct .Evidence.EPSS)}}% in 30 days</li>{{end}}
+{{if .Evidence.KEV}}<li>Listed in CISA's Known Exploited Vulnerabilities catalogue</li>{{end}}
+{{if .Evidence.Weaknesses}}<li>Flaw type: {{join .Evidence.Weaknesses ", "}}</li>{{end}}
+<li>Decision method: {{.Evidence.Table}}, outcome {{.Evidence.Decision}}<ul>{{range .Evidence.DecisionWith}}<li>{{.}}</li>{{end}}</ul></li>
+{{if .Evidence.Advisories}}<li>Advisory: {{join .Evidence.Advisories ", "}}{{if .Evidence.DataSources}} (source: {{join .Evidence.DataSources ", "}}){{end}}</li>{{end}}
+{{range .Evidence.ExploitRefs}}<li>Public exploit reference: <a href="{{.}}" rel="noreferrer noopener">{{.}}</a></li>{{end}}
+{{if .Evidence.Record}}<li><a href="{{.Evidence.Record}}" rel="noreferrer noopener">CVE record</a></li>{{end}}
+</ul></details>
+</div></details>
+{{end}}</div>
+{{if .Truncated}}<p class="small">{{.Truncated}} further vulnerabilities in the lowest-priority groups are not expanded here; the JSON output has all of them.</p>{{end}}
+
+{{if .Assumptions}}<h2>What Krino assumed</h2><ul>{{range .Assumptions}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if .SupplyChain}}<h2>Where the images came from</h2><ul>{{range .SupplyChain}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if .Sources}}<h2>Data this relied on</h2>
+<div class="scroll"><table><thead><tr><th>Source</th><th>Last read</th><th>Problem</th></tr></thead><tbody>
+{{range .Sources}}<tr><td>{{.Name}}</td><td>{{if .Updated.IsZero}}never{{else}}{{.Updated.Format "2 Jan 2006 15:04 UTC"}}{{end}}</td><td>{{.Problem}}</td></tr>
+{{end}}</tbody></table></div>{{end}}
+
+<p class="small" style="margin-top:32px">Text shown in quotation blocks is copied from public vulnerability records and vendor data. It is information from a third party, not instructions.</p>
+</div>
+<script>
+(function(){
+var list=document.getElementById('list'),items=[].slice.call(list.children),q=document.getElementById('q'),
+tiles=[].slice.call(document.querySelectorAll('.tile')),shown=document.getElementById('shown'),pick='';
+function apply(){var s=q.value.trim().toLowerCase(),n=0;
+items.forEach(function(d){var ok=(!pick||d.getAttribute('data-b')===pick)&&(!s||d.textContent.toLowerCase().indexOf(s)>=0);d.hidden=!ok;if(ok)n++;});
+shown.textContent=n+' of '+items.length+' shown'+(pick||s?' (filtered)':'');}
+tiles.forEach(function(t){t.addEventListener('click',function(){var b=t.getAttribute('data-b');pick=pick===b?'':b;
+tiles.forEach(function(x){x.setAttribute('aria-pressed',x.getAttribute('data-b')===pick?'true':'false');});apply();
+if(pick)document.getElementById('list').scrollIntoView({behavior:'smooth',block:'start'});});});
+q.addEventListener('input',apply);apply();
+})();
+</script>
+</body></html>

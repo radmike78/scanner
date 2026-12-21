@@ -7,6 +7,13 @@ listed at the end, so you know what not to look for.
 
 New to Krino? Start with [Krino in plain English](overview.md), a short overview of what it is for.
 
+## Start with one command
+
+`krino assess IMAGE` scans, decides what needs fixing and explains every
+vulnerability in plain language, in one step. It also takes `--registry NAME`
+and `--cluster NAME`. See [Assess](assess.md). The rest of this guide covers
+the individual commands behind it.
+
 ## The idea in one minute
 
 Krino checks the software inside a container image for known security

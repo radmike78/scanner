@@ -46,8 +46,17 @@ const MaxFetch = 3000
 
 // Record is the part of a CVE record the plan uses.
 type Record struct {
-	CISAOrg     string                  `json:"cisa_org,omitempty"`
-	ID          string                  `json:"id"`
+	// V is the cache format. A cached record older than recordVersion lacks
+	// fields this version reads, so it is fetched again when the network is
+	// available and used as it is when it is not.
+	V       int    `json:"v,omitempty"`
+	CISAOrg string `json:"cisa_org,omitempty"`
+	ID      string `json:"id"`
+	// Title and Description are the CNA's own words about the flaw, in
+	// English, bounded in length. They are untrusted published text.
+	Title       string                  `json:"title,omitempty"`
+	Description string                  `json:"description,omitempty"`
+	Published   time.Time               `json:"published,omitempty"`
 	CWEs        []string                `json:"cwes,omitempty"`
 	CVSS31      string                  `json:"cvss31,omitempty"`
 	CVSS40      string                  `json:"cvss40,omitempty"`
@@ -64,6 +73,13 @@ type Result struct {
 	// State is the feed state to record in the bundle.
 	State feed.State
 }
+
+// recordVersion is bumped when Record gains a field worth re-reading for.
+const recordVersion = 2
+
+// maxDescription bounds the text kept from a record. Descriptions are a
+// paragraph; anything far longer is not one.
+const maxDescription = 2000
 
 var cveID = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
 
@@ -179,7 +195,7 @@ func load(ctx context.Context, dir, id string, opt Options) (Record, bool, error
 	if cacheErr == nil && (cached.ID != id || cached.Fetched.IsZero() || cached.Fetched.After(opt.Now)) {
 		cacheErr = errors.New("invalid cached record identity or time")
 	}
-	if cacheErr == nil && (opt.Offline || opt.Now.Sub(cached.Fetched) < opt.MaxAge) {
+	if cacheErr == nil && (opt.Offline || (cached.V >= recordVersion && opt.Now.Sub(cached.Fetched) < opt.MaxAge)) {
 		return cached, false, nil
 	}
 	if opt.Offline {
@@ -248,6 +264,11 @@ func fetch(ctx context.Context, c *http.Client, id string, now time.Time) (Recor
 
 // container is the shape shared by the CNA and ADP parts of a CVE record.
 type container struct {
+	Title        string `json:"title"`
+	Descriptions []struct {
+		Lang  string `json:"lang"`
+		Value string `json:"value"`
+	} `json:"descriptions"`
 	ProviderMetadata struct {
 		ShortName string `json:"shortName"`
 		OrgID     string `json:"orgId"`
@@ -285,8 +306,9 @@ type container struct {
 func Parse(raw []byte) (Record, error) {
 	var doc struct {
 		CVEMetadata struct {
-			CVEID string `json:"cveId"`
-			State string `json:"state"`
+			CVEID         string  `json:"cveId"`
+			State         string  `json:"state"`
+			DatePublished cveTime `json:"datePublished"`
 		} `json:"cveMetadata"`
 		Containers struct {
 			CNA container   `json:"cna"`
@@ -296,7 +318,14 @@ func Parse(raw []byte) (Record, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return Record{}, fmt.Errorf("decode CVE record: %w", err)
 	}
-	r := Record{ID: doc.CVEMetadata.CVEID}
+	r := Record{V: recordVersion, ID: doc.CVEMetadata.CVEID, Published: doc.CVEMetadata.DatePublished.Time}
+	r.Title = clean(doc.Containers.CNA.Title, 200)
+	for _, d := range doc.Containers.CNA.Descriptions {
+		if l := strings.ToLower(d.Lang); l == "en" || strings.HasPrefix(l, "en-") || strings.HasPrefix(l, "en_") {
+			r.Description = clean(d.Value, maxDescription)
+			break
+		}
+	}
 	all := append([]container{doc.Containers.CNA}, doc.Containers.ADP...)
 	for i, c := range all {
 		for _, pt := range c.ProblemTypes {
@@ -346,6 +375,37 @@ func Parse(raw []byte) (Record, error) {
 		}
 	}
 	return r, nil
+}
+
+// cveTime reads the timestamps CVE records carry, which come with and
+// without a zone. A date that cannot be read is left zero, not an error: the
+// publication date is context, and a record is still worth having without it.
+type cveTime struct{ time.Time }
+
+func (t *cveTime) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999", "2006-01-02T15:04:05", "2006-01-02"} {
+		if v, err := time.Parse(layout, s); err == nil {
+			t.Time = v.UTC()
+			return nil
+		}
+	}
+	return nil
+}
+
+// clean makes published text safe to carry: one line of printable
+// characters, bounded. It does not make the text trustworthy.
+func clean(s string, max int) string {
+	s = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) || r == 0x2028 || r == 0x2029 || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) {
+			return ' '
+		}
+		return r
+	}, s)), " ")
+	if r := []rune(s); len(r) > max {
+		s = strings.TrimSpace(string(r[:max])) + "…"
+	}
+	return s
 }
 
 // normalizeExploitation maps SSVC's spellings ("public poc", "PoC") onto the
@@ -398,6 +458,7 @@ func Apply(findings []finding.Finding, recs map[string]Record) []finding.Finding
 			a := *r.CISA
 			f.Threat.CISA = &a
 		}
+		f.VulnTitle, f.VulnSummary = r.Title, r.Description
 		out[i] = f
 	}
 	return out

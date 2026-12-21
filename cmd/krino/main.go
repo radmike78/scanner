@@ -141,6 +141,8 @@ func run(args []string) error {
 		return verifyModelCmd(args[1:])
 	case "tasks":
 		return tasks(os.Stdout, args[1:])
+	case "assess":
+		return assessCmd(args[1:])
 	case "scan":
 		for _, a := range args[1:] {
 			if a == "--cluster" || strings.HasPrefix(a, "--cluster=") || a == "-cluster" {
@@ -206,6 +208,12 @@ func usage() {
 func writeUsage(w io.Writer) {
 	fmt.Fprint(w, `krino — scan container images, rank what matters, and test the fix
 
+Start here:
+  krino assess    IMAGE [IMAGE...] | --registry NAME | --cluster NAME
+                  scans, decides what needs fixing, and explains every vulnerability
+                  in plain language (summary on screen, full report in krino-report.html)
+
+Everything else:
   krino console-state --config PATH preflight
   krino console-state --config PATH --tenant ID checkpoint
   krino console-state --config PATH --tenant ID --key PATH --archive PATH [--expect-sha256 HASH] backup|check|restore

@@ -88,6 +88,28 @@ type sourceRead struct {
 	digest, method    string
 }
 
+// staleBudget is how old a source's own publication date may be.
+//
+// CISA stamps the catalogue when it last changed, not when it was last
+// served, and it changes on working days. A copy fetched live on a Monday is
+// routinely three days "old" and complete. Judging a live fetch by the
+// two-day sync budget threw the whole list away every weekend and holiday,
+// and a scan without it cannot tell which flaws are under attack. A live
+// fetch is therefore held to how long the publisher may plausibly stay
+// quiet. A local copy keeps the short budget, because for a file its date is
+// the only evidence of how old the copy is.
+func staleBudget(id, method string) time.Duration {
+	budget := feed.SourceByID(feed.DefaultSources())[id].MaxStaleness
+	if id == "cisa-kev" && strings.HasPrefix(method, "HTTPS") && budget < kevQuiet {
+		budget = kevQuiet
+	}
+	return budget
+}
+
+// kevQuiet is how long CISA's catalogue may go without a new entry before a
+// live copy is treated as a broken feed rather than a quiet period.
+const kevQuiet = 21 * 24 * time.Hour
+
 var (
 	cveID    = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,19}$`)
 	rawPin   = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -197,7 +219,7 @@ func (in *Intel) read(ctx context.Context, id, src, pin string, m *sourceRead) e
 		m.method += " + matching pin"
 	}
 	now := time.Now().UTC()
-	budget := feed.SourceByID(feed.DefaultSources())[id].MaxStaleness
+	budget := staleBudget(id, m.method)
 	switch {
 	case m.issued.IsZero():
 		// Retain legacy offline imports for review. They cannot pass

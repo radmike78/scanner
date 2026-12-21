@@ -26,6 +26,25 @@ Open a repository and choose **Inspect** beside a tag to
 You can review coverage and disagreements before recording a decision.
 Review [plain-language consequences and approved intelligence](docs/intelligence-explanations.md) without an AI service. [Compare Debian and upstream package advisories and replay signed fleet evidence](docs/intelligence-explanations.md#compare-advisory-versions-and-watch-renewals) with PostgreSQL schema 9.
 
+## Start here: scan and get an explanation
+
+One command scans an image, a registry or a running cluster and explains what
+it found in plain language: what each vulnerability is, whether anyone is
+exploiting it, whether it can be exploited where it runs, what happens if it
+is, and whether it needs fixing at all.
+
+```sh
+make build
+bin/krino assess registry.access.redhat.com/ubi9/ubi:9.4
+bin/krino assess --registry NAME      # the images in a registry
+bin/krino assess --cluster NAME       # everything running in a cluster
+```
+
+It prints a short summary and writes the full report to `krino-report.html`.
+Every vulnerability lands in one of five decisions: fix now, fix soon, fix in
+a routine update, watch, or no action needed here. No AI model is used and
+nothing runs as root. See [Assess](docs/assess.md).
+
 ## Try Krino locally
 
 On a Linux workstation with **rootless Podman**, run the following in a

@@ -1,0 +1,353 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/google/go-containerregistry/pkg/authn"
+
+	"github.com/radmike78/scanner/internal/fileguard"
+	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/bundle"
+	"github.com/radmike78/scanner/pkg/correlate"
+	plain "github.com/radmike78/scanner/pkg/explain"
+	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/integrate"
+	"github.com/radmike78/scanner/pkg/kube"
+	"github.com/radmike78/scanner/pkg/plan"
+	"github.com/radmike78/scanner/pkg/prioritize"
+	"github.com/radmike78/scanner/pkg/registry"
+	"github.com/radmike78/scanner/pkg/threat"
+)
+
+// assessCmd is the whole path in one command: scan what was named, decide
+// what matters, and explain it. It exists because the pieces were already
+// here (scan, plan, brief) but reaching an explanation took three commands,
+// a bundle file and a finding ID, and the default output of the first one
+// was a thousand-row table.
+//
+// It only reads. It pulls images, reads a cluster through a read-only
+// integration when asked, and writes its report and nothing else.
+func assessCmd(args []string) error {
+	fs := flag.NewFlagSet("assess", flag.ContinueOnError)
+	clusterName := fs.String("cluster", "", "assess every image running in this cluster integration (krino integrate list)")
+	registryName := fs.String("registry", "", "assess the images in this registry integration")
+	path := fs.String("file", "", "integrations file")
+	reportPath := fs.String("report", "krino-report.html", "write the full explained report here as one HTML page (empty to skip)")
+	format := fs.String("format", "text", "what to print: text (a summary) or json (the whole report)")
+	output := fs.String("output", "", "also write the scan bundle here, for krino plan, brief, verify and explain")
+	mission := fs.String("mission", "", "how much these workloads matter to the organisation when nothing says: low, medium or high")
+	top := fs.Int("top", 5, "how many fixes and vulnerabilities the printed summary explains")
+	failOn := fs.String("fail-on", "", "exit non-zero when anything is in this decision or a more urgent one: fix_now, fix_soon")
+	dbDir := fs.String("db", defaultDBDir(), "directory holding the advisory archives")
+	offline := fs.Bool("offline", false, "use only cached advisory data")
+	platform := fs.String("platform", "", "platform to select from a multi-architecture image (default linux/amd64)")
+	maxImages := fs.Int("max-images", 0, "assess at most this many images (default: all for images and clusters, 20 for a registry)")
+	checkProvenance := fs.Bool("provenance", true, "check signatures and attestations for each image")
+	redhatUnfixed := fs.Bool("redhat-unfixed", true, "also report what Red Hat has not fixed, deferred or will not fix, for Red Hat-family images")
+	username := fs.String("username", "", "registry username, for images named on the command line")
+	passwordStdin := fs.Bool("password-stdin", false, "read the registry password from stdin")
+	authFile := fs.String("auth-file", "", "Docker config.json or Podman auth.json to read credentials from")
+	pullSecret := fs.String("pull-secret", "", "Kubernetes image pull secret to read credentials from")
+	anonymous := fs.Bool("anonymous", false, "ignore stored credentials and pull anonymously")
+	nowFlag := fs.String("now", "", "evaluate deadlines at this time (RFC3339), for reports and tests")
+	var skipNS, k8s multiFlag
+	fs.Var(&skipNS, "skip-namespace", "with --cluster, leave out images that only run in this namespace (repeatable)")
+	fs.Var(&k8s, "k8s", "Kubernetes objects exported as JSON (kubectl get ... -o json), to judge exposure for images named on the command line; repeatable")
+
+	// Images and flags may come in any order: people type the image first.
+	var images []string
+	rest := args
+	for {
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		images = append(images, fs.Arg(0))
+		rest = fs.Args()[1:]
+	}
+
+	sources := 0
+	for _, set := range []bool{len(images) > 0, *clusterName != "", *registryName != ""} {
+		if set {
+			sources++
+		}
+	}
+	if sources != 1 {
+		return fmt.Errorf("usage: krino assess IMAGE [IMAGE...] | --cluster NAME | --registry NAME   (name exactly one thing to assess)")
+	}
+	switch *mission {
+	case "", "low", "medium", "high":
+	default:
+		return fmt.Errorf("--mission must be low, medium or high")
+	}
+	var threshold plain.Bucket
+	switch *failOn {
+	case "":
+	case "fix_now", "fix_soon":
+		threshold = plain.Bucket(*failOn)
+	default:
+		return fmt.Errorf("--fail-on must be fix_now or fix_soon")
+	}
+	if *format != "text" && *format != "json" {
+		return fmt.Errorf("unknown format %q", *format)
+	}
+	now := time.Now().UTC()
+	if *nowFlag != "" {
+		t, err := time.Parse(time.RFC3339, *nowFlag)
+		if err != nil {
+			return fmt.Errorf("--now: %w", err)
+		}
+		now = t.UTC()
+	}
+	ctx := context.Background()
+	log := io.Writer(os.Stderr)
+
+	// Work out what to pull, and with which credentials.
+	type target struct {
+		ref   string         // what to pull
+		name  string         // what to call it in the report
+		orig  string         // the reference a pod asked for, for matching
+		chain authn.Keychain // nil: use the shared keychain
+	}
+	var (
+		targets  []target
+		scope    string
+		shared   authn.Keychain
+		objects  *kube.Objects
+		preGaps  []string
+		integErr error
+	)
+	st := integrationStore(*path)
+	all, integErr := st.List()
+	if integErr != nil && (*clusterName != "" || *registryName != "") {
+		return integErr
+	}
+
+	switch {
+	case *clusterName != "":
+		in, err := st.Get(*clusterName)
+		if err != nil {
+			return err
+		}
+		conn, err := integrate.Connect(ctx, in)
+		if err != nil {
+			return err
+		}
+		rep, err := integrate.CheckCluster(ctx, conn.Client)
+		if err != nil {
+			return err
+		}
+		for _, l := range rep.Summary() {
+			fmt.Fprintln(log, l)
+		}
+		if !rep.Ready() {
+			return fmt.Errorf("not assessing %s: required read permissions are missing (krino integrate check %s shows which; krino integrate grant %s prints what an administrator can apply)", in.Name, in.Name, in.Name)
+		}
+		inv, err := integrate.Collect(ctx, conn.Client)
+		if err != nil {
+			return err
+		}
+		preGaps = append(preGaps, inv.Gaps...)
+		objects = inv.Objects
+		running := filterImages(inv.Images, skipNS)
+		for _, img := range running {
+			targets = append(targets, target{ref: img.PullRef(), name: img.Ref, orig: img.Ref})
+		}
+		scope = fmt.Sprintf("Cluster %s", in.Name)
+		if shared, _, err = (registry.Auth{Integrations: integrate.Keychain(ctx, all)}).Keychain(); err != nil {
+			return err
+		}
+	case *registryName != "":
+		in, err := st.Get(*registryName)
+		if err != nil {
+			return err
+		}
+		if shared, _, err = (registry.Auth{Integrations: integrate.Keychain(ctx, all)}).Keychain(); err != nil {
+			return err
+		}
+		d, err := integrate.Discover(ctx, in, all, shared)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(log, "%s (%s): %d repositories, %d image(s) from the chosen tags\n", in.Name, d.Provider, len(d.Repositories), len(d.Images))
+		preGaps = append(preGaps, d.Gaps...)
+		for _, img := range d.Images {
+			name := img.Repository
+			if len(img.Tags) > 0 {
+				name += ":" + img.Tags[0]
+			}
+			targets = append(targets, target{ref: img.Ref(), name: name})
+		}
+		scope = fmt.Sprintf("Registry %s", in.Name)
+		if *maxImages == 0 {
+			*maxImages = 20
+		}
+	default:
+		auth := registry.Auth{Username: *username, AuthFile: *authFile, PullSecret: *pullSecret, Anonymous: *anonymous}
+		if *passwordStdin {
+			raw, err := io.ReadAll(io.LimitReader(os.Stdin, 65537))
+			if err != nil {
+				return fmt.Errorf("reading password from stdin: %w", err)
+			}
+			if len(raw) > 65536 {
+				return fmt.Errorf("registry password input exceeds 64 KiB")
+			}
+			auth.Password = strings.TrimRight(string(raw), "\r\n")
+		}
+		if integErr == nil && len(all) > 0 {
+			auth.Integrations = integrate.Keychain(ctx, all)
+		}
+		for _, ref := range images {
+			kc, _, err := auth.KeychainFor(ref, false)
+			if err != nil {
+				return err
+			}
+			targets = append(targets, target{ref: ref, name: ref, chain: kc})
+		}
+		scope = images[0]
+		if len(images) > 1 {
+			scope = fmt.Sprintf("%d images", len(images))
+		}
+	}
+	if len(targets) == 0 {
+		return fmt.Errorf("nothing to assess: no images were found")
+	}
+	if *maxImages > 0 && len(targets) > *maxImages {
+		preGaps = append(preGaps, fmt.Sprintf("%d of %d images were not assessed (--max-images %d)", len(targets)-*maxImages, len(targets), *maxImages))
+		fmt.Fprintf(log, "assessing the first %d of %d images (--max-images)\n", *maxImages, len(targets))
+		targets = targets[:*maxImages]
+	}
+
+	intel := threat.LoadPinned(ctx, threat.KEVURL, threat.EPSSURL, "", "", *offline)
+	fmt.Fprintln(log, intel.Summary())
+	an := &analyser{dbDir: *dbDir, offline: *offline, maxAge: 24 * time.Hour, intel: intel, cveRecords: true,
+		provenance: *checkProvenance, keychain: shared, log: log, redhatVEX: *redhatUnfixed}
+
+	b := &bundle.Bundle{}
+	var matched []finding.Finding
+	failed := 0
+	for i, t := range targets {
+		fmt.Fprintf(log, "\n[%d/%d] %s\n", i+1, len(targets), t.name)
+		kc := shared
+		if t.chain != nil {
+			kc = t.chain
+			an.keychain = kc
+		}
+		a, findings, err := scanImage(ctx, an, kc, t.ref, *platform)
+		if err != nil {
+			failed++
+			fmt.Fprintf(log, "  could not scan: %v\n", err)
+			preGaps = append(preGaps, fmt.Sprintf("%s was not scanned: %v", t.name, err))
+			continue
+		}
+		fmt.Fprintf(log, "  %d package(s), %d finding(s)\n", len(a.Packages), len(findings))
+		if t.orig != "" {
+			a.Source.Reference = t.orig // pods are matched by the reference they asked for
+		} else if a.Source.Reference == "" || t.name != t.ref {
+			a.Source.Reference = t.name
+		}
+		b.Graph.Assets = append(b.Graph.Assets, *a)
+		matched = append(matched, findings...)
+	}
+	if len(b.Graph.Assets) == 0 {
+		return fmt.Errorf("none of the %d image(s) could be scanned", len(targets))
+	}
+	b.Findings = matched
+
+	// Where each image runs is what turns "a flaw exists" into "it can be
+	// reached": attach it when the cluster was read or exports were given.
+	if objects != nil {
+		n := len(b.Graph.Assets)
+		for i := 0; i < n; i++ {
+			img := b.Graph.Assets[i]
+			kube.Attach(&b.Graph, &img, objects)
+		}
+	}
+	if len(k8s) > 0 {
+		if err := attachCluster(b, k8s); err != nil {
+			return err
+		}
+	}
+
+	corr := correlate.Correlate(&b.Graph, nil)
+	scored := prioritize.Apply(corr.Apply(b.Findings), &b.Graph, prioritize.DefaultPolicy())
+	b.Findings, b.Feeds = scored, an.states()
+
+	pol := plan.DefaultPolicy()
+	pol.Mission = *mission
+	p := plan.Build(plan.Input{Findings: scored, Graph: &b.Graph, Candidates: b.Candidates, Policy: pol, Now: now})
+
+	if *clusterName != "" || *registryName != "" {
+		scope = fmt.Sprintf("%s (%s)", scope, pluralImages(countImages(&b.Graph)))
+	}
+	rep := plain.Build(plain.Input{Scope: scope, Findings: scored, Graph: &b.Graph, Plan: p, Feeds: b.Feeds, Gaps: preGaps, Now: now})
+
+	if *output != "" {
+		if err := fileguard.Replace(*output, b.Write); err != nil {
+			return err
+		}
+		fmt.Fprintf(log, "\nbundle written to %s\n", *output)
+	}
+	if *reportPath != "" {
+		if err := fileguard.Replace(*reportPath, func(w io.Writer) error { return plain.WriteHTML(w, rep, 10) }); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(log)
+
+	switch *format {
+	case "json":
+		if err := writeJSON(rep); err != nil {
+			return err
+		}
+	default:
+		if err := plain.WriteText(os.Stdout, rep, *top); err != nil {
+			return err
+		}
+		if *reportPath != "" {
+			fmt.Printf("\nFull report, every vulnerability explained: %s\n", *reportPath)
+		}
+	}
+
+	if threshold != "" {
+		n := rep.Counts.ByBucket[plain.FixNow]
+		if threshold == plain.FixSoon {
+			n += rep.Counts.ByBucket[plain.FixSoon]
+		}
+		if n > 0 {
+			return fmt.Errorf("%d vulnerabilit(ies) at or above %q", n, threshold.Label())
+		}
+		if len(rep.Gaps) > 0 {
+			return fmt.Errorf("part of the scan could not be read, so it has not passed: %s", rep.Gaps[0])
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d image(s) could not be scanned; the report lists them", failed)
+	}
+	return nil
+}
+
+func countImages(g *asset.Graph) int {
+	n := 0
+	for _, a := range g.Assets {
+		if a.Kind == asset.KindContainerImage {
+			n++
+		}
+	}
+	return n
+}
+
+func pluralImages(n int) string {
+	if n == 1 {
+		return "1 image"
+	}
+	return fmt.Sprintf("%d images", n)
+}

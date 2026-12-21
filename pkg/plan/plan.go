@@ -96,8 +96,12 @@ type Plan struct {
 	Suppressed []Excluded             `json:"suppressed,omitempty"`
 	Totals     Totals                 `json:"totals"`
 	Briefs     map[string]brief.Brief `json:"briefs"`
-	Gaps       []string               `json:"gaps,omitempty"`
-	Policy     Policy                 `json:"policy"`
+	// Urgent names, by finding key, what needs dealing with now whatever its
+	// SSVC outcome: a finding the fast lane picked or the score marked for
+	// immediate action. The value is the reason, in words.
+	Urgent map[string]string `json:"urgent,omitempty"`
+	Gaps   []string          `json:"gaps,omitempty"`
+	Policy Policy            `json:"policy"`
 	// Agreement summarises how other scanners' reports compared, when any
 	// were imported.
 	Agreement []string `json:"scanner_agreement,omitempty"`
@@ -235,6 +239,11 @@ func Build(in Input) *Plan {
 			continue
 		}
 		p.Totals.InPlan++
+		if e, ok := inLane[f.Key()]; ok {
+			p.markUrgent(f.Key(), strings.Join(e.Reasons, "; "))
+		} else if f.Score != nil && f.Score.Action == finding.ActionAct {
+			p.markUrgent(f.Key(), "its combined risk score calls for immediate action")
+		}
 		a := idx[f.Asset]
 		k, kind, title := actionFor(f, a, in.Candidates[f.Key()])
 		gr, ok := groups[k]
@@ -283,6 +292,13 @@ func Build(in Input) *Plan {
 	}
 	sort.Slice(p.NotAffected, func(i, j int) bool { return p.NotAffected[i].Key < p.NotAffected[j].Key })
 	return p
+}
+
+func (p *Plan) markUrgent(key, reason string) {
+	if p.Urgent == nil {
+		p.Urgent = map[string]string{}
+	}
+	p.Urgent[key] = reason
 }
 
 // group accumulates the findings one action closes.

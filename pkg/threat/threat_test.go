@@ -247,3 +247,21 @@ func TestPublisherTimeAndOfflinePins(t *testing.T) {
 		t.Fatal("undated legacy input was reported fresh")
 	}
 }
+
+// CISA dates the catalogue by its last change and publishes on working days.
+// A live copy that is three days old on a Monday is complete, and discarding
+// it left every scan over a weekend unable to say which flaws are under
+// attack. A local file has only its date to vouch for it, so it keeps the
+// short budget.
+func TestALiveCatalogueSurvivesAQuietWeekend(t *testing.T) {
+	weekend := 74 * time.Hour
+	if b := staleBudget("cisa-kev", "HTTPS"); b <= weekend || b > 31*24*time.Hour {
+		t.Errorf("live KEV budget = %s: it must outlast a weekend and still catch a dead feed", b)
+	}
+	if b := staleBudget("cisa-kev", "local file"); b >= weekend {
+		t.Errorf("local KEV budget = %s: a file's date is the only evidence of its age", b)
+	}
+	if staleBudget("epss", "HTTPS") != staleBudget("epss", "local file") {
+		t.Errorf("EPSS is published daily; a live copy gets no extra allowance")
+	}
+}

@@ -193,6 +193,13 @@ type Finding struct {
 	RuleID      string `json:"rule_id"`
 	Title       string `json:"title,omitempty"`
 	Description string `json:"description,omitempty"`
+	// VulnTitle and VulnSummary are the vulnerability's own name and
+	// description from its CVE record. Title and Description belong to the
+	// advisory that matched, which is often about a whole update ("openssl
+	// security update") and says nothing about this flaw. These are published
+	// text: show them as quoted source material, never as Krino's words.
+	VulnTitle   string `json:"vuln_title,omitempty"`
+	VulnSummary string `json:"vuln_summary,omitempty"`
 
 	Asset   string      `json:"asset_id"`
 	Package *PackageRef `json:"package,omitempty"`

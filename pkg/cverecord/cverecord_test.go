@@ -138,3 +138,70 @@ func TestOfflineIdentityBinding(t *testing.T) {
 		}
 	}
 }
+
+// The CVE's own words are what turn "openssl security update" into something
+// a person can read. They are published text: bounded, flattened to one
+// line, and stripped of control characters before they travel anywhere.
+func TestParseKeepsThePublishedDescription(t *testing.T) {
+	raw := []byte(`{"cveMetadata":{"cveId":"CVE-2026-0001","state":"PUBLISHED","datePublished":"2026-03-01T10:00:00"},
+	 "containers":{"cna":{"title":"Heap overflow\u202e in TLS","descriptions":[
+	  {"lang":"es","value":"desbordamiento"},
+	  {"lang":"en-US","value":"A crafted\nhandshake\toverflows   a buffer.\u0007"}]}}}`)
+	r, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Title != "Heap overflow in TLS" || r.Description != "A crafted handshake overflows a buffer." {
+		t.Errorf("title %q, description %q", r.Title, r.Description)
+	}
+	if r.Published.IsZero() || r.V != recordVersion {
+		t.Errorf("published %v, version %d", r.Published, r.V)
+	}
+	long, _ := Parse([]byte(`{"cveMetadata":{"cveId":"CVE-2026-0002"},"containers":{"cna":{"descriptions":[{"lang":"en","value":"` + strings.Repeat("x", 5000) + `"}]}}}`))
+	if n := len([]rune(long.Description)); n > maxDescription+1 {
+		t.Errorf("description kept %d characters", n)
+	}
+
+	fs := Apply([]finding.Finding{{RuleID: "CVE-2026-0001", Title: "Red Hat Security Advisory: openssl security update"}}, map[string]Record{"CVE-2026-0001": r})
+	if fs[0].VulnTitle != r.Title || fs[0].VulnSummary != r.Description || !strings.HasPrefix(fs[0].Title, "Red Hat") {
+		t.Errorf("the CVE's words go beside the advisory's, not over them: %+v", fs[0])
+	}
+}
+
+// A record cached before descriptions were read is fetched again when the
+// network is there, and used as it is when it is not.
+func TestAnOlderCachedRecordIsRefreshed(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte(`{"cveMetadata":{"cveId":"CVE-2026-0001"},"containers":{"cna":{"descriptions":[{"lang":"en","value":"Fresh."}]}}}`))
+	}))
+	defer srv.Close()
+	old := BaseURL
+	BaseURL = srv.URL + "/"
+	defer func() { BaseURL = old }()
+
+	dir := t.TempDir()
+	now := time.Now().UTC()
+	if err := os.MkdirAll(dir+"/cve", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	stale := `{"id":"CVE-2026-0001","fetched":"` + now.Add(-time.Hour).Format(time.RFC3339) + `"}`
+	if err := os.WriteFile(dir+"/cve/CVE-2026-0001.json", []byte(stale), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fs := []finding.Finding{{RuleID: "CVE-2026-0001"}}
+
+	off := Enrich(context.Background(), fs, Options{CacheDir: dir, Offline: true, Now: now})
+	if len(off.Records) != 1 || hits.Load() != 0 {
+		t.Fatalf("offline must use the older record without fetching: %d records, %d fetches", len(off.Records), hits.Load())
+	}
+	on := Enrich(context.Background(), fs, Options{CacheDir: dir, Now: now})
+	if on.Records["CVE-2026-0001"].Description != "Fresh." || hits.Load() != 1 {
+		t.Fatalf("online must re-read a record from an older format: %+v, %d fetches", on.Records["CVE-2026-0001"], hits.Load())
+	}
+	again := Enrich(context.Background(), fs, Options{CacheDir: dir, Now: now})
+	if again.Records["CVE-2026-0001"].Description != "Fresh." || hits.Load() != 1 {
+		t.Fatalf("the refreshed record should now come from the cache: %d fetches", hits.Load())
+	}
+}
