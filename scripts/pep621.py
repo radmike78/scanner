@@ -87,19 +87,29 @@ def direct_requirements(raw, targets):
     require(0 < len(raw) <= 8192 and raw.endswith(b"\n"), "direct requirements size")
     original = {}
     updated = {}
+    output = []
     for line in raw.decode("ascii").split("\n")[:-1]:
-        name, eq, version = line.partition("==")
+        body, sep, _ = line.partition("#")
+        require(all(c == "\t" or (" " <= c <= "~" and c not in "\\$") for c in line)
+                and (not sep or not body or body.endswith((" ", "\t"))), "unsupported requirement")
+        pin = body.strip()
+        if not pin:
+            output.append(line)
+            continue
+        name, eq, version = pin.partition("==")
         require(eq and len(name) <= 96 and len(original) < 64 and name not in original
                 and pythonlock.PROJECT.fullmatch(name) and pythonlock.RELEASE.fullmatch(version),
                 "invalid direct requirement")
-        original[name] = version
-        updated[name] = version
+        original[name] = updated[name] = version
         if name in targets:
             old, new = targets[name]
             require(old == version and pythonlock.RELEASE.fullmatch(new), "changed direct pin")
             updated[name] = new
-    require(original and flat(original) == raw and len(flat(updated)) <= 8192, "direct requirements order")
-    return original, updated, flat(updated)
+            line = line.replace(pin, name+"=="+new, 1)
+        output.append(line)
+    data = ("\n".join(output)+"\n").encode("ascii")
+    require(original and len(data) <= 8192, "direct requirements size")
+    return original, updated, data
 
 
 def prepare(raw, review, baseline, pins, constraints=None):

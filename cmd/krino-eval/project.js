@@ -10,8 +10,8 @@ function projectReview({el,api,$}) {
     headers:['Select one sanitized krino.headers/v1 capture. Exclude URLs, bodies and credentials. No request goes to the application.'],
     kubernetes:['Select one rendered YAML or JSON workload to check container, application and AI settings. No cluster access is needed.'],
     maven:['Select pom.xml files or Gradle dependency declarations and their supported locks. Give modules distinct relative names.','group:artifact'],
-    npm:['Select package.json and package-lock.json (v3). Include each workspace manifest under its relative name.','Package'],
-    pypi:['Use pyproject.toml with requirements.lock or requirements.in with a SHA-256 lock in requirements.txt or requirements.lock. Exact pins without a hash lock support preview only.','Package'],
+    npm:['Select package.json and package-lock.json (v3). Include every workspace manifest. Use explicit apps or packages folders, or one pattern such as packages/*.','Package'],
+    pypi:['Use pyproject.toml with requirements.lock or requirements.in with a SHA-256 lock in requirements.txt or requirements.lock. Exact pins without a hash lock support preview only. Plain comments and blank lines are allowed in requirements.in.','Package'],
     linux:['Select a digest-pinned Containerfile or Dockerfile. For a base change use FROM and two sha256 digests.','Package or FROM']
   };
   let epoch=0;
