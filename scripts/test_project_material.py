@@ -1,4 +1,7 @@
 """Browser-local job assembly. All packages and research here are inert fixtures."""
+import hashlib
+import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -32,6 +35,19 @@ const f=(name,data,webkitRelativePath='')=>({name,size:data.length,webkitRelativ
  assert.equal(auth.runtime_sha256,await materialDigest(await runtime.arrayBuffer()));
  assert.equal(auth.job_sha256,result.digest);
  assert(!Object.hasOwn(auth,'original_manifest'));
+ assert.equal(auth.expires,r.expires);
+ const bounded=(limits,review=r)=>constructionScope(review,result.digest,tar,runtime,manifest,'src/main.py','',limits);
+ const limits={minutes:30,sourcePin:auth.source_sha256,runtimePin:auth.runtime_sha256};
+ const start=Date.now();
+ const short=await bounded(limits);
+ const deadline=Date.parse(short.expires);
+ assert.ok(deadline>=start+1800000&&deadline<=Date.now()+1800000);
+ assert.equal(JSON.parse(new TextDecoder().decode(short.bytes)).expires,short.expires);
+ const earlier=new Date(Date.now()+900000).toISOString();
+ assert.equal((await bounded(limits,{...r,expires:earlier})).expires,earlier);
+ for(const invalid of [{minutes:-1},{minutes:900},{runtimePin:auth.source_sha256},{sourcePin:auth.runtime_sha256}]){
+   await assert.rejects(bounded({...limits,...invalid}));
+ }
  const pin='sha256:'+digest('d');
  const linked=await constructionScope(r,result.digest,tar,runtime,manifest,'src/main.py',pin);
  assert.equal(JSON.parse(new TextDecoder().decode(linked.bytes)).original_manifest,pin);
@@ -87,3 +103,52 @@ const f=(name,data,webkitRelativePath='')=>({name,size:data.length,webkitRelativ
 })().catch(e=>{console.error(e);process.exitCode=1;});
 """
         subprocess.run(["node", "-"], input=src + "\n" + test, text=True, check=True, timeout=20)
+
+
+@unittest.skipUnless(os.getenv("KRINO_TEST_FLEET_BROWSER") == "1", "opt-in controlled Chromium test")
+class BuildSettings(unittest.TestCase):
+    def test_build_guards(self):
+        from playwright.sync_api import sync_playwright
+
+        assets = Path(__file__).resolve().parents[1] / "cmd/krino-eval"
+        with sync_playwright() as runtime:
+            browser = runtime.chromium.launch(executable_path=shutil.which("chromium"))
+            page = browser.new_page(offline=True, viewport={"width": 390, "height": 850})
+            page.set_default_timeout(10000)
+            page.route("https://project.invalid/", lambda route: route.fulfill(
+                content_type="text/html", body="<main><section></section></main>"))
+            page.goto("https://project.invalid/")
+            page.add_style_tag(path=str(assets / "workspace.css"))
+            page.add_script_tag(path=str(assets / "material.js"))
+            page.evaluate("""()=>{
+              const el=(tag,text='',className='')=>Object.assign(document.createElement(tag),{textContent:text,className});
+              const details=(title,...nodes)=>{
+                const box=el('details');box.append(el('summary',title),...nodes);return box;
+              };
+              const review={kind:'pypi',tool:'pip',inputs:{'pyproject.toml':'a'.repeat(64)},
+                research:'b'.repeat(64),expires:'2099-01-01T00:00:00Z'};
+              document.querySelector('section').append(constructionPanel({el,details,note:t=>el('p',t),
+                review,digest:'c'.repeat(64),current:()=>true}));
+            }""")
+            page.get_by_text("Prepare a candidate build").press("Enter")
+            for label, name in (("Source tar ·", "source"), ("OCI runtime tar ·", "runtime")):
+                page.get_by_label(label).set_input_files({"name": name + ".tar", "mimeType": "application/x-tar",
+                                                          "buffer": bytes(4096)})
+            page.get_by_label("Base image manifest digest").fill("sha256:" + "d"*64)
+            page.get_by_label("Relative application entry file").fill("main.py")
+            page.get_by_text("Build limits and archive checks").press("Enter")
+            page.get_by_label("Build deadline from now").select_option("30")
+            expected = page.get_by_label("Expected runtime tar SHA-256")
+            expected.fill("e"*64)
+            save = page.get_by_role("button", name="Save build request")
+            save.click()
+            page.get_by_text("Runtime archive differs").wait_for()
+            digest = hashlib.sha256(bytes(4096)).hexdigest()
+            expected.fill(digest)
+            with page.expect_download() as download:
+                save.click()
+            data = json.loads(download.value.path().read_bytes())
+            self.assertEqual(data["runtime_sha256"], digest)
+            self.assertTrue(page.evaluate("x=>Date.parse(x)>Date.now()&&Date.parse(x)<=Date.now()+1800000", data["expires"]))
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+            browser.close()

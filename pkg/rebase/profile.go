@@ -26,14 +26,17 @@ type buildProfile struct {
 	Resolution string           `json:"resolution_sha256,omitempty"`
 }
 
-type el9Solution struct {
+type linuxSolution struct {
 	State         string               `json:"state"`
 	Tenant        string               `json:"tenant"`
 	Platform      string               `json:"platform"`
 	Family        string               `json:"family"`
 	Issued        time.Time            `json:"issued"`
 	Expires       time.Time            `json:"expires"`
-	DNF           string               `json:"dnf"`
+	DNF           string               `json:"dnf,omitempty"`
+	APT           string               `json:"apt,omitempty"`
+	Release       string               `json:"release,omitempty"`
+	Installed     string               `json:"installed_sha256,omitempty"`
 	Baseline      string               `json:"baseline"`
 	Review        string               `json:"review_sha256"`
 	Source        string               `json:"source_sha256"`
@@ -79,7 +82,7 @@ func (profile OfflineProfile) NeedsResolution(a Approval) (bool, error) {
 	return p.Resolution != "", err
 }
 
-func (profile OfflineProfile) verify(a Approval) (buildProfile, *el9Solution, error) {
+func (profile OfflineProfile) verify(a Approval) (buildProfile, *linuxSolution, error) {
 	p, err := profile.config(a)
 	if err != nil {
 		return buildProfile{}, nil, errDenied
@@ -90,13 +93,22 @@ func (profile OfflineProfile) verify(a Approval) (buildProfile, *el9Solution, er
 		}
 		return p, nil, nil
 	}
-	var s el9Solution
+	var s linuxSolution
 	if len(profile.Resolution) > 64<<10 || sum(profile.Resolution) != p.Resolution || json.Unmarshal(profile.Resolution, &s, json.RejectUnknownMembers(true)) != nil ||
 		s.State != "resolution_only" || s.Tenant != a.Tenant || s.Baseline != a.Original || s.Platform != "linux/amd64" || s.Platform != a.Platform ||
-		(s.Family != "ubi9" && s.Family != "rhel9") || !solverVersion.MatchString(s.DNF) || !realHash(s.Job) || !realHash(s.Review) || !realHash(s.Source) || !realHash(s.Recipe) || s.Source == s.Recipe ||
+		!realHash(s.Job) || !realHash(s.Review) || !realHash(s.Source) || !realHash(s.Recipe) || s.Source == s.Recipe ||
 		s.Issued.IsZero() || s.Issued.After(a.Issued) || s.Expires.Before(a.Expires) || s.Expires.Sub(s.Issued) > 24*time.Hour ||
 		len(s.Holds) != 1 || s.Holds[0] != "Vendor support and distribution backports require matching repository evidence." ||
 		len(s.Targets) != len(a.Changes) || len(s.Targets) > 32 || len(s.Architectures) != len(s.Targets) || len(s.Advisories) != len(s.Targets) {
+		return buildProfile{}, nil, errDenied
+	}
+	if s.Family == "debian" || s.Family == "ubuntu" {
+		if !s.validAPT(a) {
+			return buildProfile{}, nil, errDenied
+		}
+		return p, &s, nil
+	}
+	if (s.Family != "ubi9" && s.Family != "rhel9") || !solverVersion.MatchString(s.DNF) || s.APT != "" || s.Installed != "" || s.Release != "" {
 		return buildProfile{}, nil, errDenied
 	}
 	for _, c := range a.Changes {
@@ -112,9 +124,12 @@ func (profile OfflineProfile) verify(a Approval) (buildProfile, *el9Solution, er
 	return p, &s, nil
 }
 
-func (s *el9Solution) matches(a *asset.Asset) bool {
+func (s *linuxSolution) matches(a *asset.Asset) bool {
 	if s == nil {
 		return true
+	}
+	if s.APT != "" {
+		return s.matchesAPT(a)
 	}
 	if a.Platform.Distro != "rhel" || !el9Release.MatchString(a.Platform.DistroVersion) {
 		return false

@@ -100,13 +100,13 @@ func TestBuildOCIResolutionBinding(t *testing.T) {
 	a, _, _, _ := submitted(t, "")
 	a.Schema = "krino.rebase/v2"
 	a.Changes = []PackageChange{{"rpm/library", "0:1.0-1.el9", "0:1.0-2.el9"}}
-	solution := el9Solution{
+	solution := linuxSolution{
 		State: "resolution_only", Tenant: a.Tenant, Platform: a.Platform, Family: "ubi9", Issued: a.Issued.Add(-time.Minute), Expires: a.Expires.Add(time.Minute),
 		Baseline: a.Original, DNF: "4.14.0", Review: sum([]byte("review")), Source: sum([]byte("source")), Recipe: sum([]byte("recipe")), Job: sum([]byte("job")),
 		Advisories: map[string]string{"library": "RHSA-2026:1234"}, Targets: map[string][2]string{"library": {"1.0-1.el9", "1.0-2.el9"}}, Architectures: map[string]string{"library": "x86_64"},
 		Holds: []string{"Vendor support and distribution backports require matching repository evidence."},
 	}
-	profile := func(s el9Solution) OfflineProfile {
+	profile := func(s linuxSolution) OfflineProfile {
 		resolution := encoded(t, s)
 		data := encoded(t, buildProfile{Schema: "krino.rebase-profile/v1", Tenant: a.Tenant, Resolution: sum(resolution)})
 		a.Profile = sum(data)
@@ -134,11 +134,11 @@ func TestBuildOCIResolutionBinding(t *testing.T) {
 	if _, _, e := p.verify(a); e == nil {
 		t.Fatal("extra bytes")
 	}
-	for _, mutate := range []func(*el9Solution){
-		func(x *el9Solution) { x.Holds = nil }, func(x *el9Solution) { x.Baseline = a.Base }, func(x *el9Solution) { x.Tenant = "other" },
-		func(x *el9Solution) { x.Expires = a.Expires.Add(-time.Second) }, func(x *el9Solution) { x.DNF = "5.0" },
-		func(x *el9Solution) { x.Advisories = map[string]string{"library": "other"} }, func(x *el9Solution) { x.Source = strings.Repeat("0", 64) },
-		func(x *el9Solution) { x.Targets = map[string][2]string{"library": {"1.0-1.el9", "1.0-3.el9"}} },
+	for _, mutate := range []func(*linuxSolution){
+		func(x *linuxSolution) { x.Holds = nil }, func(x *linuxSolution) { x.Baseline = a.Base }, func(x *linuxSolution) { x.Tenant = "other" },
+		func(x *linuxSolution) { x.Expires = a.Expires.Add(-time.Second) }, func(x *linuxSolution) { x.DNF = "5.0" },
+		func(x *linuxSolution) { x.Advisories = map[string]string{"library": "other"} }, func(x *linuxSolution) { x.Source = strings.Repeat("0", 64) },
+		func(x *linuxSolution) { x.Targets = map[string][2]string{"library": {"1.0-1.el9", "1.0-3.el9"}} },
 	} {
 		changed := solution
 		mutate(&changed)

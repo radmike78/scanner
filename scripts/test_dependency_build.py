@@ -1,6 +1,7 @@
 """Offline, inert application build regressions through the actual worker entry point."""
 import base64
 import ctypes.util
+import importlib.util
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -15,6 +16,7 @@ from unittest.mock import patch
 import dependency_build as assembly
 import node_trial as node
 from test_pep621_project import review, lock
+from test_pep621 import fixture_wheel
 from test_project_resolve import approved
 
 
@@ -83,6 +85,34 @@ class Build(unittest.TestCase):
                                     ("requirements.in", "requirements.lock")):
             with self.subTest(manifest=manifest, lock=lock_name):
                 self.python_case(manifest, lock_name)
+
+    @unittest.skipUnless(sys.platform == "linux" and os.geteuid() and ctypes.util.find_library("seccomp")
+                         and importlib.util.find_spec("pip"), "requires non-root Linux, libseccomp and pip")
+    def test_python_intervals(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp)
+            pins = {}
+            for version in ("1.3.0", "1.4.1"):
+                pins.update(fixture_wheel(source, "frontend", version, "transport>=1,<2"))
+                pins.update(fixture_wheel(source, "transport", version))
+            targets = {k: ["1.3.0", "1.4.1"] for k in ("frontend", "transport")}
+            files = {"requirements.in": b"  frontend>=1.0,<2  # preserve\n",
+                     "constraints.txt": b"frontend>=1.2,<1.5\ntransport>=1.1.1,<2\n",
+                     "requirements.txt": lock({k: v[0] for k, v in targets.items()}, pins)}
+            job = dict(review=review(files, targets, {"frontend"}, 2), pins=pins,
+                       files={k: node.b64(v) for k, v in files.items()})
+            with approved(job, True) as (root, path, pin):
+                wheels = path.parent / "wheels"
+                for name in pins:
+                    shutil.copyfile(source / name, wheels / name)
+                    (wheels / name).chmod(0o400)
+                wheels.chmod(0o500)
+                tree = self.invoke(root, pin, "app.py", {"app.py": b"raise RuntimeError('must never run')\n"})
+            self.assertEqual(tree["requirements.in"], b"  frontend>=1.4.1,<2  # preserve\n")
+            self.assertEqual(tree["constraints.txt"], b"frontend>=1.4.1,<1.5\ntransport>=1.4.1,<2\n")
+            self.assertEqual(tree["requirements.txt"], lock({k: v[1] for k, v in targets.items()}, pins))
+            for name in targets:
+                self.assertIn(b"1.4.1", tree[name + "/__init__.py"])
 
     def python_case(self, manifest, lock_name):
         source = b'[project]\nname="shipping"\nversion="3.0"\ndependencies=["requests==2.32.3"]\n'

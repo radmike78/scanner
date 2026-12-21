@@ -46,6 +46,7 @@ func dpkgStatus(r io.Reader) ([]asset.Package, error) {
 		}
 		p := asset.Package{
 			Name:    fields["Package"],
+			Arch:    fields["Architecture"],
 			Version: fields["Version"],
 			Type:    "deb",
 			Origin:  asset.OriginImage,
@@ -111,6 +112,7 @@ func apkInstalled(r io.Reader) ([]asset.Package, error) {
 		}
 		p := asset.Package{
 			Name:       cur['P'],
+			Arch:       cur['A'],
 			Version:    cur['V'],
 			Type:       "apk",
 			Origin:     asset.OriginImage,

@@ -141,7 +141,8 @@ function resolutionPanel({review,files,current,el,details,note}){
   return panel;
 }
 
-async function constructionScope(review,digest,source,runtime,base,entry,original=''){
+async function constructionScope(review,digest,source,runtime,base,entry,original='',
+                                 {minutes=0,sourcePin='',runtimePin=''}={}){
   if(!resolutionSupported(review)||!resolutionCurrent(review)||!/^[a-f0-9]{64}$/.test(digest))throw Error('Start with a current job.');
   if(!/^sha256:[a-f0-9]{64}$/.test(base))throw Error('Enter the approved platform manifest digest including sha256:.');
   if(!(source?.size>=1536&&source.size<=5*1024*1024&&runtime?.size>=1536&&runtime.size<=64*1024*1024)||
@@ -151,13 +152,19 @@ async function constructionScope(review,digest,source,runtime,base,entry,origina
     entry.split('/').every(part=>/^[a-zA-Z0-9_][\w.-]{0,89}$/.test(part))&&ext.test(entry)))throw Error('Enter a supported application entry.');
   if(original&&(!/^sha256:[a-f0-9]{64}$/.test(original)||original===base))
     throw Error('Use the original application manifest digest. It must differ from the runtime base.');
+  if(![0,30,120,480].includes(minutes))throw Error('Select a supported build time limit.');
+  const deadline=Date.now()+minutes*60000;
+  const expires=minutes&&deadline<Date.parse(review.expires)?new Date(deadline).toISOString():review.expires;
   const data={schema:'krino.build/v1',job_sha256:digest,source_sha256:await materialDigest(await source.arrayBuffer()),
     runtime_sha256:await materialDigest(await runtime.arrayBuffer()),base_manifest:base,entry,
-    expires:review.expires,nonce:await materialDigest(crypto.getRandomValues(new Uint8Array(32)))};
+    expires,nonce:await materialDigest(crypto.getRandomValues(new Uint8Array(32)))};
+  if(sourcePin&&sourcePin!==data.source_sha256)throw Error('Source archive differs from the expected SHA-256.');
+  if(runtimePin&&runtimePin!==data.runtime_sha256)throw Error('Runtime archive differs from the expected SHA-256.');
   if(original)data.original_manifest=original;
-  if(!resolutionCurrent(review))throw Error('The review expired. Start again.');
   const bytes=new TextEncoder().encode(JSON.stringify(data));
-  return {bytes,digest:await materialDigest(bytes)};
+  const pin=await materialDigest(bytes);
+  if(!resolutionCurrent(review)||Date.parse(expires)<=Date.now())throw Error('The build request expired. Start again.');
+  return {bytes,digest:pin,expires};
 }
 
 function constructionPanel({review,digest,current,el,details,note}){
@@ -174,6 +181,16 @@ function constructionPanel({review,digest,current,el,details,note}){
     base=field('Base image manifest digest'),original=field('Original application manifest digest (optional for source-only builds)'),
     entry=field(['Maven','Gradle'].includes(review.tool)?'Fully qualified main class':'Relative application entry file');
   const validateFolder=localSources({el,note,details,review,current,source,entry,fields,status});
+  const settings=details('Build limits and archive checks',
+    note('Optionally compare the tar files with separately approved lowercase SHA-256 values. The build deadline cannot extend the research review.'));
+  const duration=el('select'),label=el('label','Build deadline from now');
+  for(const [minutes,text] of [[0,'When the review expires'],[30,'30 minutes'],[120,'2 hours'],[480,'8 hours']])
+    duration.append(new Option(text,String(minutes)));
+  duration.onchange=()=>status.replaceChildren();
+  label.append(duration);
+  const sourcePin=field('Expected source tar SHA-256'),runtimePin=field('Expected runtime tar SHA-256');
+  settings.append(label,sourcePin.closest('label'),runtimePin.closest('label'));
+  fields.append(settings);
   save.type='button';
   status.setAttribute('role','status');
   save.onclick=async()=>{
@@ -181,12 +198,14 @@ function constructionPanel({review,digest,current,el,details,note}){
     status.textContent='Checking build inputs locally…';
     try{
       validateFolder();
-      const request=await constructionScope(review,digest,source.files[0],runtime.files[0],base.value.trim(),entry.value.trim(),original.value.trim());
+      const limits={minutes:Number(duration.value),sourcePin:sourcePin.value.trim(),runtimePin:runtimePin.value.trim()};
+      const request=await constructionScope(review,digest,source.files[0],runtime.files[0],base.value.trim(),entry.value.trim(),original.value.trim(),limits);
       if(!current()||!box.isConnected)return;
       const link=el('a'),url=URL.createObjectURL(new Blob([request.bytes],{type:'application/json'}));
       link.href=url;link.download='build.json';link.click();
       setTimeout(()=>URL.revokeObjectURL(url),30000);
       status.replaceChildren(note('Build fingerprint · Obtain separate approval before staging.'),el('code',request.digest),
+        note('Build deadline · '+new Date(request.expires).toLocaleString()),
         note('Send the fingerprints separately. The operator can check the private directory offline with'),
         el('code','./quickstart.sh project-media --from-dir "$STAGED" --project-pin '+digest+' --build-pin '+request.digest),
         note('This checks the handoff only. A separate reviewer still approves construction under Remediation.'));

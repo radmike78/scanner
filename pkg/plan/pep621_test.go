@@ -97,3 +97,41 @@ func TestReviewedDirectRows(t *testing.T) {
 		}
 	}
 }
+
+func TestLockedPythonIntervals(t *testing.T) {
+	hash := " --hash=sha256:" + strings.Repeat("b", 64) + "\n"
+	lock := "api==1.3.0" + hash + "codec==1.3.0" + hash + "tls==2.4" + hash
+	targets := map[string][2]string{"api": {"1.3.0", "1.4.1"}, "codec": {"1.3.0", "1.4.1"}}
+	for manifest, text := range map[string]string{
+		"requirements.in": "  api>=1.0,<2  # api>=1.0,<2\ntls>=2.4.0,<3\n",
+		"pyproject.toml":  "[project]\nname='shop'\nversion='1'\ndescription='£'\ndependencies=['Api>=1.0,<2', 'tls>=2.4.0,<3']\n",
+	} {
+		files := map[string][]byte{manifest: []byte(text), "requirements.lock": []byte(lock),
+			"constraints.txt": []byte("api>=1.2,<1.5\ncodec>=1.1.1,<2\n")}
+		p, out, err := CoordinateLockedPython(files, targets)
+		if err != nil || len(p.Files) != 2 || len(p.Transitive) != 1 || p.Transitive["codec"] != targets["codec"] ||
+			p.Compared != 3 || p.Files[0].Edits[0].Before != "1.0" || string(out[manifest]) != strings.Replace(text, "1.0", "1.4.1", 1) ||
+			string(out["constraints.txt"]) != "api>=1.4.1,<1.5\ncodec>=1.4.1,<2\n" || out["requirements.lock"] != nil {
+			t.Fatal(manifest, p, out, err)
+		}
+		for _, bad := range []string{">=1.4,<2", ">=1.0,<1.4.1", ">=1.0,<1.3", ">=1.0", ">=01.0,<2", ">=1.0,<2.*",
+			">=1.0,<=2", ">=1.0,<2,!=1.3.0", ">=1.0,<2;extra", ">=1.0, <2", ">=1.0,<2 @ url"} {
+			changed := maps.Clone(files)
+			changed[manifest] = []byte(strings.Replace(text, ">=1.0,<2", bad, 1))
+			if _, _, err := CoordinateLockedPython(changed, targets); err == nil {
+				t.Fatal("accepted unsupported direct interval", bad)
+			}
+		}
+		for name, bad := range map[string]string{
+			"constraints.txt":   "codec>=1.0,<1.4.1\n",
+			"requirements.lock": strings.Replace(lock, "==1.3.0", ">=1.0,<2", 1),
+			manifest:            strings.Replace(text, ">=2.4.0,<3", ">=2.0,<2.4.0", 1),
+		} {
+			changed := maps.Clone(files)
+			changed[name] = []byte(bad)
+			if _, _, err := CoordinateLockedPython(changed, targets); err == nil {
+				t.Fatal("accepted invalid bounds or lock", name)
+			}
+		}
+	}
+}

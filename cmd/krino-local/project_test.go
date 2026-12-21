@@ -59,6 +59,23 @@ func TestProjectReview(t *testing.T) {
 	}
 }
 
+func TestProjectPythonInterval(t *testing.T) {
+	p := testSource("pypi", "requirements.in", "client>=0.9,<2  # withheld\n", "client")
+	lock := []byte("client==1.0.0 --hash=sha256:" + strings.Repeat("a", 64) + "\n")
+	p.Files["requirements.lock"] = lock
+	p.Hashes["requirements.lock"] = fmt.Sprintf("%x", sha256.Sum256(lock))
+	w := projectCall(t, p, "analyst")
+	var r projectReview
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || len(r.Files) != 1 || len(r.Files[0].Edits) != 1 ||
+		r.Files[0].Edits[0].Before != "0.9" || r.Targets["client"][0] != "1.0.0" || len(r.Holds) == 0 || strings.Contains(w.Body.String(), "withheld") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	p.Targets["client"] = [2]string{"1.0.0", "2.0.0"}
+	if projectCall(t, p, "analyst").Code != 422 {
+		t.Fatal("upper bound bypassed")
+	}
+}
+
 func TestManifestReviewRoute(t *testing.T) {
 	original := "apiVersion: v1\nkind: Pod\nmetadata: {name: ai, namespace: lab}\nspec:\n  containers:\n  - name: api\n    image: registry.example/models/vllm-openai@sha256:" + strings.Repeat("2", 64) + "\n    env: [{name: TEST, value: withheld}]\n    securityContext: {privileged: true}\n"
 	p := testSource("kubernetes", "workload.yaml", original, "unused")

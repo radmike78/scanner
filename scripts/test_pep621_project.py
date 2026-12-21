@@ -2,8 +2,10 @@
 import base64
 from datetime import datetime, timedelta, timezone
 import importlib.util
+import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -19,10 +21,13 @@ def review(files, targets, direct, count):
         data = files[name]
         edits = []
         for pkg, (old, new) in targets.items():
+            interval = re.search(re.escape(pkg.encode()) + rb">=([0-9.]+),<", data)
+            if interval:
+                old = interval[1].decode()
             marker = f"{pkg}=={old}".encode()
-            if marker not in data:
+            if not interval and marker not in data:
                 continue
-            start = data.index(marker) + len(pkg) + 2
+            start = interval.start(1) if interval else data.index(marker) + len(pkg) + 2
             single = data[:start] + new.encode() + data[start + len(old):]
             edits.append(dict(name=name, sha256=worker.sha(data), byte_offset=start, before=old,
                               after=new, candidate_sha256=worker.sha(single)))
@@ -61,6 +66,38 @@ class DirectRows(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("pip"), "pip unavailable")
 class SourceReview(unittest.TestCase):
+    def test_toml_intervals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pins = {}
+            for version in ("1.3.0", "1.4.1"):
+                pins.update(fixture_wheel(root, "frontend", version, "transport>=1,<2"))
+            pins.update(fixture_wheel(root, "transport", "1.3.0"))
+            baseline = lock({"frontend": "1.3.0", "transport": "1.3.0"}, pins)
+            source = b'[project]\nname="shop"\nversion="1"\ndependencies=["frontend>=1.0,<2"]\n'
+            targets = {"frontend": ["1.3.0", "1.4.1"]}
+            constraints = b"frontend>=1.2,<1.5\ntransport>=1.0,<2\n"
+            files = {"pyproject.toml": source, "requirements.lock": baseline, "constraints.txt": constraints}
+            approved = review(files, targets, {"frontend"}, 2)
+            job = worker.prepare(source, approved, baseline, pins, constraints)
+            result = worker.resolve(job, worker.sha(job), root)
+            self.assertEqual(base64.b64decode(result["candidate_source"]), source.replace(b"1.0", b"1.4.1"))
+            self.assertEqual(base64.b64decode(result["candidate_constraints"]), constraints.replace(b"1.2", b"1.4.1"))
+            self.assertEqual(result["candidate_lock"].encode(), lock({"frontend": "1.4.1", "transport": "1.3.0"}, pins))
+            for bounds in (b">=1.4,<2", b">=1.0,<1.4.1", b">=1.0,<1.3", b">=1.0,<=2",
+                           b">=1.0", b">=01.0,<2", b">=1.0,<2;extra", b">=1.0,<2.*"):
+                with self.assertRaises(ValueError):
+                    worker.project(source.replace(b">=1.0,<2", bounds), targets, {"frontend": "1.3.0"})
+            with self.assertRaises(ValueError):
+                worker.project(source, targets)
+            with self.assertRaises(ValueError):
+                worker.constrained(b"frontend>=1.0,<1.4.1\n", {"frontend": "1.3.0"}, targets)
+            for change in ({"locked_direct": {"frontend": "1.2.0"}}, {"locked_direct": {}},
+                           {"review": dict(approved, files=approved["files"][:1])}):
+                tampered = json.dumps({**json.loads(job), **change}).encode()
+                with self.assertRaises(ValueError):
+                    worker.resolve(tampered, worker.sha(tampered), root)
+
     def test_multi_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

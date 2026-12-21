@@ -252,7 +252,7 @@ func (p *projectRequest) review(index *report.Research, now time.Time) (*project
 		if pyproject || locked || bytes.Contains(p.Files["requirements.txt"], []byte("--hash")) {
 			result, _, err := plan.CoordinateLockedPython(p.Files, p.Targets)
 			if err != nil {
-				return nil, errors.New("Check exact dependencies, optional constraints and the matching SHA-256 lock. Use one direct manifest and one lock.")
+				return nil, errors.New("Use one direct manifest and one matching SHA-256 lock. Check exact pins and bounded ranges such as >=1.0,<2 in the manifest and constraints. Both versions must fit every range.")
 			}
 			view.Files, view.LockOnly, view.Compared = result.Files, result.Transitive, result.Compared
 		} else {

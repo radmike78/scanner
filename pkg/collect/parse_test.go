@@ -6,6 +6,7 @@ import (
 )
 
 const dpkgSample = `Package: coreutils
+Architecture: amd64
 Status: install ok installed
 Priority: required
 Version: 9.1-1
@@ -41,6 +42,9 @@ func TestDpkgReportsOnlyInstalledPackages(t *testing.T) {
 	}
 	if len(pkgs) != 3 {
 		t.Fatalf("packages = %d (%v), want 3: a purged package leaves its stanza behind and must not be reported", len(pkgs), names)
+	}
+	if pkgs[0].Arch != "amd64" || pkgs[1].Arch != "" {
+		t.Fatal("lost or inferred dpkg architecture")
 	}
 	if _, ok := names["removed-thing"]; ok {
 		t.Fatal("a package in config-files state was reported as installed")
@@ -95,6 +99,9 @@ func TestApkParsesPackagesAndOrigins(t *testing.T) {
 	}
 	if len(pkgs) != 3 {
 		t.Fatalf("packages = %d, want 3", len(pkgs))
+	}
+	if pkgs[0].Arch != "x86_64" || pkgs[1].Arch != "" {
+		t.Fatal("lost or inferred apk architecture")
 	}
 	var utils bool
 	for _, p := range pkgs {

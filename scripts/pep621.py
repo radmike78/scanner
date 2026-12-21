@@ -1,4 +1,4 @@
-"""Project exact PEP 621 dependencies for review and resolve authorized wheel-only jobs."""
+"""Review static Python dependencies and resolve authorized wheel-only jobs."""
 import base64
 from datetime import datetime, timezone
 from email.parser import BytesParser
@@ -22,7 +22,36 @@ def normalize(name):
     return re.sub(r"[-_.]+", "-", name.lower())
 
 
-def project(raw, targets):
+_NUMBER = r"(?:0|[1-9][0-9]{0,7})"
+_RELEASE = rf"{_NUMBER}(?:[.]{_NUMBER}){{1,2}}"
+_REQUIREMENT = re.compile(
+    rf"([A-Za-z0-9][A-Za-z0-9._-]{{0,95}})(?:==({_RELEASE})|>=({_RELEASE}),<({_NUMBER}(?:[.]{_NUMBER}){{0,2}}))")
+
+
+def requirement(text, targets, locked, *, normalized):
+    """Return exact graph coordinates and change only the reviewed version or minimum."""
+    match = _REQUIREMENT.fullmatch(text)
+    require(match, "unsupported requirement")
+    name, exact, minimum, upper = match.groups()
+    key = normalize(name)
+    require(pythonlock.PROJECT.fullmatch(key) and (not normalized or name == key), "invalid project name")
+    version = locked.get(key) if locked is not None else exact
+    require(version and re.fullmatch(_RELEASE, version), "missing locked dependency")
+    old, new = targets.get(key, (version, version))
+    require(old == version and re.fullmatch(_RELEASE, new), "changed locked dependency")
+    if exact:
+        require(version == exact, "direct pin mismatch")
+    else:
+        from pip._vendor.packaging.specifiers import SpecifierSet
+        allowed = SpecifierSet(f">={minimum},<{upper}")
+        require(allowed.contains(version) and allowed.contains(new), "outside reviewed bounds")
+    updated = text
+    if key in targets:
+        updated = f"{name}=={new}" if exact else f"{name}>={new},<{upper}"
+    return key, version, new, updated
+
+
+def project(raw, targets, locked=None):
     require(0 < len(raw) <= 128 << 10, "invalid project size")
     document = tomllib.loads(raw.decode("utf-8"))
     meta = document["project"]
@@ -35,19 +64,13 @@ def project(raw, targets):
     original, candidate = {}, {}
     output = raw
     for i, dependency in enumerate(dependencies):
-        name, sep, version = dependency.partition("==")
-        key = normalize(name)
-        require(sep and name.isascii() and len(name) <= 96 and pythonlock.PROJECT.fullmatch(key)
-                and key not in original and re.fullmatch(r"(0|[1-9][0-9]{0,7})([.](0|[1-9][0-9]{0,7})){1,2}", version),
-                "invalid exact pin")
-        original[key] = candidate[key] = version
+        key, version, new, updated = requirement(dependency, targets, locked, normalized=False)
+        require(key not in original, "duplicate dependency")
+        original[key], candidate[key] = version, new
         if key in targets:
-            old, new = targets[key]
-            require(old == version and pythonlock.RELEASE.fullmatch(new)
-                    and raw.count(dependency.encode()) == 1, "ambiguous dependency")
-            candidate[key] = new
-            dependencies[i] = name + "==" + new
-            output = output.replace(dependency.encode(), dependencies[i].encode(), 1)
+            require(raw.count(dependency.encode()) == 1, "ambiguous dependency")
+            dependencies[i] = updated
+            output = output.replace(dependency.encode(), updated.encode(), 1)
     # Reject matches in comments, escaped TOML values, or unrelated keys.
     require(len(output) <= 128 << 10 and tomllib.loads(output.decode("utf-8")) == document,
             "project edit changed other fields")
@@ -59,15 +82,16 @@ def flat(versions):
 
 
 def constrained(raw, graph, targets):
-    """Derive exact candidate constraints independently from the approved graph."""
+    """Derive candidate constraints independently from the approved graph."""
     require(0 < len(raw) <= 8192 and raw.endswith(b"\n"), "constraint size")
-    selected = {}
+    selected = []
+    previous = ""
     for row in raw.decode("ascii").split("\n")[:-1]:
-        name, eq, version = row.partition("==")
-        require(eq and graph.get(name) == version and name not in selected, "constraint mismatch")
-        selected[name] = targets[name][1] if name in targets else version
-    require(raw == flat({k: graph[k] for k in selected}), "constraint order")
-    candidate = flat(selected)
+        name, _, _, updated = requirement(row, targets, graph, normalized=True)
+        require(name > previous, "constraint order")
+        previous = name
+        selected.append(updated)
+    candidate = ("\n".join(selected) + "\n").encode("ascii")
     require(len(candidate) <= 8192, "candidate constraint size")
     return candidate
 
@@ -83,7 +107,7 @@ def locked_names(review):
     return None, None
 
 
-def direct_requirements(raw, targets):
+def direct_requirements(raw, targets, locked=None):
     require(0 < len(raw) <= 8192 and raw.endswith(b"\n"), "direct requirements size")
     original = {}
     updated = {}
@@ -96,17 +120,10 @@ def direct_requirements(raw, targets):
         if not pin:
             output.append(line)
             continue
-        name, eq, version = pin.partition("==")
-        require(eq and len(name) <= 96 and len(original) < 64 and name not in original
-                and pythonlock.PROJECT.fullmatch(name) and pythonlock.RELEASE.fullmatch(version),
-                "invalid direct requirement")
-        original[name] = updated[name] = version
-        if name in targets:
-            old, new = targets[name]
-            require(old == version and pythonlock.RELEASE.fullmatch(new), "changed direct pin")
-            updated[name] = new
-            line = line.replace(pin, name+"=="+new, 1)
-        output.append(line)
+        name, version, new, replacement = requirement(pin, targets, locked, normalized=True)
+        require(len(original) < 64 and name not in original, "invalid direct requirement")
+        original[name], updated[name] = version, new
+        output.append(line.replace(pin, replacement, 1))
     data = ("\n".join(output)+"\n").encode("ascii")
     require(original and len(data) <= 8192, "direct requirements size")
     return original, updated, data
@@ -116,9 +133,7 @@ def prepare(raw, review, baseline, pins, constraints=None):
     """Prepare an unapproved job from a reviewed, canonical hash lock."""
     manifest, lock_name = locked_names(review)
     parse = direct_requirements if manifest == "requirements.in" else project
-    direct, _, _ = parse(raw, review["targets"])
-    remaining = direct.copy()
-    indirect = {}
+    graph = {}
     previous = ""
     require(baseline.endswith(b"\n") and len(baseline) <= 8192, "invalid lock")
     for line in baseline.decode("ascii").split("\n")[:-1]:
@@ -127,12 +142,11 @@ def prepare(raw, review, baseline, pins, constraints=None):
         filename = name.replace("-", "_") + "-" + version + "-py3-none-any.whl"
         require(separator and eq and previous < name and DIGEST.fullmatch(digest)
                 and pins.get(filename) == digest, "unsupported lock")
-        if name in remaining:
-            require(version == remaining.pop(name), "direct pin mismatch")
-        else:
-            indirect[name] = version
+        graph[name] = version
         previous = name
-    require(not remaining, "missing direct pin")
+    direct, _, _ = parse(raw, review["targets"], graph if manifest else None)
+    require(all(graph.get(k) == v for k, v in direct.items()), "direct pin mismatch")
+    indirect = {k: v for k, v in graph.items() if k not in direct}
     pythonlock.check_graph(direct, indirect, pins)
     job = {"source": base64.b64encode(raw).decode(), "review": review, "transitive": indirect,
            "pins": pins, "baseline_lock_sha256": sha(baseline)}
@@ -141,6 +155,9 @@ def prepare(raw, review, baseline, pins, constraints=None):
         constrained(constraints, {**direct, **indirect}, review["targets"])
         job["constraints"] = base64.b64encode(constraints).decode()
     if manifest:
+        # A range alone cannot identify the installed version. The resolver
+        # verifies this projection against the reproduced hash lock.
+        job["locked_direct"] = direct
         inputs = {manifest: sha(raw), lock_name: sha(baseline)}
         if constraints is not None:
             inputs["constraints.txt"] = sha(constraints)
@@ -237,7 +254,10 @@ def resolve(raw, approved_pin, source):
     flat_source = manifest == "requirements.in"
     supported = "" if flat_source else tomllib.loads(original.decode())["project"].get("requires-python", "")
     require(SpecifierSet(supported).contains(".".join(map(str, sys.version_info[:3]))), "Python version mismatch")
-    before, after, updated = (direct_requirements if flat_source else project)(original, targets)
+    locked = job.get("locked_direct")
+    require(locked is None or manifest and isinstance(locked, dict), "unexpected locked versions")
+    before, after, updated = (direct_requirements if flat_source else project)(original, targets, locked)
+    require(locked is None or locked == before, "locked dependencies mismatch")
     indirect = job["transitive"]
     pins = job["pins"]
     pythonlock.check_graph(before, indirect, pins)

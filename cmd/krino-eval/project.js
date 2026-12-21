@@ -12,7 +12,7 @@ function projectReview({el,api,$}) {
     kubernetes:['Select one rendered YAML or JSON workload to check container, application and AI settings. No cluster access is needed.'],
     maven:['Select pom.xml files or Gradle dependency declarations and their supported locks. Give modules distinct relative names.','group:artifact'],
     npm:['Select package.json and one lock. npm v3 supports single projects and workspaces. pnpm 11 with a v9 lock and Yarn Classic support one manifest with exact direct pins.','Package'],
-    pypi:['Use pyproject.toml with requirements.lock or requirements.in with a SHA-256 lock in requirements.txt or requirements.lock. Exact pins without a hash lock support preview only. Plain comments and blank lines are allowed in requirements.in.','Package'],
+    pypi:['Use pyproject.toml with requirements.lock or requirements.in with a SHA-256 lock in requirements.txt or requirements.lock. Include constraints.txt if used. Enter the installed version from the lock. Exact pins without a hash lock support preview only. Plain comments and blank lines are allowed in requirements.in.','Package'],
     linux:['Select a digest-pinned Containerfile or Dockerfile. For a base change use FROM and two sha256 digests.','Package or FROM']
   };
   let epoch=0;
@@ -216,7 +216,14 @@ function projectReview({el,api,$}) {
         (a.unlisted==null?'':' Unlisted entries · '+a.unlisted)),
       note(a.next));
     if(a.measured)panel.append(note('Measured '+a.measured));
-    panel.open=a.state!=='matched';
+    const load=r.load_review;
+    if(load){
+      panel.append(el('h4','Loader reads · '+load.state),
+        note(load.reads.matched+' of '+load.reads.files.length+' matched the approved files. Only instrumented reads are covered.'),
+        note(load.reads.next),note('Loader signer · '+load.signer_sha256),note('Receipt · '+load.receipt_sha256));
+      for(const item of load.reads.files)if(item.state!=='matched')panel.append(note(item.name+' · '+item.state));
+    }else panel.append(note('Runtime reads were not verified.'));
+    panel.open=a.state!=='matched'||Boolean(load&&load.state!=='matched');
     const flagged=[],ordinary=[];
     for(const f of a.files){
       const label=f.state==='matched'&&f.risk?'Review loader':f.state;
@@ -289,7 +296,7 @@ function projectReview({el,api,$}) {
     const runtime=r.runtime;
     const heading=el('div','','trialHeading');
     heading.append(el('h2',r.workload),el('strong','Signed observations'));
-    output.append(heading,el('span',r.basis==='lab'?'Lab evaluation':'Synthetic exercise','badge warn'),el('h3',attention.length||r.budget!=='within'||(r.artifact_review&&r.artifact_review.state!=='matched')||needsComparison(r)||(runtime&&runtime.state!=='matched')?'Review required':'Within submitted limits'),
+    output.append(heading,el('span',r.basis==='lab'?'Lab evaluation':'Synthetic exercise','badge warn'),el('h3',attention.length||r.budget!=='within'||(r.artifact_review&&r.artifact_review.state!=='matched')||(r.load_review&&r.load_review.state!=='matched')||needsComparison(r)||(runtime&&runtime.state!=='matched')?'Review required':'Within submitted limits'),
       note(r.matched+' of '+r.checks.length+' checks matched · '+r.missing+' missing'),
       note('Behavior · '+r.behavior+' · Budget · '+r.budget),
       note('Peak memory '+r.peak_memory_mib+' MiB of '+r.max_memory_mib+' MiB'+(over?' · Over budget':'')),
@@ -339,6 +346,7 @@ function projectReview({el,api,$}) {
     for(const hold of r.holds||[])output.append(note(hold));
     if(r.research)output.append(details('Signed research scope',note('Only explicitly listed versions are matched. No match cannot establish safety or vendor support.'),note('Expires '+r.expires+' · '+r.research)));
     if(r.compared_packages)output.append(note(r.compared_packages+' package entries in the supplied dependency record.'));
+    if(r.kind==='pypi'&&r.compared_packages)output.append(note('For bounded ranges such as >=1.0,<2, the source change raises the minimum to the proposed version and keeps the upper limit. The installed version comes from the lock.'));
     output.append(details('Source changes · '+edits.length+(edits.length===1?' file':' files'),
       ...edits.map(f=>details(f.name,...f.edits.map(e=>note('Byte '+e.byte_offset+' · '+e.before+' → '+e.after)),note('Proposed SHA-256 · '+f.candidate_sha256))),
       ...Object.entries(r.inputs).map(([n,h])=>note(n+' · '+h))));

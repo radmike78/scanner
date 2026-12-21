@@ -66,8 +66,14 @@ class ProjectMedia(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             media.stage(self.fd, pin, invalid, self.dest/"invalid.tar")
         build["original_manifest"] = "sha256:" + "d"*64
+        later = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1)
+        invalid = self.write("build.json", json.dumps(dict(build, expires=later.isoformat())).encode())
+        with self.assertRaises(RuntimeError):
+            media.stage(self.fd, pin, invalid, self.dest/"extended.tar")
+        earlier = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=2)
+        build["expires"] = earlier.isoformat()
         grant = self.write("build.json", json.dumps(build).encode())
-        media.stage(self.fd, pin, grant, self.dest/"pinned.tar")
+        self.assertEqual(media.stage(self.fd, pin, grant, self.dest/"pinned.tar"), ("pip", earlier))
         self.write("source.tar", b"substitute")
         with self.assertRaises(RuntimeError):
             media.stage(self.fd, pin, grant, self.dest/"bad.tar")
