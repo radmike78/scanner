@@ -164,6 +164,13 @@
 <section id="auditPanel" hidden aria-labelledby="auditTitle">
 <h2 id="auditTitle">Scan approved images</h2>
 <p>Choose a local image or select approved images in <a href="#integrations">Integrations</a>. Package checks run offline without starting the application.</p>
+<details id="findManifest">
+<summary>Find by manifest digest</summary>
+<form id="findManifestForm">
+<label>Trusted platform manifest digest<input id="lookupManifest" required pattern="sha256:[a-f0-9]{64}" maxlength="71" placeholder="sha256:…" autocomplete="off" spellcheck="false"></label>
+<button type="submit" id="lookupButton">Check approval</button></form>
+</details>
+<div id="reviewManifest" hidden><p id="manifestSource"></p><code id="manifestIdentity"></code></div>
 <button id="exitPair" type="button" class="quiet" hidden>Choose other approved images</button>
 <section id="continuation" hidden>
 <p id="batchScope" role="status"></p>

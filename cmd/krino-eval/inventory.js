@@ -2,7 +2,7 @@
 
 // No cluster endpoints or credentials enter this view. Results live only
 // in this page, and linked reports always recheck the registry association.
-function clusterInventory({el,api,$}){
+function clusterInventory({el,api,$,scanManifest}){
   const root=$('clusters');
   const snapshots=new Map();
   const field=(tag,id,label,holder)=>{
@@ -121,6 +121,9 @@ function clusterInventory({el,api,$}){
     item.append(title,note('Pod '+r.pod+' · '+r.group+' container · '+(r.platform||'Unknown platform')),
       el('code',r.repository||'Repository unknown'));
     if(r.digest)item.append(note('Runtime image'),el('code',r.digest));
+    if(scanManifest&&r.digest&&r.platform&&!r.conflict&&r.state==='running')
+      item.append(button('Review for a local scan',()=>scanManifest(r.digest,r.platform,
+        'Pod export · '+x.cluster+' / '+r.namespace+' / '+r.pod+' / '+r.container+' · '+r.platform)));
     if(r.declared&&r.declared!==r.digest)item.append(note('Declared digest · may identify an image index'),el('code',r.declared));
     if(reports.length)item.append(note('Image observations only. Workload applicability and remediation are unverified.'),...reports.map(v=>report(r,v)));
     const evidence=el('details');
