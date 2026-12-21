@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"time"
 
 	"github.com/radmike78/scanner/internal/platform"
@@ -11,6 +12,8 @@ import (
 // authorized fleet report. Do not reveal alerts on other baselines, or copy
 // freeform actions, owners and references into the historical projection.
 type noticePage struct {
+	Pages   int          `json:"pages"`
+	More    bool         `json:"more_available"`
 	After   int64        `json:"after"`
 	Through int64        `json:"through"`
 	Links   []noticeLink `json:"links"`
@@ -134,4 +137,30 @@ func filteredCounts(result platform.FleetSummary, page *noticePage, focus string
 		}
 	}
 	return out
+}
+
+// Use the tenant reader for every page. Sequence gaps are expected with
+// shared database sequences. Never infer exhaustion from a short byte-limited page.
+func collectHistory(ctx context.Context, read func(context.Context, int64) ([]platform.FleetBatch, error), cursor int64, pages int) ([]platform.FleetBatch, int, bool, error) {
+	var batches []platform.FleetBatch
+	for i := 0; i <= pages; i++ {
+		group, err := read(ctx, cursor)
+		if err != nil {
+			return nil, 0, false, err
+		}
+		if len(group) == 0 {
+			return batches, i, false, nil
+		}
+		for _, b := range group {
+			if b.Sequence <= cursor {
+				return nil, 0, false, failure("non-advancing history")
+			}
+			cursor = b.Sequence
+		}
+		if i == pages {
+			return batches, i, true, nil
+		}
+		batches = append(batches, group...)
+	}
+	return nil, 0, false, failure("invalid history window")
 }

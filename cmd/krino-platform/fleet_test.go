@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -209,5 +210,26 @@ func TestCountsOptionFailsClosed(t *testing.T) {
 		if err == nil || buf.Len() != 0 || strings.Contains(err.Error(), "database") {
 			t.Fatalf("failed to reject %v before database login", args)
 		}
+	}
+}
+
+func TestNoticeWindow(t *testing.T) {
+	read := func(_ context.Context, n int64) ([]platform.FleetBatch, error) {
+		if n >= 9 {
+			return nil, nil
+		}
+		return []platform.FleetBatch{{Sequence: n + 3}}, nil
+	}
+	for limit := 1; limit <= 4; limit++ {
+		b, pages, more, err := collectHistory(t.Context(), read, 0, limit)
+		if err != nil || pages != min(limit, 3) || len(b) != pages || more != (limit < 3) || b[pages-1].Sequence != int64(3*pages) {
+			t.Fatal(b, pages, more, err)
+		}
+	}
+	bad := func(_ context.Context, n int64) ([]platform.FleetBatch, error) {
+		return []platform.FleetBatch{{Sequence: 3}}, nil
+	}
+	if b, _, _, err := collectHistory(t.Context(), bad, 0, 1); err == nil || b != nil {
+		t.Fatal("accepted repeated boundary")
 	}
 }

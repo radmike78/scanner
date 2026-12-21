@@ -142,7 +142,7 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 	config := fs.String("config", "", "private database login")
 	var planPath, inbox, pubPath, pin, researchDir string
 	var after int64
-	var historyCursor, counts string
+	var historyCursor, counts, historyPages string
 	var relayPath string
 	var interval int
 	var dashboard bool
@@ -170,7 +170,8 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 				counts = value
 				return nil
 			})
-			fs.StringVar(&historyCursor, "notice-after", "", "include one page of linked fleet notices after this sequence")
+			fs.StringVar(&historyPages, "notice-pages", "", "read 1 to 4 successive notice pages (requires --notice-after)")
+			fs.StringVar(&historyCursor, "notice-after", "", "include linked fleet notices after this sequence")
 			fs.BoolVar(&dashboard, "dashboard", false, "export a standalone HTML report")
 		}
 	}
@@ -183,6 +184,13 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if counts != "" && dashboard {
 		return failure("use --counts with a supported task focus and JSON output")
+	}
+	pages := 1
+	if historyPages != "" {
+		if historyCursor == "" || len(historyPages) != 1 || historyPages[0] < '1' || historyPages[0] > '4' {
+			return failure("use --notice-pages 1 to 4 with --notice-after")
+		}
+		pages = int(historyPages[0] - '0')
 	}
 	var cursor int64
 	if historyCursor != "" {
@@ -261,8 +269,10 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 	}
 	key := platform.SoftwareAuthority{Public: pub, Pin: pin}
 	var notices []platform.FleetBatch
+	var scanned int
+	var more bool
 	if historyCursor != "" {
-		notices, err = db.FleetNotices(ctx, cursor)
+		notices, scanned, more, err = collectHistory(ctx, db.FleetNotices, cursor, pages)
 		if err != nil {
 			return failure("read fleet notices")
 		}
@@ -288,6 +298,7 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 				if err != nil {
 					return err
 				}
+				page.Pages, page.More = scanned, more
 				if counts != "" {
 					return write(filteredCounts(result, page, counts))
 				}

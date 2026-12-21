@@ -44,9 +44,55 @@ bin/krino-platform registry-list --config "$READER" > "$PRIVATE/latest.json"
 bin/krino-platform registry-list --config "$READER" --registry east > "$PRIVATE/east-history.json"
 ```
 
-Invoke sync from an administrator timer every minute. Each ID has a transactional lock and its own 60–86400 second minimum interval. Failures also advance the next poll. A crash before commit rolls back. Catalogs are processed serially per invocation. Keep aliases in history and compare each tag across completed captures. A changed digest needs new evidence. For a future signed registry event, verify issuer, replay ID and tenant, then request this same bounded reconciliation using the saved policy. Never consume event-supplied endpoints or credentials.
+Invoke sync from an administrator timer every minute. Each ID has a transactional lock and its own 60–86400 second minimum interval. Failures also advance the next poll. A crash before commit rolls back. Catalogs are processed serially per invocation. Keep aliases in history and compare each tag across completed captures. A changed digest needs new evidence. A [signed tag notification](#signed-tag-notifications) can request the same bounded reconciliation.
 
 **Troubleshooting.** `connected` means the requested metadata was read. `empty` means no matching catalog entries. For `authentication_failed` (401) check credential validity and token protocol. For `forbidden` (403) check list rights or use approved manual scope. `configuration_error` includes private file or CA issues. `unavailable` includes TLS and transport failures. Inspect individual repositories on `incomplete` and reduce scope for page, timeout or size limits. Sync exits nonzero on an incomplete or failed discovery. `not_due_or_busy` means no new health check was made. Review timestamps before relying on any historical result.
+
+## Signed tag notifications
+
+On a Linux reader, use `registry-event` for a private, signed delivery from an approved registry bridge. The bridge must authenticate the provider event and map one exact tag to the agreed subscription. Provisioning the bridge and transporting its files are site responsibilities. Keep the timer running for missed, delayed or concurrent events.
+
+1. Review the complete `connections.json` above. Use `catalog:false` and list the exact repository. An accepted notification polls **all configured repositories in that one connection**. Preserve the full scope to avoid replacing a catalog with a partial view. Use `sha256sum "$PRIVATE/connections.json"` to pin the exact file. Share only the scope fields below with the bridge.
+2. Install an operator-controlled `subscription.json` in the private reader directory. Replace both placeholders. Enroll the bridge's dedicated 32-byte Ed25519 public key as unpadded base64url. Confirm its identity separately. Keep the signing key off the reader. Create an empty persistent ledger directory once, owned by the reader with mode 0700 under a trusted parent. Use one ledger across subscriptions and key rotations for this tenant.
+
+```json
+{
+  "schema":"krino.registry-subscription/v1",
+  "scope":{"issuer":"billing-ci","tenant":"billing","registry":"east",
+           "host":"registry.example:5443","repository":"payments/api",
+           "tag":"release","connections_sha256":"<64 lowercase hex digits>"},
+  "ed25519":"<bridge public key>",
+  "ledger":"/var/lib/krino/billing/registry-events"
+}
+```
+
+3. For each change the bridge signs the exact bytes of a UTF-8 JSON file like this one with a fresh ID, matching scope and current timestamps. Supply a detached 64-byte binary signature. The reader accepts up to 4096 bytes each for the subscription and notification. Times are Unix seconds with `issued <= now < expires` and a maximum lifetime of 300 seconds. Issuer, delivery ID and tag each match `^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`. Extra or duplicate fields fail verification. Any connection file edit requires a new reviewed pin on both sides.
+
+```json
+{
+  "schema":"krino.tag-changed/v1",
+  "scope":{"issuer":"billing-ci","tenant":"billing","registry":"east",
+           "host":"registry.example:5443","repository":"payments/api",
+           "tag":"release","connections_sha256":"<64 lowercase hex digits>"},
+  "id":"push-1280","issued":1800000000,"expires":1800000300
+}
+```
+
+   For example, on an isolated bridge with the approved private key and a completed event, use `openssl pkeyutl -sign -rawin -inkey "$SIGNING_KEY" -in event.json -out event.sig`. Preserve all bytes, including a final newline if present.
+
+4. Have the reader stage the two files in a fresh private delivery directory as 0600 regular files. The bridge must have no write access to reader policy, credentials or the ledger. Use fixed operator-selected paths on the reader.
+
+```sh
+bin/krino-platform registry-event --config "$MANAGER" \
+  --input "$PRIVATE/connections.json" --policy "$PRIVATE/subscription.json" \
+  --event "$DELIVERY/event.json" --signature "$DELIVERY/event.sig"
+```
+
+Review the returned connection status and latest captures as for `registry-sync`. Admission consumes the ID permanently per tenant and issuer **before** polling. Every accepted delivery reserves one private file containing the event hash. Even a failed poll, a crash or `not_due_or_busy` can leave a consumed ID. Use the normal timer or a due manual sync for recovery. Protect and back up the ledger separately from PostgreSQL. Never clear or roll it back to retry. Require exclusive file creation and durable directory sync, budget storage and inodes, and rate-limit deliveries upstream. Separate ledger copies cannot deduplicate each other. Stop delivery if the ledger is missing or damaged.
+
+A signature authenticates a notification only. Registry metadata determines the observed digest. A notification cannot supply credentials, a manifest, a grant or a scan request. Only a separately [authorized schedule](approved-images.md#automatic-checks-in-the-local-evaluation) can dispatch from these observations. The scheduler still checks the active owner, matching capture and approved successor. An unchanged or unexpected tag never authorizes a different image. Disable event delivery and remove the subscription to revoke the bridge. Existing schedules and the normal timer are separate controls.
+
+Exercise rejection and concurrent replay with `go test -race ./cmd/krino-platform -run '^TestRegistryEvent'`. Run `scripts/test_platform.sh` for the disposable PostgreSQL and TLS registry exercise including tenant isolation, poll spacing and one approved successor. These checks use generated keys and a local registry fixture.
 
 ## Pinned registry token service
 
@@ -190,7 +236,7 @@ bin/krino-platform worker --config "$WORKER" --cpu 750 --memory 384 --once
 bin/krino-platform history --config "$READER"
 ```
 
-Run profile-poll on a timer against an atomically replaced [results file](unified-reporting.md#select-expected-scanners). Use one ordered export stream per profile. Each newer capture can queue once after the persisted interval (60–86400 seconds). A future, regressing or more than 24-hour-old capture is rejected. A UUID identifies the job. `not_due` and `unchanged` submit nothing. Failed or cancelled processing needs manual review and retry. The capture clock cannot authenticate scanner intelligence. Use the existing [signed renewal](platform-storage.md#scheduled-signed-evidence) and fleet review for supported approved updates. New tags or updated intelligence require fresh authorized evidence. There is no registry-to-live-scanner trigger.
+Run profile-poll on a timer against an atomically replaced [results file](unified-reporting.md#select-expected-scanners). Use one ordered export stream per profile. Each newer capture can queue once after the persisted interval (60–86400 seconds). A future, regressing or more than 24-hour-old capture is rejected. A UUID identifies the job. `not_due` and `unchanged` submit nothing. Failed or cancelled processing needs manual review and retry. The capture clock cannot authenticate scanner intelligence. Use the existing [signed renewal](platform-storage.md#scheduled-signed-evidence) and fleet review for supported approved updates. New tags or updated intelligence require fresh authorized evidence. Profile polling never invokes a live scanner.
 
 ## Limits and recovery
 

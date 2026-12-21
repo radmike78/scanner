@@ -97,13 +97,13 @@ func (s *Store) QueueScans(ctx context.Context, owner string, items []ScanReques
 	return ids, rows.Err()
 }
 
-func (s *Store) ClaimScan(ctx context.Context) (*ScanClaim, error) {
+func (s *Store) ClaimScan(ctx context.Context, policy string) (*ScanClaim, error) {
 	var raw []byte
-	if e := s.db.QueryRowContext(ctx, "SELECT krino.claim_scan()").Scan(&raw); e != nil || len(raw) == 0 {
+	if e := s.db.QueryRowContext(ctx, "SELECT krino.claim_scan($1)", policy).Scan(&raw); e != nil || len(raw) == 0 {
 		return nil, e
 	}
 	var c ScanClaim
-	if json.Unmarshal(raw, &c, json.RejectUnknownMembers(true)) != nil || !c.Request.Selection.Valid() || !c.Request.AuthorizedSource() {
+	if json.Unmarshal(raw, &c, json.RejectUnknownMembers(true)) != nil || c.Request.Selection.Policy != policy || !c.Request.Selection.Valid() || !c.Request.AuthorizedSource() {
 		return nil, invalid
 	}
 	return &c, nil

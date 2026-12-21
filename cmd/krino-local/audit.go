@@ -226,7 +226,16 @@ func runAuditQueue(ctx context.Context, db *platform.Store, socket string) {
 			return
 		case <-timer.C:
 		}
-		c, err := db.ClaimScan(ctx)
+		if n, err := db.PendingScans(ctx); err != nil || n == 0 {
+			continue
+		}
+		// Do not consume an attempt on another processor's approved policy.
+		// Even without media, let PostgreSQL expire abandoned work.
+		var policy string
+		if catalog, err := a.catalog(ctx); err == nil {
+			policy = catalog.Policy
+		}
+		c, err := db.ClaimScan(ctx, policy)
 		if err == nil && c != nil {
 			a.execute(ctx, db, c)
 		}

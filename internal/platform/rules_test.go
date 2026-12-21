@@ -102,7 +102,7 @@ func verifyScanRules(t *testing.T, s *Store) {
 	if e != nil || len(rules) != 5 || rules[0].State != "finished" || rules[2].State != "blocked" || rules[3].State != "blocked" {
 		t.Fatal(rules, e)
 	}
-	q, e := s.ClaimScan(ctx)
+	q, e := s.ClaimScan(ctx, key)
 	if e != nil || q == nil || q.ID != rules[0].LastScan || q.Request.Selection.Image != next || q.Request.Links[0].Capture != fresh {
 		t.Fatal(q, e)
 	}

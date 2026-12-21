@@ -414,7 +414,7 @@ in JSON. Each zero-based `inventory_index` and `task_index` addresses
 `inventories[i].tasks[j]` in that response only. The link carries the
 prior review ID, notification kind, UTC timestamp and batch sequence.
 
-The report reads one bounded page of notices through the same tenant login
+Use `--notice-pages 1` (default) through `--notice-pages 4` with a cursor. The report checks one more page for `more_available` in detailed exports. Any read failure or repeated sequence aborts the export. A short page can mean the byte budget was reached. The report reads this bounded window through the same tenant login
 before collecting the current inventories. Each link requires the baseline,
 workload, application, asset, kind, advisory, component and installed version
 to match. A former reviewer, action or reference is never carried into the

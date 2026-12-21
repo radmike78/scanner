@@ -19,7 +19,7 @@ bin/krino-platform software-fleet-report --config "$READER" --plan "$PLAN" \
   --counts overdue --notice-after 0 > overdue-counts.json
 ```
 
-Choose one of `all`, `active`, `overdue`, `urgent`, `held` or `historical`. The latter includes tasks missing from the latest inventory or tied to an inventory without current partial results. Active counts exclude human closures. The notice metric is absent unless you supply a cursor. It counts matching notices on that page, including multiple changes for one task. Keep the detailed report for the next private cursor. The aggregate format excludes cursors, tenant names, reviewer details, timestamps and task text. Use it separately from signed trial review and dashboard flags.
+Choose one of `all`, `active`, `overdue`, `urgent`, `held` or `historical`. The latter includes tasks missing from the latest inventory or tied to an inventory without current partial results. Active counts exclude human closures. The notice metric is absent unless you supply a cursor. It counts matching notices in the selected window, including multiple changes for one task. Add `--notice-pages 4` to read up to four consecutive pages. Follow the detailed report’s `more_available` and `through` fields. Task counts describe the current inventory and should never be summed across windows. Keep the detailed report for the next private cursor. The aggregate format excludes cursors, tenant names, reviewer details, timestamps and task text. Use it separately from signed trial review and dashboard flags.
 
 ## Interpret the counts
 
