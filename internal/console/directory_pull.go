@@ -138,7 +138,7 @@ func (d *directoryPoll) tick(ctx context.Context, policy *directoryPolicy) bool 
 	defer r.mu.Unlock()
 	d.through = time.Time{}
 	now := time.Now()
-	if len(body) == 0 || ctx.Err() != nil || !r.applySigned(policy, body, hashHex(body), now.Unix()) {
+	if len(body) == 0 || ctx.Err() != nil || !r.applySigned(policy, body, hashHex(body), now.Unix()) || !r.persist() {
 		return false
 	}
 	d.through = now.Add(2 * d.interval)

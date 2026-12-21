@@ -39,6 +39,7 @@ type member struct {
 }
 
 type tenant struct {
+	Access            *accessPolicy          `json:"access_review,omitempty"`
 	Exceptions        report.ExceptionPolicy `json:"exception_policy,omitzero"`
 	current           CurrentSource
 	backend           ReviewBackend
@@ -52,6 +53,7 @@ type tenant struct {
 }
 
 type config struct {
+	RequireFloor  bool           `json:"require_directory_floor,omitempty"`
 	DirectoryPoll jsontext.Value `json:"directory_poll,omitempty"`
 	Browser       *browserConfig `json:"browser_login,omitempty"`
 	ClientCRL     *crlFile       `json:"client_crl,omitempty"`
@@ -282,6 +284,10 @@ func configureState(c config, recoveryTarget string) (*http.Server, error) {
 			return nil, errConfig
 		}
 		ids[tenant.ID] = true
+		access, err := srv.openAccess(&tenant, c.State)
+		if err != nil {
+			return nil, err
+		}
 		ws, err := loadWorkspace(tenant, c.State)
 		if err != nil {
 			return nil, err
@@ -289,12 +295,17 @@ func configureState(c config, recoveryTarget string) (*http.Server, error) {
 		if (tenant.ID != recoveryTarget || len(ws.events) > 0) && !ws.matches(tenant.Checkpoint) {
 			return nil, errStore
 		}
+		ws.access = access
 		actors := map[string]bool{}
 		for _, m := range tenant.Members {
 			if !m.validMandate(tenant, ws) {
 				return nil, errConfig
 			}
 			switch m.Role {
+			case "inactive":
+				if access == nil || access.roles[m.ID] != "inactive" {
+					return nil, errConfig
+				}
 			case "analyst", "approver", "viewer", "custodian", "monitor", "delegate":
 			default:
 				return nil, errConfig
@@ -322,6 +333,9 @@ func configureState(c config, recoveryTarget string) (*http.Server, error) {
 	}
 	if !srv.verifier.coversSubjects(subjects) {
 		return nil, errConfig
+	}
+	if err := srv.loadDirectoryFloor(c); err != nil {
+		return nil, err
 	}
 	return &http.Server{Addr: srv.host, Handler: srv, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192,
 		TLSConfig: &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool, SessionTicketsDisabled: true},
@@ -351,6 +365,12 @@ func Serve(ctx context.Context, path string) error {
 	server, err := configure(c)
 	if err != nil {
 		return err
+	}
+	srv := server.Handler.(*service)
+	if srv.verifier != nil && srv.verifier.directory != nil {
+		if r := srv.verifier.directory.restrictions; r != nil && !r.persist() {
+			return errStore
+		}
 	}
 	return listen(ctx, server)
 }
@@ -524,6 +544,16 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		if ws.metrics(w, view, n, r.TLS.VerifiedChains[0][0].NotAfter) != nil {
 			panic(http.ErrAbortHandler)
+		}
+		return
+	}
+	if r.URL.Path == "/access" {
+		if !ws.access.administrator(user.ID) || !stillAuthorized() {
+			deny(403)
+			return
+		}
+		if status := ws.access.handle(w, r, user, stillAuthorized); status != 0 {
+			deny(status)
 		}
 		return
 	}

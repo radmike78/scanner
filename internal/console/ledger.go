@@ -51,6 +51,7 @@ type ledger struct {
 const maxEvents = 4096
 
 type workspace struct {
+	access      *accessReview
 	exceptions  report.ExceptionPolicy
 	current     CurrentSource
 	backend     ReviewBackend

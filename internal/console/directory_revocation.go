@@ -13,6 +13,7 @@ import (
 // running, accept suspensions and later cutoffs, never a restoration of rights.
 type directoryRestrictions struct {
 	mu     sync.Mutex
+	floor  *directoryFloor
 	sync   *directorySync
 	path   string
 	digest string
@@ -98,7 +99,7 @@ func (r *directoryRestrictions) allows(p *directoryPolicy, subject string, check
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.refresh(p) {
+	if !r.refresh(p) || !r.persist() {
 		return false
 	}
 	state := r.states[subject]

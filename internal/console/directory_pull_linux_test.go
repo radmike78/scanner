@@ -142,18 +142,45 @@ func TestDirectoryPoll(t *testing.T) {
 	}
 	pull(first, false, false)
 	pull(doc(3, now-45, true), true, false)
+	// Carry cutoff and revision through a restart, including a replay
+	// of a previously valid revision and a conflicting same revision.
+	c.RequireFloor = true
+	restart := func() {
+		srv, err = configure(c)
+		must(t, err)
+		s = srv.Handler.(*service)
+		p = s.verifier.directory
+		d = p.poll
+		d.client.Transport.(*http.Transport).DialContext = tr.DialContext
+		if allows(2) {
+			t.Fatal("cached remote floor authorized before polling")
+		}
+	}
+	restart()
+	pull(first, false, false)
+	pull(doc(3, now-60, true), false, false)
+	pull(doc(3, now-45, true), true, false)
+	if !allows(2) {
+		t.Fatal("fresh membership denied after restart")
+	}
 	pull(doc(4, now-45, false), true, false)
 	pull(doc(5, now-45, true), true, false)
 	if allows(2) {
 		t.Fatal("broker silently restored suspended account")
 	}
 	// A new listener receives no access until its first signed refresh.
-	srv, err = configure(c)
-	must(t, err)
-	s = srv.Handler.(*service)
-	p = s.verifier.directory
-	d = p.poll
-	d.client.Transport.(*http.Transport).DialContext = tr.DialContext
+	restart()
+	pull(doc(6, now-45, true), true, false)
+	if allows(2) {
+		t.Fatal("restart restored suspended subject")
+	}
+	// Independent, empty state for the timer and local override exercise.
+	c.State = t.TempDir()
+	if _, err := configure(c); err == nil {
+		t.Fatal("missing required floor")
+	}
+	c.RequireFloor = false
+	restart()
 	replies <- first
 	stop := s.startPoll(t.Context())
 	deadline := time.Now().Add(3 * time.Second)
