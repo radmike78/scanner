@@ -229,3 +229,32 @@ separate from the observer and model publisher.
 The relay authenticates an inventory captured after the signed observations.
 It cannot establish which model or application revision actually served a
 request, rule out intermediate restarts or grant release approval.
+
+## Compare reads from an instrumented loader
+
+For a lab deployment with a pinned runtime and a signed artifact set, add
+`loader_pem` to the plan. Use a dedicated, protected Ed25519 public key.
+The publisher, trial observer and loader must use different keys. The
+loader key is optional for older plans. Once pinned it requires a receipt.
+
+In the isolated owner harness, wrap each immutable, prevalidated input in
+[MeasureModelRead](../pkg/report/trial_load.go). Pass the approved name,
+size, bounded reader and the actual synchronous consumer. Record the digest
+returned for a complete read. Stop on errors, short or long streams. Keep
+the signer outside the inference process. Its independent observation must
+include all reads, identify unlisted inputs and attest the workload. Do not
+sign an inventory copied from the expected manifest.
+
+The loader signs the exact JSON bytes of a document with
+`schema` set to `krino.loader/v1`, the observed `deployment`, `runtime`
+and an `inventory` using the artifact_inventory format. Set its measured
+time between the directory observation and trial observation, within five
+minutes of the latter. Use the exact plan hash. Put standard padded base64
+of the document and raw signature in `loader.payload` and
+`loader.signature` before the trial observer signs the parent receipt.
+
+Review **Model files → Loader reads**. Missing required signatures, stale
+measurements and substituted workload identities invalidate the receipt.
+Changed files require investigation even if behavior matched. Matching
+bytes cover instrumented reads only. They cannot prove execution, exclusive
+use, observer isolation or safe inference.

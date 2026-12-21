@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"strings"
@@ -251,5 +252,33 @@ func TestHistoricalTrustReview(t *testing.T) {
 			strings.Contains(x.Reason, "active trust list is unknown") != strings.HasPrefix(component, "python:") {
 			t.Fatal(x)
 		}
+	}
+}
+
+func TestExchange(t *testing.T) {
+	key := newSignedFixture(t)
+	now := time.Now().UTC()
+	pack := publicPack(t, now)
+	pin := contextHash(pack)
+	block, _ := pem.Decode(key.public)
+	signer := contextHash(block.Bytes)
+	g := catalogGrant{"krino.catalog-grant/v1", pin, contextHash([]byte("kev")), contextHash([]byte("epss")), now, now.Add(time.Hour)}
+	grant := fixtureBytes(t, g)
+	pkt := catalogExchange{pack, grant, string(key.public), ed25519.Sign(key.private, grant)}
+	open := func(p catalogExchange, who, expect string, at time.Time) bool {
+		reader, k, e, err := OpenCatalogExchange(bytes.NewReader(fixtureBytes(t, p)), who, expect, at)
+		return err == nil && reader != nil && k == g.KEV && e == g.EPSS
+	}
+	if !open(pkt, signer, pin, now) || open(pkt, pin, pin, now) || open(pkt, signer, signer, now) || open(pkt, signer, pin, g.Expires) {
+		t.Fatal("exchange pin or validity")
+	}
+	pkt.Signature[0] ^= 1
+	if open(pkt, signer, pin, now) {
+		t.Fatal("bad signature")
+	}
+	pkt.Signature[0] ^= 1
+	pkt.Research = append(pack, ' ')
+	if open(pkt, signer, contextHash(pkt.Research), now) {
+		t.Fatal("grant substitution")
 	}
 }

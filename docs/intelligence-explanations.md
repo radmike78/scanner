@@ -199,3 +199,35 @@ krino research-signals --acquire-dir "$CATALOGS" \
 ```
 
 Only this explicit acquisition option enables the fixed HTTPS locations in the ranking stage. Omit a pin to omit that feed. No application data or identifiers are sent. A verified cached copy avoids another request. Each original is limited to 128 MiB, stored as `kev-<pin>` or `epss-<pin>`, and rechecked by the offline feed parser. Preserve the catalog bytes and pins for review. Reject failed or empty outputs. Investigate an inconsistent cache entry or abandoned `.part` under the custodian account before retrying. Retention and space limits belong to the staging host. A cached file grants no activation authority. Continue with independent review and signing. Use the local file flags on disconnected hosts.
+
+## Receive a signed pair of catalog pins
+
+An unattended staging job can consume an approved custodian delivery over
+its private input pipe. Provision the custodian Ed25519 public key's DER
+SPKI SHA-256 independently and obtain the pending research document digest
+from the local preparation job. Use a fresh unsigned research revision
+without embedded ranking signals.
+
+```sh
+umask 077
+krino research-signals --catalog-signer "$CUSTODIAN_SPKI" \
+  --research-sha256 "$EXPECTED" --kev "$KEV_FILE" --epss "$EPSS_FILE" \
+  < exchange.json > pending.json
+```
+
+On a connected Linux staging host only, replace the two file options with
+`--acquire-dir "$PRIVATE_CACHE"` for fixed-origin acquisition. Never add
+manual catalog pins in this mode. Verify the exit code before handing the
+output to a separate reviewer. Discard partial output on error.
+
+The exchange is JSON with `public_pem` (canonical PEM text) and three
+standard padded base64 values. They are `research` (original bytes),
+`grant` (custodian's exact JSON bytes), and `signature` (raw Ed25519
+signature over grant bytes). The grant has schema `krino.catalog-grant/v1`
+in the `schema` field, `research_sha256`, `kev_sha256`, `epss_sha256`
+and RFC 3339 `issued` and `expires` timestamps. It must start at or after
+research retrieval, last at most one hour and end by research expiry.
+The three hashes are lowercase hex. No network addresses are accepted.
+Reprocessing the same grant during its window can restage the same pins.
+Keep the exchange for review. Existing revision checks, independent
+approval, signing and activation remain mandatory.

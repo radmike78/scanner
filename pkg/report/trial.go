@@ -12,6 +12,7 @@ import (
 // Trial scope comes from an out-of-band policy pin. The observer can report
 // measurements, but cannot choose the expected outcomes or relax budgets.
 type trialPlan struct {
+	Loader     string           `json:"loader_pem,omitempty"`
 	Deployment *DeploymentScope `json:"deployment,omitempty"`
 	Publisher  *trialPublisher  `json:"publisher,omitempty"`
 	MaxCPU     int64            `json:"max_cpu_us,omitzero"`
@@ -41,6 +42,7 @@ type trialObservation struct {
 	Latency uint32 `json:"latency_us"`
 }
 type trialReceipt struct {
+	Load       *loadEnvelope        `json:"loader,omitempty"`
 	Inventory  *artifactObservation `json:"artifact_inventory,omitempty"`
 	Deployment *DeploymentScope     `json:"deployment,omitempty"`
 	Envelope   []byte               `json:"publisher_envelope,omitempty"`
@@ -64,6 +66,7 @@ type TrialCheck struct {
 	Guidance string `json:"guidance,omitempty"`
 }
 type TrialReview struct {
+	Load       *TrialLoad           `json:"load_review,omitempty"`
 	Artifacts  *TrialArtifactReview `json:"artifact_review,omitempty"`
 	Deployment *DeploymentScope     `json:"deployment,omitempty"`
 	Publisher  *TrialStatement      `json:"publisher,omitempty"`
@@ -158,6 +161,9 @@ func ReviewTrial(policy, receipt, signature []byte, pin string, now time.Time) (
 		return nil, badTrial
 	}
 	if review.Artifacts, err = compareTrialArtifacts(plan.Publisher, run.Inventory); err != nil {
+		return nil, err
+	}
+	if err := review.compareLoad(plan, run); err != nil {
 		return nil, err
 	}
 	if err := review.resources(plan, run); err != nil {

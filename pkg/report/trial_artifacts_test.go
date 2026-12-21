@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +81,7 @@ func TestTrialArtifactBindings(t *testing.T) {
 		run.Envelope = encoded(map[string]any{"payloadType": modelType, "payload": []byte(body), "signatures": []map[string]any{{"sig": ed25519.Sign(pk, []byte(msg))}}})
 		pub.Statement = contextHash([]byte(body))
 	}
+	wantLoad := ""
 	review := func(want string) {
 		t.Helper()
 		policy := encoded(plan)
@@ -98,6 +100,9 @@ func TestTrialArtifactBindings(t *testing.T) {
 		}
 		if err != nil || got.Artifacts == nil || got.Artifacts.State != want || got.Behavior != "matched" || got.Publisher == nil || got.Publisher.Signer == got.Observer {
 			t.Fatal(want, err, got)
+		}
+		if wantLoad != "" && (got.Load == nil || got.Load.State != wantLoad) {
+			t.Fatal(got.Load)
 		}
 		if strings.Contains(string(encoded(got)), "BEGIN PUBLIC KEY") {
 			t.Fatal("unexpected key material")
@@ -144,6 +149,40 @@ func TestTrialArtifactBindings(t *testing.T) {
 	run.Inventory.Unlisted = nil
 	review("reject")
 	run.Inventory = good()
+	loader, lk := newKey()
+	plan.Loader = loader
+	plan.Runtime = &trialRuntime{Image: model, Engine: "triton", Version: "1.2", Accelerator: "cpu"}
+	plan.Deployment = &DeploymentScope{Cluster: "lab", Reader: model, Namespace: "dev", Pod: "service", UID: "pod-01", Container: "server", Repository: "lab/server", Image: model}
+	run.Deployment = plan.Deployment
+	run.Runtime = plan.Runtime
+	review("reject")
+	load := func(k ed25519.PrivateKey, d string) {
+		run.Inventory = good()
+		obs := good()
+		obs.Plan = contextHash(encoded(plan))
+		obs.Files[0].SHA256 = d
+		raw := encoded(loadRecord{"krino.loader/v1", *run.Deployment, *run.Runtime, *obs})
+		run.Load = &loadEnvelope{raw, ed25519.Sign(k, raw)}
+	}
+	load(lk, model)
+	wantLoad = "matched"
+	review("matched")
+	load(lk, aux)
+	wantLoad = "mismatch"
+	review("matched")
+	run.Load.Payload[0] ^= 1
+	review("reject")
+	plan.Loader = observer
+	load(sk, model)
+	review("reject")
+	plan.Loader = ""
+	wantLoad = ""
+	plan.Deployment = nil
+	plan.Runtime = nil
+	run.Runtime = nil
+	run.Deployment = nil
+	run.Load = nil
+	run.Inventory = good()
 	pub.Artifacts[1].Name = "adapter.pt"
 	pub.Artifacts[1].Role = "adapter"
 	seal(main + "," + subj("adapter.pt", aux))
@@ -154,4 +193,17 @@ func TestTrialArtifactBindings(t *testing.T) {
 	seal(main)
 	run.Inventory = good()
 	review("reject")
+}
+
+func TestMeasureModelRead(t *testing.T) {
+	read := func(r io.Reader) error { _, err := io.Copy(io.Discard, r); return err }
+	for _, v := range []string{"a", "ab", "abc"} {
+		d, e := MeasureModelRead("m", 2, strings.NewReader(v), read)
+		if (e == nil) != (v == "ab") || (e == nil && d != contextHash([]byte(v))) {
+			t.Fatal(v, d, e)
+		}
+	}
+	if _, err := MeasureModelRead("m", 2, strings.NewReader("ab"), func(io.Reader) error { return nil }); err == nil {
+		t.Fatal("no read")
+	}
 }

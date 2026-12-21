@@ -98,6 +98,8 @@ func run(args []string) error {
 		return researchDiff(os.Stdout, args[1:])
 	case "research-signals":
 		fs := flag.NewFlagSet("research-signals", flag.ContinueOnError)
+		custodian := fs.String("catalog-signer", "", "approved catalog custodian SPKI SHA-256")
+		research := fs.String("research-sha256", "", "expected research revision in a signed exchange")
 		cache := fs.String("acquire-dir", "", "connected Linux staging only, private catalog directory for approved public pins")
 		kev := fs.String("kev", "", "approved local KEV file")
 		epss := fs.String("epss", "", "approved local EPSS file")
@@ -109,6 +111,17 @@ func run(args []string) error {
 		if fs.NArg() != 0 {
 			return errors.New("expected research JSON on stdin")
 		}
+		var input io.Reader = os.Stdin
+		if *custodian != "" || *research != "" {
+			if *k != "" || *e != "" || (*cache == "" && (*kev == "" || *epss == "")) {
+				return errors.New("signed catalog exchange requires both local files or a cache and no pin overrides")
+			}
+			var err error
+			input, *k, *e, err = report.OpenCatalogExchange(input, *custodian, *research, time.Now())
+			if err != nil {
+				return err
+			}
+		}
 		if *cache != "" {
 			if *kev != "" || *epss != "" {
 				return errors.New("choose local files or explicitly pinned acquisition")
@@ -119,7 +132,7 @@ func run(args []string) error {
 				return err
 			}
 		}
-		return report.StageSignals(context.Background(), os.Stdin, os.Stdout, *kev, *k, *epss, *e)
+		return report.StageSignals(context.Background(), input, os.Stdout, *kev, *k, *epss, *e)
 	case "import-results":
 		return importResultsCmd(os.Stdout, args[1:])
 	case "report":

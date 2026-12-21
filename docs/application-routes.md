@@ -86,3 +86,29 @@ GOPROXY=off go test -race ./cmd/krino-routes ./pkg/report -run Route
 5. On success save the last line, with schema `krino.route-results/v2`, without reformatting. Sign those exact bytes outside the test job as above and use the same **Application · signed route checks** console. Each case includes the approved implementation digest in its details and JSON export. A successful command means a receipt was produced. The observer must still check the results for errors, unconfirmed audit events, missing cases and mismatches.
 
 The [pipe integration test](../cmd/krino-routes/main_test.go) includes two owner reporters, disposable signing and negative cases. Embedded supervisors can use [ObserveRouteCI](../pkg/report/route_ci.go) with dedicated channels instead of pipes. The nonce limits stale reply reuse within this protocol. Neither the nonce nor an implementation digest proves which application code really ran. The observer must establish that independently.
+
+### Python test clients
+
+An owner can use [route_reporter.py](../scripts/route_reporter.py) inside
+the isolated test job. Construct one session per run with the measured
+bytes of each approved reporter and a fixed callable returning a status and
+optional audit marker. For example, given existing owner tests and their
+verified implementation artifacts, use
+
+```python
+from route_reporter import Session, wsgi, asgi
+
+session = Session({
+    "own": (own_bytes, lambda: (wsgi(run_wsgi_test()), None)),
+    "other": (other_bytes, lambda: (asgi(capture_asgi_send_events()), saw_audit_event())),
+})
+inventory["implementations"] = session.inventory()
+```
+
+Follow the pipe protocol above. For each challenge write
+`session.reply(line_with_lf)` and flush. Abort on invalid frames. The
+WSGI adapter reads a completed test response's integer status_code. ASGI
+requires start and a final body in at most 256 events, without trailers.
+The harness owns deadlines, cancellation and test isolation. No application
+address, headers, bodies, exception text or dynamic imports cross the pipe.
+This integration measures the selected cases only.
