@@ -50,10 +50,14 @@ def retrieve(cve, nvd=False):
         raise SystemExit("No record for " + cve)
     entry = {"source": source, "record": base64.b64encode(raw).decode()}
     if nvd:
-        data = get("services.nvd.nist.gov", "/rest/json/cves/2.0?cveId=" + cve)
-        entry["nvd"] = base64.b64encode(data).decode()
-        time.sleep(6.1)
+        entry["nvd"] = nvd_record(cve)
     return entry
+
+
+def nvd_record(cve):
+    data = get("services.nvd.nist.gov", "/rest/json/cves/2.0?cveId=" + cve)
+    time.sleep(6.1)
+    return base64.b64encode(data).decode()
 
 
 def supplement(entry, cve, debian, github):
@@ -83,7 +87,7 @@ def supplement(entry, cve, debian, github):
             entry["github_osv"].append(base64.b64encode(data).decode())
 
 
-def renew(directory, digest, *, due_hours=None):
+def approved(directory, digest):
     """Re-fetch only an independently pinned public research scope.
 
     No shell, application database, report input or source-provided URLs.
@@ -118,6 +122,11 @@ def renew(directory, digest, *, due_hours=None):
         if meta["state"] != "PUBLISHED" or not ID.fullmatch(cve) or cve in scope:
             raise ValueError("invalid identifier")
         scope[cve] = ("nvd" in entry, "debian_osv" in entry, "github" in entry)
+    return doc, scope
+
+
+def renew(directory, digest, *, due_hours=None):
+    doc, scope = approved(directory, digest)
     if due_hours is not None:
         now = datetime.datetime.now(datetime.timezone.utc)
         issued = datetime.datetime.fromisoformat(doc["retrieved"])
@@ -128,6 +137,84 @@ def renew(directory, digest, *, due_hours=None):
         if expires > now + datetime.timedelta(hours=due_hours):
             return None
     return prepare(sorted(scope), scope=scope)
+
+
+def scheduled(directory, digest, hours, *, clock=None):
+    """One connected staging tick. Keep the signed-review path separate."""
+    import fcntl
+    if len(hours) != 4 or any(type(h) is not int or not 1 <= h <= 23 for h in hours):
+        raise ValueError("invalid intervals")
+    root = private_root(directory)
+    _, scope = approved(directory, digest)
+    # Serialize ticks for this private publisher directory. No state or
+    # caller-supplied identifier can add a source to the original request.
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return _tick(root, digest, scope, hours, clock or (lambda: datetime.datetime.now(datetime.timezone.utc)))
+    finally:
+        os.close(fd)
+
+
+def _tick(root, digest, scope, hours, clock):
+    cursor = root / (digest + ".cursor")
+    now = clock()
+    last = {}
+    records = {}
+    sources = ("cve", "nvd", "debian", "github")
+    enabled = {s for flags in scope.values() for s, on in zip(sources, (True, *flags)) if on}
+    try:
+        state = os.open(cursor, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        pass
+    else:
+        with os.fdopen(state, "rb") as f:
+            st = os.fstat(f.fileno())
+            if (not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_uid != os.geteuid()
+                    or st.st_size > 1024):
+                raise ValueError("unsafe cursor")
+            cached = json.loads(f.read(1025))
+        prior, previous = approved(root, cached["pending"])
+        if previous != scope or cached["scope"] != digest or set(cached["times"]) != enabled:
+            raise ValueError("changed scope")
+        last = {src: datetime.datetime.fromisoformat(ts) for src, ts in cached["times"].items()}
+        if (max(last.values()) > now or max(last.values()).isoformat() != prior["retrieved"]
+                or (min(last.values()) + datetime.timedelta(days=1)).isoformat() != prior["expires"]):
+            raise ValueError("invalid retrieval history")
+        records = dict(zip(previous, prior["entries"]))
+    due = {s for s, h in zip(sources, hours) if s in enabled and
+           (s not in last or now >= last[s] + datetime.timedelta(hours=h))}
+    if not due:
+        return None
+    size = 0
+    entries = []
+    for cve, (nvd, debian, github) in sorted(scope.items()):
+        entry = dict(records.get(cve, {}))
+        if "cve" in due:
+            entry.update(retrieve(cve, nvd and "nvd" in due))
+        elif nvd and "nvd" in due:
+            entry["nvd"] = nvd_record(cve)
+        supplement(entry, cve, debian and "debian" in due, github and "github" in due)
+        size += len(json.dumps(entry))
+        if size > 15 << 20:
+            raise ValueError("scope too large")
+        entries.append(entry)
+    last.update(dict.fromkeys(due, now))
+    deadline = min(last.values()) + datetime.timedelta(days=1)
+    if clock() >= deadline:
+        raise ValueError("refresh exceeded freshness window")
+    pin = stage(root, {"schema": "krino.research/v1", "retrieved": now.isoformat(),
+                       "expires": deadline.isoformat(), "entries": entries})
+    with tempfile.NamedTemporaryFile(dir=root, mode="w", delete=False) as tmp:
+        try:
+            json.dump({"pending": pin, "scope": digest, "times": {s: t.isoformat() for s, t in last.items()}}, tmp)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            os.replace(tmp.name, cursor)
+        finally:
+            pathlib.Path(tmp.name).unlink(missing_ok=True)
+    return pin
+
 
 
 def prepare(ids, nvd=False, debian=(), github=(), *, scope=None):
@@ -176,6 +263,8 @@ if __name__ == "__main__":
     parser.add_argument("--renew-from", metavar="PUBLIC_SCOPE_SHA256")
     parser.add_argument("--if-due-hours", type=int, metavar="1..24",
                         help="renew the approved public scope only within this many hours of expiry")
+    parser.add_argument("--schedule-hours", type=int, nargs=4, metavar=("CVE", "NVD", "DEBIAN", "GITHUB"),
+                        help="stage due sources for an approved public scope at intervals of 1 to 23 hours")
     parser.add_argument("--nvd", action="store_true")
     parser.add_argument("--debian", action="append", default=[], metavar="CVE")
     parser.add_argument("--github", action="append", default=[], metavar="CVE")
@@ -185,13 +274,18 @@ if __name__ == "__main__":
         if args.renew_from is not None:
             if args.public_ids or args.nvd or args.debian or args.github:
                 parser.error("A renewal cannot override the approved sources")
+            if args.schedule_hours is not None:
+                if args.if_due_hours is not None:
+                    parser.error("Choose one schedule")
+                print(scheduled(args.stage_dir, args.renew_from, args.schedule_hours) or "No public research renewal due")
+                raise SystemExit(0)
             result = renew(args.stage_dir, args.renew_from, due_hours=args.if_due_hours)
             if result is None:
                 print("No public research renewal due")
                 raise SystemExit(0)
         else:
-            if args.if_due_hours is not None:
-                parser.error("Use --if-due-hours with a pinned public scope")
+            if args.if_due_hours is not None or args.schedule_hours is not None:
+                parser.error("Use scheduling with a pinned public scope")
             result = prepare(args.public_ids, args.nvd, args.debian, args.github)
         print(stage(args.stage_dir, result) if args.stage_dir else json.dumps(result))
     except (OSError, ValueError, KeyError, TypeError, RecursionError, http.client.HTTPException):

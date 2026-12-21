@@ -20,14 +20,15 @@ type routeCase struct {
 	Audit    bool   `json:"require_audit"`
 }
 type routePlan struct {
-	Schema      string      `json:"schema"`
-	Application string      `json:"application"`
-	Revision    string      `json:"revision_sha256"`
-	Basis       string      `json:"basis"`
-	Public      string      `json:"observer_pem"`
-	Issued      time.Time   `json:"issued"`
-	Expires     time.Time   `json:"expires"`
-	Cases       []routeCase `json:"cases"`
+	Deployment  *DeploymentScope `json:"deployment,omitempty"`
+	Schema      string           `json:"schema"`
+	Application string           `json:"application"`
+	Revision    string           `json:"revision_sha256"`
+	Basis       string           `json:"basis"`
+	Public      string           `json:"observer_pem"`
+	Issued      time.Time        `json:"issued"`
+	Expires     time.Time        `json:"expires"`
+	Cases       []routeCase      `json:"cases"`
 }
 type routeSample struct {
 	ID       string    `json:"id"`
@@ -38,10 +39,11 @@ type routeSample struct {
 	Failure  string    `json:"failure,omitempty"`
 }
 type routeReceipt struct {
-	Schema   string        `json:"schema"`
-	Plan     string        `json:"plan_sha256"`
-	Revision string        `json:"revision_sha256"`
-	Results  []routeSample `json:"results"`
+	Deployment *DeploymentScope `json:"deployment,omitempty"`
+	Schema     string           `json:"schema"`
+	Plan       string           `json:"plan_sha256"`
+	Revision   string           `json:"revision_sha256"`
+	Results    []routeSample    `json:"results"`
 }
 type routeCheck struct {
 	routeCase
@@ -51,17 +53,18 @@ type routeCheck struct {
 	Reference string       `json:"reference"`
 }
 type RouteReview struct {
-	Application string       `json:"application"`
-	Revision    string       `json:"revision_sha256"`
-	Basis       string       `json:"basis"`
-	Plan        string       `json:"plan_sha256"`
-	Receipt     string       `json:"receipt_sha256"`
-	Observer    string       `json:"observer_spki_sha256"`
-	Expires     time.Time    `json:"expires"`
-	Matched     int          `json:"matched"`
-	Missing     int          `json:"missing"`
-	Checks      []routeCheck `json:"checks"`
-	Untested    []string     `json:"untested"`
+	Deployment  *DeploymentScope `json:"deployment,omitempty"`
+	Application string           `json:"application"`
+	Revision    string           `json:"revision_sha256"`
+	Basis       string           `json:"basis"`
+	Plan        string           `json:"plan_sha256"`
+	Receipt     string           `json:"receipt_sha256"`
+	Observer    string           `json:"observer_spki_sha256"`
+	Expires     time.Time        `json:"expires"`
+	Matched     int              `json:"matched"`
+	Missing     int              `json:"missing"`
+	Checks      []routeCheck     `json:"checks"`
+	Untested    []string         `json:"untested"`
 }
 
 var invalidRouteReview = errors.New("route contract, revision, result, time or observer signature rejected")
@@ -83,7 +86,7 @@ var routeRules = map[string]struct {
 func loadRoutePlan(raw []byte, pin string, now time.Time) (routePlan, error) {
 	var p routePlan
 	if !validDigest(pin) || len(raw) > 64<<10 || contextHash(raw) != pin || checkComplexity(raw) != nil || json.Unmarshal(raw, &p, json.RejectUnknownMembers(true)) != nil ||
-		p.Schema != "krino.routes/v1" || !workloadLabel.MatchString(p.Application) || !validDigest(p.Revision) ||
+		!p.Deployment.valid(p.Basis) || p.Schema != "krino.routes/v1" || !workloadLabel.MatchString(p.Application) || !validDigest(p.Revision) ||
 		p.Basis != "synthetic" && p.Basis != "lab" || p.Issued.IsZero() || p.Issued.After(now) || !now.Before(p.Expires) || p.Expires.Sub(p.Issued) > 24*time.Hour ||
 		len(p.Public) == 0 || len(p.Public) > 4096 || len(p.Cases) == 0 || len(p.Cases) > 20 {
 		return p, invalidRouteReview
@@ -113,8 +116,18 @@ type RouteTest func(context.Context) (RouteObservation, error)
 // Revision and pin must be supplied independently of the uploaded plan.
 // Sign the returned bytes outside the application process. No key enters it.
 func ObserveRoutes(ctx context.Context, policy []byte, pin, revision string, tests map[string]RouteTest) ([]byte, error) {
+	return observeRoutes(ctx, policy, pin, revision, tests, nil)
+}
+
+// ObserveDeployedRoutes requires a separate, owner-observed runtime identity.
+// The contract cannot select or reach a cluster, workload or test callback.
+func ObserveDeployedRoutes(ctx context.Context, policy []byte, pin, revision string, tests map[string]RouteTest, observed DeploymentScope) ([]byte, error) {
+	return observeRoutes(ctx, policy, pin, revision, tests, &observed)
+}
+
+func observeRoutes(ctx context.Context, policy []byte, pin, revision string, tests map[string]RouteTest, observed *DeploymentScope) ([]byte, error) {
 	p, err := loadRoutePlan(policy, pin, time.Now())
-	if err != nil || revision != p.Revision || len(tests) != len(p.Cases) {
+	if err != nil || !p.Deployment.matches(observed) || revision != p.Revision || len(tests) != len(p.Cases) {
 		return nil, invalidRouteReview
 	}
 	for _, c := range p.Cases {
@@ -124,7 +137,7 @@ func ObserveRoutes(ctx context.Context, policy []byte, pin, revision string, tes
 	}
 	ctx, cancel := context.WithDeadline(ctx, p.Expires)
 	defer cancel()
-	run := routeReceipt{Schema: "krino.route-results/v1", Plan: pin, Revision: revision}
+	run := routeReceipt{Deployment: observed, Schema: "krino.route-results/v1", Plan: pin, Revision: revision}
 	for i, c := range p.Cases {
 		if i > 0 {
 			select {
@@ -193,10 +206,10 @@ func ReviewRoutes(policy, raw, signature []byte, pin string, now time.Time) (*Ro
 	}
 	_, key, err := authenticate(bytes.NewReader(raw), bytes.NewReader(sig), bytes.NewBufferString(p.Public), 64<<10)
 	var run routeReceipt
-	if err != nil || checkComplexity(raw) != nil || json.Unmarshal(raw, &run, json.RejectUnknownMembers(true)) != nil || run.Schema != "krino.route-results/v1" || run.Plan != pin || run.Revision != p.Revision || run.Results == nil || len(run.Results) > len(p.Cases) {
+	if err != nil || checkComplexity(raw) != nil || json.Unmarshal(raw, &run, json.RejectUnknownMembers(true)) != nil || run.Schema != "krino.route-results/v1" || run.Plan != pin || !p.Deployment.matches(run.Deployment) || run.Revision != p.Revision || run.Results == nil || len(run.Results) > len(p.Cases) {
 		return nil, invalidRouteReview
 	}
-	r := &RouteReview{Application: p.Application, Revision: p.Revision, Basis: p.Basis, Plan: pin, Receipt: contextHash(raw), Observer: key, Expires: p.Expires, Untested: []string{}}
+	r := &RouteReview{Deployment: p.Deployment, Application: p.Application, Revision: p.Revision, Basis: p.Basis, Plan: pin, Receipt: contextHash(raw), Observer: key, Expires: p.Expires, Untested: []string{}}
 	next := p.Issued
 	checked := map[string]bool{}
 	for i, c := range p.Cases {

@@ -1,6 +1,8 @@
 """Offline console regression with a controlled reader and canary transport."""
 
 import os
+import json
+import zipfile
 from pathlib import Path
 import shutil
 import unittest
@@ -33,7 +35,11 @@ class ClusterConsole(unittest.TestCase):
                     if(path!=='kube-inventory'||!q.authorized)throw Error('wrong scope');
                     requests.push(q.action);
                     switch(q.action){
-                      case 'catalog':return {scopes:[reader]};
+                      case 'catalog':return {scopes:[{...reader,every_seconds:300}],schedule:[{alias:'west',state:'saved'}]};
+                      case 'saved':
+                        return {cluster:q.cluster,pods:0,rows:[],matches:[],reports:{},reader,saved:true,
+                            delta:{captured:new Date().toISOString(),absent:1,added:0,images:0,owners:0,health:0,replaced:0},
+                            captured:new Date().toISOString(),until:new Date(Date.now()+60000).toISOString(),record:{example:true}};
                       case 'refresh':
                         if(q.cluster!==reader.alias||q.identity!==reader.identity)throw Error('bad identity');
                         return {cluster:q.cluster,pods:1,rows:[{namespace:'public',pod:'app',uid:String(++reads),
@@ -61,6 +67,15 @@ class ClusterConsole(unittest.TestCase):
                     refresh.click()
                 page.get_by_text("1 changed Pod UID", exact=False).wait_for()
                 self.assertIn("Incomplete permissions", page.locator("#clusters").inner_text())
+                saved = page.get_by_role("button", name="Open saved inventory")
+                saved.click()
+                self.assertEqual(page.evaluate("requests"), ["catalog", "refresh", "refresh"])
+                page.get_by_label("I am authorized").check()
+                saved.click()
+                page.get_by_text("Historical observation", exact=False).wait_for()
+                self.assertIn("1 no longer seen", page.locator("#clusters").inner_text())
+                page.get_by_text("No pods observed", exact=False).wait_for()
+                page.get_by_role("button", name="Save signed snapshot").wait_for()
                 page.locator("#clusterClear").click()
                 self.assertTrue(page.locator("#clusterOutput").is_hidden())
                 page.get_by_text("Disposable canary").press("Enter")
@@ -72,7 +87,7 @@ class ClusterConsole(unittest.TestCase):
                 start.click()
                 page.get_by_role("button", name="Stop and recover").click()
                 page.get_by_text("Stopping the trial", exact=False).wait_for()
-                self.assertEqual(page.evaluate("requests"), ["catalog", "refresh", "refresh", "trial", "dispatch", "abort"])
+                self.assertEqual(page.evaluate("requests"), ["catalog", "refresh", "refresh", "saved", "trial", "dispatch", "abort"])
                 self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
                 page.close()
             browser.close()
@@ -93,9 +108,15 @@ class ClusterConsole(unittest.TestCase):
               const el=(tag,text='',css='')=>Object.assign(document.createElement(tag),{textContent:text,className:css});
               const details=(label,...kids)=>{const d=el('details');d.append(el('summary',label),...kids);return d};
               const body={files:{'web.yaml':'e30='},hashes:{'web.yaml':'0'.repeat(64)}};
+              let source;
               const api=async(path,q)=>{
+                if(path==='kube-inventory'&&q.action==='ownership'&&q.authorized&&q.repository==='staging'){
+                  return {ownership:{tenant:'local',repository:q.repository,base_commit:'c'.repeat(40),path:'apps/traffic.json',
+                    source,owner:'payments',expires:Date.now()/1000+300},record:{example:true}};
+                }
                 if(path!=='project'||!q.authorized||q.kind!=='kube-policy-ingress')throw Error('wrong scope');
                 const x='policy.json',offset=atob(q.files[x]).indexOf('{}');
+                source=q.hashes[x];
                 const next=atob(q.files[x]).replace('{}','');
                 return {inputs:q.hashes,measure:'Rules',before:1,after:0,policy:'example',path:'/spec/ingress/0',
                   edit:{name:x,byte_offset:offset,before:'{}',after:'',sha256:q.hashes[x],
@@ -116,6 +137,14 @@ class ClusterConsole(unittest.TestCase):
             with page.expect_download() as item:
                 page.get_by_role("button", name="Save forward and reverse Git patches").click()
             self.assertEqual(item.value.suggested_filename, "krino-git-review.zip")
+            page.get_by_label("Repository alias for signed ownership").fill("staging")
+            with page.expect_download() as attested:
+                page.get_by_role("button", name="Save forward and reverse Git patches").click()
+            page.get_by_text("Operator-attested owner", exact=False).wait_for()
+            with zipfile.ZipFile(attested.value.path()) as z:
+                blob = json.loads(z.read("review.json"))
+                self.assertEqual(blob["attestation"]["ownership"]["owner"], "payments")
+                self.assertEqual(blob["attestation"]["ownership"]["source"], blob["source"])
             page.get_by_role("checkbox").uncheck()
             self.assertEqual(page.get_by_text("Save policy draft", exact=True).count(), 0)
             browser.close()

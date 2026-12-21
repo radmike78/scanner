@@ -102,7 +102,7 @@ assert.equal(scannerAvailability({...c,expires:soon},'trivy',now+100000).issue,'
         assets = {"": ("text/html", (ROOT / 'workspace.html').read_text()),
                   "workspace.css": ("text/css", (ROOT / 'workspace.css').read_text()),
                   "workspace.js": ("text/javascript", script)}
-        requests, errors = [], []
+        requests, errors, rules = [], [], []
         def serve(route):
             name = route.request.url.split('/local/')[-1]
             if name in assets:
@@ -116,6 +116,19 @@ assert.equal(scannerAvailability({...c,expires:soon},'trivy',now+100000).issue,'
                 route.fulfill(json={"images": [dict(application='tools', digest=r['digest'], platform=r['platform']) for r in batch],
                                     "expires": expiry, "feeds": {"krino": expiry},
                                     "policy": ("a" if not requests else "b") * 64})
+            elif name == "registry-policy":
+                data = route.request.post_data_json
+                route.fulfill(json=[{"host": data["host"], "repositories": data["scope"],
+                                     "credential_file": "/run/private/east.json"}])
+            elif name == "scan-rules" and route.request.method == "POST":
+                rules.append(route.request.post_data_json)
+                route.fulfill(status=201, json="rule-id")
+            elif name == "scan-rules/rule-id":
+                rules.clear()
+                route.fulfill(json=[])
+            elif name == "scan-rules":
+                route.fulfill(json=[dict(id="rule-id", plan=r, state="scheduled",
+                                        due=expiry, deadline=expiry, remaining=r["count"]) for r in rules])
             elif name == "scan-queue" and route.request.method == "POST":
                 requests.append(route.request.post_data_json["items"])
                 route.fulfill(status=202, json=[str(i) for i in range(len(requests[-1]))])
@@ -128,6 +141,16 @@ assert.equal(scannerAvailability({...c,expires:soon},'trivy',now+100000).issue,'
             page.set_default_timeout(5000)
             page.route("**/*", serve)
             page.goto("http://localhost/local/#integrations")
+            page.click("#readerPolicy summary")
+            page.fill("#readerID", "east")
+            page.fill("#readerHost", "registry.example")
+            page.fill("#readerScope", "payments/api")
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+            with page.expect_download() as policy:
+                page.click("#saveReader")
+            self.assertIn("payments/api", policy.value.path().read_text())
+            self.assertIn("/run/private/east.json", page.inner_text("#readerResult"))
+            page.click("#readerPolicy summary")
             page.get_by_text("Select all discovered", exact=True).click()
             page.click("#scanSelected")
             page.locator("#batchScope", has_text="32 ready").wait_for()
@@ -171,6 +194,17 @@ assert.equal(scannerAvailability({...c,expires:soon},'trivy',now+100000).issue,'
             page.click('#lookupButton')
             page.wait_for_selector('#auditForm')
             self.assertTrue(page.is_disabled('#auditImage'))
+            page.click('#ruleInputs summary')
+            page.select_option('#ruleCount', '8')
+            self.assertTrue(page.is_disabled('#ruleSave'))
+            page.select_option('#ruleCount', '2')
+            page.click('#ruleSave')
+            page.click('#scheduleList summary')
+            self.assertEqual(rules[0]['request']['selection']['image']['digest'], rows[-1]['digest'])
+            self.assertEqual(rules[0]['seconds'], 300)
+            page.get_by_role("button", name="Stop future checks").click()
+            page.locator('#scheduleList summary').wait_for(state='detached')
+            self.assertFalse(rules)
             self.assertIn('Krino', page.inner_text('#feedReminder'))
             self.assertEqual(page.inner_text('#auditDigest'), rows[-1]['digest'])
             self.assertEqual(len(requests), 2)

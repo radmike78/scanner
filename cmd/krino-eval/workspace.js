@@ -160,6 +160,8 @@
     const first=$('auditImage').value;
     return targets.filter((t,i)=>first==='all'||String(i)===first||$('extraImages').querySelector('input[value="'+i+'"]:checked'));
   }
+  registryPolicyForm({$,api});
+  const schedules=scanSchedules({$,el,api,auditLock,watchQueue});
   function reviewAudit(){
     const list=chosen();
     $('auditDigest').textContent=list.map(t=>t.image.digest).join(' · ');
@@ -177,6 +179,8 @@
     if(stale)$('auditScope').textContent+=' Registry access must cover the scheduled start.';
     $('auditStart').disabled=stale||!list.length||!valid.length||Date.parse(approvals.expires)<=Date.now()+delay||
       !!pair&&(list.length!==2||list.some((t,i)=>t.image.digest!==pair.digests[i]));
+    schedules.review(!pair&&!collection&&list.length===1&&list[0].links.length<=1?list[0]:null,
+      approvals,{policy:approvals.policy,engines:selected,mode:$('auditMode').value},!$('auditStart').disabled&&delay===0);
     $('auditStart').textContent=list.length===1?'Start image scan':'Queue '+list.length+' scans';
   }
   function clearAudit(){
@@ -1426,8 +1430,8 @@
     resetFields();
     $('wizard').hidden=!guided;
     $('auditPanel').hidden=tab!=='scan';
-    if(tab==='scan'){auditCatalog();watchQueue();}
-    else{clearInterval(expiryTimer);scanTarget=null;collection=null;pair=null;pairBatch=null;requested=[];queueGeneration++;clearTimeout(queueTimer);}
+    if(tab==='scan'){auditCatalog();watchQueue();schedules.refresh();}
+    else{schedules.leave();clearInterval(expiryTimer);scanTarget=null;collection=null;pair=null;pairBatch=null;requested=[];queueGeneration++;clearTimeout(queueTimer);}
     $('intake').hidden=!['import','native'].includes(tab);
     $('nativeForm').hidden=tab!=='native';
     $('submit').hidden=tab!=='import';

@@ -103,3 +103,33 @@ Expect signature verification, a single-transaction restore, schema migration ch
 On failure keep the prior release and backups intact. Quarantine incomplete exports. Check that the image, service state, storage, authorized roles and recovery set match. Use the existing isolated staging and supervised recovery procedure for actual promotion. Repeat installation and authenticated checks after an approved upgrade. Retire disposable data with `./quickstart.sh uninstall --yes` only after separate deletion approval. This does not delete private media, independent records or backups.
 
 For a controlled check without Podman, use `bash scripts/test_maintenance.sh` on a disposable Linux account with PostgreSQL 17 tools, Go and the dependencies listed above. This exercises real PostgreSQL, the launcher's archive handling and recovery script with a generated key. It is separate from the rootless lifecycle test in `scripts/test_evaluation.sh`.
+
+### Rehearse a signing key change
+
+A trusted custodian must approve the next key and the same recovery point independently. Retain the original signature and obtain a second raw signature over the exact same bytes. Keep public keys in the private trust directory, outside the media. The new fingerprint is the SHA-256 of canonical Ed25519 SubjectPublicKeyInfo DER. Verify it through the trusted register before rehearsal.
+
+```sh
+umask 077
+openssl pkeyutl -sign -rawin -inkey "$NEXT_CUSTODIAN_KEY" \
+  -in "$BACKUP/manifest.json" -out "$BACKUP/rotation.sig"
+openssl pkey -pubin -in "$NEXT_PUBLIC_KEY" -outform DER | sha256sum
+```
+
+Run the receiving operation against the proposed target checkout and matching approved database image.
+
+```sh
+./quickstart.sh maintenance rehearse "$BACKUP" --image "$TARGET_DB_ID" \
+  --authorize-all-tenants --approved-sha256 "$APPROVED_MANIFEST_SHA256" \
+  --key "$APPROVED_PUBLIC_KEY" --next-key "$NEXT_PUBLIC_KEY" \
+  --next-key-sha256 "$APPROVED_NEXT_DER_SHA256"
+```
+
+Both signatures must verify before initializing PostgreSQL. A repeated key, a mismatched new fingerprint or an invalid signature stops the rehearsal. A pass does not replace trusted records, revoke keys, upgrade the active volume or authorize release. Keep old public keys and their validity records for historical verification.
+
+For a disposable cross-version development check, use a **reviewed, executable local ancestor** with an exact 40-character commit ID. Provide an approved local Go toolchain and a populated module cache for both revisions. No network fetching is required.
+
+```sh
+bash scripts/test_maintenance.sh --from-revision "$APPROVED_SOURCE_COMMIT"
+```
+
+The test creates disposable tenant data with the older platform binary, verifies fallback restoration with that binary, then restores the same signed dump using the target binary and both signing keys. Compare the printed original and restored schemas. Require successful scoped login checks and audit replay. The deliberate wrong-pin and wrong-signature cases must fail before PostgreSQL initialization.

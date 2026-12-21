@@ -71,7 +71,9 @@ func TestInventoryOperatorRequests(t *testing.T) {
 	hash := strings.Repeat("a", 64)
 	for _, req := range []runtimeRequest{
 		{Action: "catalog", Authorized: true},
+		{Action: "ownership", Repository: "repo", Identity: hash, Authorized: true},
 		{Action: "refresh", Cluster: "west", Identity: hash, Authorized: true},
+		{Action: "saved", Cluster: "west", Identity: hash, Authorized: true},
 		{Action: "trial", Proposal: hash, Authorized: true},
 		{Action: "dispatch", Proposal: hash, Decision: hash, Authorized: true, Confirm: true},
 		{Action: "abort", Proposal: hash, Decision: hash, Authorized: true, Confirm: true},

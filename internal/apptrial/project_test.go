@@ -135,10 +135,10 @@ func TestMavenModuleScope(t *testing.T) {
 }
 
 func TestImportedGradleLock(t *testing.T) {
-	original := []byte("lab:client:1.0.0=compileClasspath,runtimeClasspath\nempty=\n")
+	original := []byte("lab:client:1.0.0=compileClasspath,runtimeClasspath\nlab:lib:1.0.0=compileClasspath,runtimeClasspath\nempty=\n")
 	candidate := []byte(strings.ReplaceAll(string(original), "1.0.0", "1.0.1"))
 	files := map[string][]byte{"build.gradle": []byte("dependencies { implementation 'lab:client:1.0.0' }"), "gradle.lockfile": original}
-	targets := map[string][2]string{"lab:client": {"1.0.0", "1.0.1"}}
+	targets := map[string][2]string{"lab:client": {"1.0.0", "1.0.1"}, "lab:lib": {"1.0.0", "1.0.1"}}
 	p, _, err := plan.CoordinateJava(files, targets)
 	if err != nil || !p.GradleImportReady(files) {
 		t.Fatal(err)
@@ -151,6 +151,10 @@ func TestImportedGradleLock(t *testing.T) {
 		}
 		return NewProject(hash(original), strings.Repeat("f", 40), func(context.Context, string) ([]byte, error) { return nil, nil }, hash(raw), raw)
 	}
+	if _, err := worker(candidate); err == nil {
+		t.Fatal("accepted omitted transitive changes")
+	}
+	review["transitive"] = p.GradleTransitive()
 	if _, err := worker(original); err == nil {
 		t.Fatal("accepted unchanged lock")
 	}

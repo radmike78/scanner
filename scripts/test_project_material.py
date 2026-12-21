@@ -31,6 +31,13 @@ const f=(name,data,webkitRelativePath='')=>({name,size:data.length,webkitRelativ
  assert.equal(auth.source_sha256,await materialDigest(await tar.arrayBuffer()));
  assert.equal(auth.runtime_sha256,await materialDigest(await runtime.arrayBuffer()));
  assert.equal(auth.job_sha256,result.digest);
+ assert(!Object.hasOwn(auth,'original_manifest'));
+ const pin='sha256:'+digest('d');
+ const linked=await constructionScope(r,result.digest,tar,runtime,manifest,'src/main.py',pin);
+ assert.equal(JSON.parse(new TextDecoder().decode(linked.bytes)).original_manifest,pin);
+ for(const original of ['mutable-tag',manifest]){
+   await assert.rejects(constructionScope(r,result.digest,tar,runtime,manifest,'src/main.py',original));
+ }
  assert.equal(build.digest,await materialDigest(build.bytes));
  for(const entry of ['../run.py','main.js','./main.py','main.py --unsafe']){
     await assert.rejects(constructionScope(r,result.digest,tar,runtime,manifest,entry));
@@ -64,6 +71,12 @@ const f=(name,data,webkitRelativePath='')=>({name,size:data.length,webkitRelativ
  await assert.rejects(make(m,[[...pair,pair[1]]]));
  const gradle={kind:'maven',tool:'Gradle',gradle_import:true};
  const lock=f('gradle.lockfile',bytes('external'));
+ const request=await resolutionJob({...r,...gradle},files,[pair],()=>true,true);
+ const payload=JSON.parse(new TextDecoder().decode(request.bytes));
+ assert.equal(request.digest,await materialDigest(request.bytes));
+ assert.deepEqual(Object.keys(payload).sort(),['approved','files','review']);
+ assert.equal(payload.approved['org.lab:app:1.2.3'].length,2);
+ await assert.rejects(resolutionJob(r,files,[[wheel]],()=>true,true));
  const imported=await make(gradle,[pair,[lock]]);
  assert.equal(JSON.parse(new TextDecoder().decode(imported.bytes)).candidate_lock,btoa('external'));
  await assert.rejects(make(gradle,[pair]));

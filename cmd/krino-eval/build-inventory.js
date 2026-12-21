@@ -12,9 +12,14 @@ async function compareBuildInventory({receipt,pin,baseline,original,candidate,re
       return [JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),await materialDigest(bytes)];
     }catch{throw Error('Cannot read JSON. Check the selected local files.');}
   }
-  check(image(baseline),'Enter the approved original image manifest digest.');
   const [envelope,receiptHash]=await read(receipt,512<<10);
   const {r,out}=await verifiedReceipt(envelope,pin);
+  const approved=r.build.original_manifest;
+  if(approved){
+    if(!baseline)baseline=approved;
+    check(approved===baseline,'The original image differs from the approved build baseline.');
+  }
+  check(image(baseline),'Enter the approved original image manifest digest for this source-only build.');
   const actors=r.events.map(e=>e.actor);
   check(actors.every(hex)&&new Set(actors).size===3&&hex(r.ticket)&&hex(r.build_sha256)&&
     hex(r.build.source_sha256)&&hex(r.project.job_sha256)&&image(out.layer)&&out.manifest!==baseline,
@@ -81,7 +86,7 @@ async function compareBuildInventory({receipt,pin,baseline,original,candidate,re
   }
   for(const row of packages.values())if(!same(row.original,row.candidate)&&!expected.has(row))changes.push(row);
   return {schema:'krino.build-inventory/v1',state:'held',scope:'User-supplied package comparison only',
-    receipt_sha256:receiptHash,worker_key_sha256:pin,ticket:r.ticket,source_sha256:r.build.source_sha256,
+    original_bound_to_build:!!approved,receipt_sha256:receiptHash,worker_key_sha256:pin,ticket:r.ticket,source_sha256:r.build.source_sha256,
     job_sha256:r.project.job_sha256,build_sha256:r.build_sha256,syft:version,inputs,requested,changes,
     recovery:!recovered?'not supplied':recoveryDifferences.length?'different':'matching package records',recoveryDifferences};
 }
@@ -137,7 +142,7 @@ function inventoryReview({el,$,onScan,canScan}){
     label.append(input);fields.append(label);return input;
   };
   const pin=add('Trusted worker fingerprint',false),receipt=add('Signed build record');
-  const base=add('Approved original manifest digest',false),before=add('Original Syft JSON');
+  const base=add('Original manifest digest (leave blank if signed in the build)',false),before=add('Original Syft JSON');
   const after=add('Candidate Syft JSON'),restore=add('Recovered Syft JSON (optional)');
   const run=el('button','Compare packages'),clear=el('button','Clear files','quiet');
   run.type=clear.type='button';
@@ -159,6 +164,8 @@ function inventoryReview({el,$,onScan,canScan}){
       const count=report.requested.filter(t=>t.match).length;
       result.replaceChildren(el('h3',count+' of '+report.requested.length+' requested changes matched'),
         el('p','Signed build record verified · Supplied inventories are unverified · Candidate held'));
+      result.append(el('p',report.original_bound_to_build?'Original digest matches signed build scope.':
+        'Original digest supplied separately. The build approval did not identify this image.'),el('code',report.inputs.original.manifest));
       for(const t of report.requested)result.append(el('p',t.name+' '+t.from+' → '+t.to+' · '+(t.match?'Matched':'Needs review')));
       const list=(label,rows,field)=>{
         if(!rows.length)return;

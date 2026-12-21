@@ -41,7 +41,7 @@ function showManifest({r,el,details,download,output,note,body,api,current}) {
       note('Separate from the declaration counts. This export cannot establish current identity or effective permissions. Unknown includes missing and stopped containers.'),
       ...snapshot.findings.map(f=>details(f.scope+' · '+f.title,note(f.why),note(f.action),note(f.verify),note(f.reference))),
       ...snapshot.rows.map(row=>details(row.name+' · '+row.kind+' · '+(row.running?'reported running':'running state unconfirmed'),
-        note('Initial user · '+row.user),note('Image · '+row.image),note('CPU and memory limits · '+row.resources))),
+        note('Initial user · '+row.user),note('Linux groups · '+row.groups),note('Mount protection · '+row.mounts),note('Image · '+row.image),note('CPU and memory limits · '+row.resources))),
       details('Manual verification',...snapshot.manual.map(note)));
     panel.open=urgent>0;
     output.append(panel);
@@ -236,7 +236,7 @@ function manifestOwner({change,body,api,current,el,note,details,download}){
       };
       status.textContent=source.tool+' · '+(recovery?'Both supplied renders match.':after?'Candidate render matches.':'Draft only. Render comparison pending.');
       const buttons=el('div','','actions');
-      buttons.append(gitOpsPanel({el,details,note,current:active,review:source,
+      buttons.append(gitOpsPanel({el,details,note,api,current:active,review:source,
         data:{name:file.name,bytes:Uint8Array.from(atob(request.files[file.name]),c=>c.charCodeAt(0))}}));
       buttons.append(save,download('Save source review',source,'krino-source-review.json'));
       result.append(note('Keep the private draft and original source for review and reversal. Check other resources separately.'),
@@ -322,16 +322,17 @@ function canaryRun({change,api,current,el,note,download,returning}){
 }
 
 function canaryHealth(r){
-  if(!r.application)return 'Application response checks were not configured.';
   const outcome=v=>v?'matched':'unconfirmed';
-  return 'Application response · Original '+outcome(r.baseline_checked)+' · Candidate '+outcome(r.candidate_checked)+
+  const related=r.related_sha256?'Pinned policy resources · Original '+outcome(r.before_related)+' · Candidate '+outcome(r.after_related)+' · Restored '+outcome(r.restored_related)+'. ':'';
+  if(!r.application)return related+'Application response checks were not configured.';
+  return related+'Application response · Original '+outcome(r.baseline_checked)+' · Candidate '+outcome(r.candidate_checked)+
     ' · Restored '+outcome(r.restore_checked)+'. Full transactions and security closure remain unverified.';
 }
 
 // The browser creates both patches from bytes it already holds. Full-file
 // hunks keep a strict preimage and can include sensitive local context.
 // They are never uploaded to the processor, a remote or a deployment API.
-async function gitOpsPackage(data,review,path,revision){
+async function gitOpsPackage(data,review,path,revision,attestation){
   const e=review.edit;
   if(!sourceName(path)||path.split('/').length>12||
       !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(revision)||/^0+$/.test(revision)||
@@ -355,13 +356,13 @@ async function gitOpsPackage(data,review,path,revision){
     ...left.map(s=>'-'+s),...right.map(s=>'+'+s),''
   ].join('\n'));
   const forward=patch(source,candidate),reverse=patch(candidate,source);
-  const record={base_commit:revision,path,source:e.sha256,candidate:e.candidate_sha256,
+  const record={base_commit:revision,path,source:e.sha256,candidate:e.candidate_sha256,attestation,
     forward_sha256:await materialDigest(forward),reverse_sha256:await materialDigest(reverse),
     review,authorization:'Review only. Verify the recorded commit and blob in a clean checkout. Separate approvals required for staging and reversal.'};
   return draftZIP([['forward.patch',forward],['reverse.patch',reverse],['review.json',encoder.encode(JSON.stringify(record,null,2))]]);
 }
 
-function gitOpsPanel({el,details,note,review,current,data}){
+function gitOpsPanel({el,details,note,api,review,current,data}){
   const form=el('div'),message=note('');
   message.setAttribute('role','status');
   function input(label,value){
@@ -373,26 +374,43 @@ function gitOpsPanel({el,details,note,review,current,data}){
     return box;
   }
   const revision=input('Base commit',''),path=input('Repository path',data.name);
+  const repository=input('Repository alias for signed ownership (optional)','');
   const save=el('button','Save forward and reverse Git patches','quiet');
   save.type='button';
   save.onclick=async()=>{
-    const base=revision.value.trim(),file=path.value.trim();
+    const base=revision.value.trim(),file=path.value.trim(),alias=repository.value.trim();
+    const valid=()=>current()&&revision.value.trim()===base&&path.value.trim()===file&&repository.value.trim()===alias;
     save.disabled=true;
     message.textContent='';
     try{
-      const archive=await gitOpsPackage(data,review,file,base);
-      if(!current()||revision.value.trim()!==base||path.value.trim()!==file)return;
+      let attestation;
+      if(alias){
+        if(!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(alias)||!sourceName(file)||!file.endsWith(data.name)||
+           !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(base))throw Error('Check the approved repository alias, commit and source path.');
+        message.textContent='Checking ownership with the approved relay…';
+        const source=review.edit.sha256;
+        const identity=await materialDigest(new TextEncoder().encode(['krino/git-owner/v1','local',alias,base,file,source].join('\n')));
+        if(!valid())return;
+        attestation=await api('kube-inventory',{action:'ownership',repository:alias,identity,authorized:true});
+        if(!valid())return;
+        const claim=attestation.ownership;
+        if(!attestation.record||claim?.tenant!=='local'||claim.repository!==alias||claim.base_commit!==base||claim.path!==file||
+           claim.source!==source||!claim.owner||!(claim.expires*1000>Date.now()))throw Error('No matching current owner. Check the approved relay record.');
+      }
+      const archive=await gitOpsPackage(data,review,file,base,attestation);
+      if(!valid())return;
       const link=el('a'),url=URL.createObjectURL(archive);
       link.href=url;
       link.download='krino-git-review.zip';
       link.click();
       setTimeout(()=>URL.revokeObjectURL(url),30000);
-      message.textContent='Verify the commit, source digest and patch in a disposable checkout. Obtain separate approval for any change.';
+      message.textContent=(attestation?'Operator-attested owner · '+attestation.ownership.owner+'. ':'Ownership unverified. ')+
+        'Verify the commit, source digest and patch in a disposable checkout. Obtain separate approval for any change.';
     }catch(e){if(current())message.textContent=e.message;}
     finally{save.disabled=false;}
   };
   form.append(save,message);
-  return details('Prepare a GitOps review',note('The private ZIP contains the entire original and draft file in patch form. Commit identity is supplied by you. No repository access or push.'),form);
+  return details('Prepare a GitOps review',note('The private ZIP contains the entire original and draft file in patch form. Enter an alias to require a signed source and owner match from the operator. Leave it empty for an unverified draft. No repository access or push.'),form);
 }
 
 function policyChange({body,api,current,el,note,details,download}){
@@ -468,7 +486,7 @@ function policyChange({body,api,current,el,note,details,download}){
       result.append(note(r.policy+' · remove '+r.path+(r.account?' for '+r.account:'')),note(r.impact),note(r.verify),note(r.recovery),
         note('Only supplied resources were compared. Effective runtime permissions and network enforcement remain unverified.'),
         save,download('Save policy review',r,'krino-policy.json'),
-        gitOpsPanel({el,details,note,current:valid,data,review:r}));
+        gitOpsPanel({el,details,note,api,current:valid,data,review:r}));
     }catch(e){if(turn===epoch&&current())state.textContent=e.message;}
     finally{fields.disabled=false;}
   };

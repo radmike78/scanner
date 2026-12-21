@@ -64,6 +64,14 @@ const b64=obj=>Buffer.from(JSON.stringify(obj)).toString('base64');
   const args={receipt:file(envelope(held).evidence),pin,baseline:original.source.metadata.manifestDigest,
               original:file(original),candidate:file(candidate),recovered:file(original)};
   const report=await compareBuildInventory(args);
+  assert.equal(report.original_bound_to_build,false);
+  const linked={...held,build:{...held.build,original_manifest:args.baseline}};
+  const receipt=file(envelope(linked).evidence);
+  const pinned=await compareBuildInventory({...args,receipt,baseline:''});
+  assert.equal(pinned.original_bound_to_build,true);
+  assert.equal(pinned.inputs.original.manifest,args.baseline);
+  await assert.rejects(compareBuildInventory({...args,receipt,baseline:layer}),/approved build baseline/);
+  await assert.rejects(compareBuildInventory({...args,receipt,original:file(candidate)}),/original Syft/);
   const operator=generateKeyPairSync('ed25519'),der=operator.publicKey.export({format:'der',type:'spki'});
   const tx={schema:'krino.transaction/v1',receipt_sha256:report.receipt_sha256,original:report.inputs.original.manifest,
     candidate:report.inputs.candidate.manifest,nonce:ticket,original_stdout:job,candidate_stdout:build,expires:100};

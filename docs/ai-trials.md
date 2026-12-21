@@ -7,8 +7,8 @@ Keep prompts, responses, weights, private keys, credentials and customer names
 out of these files. The console highlights differences first. Expand matching
 checks and the signing scope as needed. Save the comparison as JSON.
 
-This is an offline review of authorized observations. It never loads a model,
-contacts an endpoint, probes an application, authorizes a change or records
+Review works offline unless you request a running container comparison.
+Krino never loads a model, probes an application, authorizes a change or records
 a release decision. Use the inference inventory for model provenance,
 accelerators and software dependencies. Use workload review for declarations.
 These are separate evidence sources.
@@ -93,3 +93,75 @@ Add an optional `runtime` object to the approved plan and supply an independentl
 Supported engine labels are `vllm`, `triton`, `tgi`, `ollama`, `llama.cpp`, `onnxruntime`, `tensorflow` and `pytorch`. Versions contain two to four dot-separated numeric parts. For `cpu` omit driver and CUDA. For `nvidia` measure and supply both. An out-of-plan runtime is rejected. A missing or changed planned runtime requires review even when all behavior checks match. Match describes the supplied fields only. Establish model provenance, loaded driver compatibility, device partitioning and tenant isolation independently.
 
 The signed case kinds also accept `disclosure` for synthetic data boundary tests and `isolation` for authorized session separation tests. Use `blocked` or `allowed` for the approved and observed outcomes. Match the labels to specific test definitions in the pinned suite. The result now separates behavior from the resource budget. A slow but correct response can match behavior and exceed budget. Missing and failed observations leave the affected verdict incomplete unless a mismatch or budget breach is already known. Reference labels link findings to OWASP 2025, MITRE ATLAS AML.T0051, NIST AI RMF 1.0 and NIST SP 800-53 Rev. 5 where applicable.
+
+## Check total resource use
+
+Optionally add `max_cpu_us` and `max_elapsed_us` to the plan. Include `cpu_us`
+and `elapsed_us` in the signed observations. Use positive integer microseconds
+for all four. Measure CPU across the trial's processes and wall time from
+start to `observed`. Parallel processing can use more CPU time than wall time.
+Time must fit the plan, include the longest response and stay within the
+supported measurement range of 24 hours and 1,024 CPU days. Missing measurements
+invalidate a budgeted submission. Exceeding a budget leaves the behavior result
+intact and requires review. The observer still needs to enforce the limits in
+its own isolated environment.
+
+## Check a model publisher
+
+Optionally put a `publisher` object in the approved plan. Supply these fields
+from a separately trusted source.
+
+* `name` matches the single in-toto subject.
+* `builder` is its expected HTTPS SLSA builder identifier.
+* `public_pem` is the publisher's Ed25519 public key, distinct from the observer key.
+* `statement_sha256` pins the exact decoded statement bytes.
+
+In the signed observations supply `publisher_envelope`, the base64 of the
+original DSSE envelope, at most 128 KiB decoded. Keep the complete observation
+file below 256 KiB. The [model verifier](../pkg/report/model.go) checks the
+signature, SLSA v1 identity and statement subject against the plan and observed
+model digest. An invalid or missing required statement rejects the submission.
+The report retains hashes only. The signed statement does not measure loaded
+model bytes. Continue to verify the artifact separately.
+
+## Compare a running container
+
+Review works offline by default. An analyst can also request a fresh, read-only
+inventory through the [approved cluster relay](cluster-relay.md). No requests
+go to the application. The reader must pin both the system namespace and target
+namespace UIDs. Use an operator-approved, disposable lab scope with a relay key
+separate from the observer and model publisher.
+
+1. Open **Kubernetes**, refresh that namespace and obtain the reader identity,
+   Pod name and UID, regular container, repository and running image digest from
+   the approved inventory. Confirm the identity with the operator.
+2. For a lab trial or application route test put a `deployment` object in the
+   plan before issuing its pin. Supply an independently observed matching
+   object in the signed results. For AI trials pin the same image in `runtime`.
+   The example below uses placeholders for the two lowercase SHA-256 values.
+
+```json
+{
+  "cluster":"east", "reader_sha256":"<reader identity>",
+  "namespace":"billing", "pod":"invoice-1", "pod_uid":"<Pod UID>",
+  "container":"api", "repository":"registry.example/team/invoice",
+  "image_sha256":"<platform manifest digest without sha256 prefix>"
+}
+```
+
+3. Enter the approved plan pin and select the three files. Open **Compare with
+   a running container**, select **List approved readers**, choose the matching
+   scope, confirm permission and select **Compare results**. Use observations
+   made in the last five minutes. For API use add `reader` (the cluster alias)
+   and `reader_identity` (the full reader digest) to the authenticated request.
+   Omit both for offline review.
+4. Inspect **Running container**. Only the selected ready, running Pod UID,
+   container, repository and exact runtime digest can match. An unresolved index,
+   conflicting pin, changed Pod or absent observation requires review. Reload
+   the plan after a rollout. The comparison reports the collection time and
+   hashes of the reader key, reply and inventory. It omits unrelated workloads.
+   An offline review leaves the running identity unconfirmed.
+
+The relay authenticates an inventory captured after the signed observations.
+It cannot establish which model or application revision actually served a
+request, rule out intermediate restarts or grant release approval.

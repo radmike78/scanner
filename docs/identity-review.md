@@ -104,7 +104,7 @@ Run the Linux regression tests against generated test certificates and local ser
 go test -race -count=1 ./internal/console -run 'TestDirectory|TestTokenScope|TestFederatedTLS|TestBroker'
 ```
 
-These tests exercise signed claims, mTLS, device flow and rejection paths. Interoperability with a customer directory, broker, deprovisioning workflow and hardware identity controls remains part of independent identity qualification. This profile adds no native LDAP bind, browser SSO or dynamic role provisioning.
+These tests exercise signed claims, mTLS, device flow and rejection paths. Interoperability with a customer directory, broker, deprovisioning workflow and hardware identity controls remains part of independent identity qualification. The broker retains LDAP bind and group management. Krino grants no new role at sign-in.
 
 ## Synchronize broker removals
 
@@ -157,3 +157,67 @@ An administrator may enroll an additional certificate-bound member with role `de
 4. Open **Settings → Search decision history**. Search by actor, sponsor, owner, application, advisory, subject digest or reason. The projection uses the current assessment only. It includes the actual actor and `delegated_by` sponsor for delegated decisions. Key hashes stay out of browser history exports. Settings also shows the current member's credential rotation state. Update the external checkpoint after the decision and remove temporary enrollment after the exercise. Do not restore older checkpoints and policies.
 
 For an offline Chromium UI regression with synthetic session data, build the CLI and run `python3 -B scripts/identity_browser.py`. The separate Go tests exercise actual authorization and persisted decisions.
+
+## Browser sign-in
+
+Use this optional interactive flow on the managed TLS console. The local
+evaluation access key remains separate. A browser needs an enrolled mTLS
+client certificate and a federated subject with an assigned human role.
+The feature is off by default. Omit it in disconnected installations.
+
+1. Configure [managed client federation](assessment-console.md#managed-client-federation)
+   and enroll the user. Require federation on the tenant if every member
+   must use it. Keep monitor accounts on the existing machine interface.
+2. Register a public authorization-code client at that issuer. For a listener
+   on port 4443 the **only** redirect URI is
+   `https://127.0.0.1:4443/oidc/return`. Require PKCE S256, `openid krino`,
+   and a direct `form_post` response from the issuer origin containing
+   only `code` and `state`. The browser must send its Origin. Prevent any
+   intermediary from recording requests, tokens or form bodies.
+3. Require the broker to authenticate the same enrolled client certificate
+   on its authorization page and bind the returned access token to the
+   certificate's DER SHA-256. The console does **not** possess the user's
+   private key. A provider requiring the browser's key at the token
+   endpoint is incompatible. Use the existing Krino signed access and ID
+   token profiles including subject, nonce and any SAML and directory
+   controls. Return JSON with `id_token`, `access_token`, `token_type` set
+   to `Bearer`, `expires_in` from 1 through 300 seconds and optional
+   `scope` set to `krino`. Refresh tokens and extra fields are rejected.
+4. Add the following top-level member to the private console configuration.
+   Use different HTTPS URLs below the exact issuer, a dedicated issuer
+   hostname, a private PEM trust file readable only by the service and
+   TLS 1.3. The token exchange rejects redirects and ignores proxy settings.
+
+```json
+{
+  "browser_login": {
+    "authorization_endpoint": "https://identity.example.test/authorize",
+    "token_endpoint": "https://identity.example.test/token",
+    "issuer_ca": "/srv/krino/config/issuer.pem"
+  }
+}
+```
+
+5. Run `bin/krino console-state --config "$CONFIG" preflight`, restart
+   `bin/krino console --config "$CONFIG"` and use a dedicated browser
+   profile on the managed workstation. Open
+   `https://127.0.0.1:4443/sign-in`, sign in and choose **Continue to Krino**.
+   The cross-site form callback cannot issue a session. The final
+   same-origin confirmation needs the original Strict, Secure, HttpOnly
+   challenge cookie and the same client certificate.
+   The two-minute challenge is single-use. No issuer token enters the
+   dashboard. Only one active session per enrolled certificate is retained
+   in server memory. Starting a new login replaces the pending challenge,
+   and a successful login replaces the previous session.
+6. Check **Settings → Session expires** and **Sign out of Krino**.
+   The client certificate and live authorization policy are checked on
+   every request. The session ends at the earliest certificate, issuer or
+   local expiry, on local sign-out or listener restart. Issuer logout is
+   separate. Close all tabs after use. Signing out cannot recall reports
+   already displayed or downloaded. Reject any issuer that cannot prevent
+   untrusted applications on its origin from submitting callbacks.
+
+For controlled development tests run
+`go test -race ./internal/console -run TestBrowserLogin` and the Chromium
+check above. The former uses local TLS servers with test keys, the latter a
+synthetic dashboard. Neither validates a particular enterprise IdP.

@@ -144,3 +144,36 @@ func forward(w http.ResponseWriter, r *http.Request, transport *http.Transport, 
 		return
 	}
 }
+
+// Only the running gateway may wake schedules for its current analyst. No
+// browser route, persistent cookie, credential or user-supplied destination.
+func scanClock(ctx context.Context, transport *http.Transport, session string) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := wakeScans(ctx, transport, session); err != nil {
+				continue
+			}
+		}
+	}
+}
+
+func wakeScans(parent context.Context, transport *http.Transport, session string) error {
+	ctx, cancel := context.WithTimeout(parent, 7*time.Second)
+	defer cancel()
+	req, e := http.NewRequestWithContext(ctx, "POST", "http://processor/internal/scan-clock", nil)
+	if e != nil {
+		return e
+	}
+	req.Header.Set("X-Local-Role", "analyst")
+	req.Header.Set("X-Local-Key", fmt.Sprintf("%x", sha256.Sum256([]byte(session))))
+	res, e := transport.RoundTrip(req)
+	if e != nil {
+		return e
+	}
+	return res.Body.Close()
+}

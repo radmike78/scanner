@@ -93,3 +93,44 @@ func TestManifestControlScopes(t *testing.T) {
 		}
 	}
 }
+
+func TestReportedStorageAccess(t *testing.T) {
+	s := strings.Replace(podStatusSample, "spec:", `spec:
+  securityContext: {runAsGroup: 42, fsGroup: 80, supplementalGroupsPolicy: Strict, supplementalGroups: [30]}
+  volumes:
+  - name: protected
+    emptyDir: {}`, 1)
+	s = strings.Replace(s, "securityContext: {runAsUser: 100}", `securityContext: {runAsUser: 100, runAsGroup: 200}
+    volumeMounts:
+    - {name: protected, mountPath: /sensitive-location, readOnly: true, recursiveReadOnly: Enabled}`, 1)
+	s = strings.Replace(s, "user: {linux: {uid: 0}}", `user: {linux: {uid: 100, gid: 200, supplementalGroups: [30, 80]}}
+    volumeMounts:
+    - {name: protected, mountPath: /sensitive-location, readOnly: true, recursiveReadOnly: Enabled}`, 1)
+	for _, tt := range [][4]string{
+		{"gid: 200", "gid: 200", "match", "reported flags match"},
+		{"gid: 200", "gid: 42", "different", "reported flags match"},
+		{"[30, 80]", "[30, 80, 10]", "additional groups", "reported flags match"},
+		{"[30, 80]", "[30]", "different", "reported flags match"},
+		{"Strict", "Merge", "unknown", "reported flags match"},
+		{", supplementalGroups: [30, 80]", "", "unknown", "reported flags match"},
+	} {
+		r, err := ReviewWorkload([]byte(strings.Replace(s, tt[0], tt[1], 1)))
+		if err != nil || r.PodStatus.Rows[0].Groups != tt[2] || r.PodStatus.Rows[0].Mounts != tt[3] {
+			t.Fatal(tt, err, r)
+		}
+	}
+	a, b, _ := strings.Cut(s, "status:")
+	for _, tt := range [][3]string{{"Enabled", "Disabled", "weaker"}, {"readOnly: true", "readOnly: false", "weaker"}, {"readOnly: true, ", "", "unknown"}, {"protected", "other", "different"}} {
+		r, err := ReviewWorkload([]byte(a + "status:" + strings.Replace(b, tt[0], tt[1], 1)))
+		if err != nil || r.PodStatus.Rows[0].Mounts != tt[2] {
+			t.Fatal(tt, err, r)
+		}
+		out, err := json.Marshal(r.PodStatus)
+		if err != nil || strings.Contains(string(out), "sensitive-location") {
+			t.Fatal("private path escaped")
+		}
+	}
+	if _, err := ReviewWorkload([]byte(strings.Replace(s, "gid: 200", "gid: -2", 1))); err == nil {
+		t.Fatal("invalid group")
+	}
+}

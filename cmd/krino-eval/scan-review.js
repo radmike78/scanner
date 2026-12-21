@@ -163,3 +163,138 @@ function inventoryRecheck(el,api,job,manifest){
   };
   return wrapper;
 }
+
+// The tag may advance only to an explicitly reviewed digest. Seeing another
+// application under the same tag grants no authority to scan it.
+function approvedTransitions(target,catalog){
+  if(!target||target.links.length!==1)return [];
+  const {image,links:[l]}=target;
+  return catalog.filter(next=>next.application===image.application&&next.platform===image.platform&&
+    next.digest!==image.digest&&(!next.origin||next.origin.authority===l.authority&&
+      next.origin.registry===l.registry&&next.origin.repository===l.repository));
+}
+
+function scanSchedules({$,el,api,auditLock,watchQueue}){
+  let current,cache='',generation=0,last='',timer;
+  const mode=$('rulePeriod'),next=$('ruleNext'),runs=$('ruleCount'),save=$('ruleSave');
+  function review(target,catalog,selection,enabled){
+    const inputs=$('ruleInputs');
+    inputs.hidden=!target;
+    if(!target){current=null;inputs.open=false;return;}
+    const request={selection:{...selection,image:target.image},links:target.links};
+    const candidates=approvedTransitions(target,catalog);
+    const key=JSON.stringify([request,candidates]);
+    if(cache!==key){
+      inputs.open=false;
+      cache=key;
+      mode.value='300';
+      next.replaceChildren(new Option('Choose the approved manifest',''),...candidates.map((i,n)=>new Option(i.digest,String(n))));
+      mode.options[3].disabled=!candidates.length;
+    }
+    const event=mode.value==='0',successor=event?candidates[Number.parseInt(next.value,10)]:undefined;
+    $('ruleReplacement').hidden=!event;
+    $('ruleRepeat').hidden=event;
+    const count=event?1:Number(runs.value),seconds=Number(mode.value);
+    $('ruleScope').textContent=event?(successor?'Only when this tag points to '+successor.digest:'Choose the exact approved replacement for this tag.'):'First scan in '+seconds/60+' minutes. Each check uses the current approved digest and scanner policy.';
+    const when=Date.now()+seconds*count*1000;
+    const valid=selection.engines.some(engine=>scannerAvailability(catalog,engine,when).valid);
+    if(!valid)$('ruleScope').textContent+=' Shorten the schedule or refresh scanner access.';
+    save.disabled=!enabled||!valid||(event&&!successor);
+    current=save.disabled?null:{request,seconds,count,successor};
+  }
+  function render(rows){
+    const key=JSON.stringify(rows);
+    if(key===last)return;
+    last=key;
+    $('scheduleList').replaceChildren(...rows.map(row=>{
+      const {request,successor,seconds}=row.plan, {image,engines}=request.selection;
+      const item=el('details'),active=row.state==='scheduled';
+      const state={scheduled:'Watching tag',stopped:'Stopped',expired:'Expired',blocked:'Blocked',finished:'Sent to queue'};
+      const title=active&&!successor?'Next check '+new Date(row.due).toLocaleTimeString():state[row.state];
+      item.append(el('summary',image.application+' · '+title),
+        el('p',(successor?'Tag change':seconds/60+' min · '+row.remaining+' remaining')+' · '+engines.join(', ')),
+        el('code',image.digest));
+      for(const l of request.links)item.append(el('p',l.registry+' / '+l.repository+':'+l.image.tag));
+      if(successor)item.append(el('p','Approved replacement'),el('code',successor.digest));
+      if(row.last_scan)item.append(el('p','Latest queue request · '+row.last_scan));
+      if(row.state==='blocked')item.append(el('p','Check image scope, current access and queue limits before authorizing a new schedule.'));
+      if(active){
+        const stop=el('button','Stop future checks','quiet');
+        stop.type='button';
+        stop.onclick=async()=>{
+          stop.disabled=true;
+          try{
+            await api('scan-rules/'+row.id,{});
+            $('scheduleStatus').textContent='Stopped future checks. Cancel any queued scans separately.';
+            await refresh();
+          }catch(e){$('scheduleStatus').textContent=e.message;stop.disabled=false;}
+        };
+        item.append(el('p','Authority ends '+new Date(row.deadline).toLocaleString()),stop);
+      }
+      return item;
+    }));
+  }
+  async function refresh(){
+    const request=++generation;
+    clearTimeout(timer);
+    try{
+      const rows=await api('scan-rules');
+      if(request!==generation||$('auditPanel').hidden)return;
+      const dispatched=rows.some(r=>r.last_scan&&!last.includes(r.last_scan));
+      render(rows);
+      if(dispatched)watchQueue();
+      if(rows.some(row=>row.state==='scheduled'))timer=setTimeout(refresh,15000);
+    }catch(e){if(request===generation)$('scheduleStatus').textContent=e.message;}
+  }
+  save.onclick=async()=>{
+    if(!current||save.disabled)return;
+    auditLock(true);
+    try{
+      await api('scan-rules',current);
+      $('scheduleStatus').textContent='Schedule authorized. Check the queue for each scan result.';
+      $('ruleInputs').open=false;
+      await refresh();
+    }catch(e){$('scheduleStatus').textContent=e.message;}
+    finally{auditLock(false);}
+  };
+  return {review,refresh,leave(){generation++;clearTimeout(timer);}};
+}
+
+function registryPolicyForm({$,api}){
+  const mode=$('readerMode'),host=$('listingHost'),project=$('readerProject'),message=$('readerResult');
+  mode.onchange=()=>{
+    const provider=mode.value,backing=['nexus','artifactory'].includes(provider);
+    $('listingLabel').hidden=!backing&&!['dockerhub','gar','ecr'].includes(provider);
+    $('projectLabel').hidden=!backing;
+    host.value=({dockerhub:'hub.docker.com',gar:'artifactregistry.googleapis.com'})[provider]||'';
+    host.readOnly=!!host.value;
+    host.required=provider==='ecr';
+    host.placeholder=host.required?'api.ecr.us-east-1.amazonaws.com':'Same as registry';
+    project.value='';project.required=backing;
+    $('listingWarning').hidden=provider==='exact';
+    $('scopeLabel').textContent=(({exact:'Repository paths',quay:'Namespaces',harbor:'Projects',dockerhub:'Namespaces',
+      gar:'Project/repository pairs'})[provider]||'Approved repository prefixes')+', one per line';
+    message.textContent='';
+  };
+  $('readerForm').onsubmit=async e=>{
+    e.preventDefault();
+    const save=$('saveReader');
+    if(save.disabled)return;
+    save.disabled=true;
+    message.textContent='Checking connection policy…';
+    try{
+      const [connection]=await api('registry-policy',{
+        id:$('readerID').value,host:$('readerHost').value.trim(),mode:mode.value,interval:Number($('readerInterval').value)*60,
+        scope:$('readerScope').value.split('\n').map(v=>v.trim()).filter(Boolean),listing_host:host.value.trim(),project:project.value.trim()
+      });
+      const a=document.createElement('a');
+      const url=URL.createObjectURL(new Blob([JSON.stringify([connection],null,2)],{type:'application/json'}));
+      a.href=url;a.download='connections.json';
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+      const files=[connection.ca_file,connection.credential_file,connection.catalog_credential_file].filter(Boolean);
+      message.textContent='Policy prepared for '+connection.host+'. Have the administrator review scope and provision '+files.join(', ')+'. Image transfer needs separate approval.';
+    }catch(err){message.textContent=err.message;}
+    finally{save.disabled=false;}
+  };
+}

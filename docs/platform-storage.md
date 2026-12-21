@@ -170,7 +170,7 @@ stored data. A review approval does not prove technical remediation.
 
 ## Scheduled signed evidence
 
-Migrate to schema 11 with the owner before updating all processes.
+Migrate to schema 13 with the owner before updating all processes. Stop older writers first. Schema 12 adds authorized scan schedules. Schema 13 adds public CVE projections to new research records and checks consistency within each pinned signal source. Historical rows cannot be backfilled from current material. Retain the original authenticated archives separately. The latest twelve revisions are visible to tenant managers and readers. Direct table access stays disabled.
 Schema 6 retains tenant-specific [fleet tasks and notices](software-assurance.md#monitor-a-fleet) in the same backup. Test restore with the same trusted reviewer pins.
 Schema 5 preserves existing signed streams and adds the optional
 [signed file review watcher](software-assurance.md#follow-an-independently-approved-review-in-postgresql).

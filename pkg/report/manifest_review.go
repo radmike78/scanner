@@ -40,10 +40,14 @@ type ManifestFinding struct {
 }
 
 type manifestSecurity struct {
-	ProcMount string `json:"procMount"`
-	User      *int64 `json:"runAsUser"`
-	NonRoot   *bool  `json:"runAsNonRoot"`
-	Seccomp   struct {
+	Group       *int64  `json:"runAsGroup"`
+	FSGroup     *int64  `json:"fsGroup"`
+	Groups      []int64 `json:"supplementalGroups"`
+	GroupPolicy string  `json:"supplementalGroupsPolicy"`
+	ProcMount   string  `json:"procMount"`
+	User        *int64  `json:"runAsUser"`
+	NonRoot     *bool   `json:"runAsNonRoot"`
+	Seccomp     struct {
 		Type  string `json:"type"`
 		Local string `json:"localhostProfile"`
 	} `json:"seccompProfile"`
@@ -66,6 +70,7 @@ type manifestSecurity struct {
 }
 
 type manifestMount struct {
+	Recursive   string `json:"recursiveReadOnly"`
 	Name        string `json:"name"`
 	Path        string `json:"mountPath"`
 	ReadOnly    bool   `json:"readOnly"`

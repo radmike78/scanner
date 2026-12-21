@@ -89,7 +89,7 @@ func CoordinateJava(inputs map[string][]byte, targets map[string][2]string) (*Ja
 		p.Checks = []string{"Regenerate dependency locks offline in an isolated copy. Compare every resolved configuration against the reviewed change."}
 	}
 	for name := range targets {
-		if p.Direct[name][0] == "" && p.Managed[name][0] == "" {
+		if p.Direct[name][0] == "" && p.Managed[name][0] == "" && p.Locked[name][0] == "" {
 			return nil, nil, errJavaConflict
 		}
 	}
@@ -118,7 +118,7 @@ func CoordinateJava(inputs map[string][]byte, targets map[string][2]string) (*Ja
 		}
 		result[input.Name] = bytes.Clone(src)
 	}
-	if len(p.Files) == 0 {
+	if len(p.Files) == 0 || len(p.GradleTransitive()) > 0 && !p.GradleImportReady(inputs) {
 		return nil, nil, errJavaConflict
 	}
 	return p.JavaPlan, result, nil

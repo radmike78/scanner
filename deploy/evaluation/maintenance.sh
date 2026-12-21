@@ -40,6 +40,12 @@ case "$mode" in
           --audit "$scratch/audit.log" --checkpoint "$scratch/checkpoint.json" \
           --manifest "$scratch/manifest.json" --signature "$scratch/manifest.sig" \
           --key "$scratch/trusted.pem" --approved-sha256 "$2" >/dev/null
+        if test "${3:-}" = rotate; then
+            krino-platform verify-recovery --dump "$scratch/database.dump" --tenant evaluation \
+              --audit "$scratch/audit.log" --checkpoint "$scratch/checkpoint.json" \
+              --manifest "$scratch/manifest.json" --signature "$scratch/rotation.sig" \
+              --key "$scratch/next.pem" --approved-sha256 "$2" >/dev/null
+        fi
         stage=33
         # Rootless runtimes differ in support for explicit uid/gid tmpfs
         # options. Create an owner-only directory inside the empty mount.
@@ -85,6 +91,8 @@ SQL
     pg_restore --exit-on-error --single-transaction -d platform database.dump
     stage=37
     krino-platform migrate --config "$scratch/migration" >/dev/null
+    schema=$(psql -XAtq -v ON_ERROR_STOP=1 -c 'SELECT max(v) FROM krino.migrations')
+    printf 'Restored schema %s\n' "$schema"
     stage=38
     for role in manager worker reader local_manager local_processor local_reviews; do
         krino-platform ready --config "$scratch/$role" >/dev/null

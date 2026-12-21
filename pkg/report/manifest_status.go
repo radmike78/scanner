@@ -14,6 +14,8 @@ type PodComparison struct {
 	Manual   []string              `json:"manual"`
 }
 type ContainerComparison struct {
+	Groups    string `json:"groups"`
+	Mounts    string `json:"mounts"`
 	Name      string `json:"name"`
 	Kind      string `json:"kind"`
 	Running   bool   `json:"running"`
@@ -22,8 +24,9 @@ type ContainerComparison struct {
 	Resources string `json:"resources"`
 }
 type podStatusEntry struct {
-	Name  string `json:"name"`
-	State struct {
+	Mounts []statusMount `json:"volumeMounts"`
+	Name   string        `json:"name"`
+	State  struct {
 		Running    *struct{} `json:"running"`
 		Waiting    *struct{} `json:"waiting"`
 		Terminated *struct{} `json:"terminated"`
@@ -31,7 +34,9 @@ type podStatusEntry struct {
 	ImageID string `json:"imageID"`
 	User    struct {
 		Linux struct {
-			UID *int64 `json:"uid"`
+			UID    *int64  `json:"uid"`
+			GID    *int64  `json:"gid"`
+			Groups []int64 `json:"supplementalGroups"`
 		} `json:"linux"`
 	} `json:"user"`
 	Resources struct {
@@ -102,9 +107,17 @@ func comparePodStatus(raw any, p manifestPod) (*PodComparison, error) {
 		for _, c := range g.spec {
 			s := lookup[c.Name]
 			delete(lookup, c.Name)
-			row := ContainerComparison{Name: c.Name, Kind: g.name, Running: s.State.Running != nil, User: "unknown", Image: "unknown", Resources: "unknown"}
+			row := ContainerComparison{Name: c.Name, Kind: g.name, Running: s.State.Running != nil, User: "unknown", Groups: "unknown", Mounts: "unknown", Image: "unknown", Resources: "unknown"}
 			if row.Running {
 				add := findings.at(c.Name)
+				row.Groups, err = s.compareGroups(c.Security, p.Security, add)
+				if err != nil {
+					return nil, err
+				}
+				row.Mounts, err = s.compareMounts(c.Mounts, add)
+				if err != nil {
+					return nil, err
+				}
 				uid := s.User.Linux.UID
 				expected := c.Security.User
 				if expected == nil {

@@ -45,7 +45,17 @@ func serveRuntime(args []string) error {
 		return nil
 	}
 	info, err := os.Lstat(*socketRoot)
-	if err != nil || !filepath.IsAbs(*socketRoot) || !info.IsDir() || info.Mode().Perm() != 0700 || filepath.Dir(*config) == filepath.Clean(*socketRoot) {
+	if err != nil || !filepath.IsAbs(*socketRoot) || !info.IsDir() || info.Mode().Perm() != 0700 {
+		return fail
+	}
+	// The processor can see the entire channel. Keep the private policy,
+	// checkpoints and any trial journal out of this tree, including aliases.
+	for _, path := range []string{*config, policy.Archive} {
+		if path != "" && !outsideRuntimeChannel(*socketRoot, path) {
+			return fail
+		}
+	}
+	if policy.Canary != nil && !outsideRuntimeChannel(*socketRoot, policy.Canary.Worker.Journal) {
 		return fail
 	}
 	socket := filepath.Join(*socketRoot, "worker.sock")
@@ -59,6 +69,7 @@ func serveRuntime(args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	relay.StartReconciliation()
 	srv := &http.Server{Handler: relay, ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 8192}
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(l) }()
@@ -70,4 +81,21 @@ func serveRuntime(args []string) error {
 	case <-done:
 		return errors.New("runtime relay stopped")
 	}
+}
+
+func outsideRuntimeChannel(root, child string) bool {
+	dir, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	path, err := filepath.EvalSymlinks(child)
+	if err != nil {
+		return false
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(dir, abs)
+	return err == nil && !filepath.IsLocal(rel)
 }

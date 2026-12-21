@@ -410,8 +410,9 @@ outside this flow. Test against disposable tenant identities first.
 A managed HTTPS client can require an additional certificate-bound OAuth
 access token on **every** request, including monitoring requests. The
 listener stays on loopback with mutual TLS. Existing SPKI, URI SAN, local
-revocation, role, tenant and request checks still apply. The built-in browser
-has no interactive login flow for this profile.
+revocation, role, tenant and request checks still apply. An optional
+[interactive PKCE sign-in](identity-review.md#browser-sign-in) lets enrolled
+users start a short, certificate-bound session with a compatible broker.
 
 Configure a top-level `federation` object with one exact HTTPS `issuer`,
 `audience`, `client_id` and `ed25519_keys` mapping key IDs to unpadded

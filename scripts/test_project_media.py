@@ -61,6 +61,13 @@ class ProjectMedia(unittest.TestCase):
                                                        "runtime.tar", "source.tar"})
             for item in archive:
                 self.assertEqual((item.uid, item.gid, item.mode), (70, 70, 0o500 if item.isdir() else 0o400))
+        build["original_manifest"] = build["base_manifest"]
+        invalid = self.write("build.json", json.dumps(build).encode())
+        with self.assertRaises(RuntimeError):
+            media.stage(self.fd, pin, invalid, self.dest/"invalid.tar")
+        build["original_manifest"] = "sha256:" + "d"*64
+        grant = self.write("build.json", json.dumps(build).encode())
+        media.stage(self.fd, pin, grant, self.dest/"pinned.tar")
         self.write("source.tar", b"substitute")
         with self.assertRaises(RuntimeError):
             media.stage(self.fd, pin, grant, self.dest/"bad.tar")

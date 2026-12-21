@@ -98,7 +98,7 @@ func NewProject(image, rev string, run Execute, pin string, raw []byte) (*Worker
 		for _, item := range p.Inputs {
 			inputs[item.Name] = item.SHA256
 		}
-		changes = p.Files
+		changes, indirect = p.Files, p.GradleTransitive()
 		expectedLock := hash(imported)
 		nativeCheck = func(data []byte) bool { return hash(data) == expectedLock }
 	case r.Kind == "maven" && r.Tool == "Maven":

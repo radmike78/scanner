@@ -25,7 +25,7 @@ Use one private working directory per job. Create a fresh subdirectory named app
 
 **Maven.** Follow the [Maven reactor guide](java-projects.md). Include approved GAV coordinates and artifact hashes in the approved field and stage only the corresponding verified POM and JAR pairs in repository. The worker uses the configured local Maven Resolver and checks both graphs per module. It never invokes customer plugins. The limit for Maven jobs is 4 MiB.
 
-**Gradle.** For the [direct-only import](java-projects.md#build-from-a-separately-resolved-gradle-lock) include the original build declaration and lock, base64 candidate_lock and the same approved artifact layout as Maven. The worker verifies the external result without invoking Gradle.
+**Gradle.** For the [Gradle lock import](java-projects.md#build-from-a-separately-resolved-gradle-lock) include the original build declaration, optional version catalog, original lock, exact direct and transitive changes, base64 candidate_lock and the same approved artifact layout as Maven. For the reviewed subset the [isolated offline preparer](java-projects.md#generate-a-lock-with-the-optional-offline-preparer) can regenerate both locks. The candidate worker verifies the external result without invoking Gradle.
 
 **pnpm or Yarn Classic.** Follow the npm archive contract below. Use a single package.json and either pnpm-lock.yaml or yarn.lock in place of package-lock.json, with the [pinned native CLI](node-projects.md#pnpm-and-yarn-classic).
 

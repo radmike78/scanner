@@ -248,7 +248,7 @@ func (s *localService) briefing(w http.ResponseWriter, r *http.Request) {
 	var desk console.LocalCampaigns
 	var changes []platform.ResearchTransition
 	if index != nil {
-		changes = s.research.Transitions(index.Digest)
+		changes = platform.RevisionChanges(out.Revisions, now)
 	}
 	positions := make(map[string]int)
 	for _, job := range jobs {
@@ -385,5 +385,5 @@ func (s *localService) researchStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Research history changed. Refresh and retry.", 409)
 		return
 	}
-	send(w, 200, map[string]any{"accepted_revisions": history, "active": researchBasis{index.Digest, index.Retrieved, index.Expires, index.KEV, index.EPSS}, "count": len(index.Records), "transitions": s.research.Transitions(index.Digest)})
+	send(w, 200, map[string]any{"accepted_revisions": history, "active": researchBasis{index.Digest, index.Retrieved, index.Expires, index.KEV, index.EPSS}, "count": len(index.Records), "transitions": platform.RevisionChanges(history, time.Now().UTC())})
 }

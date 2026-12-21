@@ -109,3 +109,15 @@ sha256sum "$FILE"
 Compare the candidate to the recorded hash and check that reversal restores the exact original bytes. Reject drift and regenerate the review. The commit and path are analyst-provided. The service never fetches, commits, pushes or deploys the files. Use protected ownership checks, render verification, admission dry-run, tests and separate staging and recovery approvals. Reversal can restore unrestricted traffic or sensitive access.
 
 Run `go test ./pkg/kube ./cmd/krino-local -run 'TestReversiblePolicy|TestRefuseUnisolated|TestPolicyEditAccess|TestRenderBoundOwner'` and `python3 -B -m unittest scripts.test_gitops` for scoped edits, authorization, source binding and Git round trips. The Chromium controls are exercised with `KRINO_TEST_FLEET_BROWSER=1 python3 -B -m unittest scripts.test_cluster_console`.
+
+## Require operator-attested GitOps ownership
+
+An operator may pre-register exact Git blob ownership with the [local relay](cluster-relay.md). Verify the owner under the repository's protected review policy. Resolve the approved immutable commit in a trusted checkout. Compare the SHA-256 of the actual repository blob with the selected local file. Check that the entry is a regular file. For example, using already reviewed values in `REV` and `FILE` run `git ls-tree "$REV" -- "$FILE"` and `git show "$REV:$FILE" | sha256sum` with pipeline failure checking. Do not register symlinks or submodules.
+
+Set a top-level `ownership` array in the private policy, with up to 128 unambiguous entries. Each entry includes the following fields.
+
+* `tenant` must be `local`. Use DNS labels for `repository` and `owner`. Assign a distinct repository alias for each registered repository. Do not enter a URL or credential.
+* `base_commit` is the full lowercase 40 or 64 digit Git object ID. `path` is the repository-relative path including filename. `source` is the 64 digit lowercase SHA-256 of its exact file bytes.
+* `issued` and `expires` are integer Unix seconds with a positive lifetime of at most 30 days. Refresh the operator policy to renew or revoke claims.
+
+Enter the alias in **Prepare a GitOps review** to require an owner match. Leaving it blank generates an unverified draft. The analyst sends `action=ownership`, `authorized=true`, `repository` and `identity` to the local inventory API. Identity is the lowercase SHA-256 of the strings `krino/git-owner/v1`, `local`, alias, commit, path and source digest joined with LF and no trailing newline. A matching current record is signed with a fresh challenge and verified by the pinned processor. The private ZIP retains the signed record under `review.json` → `attestation.record`. Verify the record against the trusted relay fingerprint and compare every source field before relying on it. It attests to the operator's attribution only. The patch and approval of any change remain separate. The relay never fetches, commits or pushes to the repository.

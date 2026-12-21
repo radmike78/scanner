@@ -131,3 +131,15 @@ Use the same Kubernetes review with a sanitized Pod export that includes its sta
 **Reported pod status** separates supplied observations from declarations. Krino associates each status entry with exactly one container name and type. Only reported running entries contribute initial UID, pullable digest or CPU and memory limit comparisons. A missing field or stopped container remains unknown. The v1.33 ContainerStatus user represents the initial Linux identity. Processes can change permissions later. Limits use Kubernetes quantity semantics. A resize or index-to-platform resolution can legitimately cause differences. Confirm this from a current approved inventory before acting. A proposed change never inherits the original status. The JSON export retains the comparison, while CSV covers declaration findings.
 
 Additional warnings identify conflicting privilege escalation settings, unnamed local security profiles and projected service account tokens with an unspecified audience or a requested lifetime outside 600–3600 seconds. This is a review threshold, not a Kubernetes validity guarantee. Audience names, tokens, paths, UID values and private image identifiers are excluded from the result. Submitted evidence cannot attest to the live caller's rights or the actual runtime.
+
+For running Linux containers, **Reported pod status** also compares the initial
+primary and supplemental groups with the requested groups and file-system group.
+The container's primary group takes precedence over the Pod default. Extra
+groups can result from image membership. Only an explicit `Strict` policy and
+complete observations can yield a group match. Check actual file access before
+changing permissions.
+
+The mount comparison uses volume names and exact paths without including private
+paths in the status report. Explicitly writable mounts or disabled recursive
+protection where requested require review. An omitted read-only flag remains
+unknown. Confirm actual access and nested mount protection on the node.

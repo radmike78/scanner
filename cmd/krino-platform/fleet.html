@@ -19,6 +19,7 @@ summary:focus-visible{outline:3px solid var(--accent)}li details{border:0;margin
 <section aria-label="Fleet summary"><article><span>{{.Outstanding}}</span>Outstanding</article><article><strong>{{.Overdue}}</strong>Overdue</article><article><span>{{.Urgent}}</span>Urgent</article><article><span>{{.High}}</span>High</article><article><span>{{.HumanClosed}}</span>Human closures</article></section>
 <details><summary>Inventory coverage · {{.Partial}} partial · {{.Pending}} pending · {{.Unavailable}} unavailable</summary><ul>
 {{range .Entries}}<li><b>{{.App}}</b> · {{.Workload}} · {{.Status}}<small>Baseline {{.Root}}{{if .Job}} · Review {{.Job}}{{end}}{{with .Expires}} · Expires {{.UTC.Format "02 Jan 2006 15:04 UTC"}}{{end}}</small></li>{{end}}</ul></details>
+{{with .History}}<p>Notice history · one page after sequence {{.After}}, through {{.Through}}. {{len .Links}} matched notices. Other pages may contain earlier or later activity. A notice does not establish deployment or closure.</p>{{end}}
 <h2>Remediation priorities</h2><p>Overdue actions first. Includes {{.Historical}} historical observations. Missing evidence leaves work open.</p>
 {{if .Research}}<details><summary>Approved research · expires {{.ResearchExpires.UTC.Format "02 Jan 2006 15:04 UTC"}}</summary><small>{{.Research}}</small><p>Inventory leads need scoped verification. They do not change scanner coverage or authorize corrections.</p></details>{{end}}
 <ol>{{range .Actions}}<li><b>{{.Priority}} · {{.App}}</b> / {{.Workload}}{{if .Overdue}} · <strong>Overdue</strong>{{end}}{{if .Historical}} · <strong>Historical only</strong>{{end}}
@@ -29,6 +30,8 @@ summary:focus-visible{outline:3px solid var(--accent)}li details{border:0;margin
 {{with .Match}}<details><summary>Package advisory · {{.State}}</summary><p>{{.Name}} {{.Version}} · {{.Source}}</p>{{if .Boundary}}<p>First fixed boundary {{.Boundary}}. Verify current support and other advisories before selecting a target.</p>{{end}}</details>{{end}}
 <details><summary>Campaign and evidence</summary><p>{{.Component}} · Installed {{.Installed}} · First observed {{.First.UTC.Format "02 Jan 2006 15:04 UTC"}}</p>
 {{if .Until}}<p>Exception through {{.Until}} UTC</p>{{end}}<small>Asset {{.Asset}}<br>Campaign {{.Campaign}}<br>Review {{.Job}}</small></details>
+{{with .Notices}}<details><summary>Notice history · {{len .}}</summary>
+{{range .}}<p>{{.Recorded.Format "02 Jan 2006 15:04 UTC"}} · {{.Change}}<small>Batch {{.Batch}} · Review {{.Review}}</small></p>{{end}}</details>{{end}}
 {{with .Request}}<details><summary>Request a lab review</summary>
 <p>Copy this campaign reference into a private review request. Ask the approver to compare a supported backport with the proposed upgrade. Confirm the artifact belongs to the proposed guest. Full signed host evidence, a disposable disk and a separate permit are required. This page cannot start a job.</p>
 <code>{{.}}</code></details>{{end}}

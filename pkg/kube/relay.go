@@ -24,9 +24,12 @@ type ApprovedCanary struct {
 }
 
 type RelayPolicy struct {
-	Seed    []byte          `json:"seed"`
-	Readers []RuntimeReader `json:"readers"`
-	Canary  *ApprovedCanary `json:"canary,omitzero"`
+	Ownership     []GitOwnership  `json:"ownership,omitzero"`
+	Archive       string          `json:"archive,omitzero"`
+	RetainSeconds int             `json:"retain_seconds,omitzero"`
+	Seed          []byte          `json:"seed"`
+	Readers       []RuntimeReader `json:"readers"`
+	Canary        *ApprovedCanary `json:"canary,omitzero"`
 }
 
 type CanaryStatus struct {
@@ -40,6 +43,8 @@ type CanaryStatus struct {
 }
 
 type RuntimeRelay struct {
+	history *runtimeHistory
+
 	key    ed25519.PrivateKey
 	scopes []ReaderScope
 	policy RelayPolicy
@@ -47,15 +52,23 @@ type RuntimeRelay struct {
 	trial  CanaryStatus
 	ctx    context.Context
 	cancel context.CancelFunc
+	abort  context.CancelFunc
 	lock   sync.Mutex
 	done   chan struct{}
 }
 
 func NewRuntimeRelay(p RelayPolicy) (*RuntimeRelay, error) {
-	if len(p.Seed) != 32 || len(p.Readers) > 8 || len(p.Readers) == 0 && p.Canary == nil {
+	if len(p.Seed) != 32 || len(p.Readers) > 8 || len(p.Ownership) > 128 || len(p.Readers) == 0 && p.Canary == nil && len(p.Ownership) == 0 {
 		return nil, errReader
 	}
 	r := &RuntimeRelay{key: ed25519.NewKeyFromSeed(p.Seed), policy: p, active: make(chan struct{}, 1)}
+	claims := map[string]bool{}
+	for _, a := range p.Ownership {
+		if !a.valid() || claims[a.fingerprint()] {
+			return nil, errReader
+		}
+		claims[a.fingerprint()] = true
+	}
 	seen := map[string]bool{}
 	for _, profile := range p.Readers {
 		_, scope, err := profile.client()
@@ -93,6 +106,22 @@ func NewRuntimeRelay(p RelayPolicy) (*RuntimeRelay, error) {
 			}
 		}
 	}
+	if p.Archive != "" {
+		h, err := r.openHistory()
+		if err != nil {
+			return nil, errReader
+		}
+		r.history = h
+	} else {
+		if p.RetainSeconds != 0 {
+			return nil, errReader
+		}
+		for _, s := range r.scopes {
+			if s.EverySeconds != 0 {
+				return nil, errReader
+			}
+		}
+	}
 	r.ctx, r.cancel = context.WithCancel(context.Background())
 	return r, nil
 }
@@ -104,6 +133,9 @@ func (r *RuntimeRelay) Close() {
 	r.cancel()
 	wait := r.done
 	r.lock.Unlock()
+	if r.history != nil {
+		r.history.close()
+	}
 	if wait != nil {
 		<-wait
 	}
@@ -126,23 +158,26 @@ func (r *RuntimeRelay) canary(q ReaderQuery) (CanaryStatus, error) {
 		}
 		r.trial.State = "running"
 		r.done = make(chan struct{})
-		go r.run()
+		ctx, abort := context.WithCancel(r.ctx)
+		r.abort = abort
+		go r.run(ctx)
 	case "abort":
 		if q.Identity != r.trial.Decision || r.trial.State != "running" {
 			return CanaryStatus{}, errReader
 		}
 		r.trial.State = "stopping"
-		r.cancel()
+		r.abort()
 	default:
 		return CanaryStatus{}, errReader
 	}
 	return r.trial, nil
 }
 
-func (r *RuntimeRelay) run() {
+func (r *RuntimeRelay) run(ctx context.Context) {
+	defer r.abort()
 	defer close(r.done)
 	slot := r.policy.Canary
-	raw, _ := RunRollout(r.ctx, slot.Worker, slot.Request)
+	raw, _ := RunRollout(ctx, slot.Worker, slot.Request)
 	result, err := VerifyRollout(raw, slot.Worker.Authority.RecorderKey)
 	r.lock.Lock()
 	defer r.lock.Unlock()
@@ -162,11 +197,31 @@ func (r *RuntimeRelay) answer(ctx context.Context, q ReaderQuery) ReaderReply {
 			break
 		}
 		result.Scopes = r.scopes
+		if r.history != nil {
+			result.Schedule = r.history.summary(r.scopes)
+		}
 		return result
-	case "refresh":
+	case "ownership":
+		for _, claim := range r.policy.Ownership {
+			if claim.matches(q) {
+				result.Ownership = &claim
+				return result
+			}
+		}
+	case "refresh", "saved":
 		for i, s := range r.scopes {
 			if q.Alias != s.Alias || q.Identity != s.Identity {
 				continue
+			}
+			if q.Action == "saved" {
+				if r.history != nil {
+					result.Snapshot, result.Until = r.history.snapshot(s)
+					if result.Snapshot != nil {
+						return result
+					}
+				}
+				result.Failure = "missing"
+				return result
 			}
 			select {
 			case r.active <- struct{}{}:
@@ -175,14 +230,7 @@ func (r *RuntimeRelay) answer(ctx context.Context, q ReaderQuery) ReaderReply {
 				result.Failure = "busy"
 				return result
 			}
-			ctx, cancel := context.WithTimeout(ctx, 7*time.Second)
-			defer cancel()
-			snapshot, err := r.policy.Readers[i].collect(ctx)
-			if err != nil {
-				result.Failure = "collection"
-				return result
-			}
-			result.Snapshot = &snapshot
+			result.Snapshot, result.Failure = r.capture(ctx, i)
 			return result
 		}
 	case "trial", "dispatch", "abort":

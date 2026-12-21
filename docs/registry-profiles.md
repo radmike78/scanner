@@ -2,9 +2,26 @@
 
 **Two operations have different evidence.** Registry sync performs authenticated HTTPS metadata reads. It records tag bindings, manifest digests and platforms. An assessment profile processes authorized **saved scanner reports**. Neither operation executes an image or discovers live vulnerabilities. Keep the [S0 handoff](s0-acceptance.md) open.
 
+## Prepare a reader policy in the console
+
+Sign in as analyst, open **Integrations → Prepare a registry connection**
+and enter a lower-case ID, HTTPS host without the scheme, interval and scope.
+Use exact paths for limited access. The optional listing modes below may
+expose other repository names. Choose **Validate and download policy** for
+a one-connection `connections.json` using tenant `local`. The server validates
+the policy structure without connecting or reading credentials. No secrets
+or local paths are accepted as input. This file contains sensitive names.
+
+An administrator must review the host, listing scope and interval. In the
+reader's private directory, install the referenced `<id>.pem` CA bundle and
+`<id>.json` manifest credential. Vendor APIs also use a distinct
+`<id>-list.json` credential. Follow the protected reader steps below. Keep
+existing connections when adding an entry. Verify the first connected
+capture before authorizing transfers.
+
 ## Install and connect
 
-Run the [platform provisioning and backup procedure](platform-storage.md) with PostgreSQL 15+ and schema 10. Stop old clients, rehearse restore, run `bin/krino-platform migrate --config "$OWNER"`, then upgrade clients together. Use the tenant manager for intake, a separate worker for decoding and a reader for export. The platform image includes the registry client and license notices. It has no system trust bundle by default. Supply a private CA file including the required roots.
+Run the [platform provisioning and backup procedure](platform-storage.md) with PostgreSQL 15+ and the current schema. Stop old clients, rehearse restore, run `bin/krino-platform migrate --config "$OWNER"`, then upgrade clients together. Use the tenant manager for intake, a separate worker for decoding and a reader for export. The platform image includes the registry client and license notices. It has no system trust bundle by default. Supply a private CA file including the required roots.
 
 On a trusted, egress-restricted reader, create a private directory (0700) and owner-only regular files (0600) using absolute paths. One manager and connection policy per tenant. Grant only tag list and metadata pull access to the approved repositories. Add catalog access only for explicitly authorized enumeration. Keep push credentials elsewhere. Example `connections.json` for the billing tenant follows.
 
@@ -41,7 +58,7 @@ For registries that issue short-lived pull tokens through the [Distribution toke
 
 Keep the registry authority in the credential's `host` field. Supply `username` and `password` there for the read-only service account. Never include an existing bearer, a pull secret or credentials in the connection JSON. The connection and the credential must name identical issuer and service values. A new endpoint requires review of both files and, for acquisition, a fresh transfer policy pin. An ordinary password rotation changes only the private credential. Trust the TLS chain for each approved authority. Restrict egress to exactly those services needed by the reader.
 
-The reader sends Basic credentials only to that configured token endpoint. It asks for `repository:<exact name>:pull` and uses only the returned bearer on the registry. The issuer must enforce the identity's permissions and issue appropriately restricted tokens. Krino never follows a challenge realm or retries with broader access. No catalog wildcard, issuer query parameters, proxy, browser credential entry or anonymous fallback. Token responses are capped at 32 KiB. Each token request uses the existing request count, time and rate budgets. The client can reuse one unexpired token within one repository and operation. A new poll or transfer reads the credential again. Invalid or expired responses stop that request. A 403 reports forbidden access. Unexpected redirects and oversized responses report incomplete coverage.
+The reader sends Basic credentials only to that configured token endpoint. It asks for `repository:<exact name>:pull` and uses only the returned bearer on the registry. The issuer must enforce the identity's permissions and issue appropriately restricted tokens. Krino never follows a challenge realm or retries with broader access. No catalog wildcard, issuer query parameters, proxy, browser credential entry or anonymous fallback. Token responses are capped at 32 KiB. Each token request uses the existing request count, time and rate budgets. The client can reuse one unexpired token within one repository and operation. If a reused bearer is refused with HTTP 401, the client can exchange it once per operation with the same pinned issuer and exact scope, then retry the original GET within the existing request budget. A fresh bearer denial ends the request. The client never consults a challenge endpoint. A new poll or transfer reads the credential again. Invalid or expired responses stop that request. A 403 reports forbidden access. Unexpected redirects and oversized responses report incomplete coverage.
 
 | Deployment | Configuration to verify with the issuer |
 |---|---|

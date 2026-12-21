@@ -14,6 +14,7 @@ import (
 )
 
 type runtimeRequest struct {
+	Repository string `json:"repository,omitzero"`
 	Action     string `json:"action,omitzero"`
 	Identity   string `json:"identity,omitzero"`
 	Proposal   string `json:"proposal,omitzero"`
@@ -46,6 +47,9 @@ type runtimeReport struct {
 }
 
 type runtimeReview struct {
+	Saved    bool               `json:"saved,omitzero"`
+	Until    time.Time          `json:"until,omitzero"`
+	Delta    *kube.RuntimeDelta `json:"delta,omitzero"`
 	Reader   *kube.ReaderScope  `json:"reader,omitzero"`
 	Captured *time.Time         `json:"captured,omitzero"`
 	Omitted  []string           `json:"omitted,omitzero"`
@@ -110,7 +114,7 @@ func (s *localService) clusterInventory(w http.ResponseWriter, r *http.Request) 
 	}
 	var req runtimeRequest
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
-	if err != nil || json.Unmarshal(body, &req, json.RejectUnknownMembers(true)) != nil || !req.Authorized || req.Action == "" && (req.Identity != "" || req.Proposal != "" || req.Decision != "" || req.Confirm) {
+	if err != nil || json.Unmarshal(body, &req, json.RejectUnknownMembers(true)) != nil || !req.Authorized || req.Action != "ownership" && req.Repository != "" || req.Action == "" && (req.Identity != "" || req.Proposal != "" || req.Decision != "" || req.Confirm) {
 		http.Error(w, "Provide one authorized inventory export.", 400)
 		return
 	}
@@ -118,6 +122,7 @@ func (s *localService) clusterInventory(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	var live *kube.ReaderSnapshot
 	var signed kube.ReaderRecord
+	var until time.Time
 	if req.Action != "" {
 		query, ok := req.query()
 		if !ok {
@@ -130,9 +135,17 @@ func (s *localService) clusterInventory(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if reply.Failure != "" {
+			if query.Action == "ownership" {
+				http.Error(w, "No current GitOps attestation for this repository, commit, path and source. Check the approved operator record.", 409)
+				return
+			}
 			switch reply.Failure {
 			case "busy":
 				http.Error(w, "Collection in progress. Try again shortly.", 429)
+			case "storage":
+				http.Error(w, "Could not persist the observation. Check the reader archive.", 503)
+			case "missing":
+				http.Error(w, "No usable saved observation. Refresh this reader or check the latest collection status.", 409)
 			case "collection":
 				http.Error(w, "No usable snapshot. Check read access, TLS, credentials, Pod status and collection limits.", 502)
 			default:
@@ -140,11 +153,19 @@ func (s *localService) clusterInventory(w http.ResponseWriter, r *http.Request) 
 			}
 			return
 		}
-		if query.Action == "catalog" {
-			send(w, 200, map[string]any{"scopes": reply.Scopes})
+		if query.Action == "ownership" {
+			if reply.Ownership == nil {
+				http.Error(w, "Missing ownership attestation.", 409)
+				return
+			}
+			send(w, 200, map[string]any{"ownership": reply.Ownership, "record": record})
 			return
 		}
-		if query.Action != "refresh" {
+		if query.Action == "catalog" {
+			send(w, 200, map[string]any{"scopes": reply.Scopes, "schedule": reply.Schedule})
+			return
+		}
+		if query.Action != "refresh" && query.Action != "saved" {
 			state := reply.Trial
 			if state == nil || state.Proposal != query.Alias || (req.Decision != "" && state.Decision != req.Decision) {
 				http.Error(w, "Wrong canary or decision.", 409)
@@ -165,20 +186,17 @@ func (s *localService) clusterInventory(w http.ResponseWriter, r *http.Request) 
 			http.Error(w, "Missing signed observation.", 409)
 			return
 		}
-		req.Data = live.Inventory
+		until = reply.Until
 	}
-	x, err := kube.ReviewInventory(req.Cluster, req.Data)
+	var x kube.ExportInventory
+	if live != nil {
+		x, err = live.Review()
+	} else {
+		x, err = kube.ReviewInventory(req.Cluster, req.Data)
+	}
 	if err != nil || live == nil && x.SHA256 != req.SHA256 {
 		http.Error(w, "Check the cluster alias, file fingerprint and Kubernetes object identities. Use a sanitized v1 Pod, PodList or supported List.", 422)
 		return
-	}
-	if live != nil {
-		for _, row := range x.Rows {
-			if row.Namespace != live.Scope.Namespace {
-				http.Error(w, "Unexpected namespace.", 409)
-				return
-			}
-		}
 	}
 	images, status, problem := s.reviewImages(ctx)
 	if problem != "" {
@@ -188,6 +206,9 @@ func (s *localService) clusterInventory(w http.ResponseWriter, r *http.Request) 
 	result := references(x, images, time.Now().UTC())
 	if live != nil {
 		result.Reader = &live.Scope
+		result.Saved = req.Action == "saved"
+		result.Delta = live.Delta
+		result.Until = until
 		result.Captured = &live.Captured
 		result.Omitted = live.Omitted
 		result.Record = &signed
@@ -205,13 +226,18 @@ func (s *localService) clusterInventory(w http.ResponseWriter, r *http.Request) 
 }
 
 func (req runtimeRequest) query() (kube.ReaderQuery, bool) {
-	if len(req.Data) > 0 || req.SHA256 != "" || !req.Authorized {
+	if len(req.Data) > 0 || req.SHA256 != "" || !req.Authorized || req.Action != "ownership" && req.Repository != "" {
 		return kube.ReaderQuery{}, false
 	}
 	alias, identity := req.Cluster, req.Identity
 	switch req.Action {
-	case "catalog", "refresh":
-		if req.Confirm || req.Decision != "" || req.Proposal != "" || req.Action == "catalog" && (alias != "" || identity != "") || req.Action == "refresh" && (alias == "" || len(alias) > 63 || len(identity) != 64) {
+	case "ownership":
+		if alias != "" || req.Confirm || req.Decision != "" || req.Proposal != "" || len(req.Repository) == 0 || len(req.Repository) > 63 || len(identity) != 64 {
+			return kube.ReaderQuery{}, false
+		}
+		alias = req.Repository
+	case "catalog", "refresh", "saved":
+		if req.Confirm || req.Decision != "" || req.Proposal != "" || req.Action == "catalog" && (alias != "" || identity != "") || req.Action != "catalog" && (alias == "" || len(alias) > 63 || len(identity) != 64) {
 			return kube.ReaderQuery{}, false
 		}
 	case "trial", "dispatch", "abort":

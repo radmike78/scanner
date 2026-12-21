@@ -58,9 +58,9 @@ function clusterInventory({el,api,$,scanManifest}){
   let generation=0;
   const clear=button('Clear inventories',()=>{
     generation++;
-    connect.disabled=refresh.disabled=fields.disabled=clear.disabled=add.disabled=false;
+    connect.disabled=refresh.disabled=saved.disabled=fields.disabled=clear.disabled=add.disabled=false;
     snapshots.clear();
-    refresh.disabled=profiles.disabled=false;
+    refresh.disabled=saved.disabled=profiles.disabled=false;
     profiles.replaceChildren();
     controls.replaceChildren();
     discovered=[];
@@ -97,23 +97,35 @@ function clusterInventory({el,api,$,scanManifest}){
     try{
       const response=await api('kube-inventory',{action:'catalog',authorized:true});
       if(request!==generation||root.hidden)return;
-      discovered=response.scopes||[];
+      discovered=(response.scopes||[]).map(v=>({...v,progress:(response.schedule||[]).find(p=>p.alias===v.alias)}));
       profiles.replaceChildren(...discovered.map(v=>new Option(v.alias+' / '+v.namespace,v.alias)));
       if(!discovered.length){state.textContent='No namespace readers installed.';return;}
-      controls.append(choices,permission,refresh);
+      controls.append(choices,permission,refresh,saved);
       profiles.onchange();
     }catch(e){if(request===generation)state.textContent=e.message;}
     finally{if(request===generation)connect.disabled=fields.disabled=false;}
   });
   const permission=el('label','','agree'),allowed=el('input');
   allowed.type='checkbox';
-  permission.append(allowed,'I am authorized to refresh this namespace.');
+  permission.append(allowed,'I am authorized to review this namespace.');
   profiles.onchange=()=>{
     allowed.checked=false;
     const v=discovered[profiles.selectedIndex];
-    if(v)state.textContent='Reads Pods'+(v.controllers?', controllers':'')+(v.nodes?' and Node platforms':'')+'. Reader scope '+v.identity.slice(0,12)+'.';
+    saved.hidden=!v?.progress;
+    if(!v)return;
+    state.textContent='Reads Pods'+(v.controllers?', controllers':'')+(v.nodes?' and Node platforms':'')+'. Reader scope '+v.identity.slice(0,12)+'.';
+    const p=v.progress;
+    if(p){
+      state.textContent+=v.every_seconds?' Scheduled every '+v.every_seconds+' seconds.':' Manual collection.';
+      state.textContent+=' Last status · '+p.state;
+      if(p.attempted)state.textContent+=' at '+diskTime(p.attempted);
+      if(p.next)state.textContent+=' · next due '+diskTime(p.next);
+      if(p.until)state.textContent+=' · retained until '+diskTime(p.until);
+    }
   };
-  const refresh=button('Refresh running workloads',async()=>{
+  const refresh=button('Refresh running workloads',()=>read('refresh'));
+  const saved=button('Open saved inventory',()=>read('saved'));
+  async function read(action){
     const v=discovered[profiles.selectedIndex];
     if(!v||!allowed.checked){state.textContent='Select an authorized namespace first.';return;}
     const before=snapshots.get(v.alias);
@@ -121,29 +133,32 @@ function clusterInventory({el,api,$,scanManifest}){
     if(before && before.reader?.identity!==v.identity){state.textContent='Alias already used with a different source. Clear inventories before changing identity.';return;}
     const request=++generation;
     allowed.checked=false;
-    connect.disabled=refresh.disabled=profiles.disabled=fields.disabled=true;
-    state.textContent='Reading the approved namespace…';
+    connect.disabled=refresh.disabled=saved.disabled=profiles.disabled=fields.disabled=true;
+    state.textContent=action==='saved'?'Checking saved observation…':'Reading the approved namespace…';
     try{
-      const x=await api('kube-inventory',{action:'refresh',authorized:true,cluster:v.alias,identity:v.identity});
+      const x=await api('kube-inventory',{action,authorized:true,cluster:v.alias,identity:v.identity});
       if(request!==generation||root.hidden)return;
       if(x.reader?.identity!==v.identity||x.cluster!==v.alias||!x.record)throw Error('Reader scope changed. Check the connection.');
-      const changes=runtimeChanges(before,x);
+      if(Boolean(x.saved)!==(action==='saved')||x.saved&&!(Date.parse(x.until)>Date.now()))throw Error('Saved observation unavailable.');
+      const d=x.delta;
+      const changes=d?'Since '+diskTime(d.captured)+' · '+[d.added+' added',d.absent+' no longer seen',d.replaced+' changed Pod UID',
+        d.images+' changed image identity',d.owners+' changed owner',d.health+' changed health'].join(' · ')+(d.incomplete?' · partial evidence.':'.'):runtimeChanges(before,x);
       snapshots.set(x.cluster,x);
       cluster.replaceChildren(new Option('All clusters',''),...Array.from(snapshots.keys()).sort().map(n=>new Option(n,n)));
       search.value='';
       namespaces();
       output.hidden=panel.open=false;
       notice.textContent='';
-      state.textContent=x.cluster+' · '+diskTime(x.captured)+' · '+x.pods+' pods. '+changes+coverage(x);
+      state.textContent=(x.saved?'Historical observation · ':'')+x.cluster+' · '+diskTime(x.captured)+' · '+x.pods+' pods. '+changes+coverage(x);
       summary.focus();
     }catch(e){if(request===generation)state.textContent=e.message+(before?' Earlier results remain visible.':'');}
-    finally{if(request===generation)connect.disabled=refresh.disabled=profiles.disabled=fields.disabled=false;}
-  });
+    finally{if(request===generation)connect.disabled=refresh.disabled=saved.disabled=profiles.disabled=fields.disabled=false;}
+  }
   function coverage(x){return x.omitted?.length?' Incomplete permissions or APIs for '+x.omitted.join(', ')+'.':'';}
-  live.append(el('summary','Refresh an approved namespace'),note('Use a separately configured read-only worker. Only an explicit refresh contacts Kubernetes.'),connect,controls,state);
+  live.append(el('summary','Refresh an approved namespace'),note('The read-only worker collects on refresh or on an operator schedule. Opening a saved inventory does not contact Kubernetes.'),connect,controls,state);
   const liveArea=el('div');
   liveArea.append(live);
-  root.append(el('h2','Kubernetes inventory'),note('Compare running images with saved reports. File exports are unverified. Results stay in this session.'),liveArea,panel,notice,output);
+  root.append(el('h2','Kubernetes inventory'),note('Compare running images with saved reports. File exports are unverified. Clearing this view leaves any operator archive in place.'),liveArea,panel,notice,output);
 
   let offset=0,expiry;
   const batch=12;
@@ -182,11 +197,11 @@ function clusterInventory({el,api,$,scanManifest}){
       else if(!reports.length)status+=' · No matching report';
       else status+=r.platform?' · Saved reports':' · Platform unknown';
     }
-    title.textContent=[x.reader?'Signed '+x.cluster:'Export '+x.cluster,r.namespace,r.owner||r.pod,r.container].join(' / ')+' · '+status;
+    title.textContent=[x.saved?'Historical '+x.cluster:x.reader?'Signed '+x.cluster:'Export '+x.cluster,r.namespace,r.owner||r.pod,r.container].join(' / ')+' · '+status;
     item.append(title,note('Pod '+r.pod+' · '+r.group+' container · '+(r.platform||'Unknown platform')),
       el('code',r.repository||'Repository unknown'));
     if(r.digest)item.append(note('Runtime image'),el('code',r.digest));
-    if(scanManifest&&r.digest&&r.platform&&!r.conflict&&r.state==='running')
+    if(!x.saved&&scanManifest&&r.digest&&r.platform&&!r.conflict&&r.state==='running')
       item.append(button('Review for a local scan',()=>scanManifest(r.digest,r.platform,
         'Pod export · '+x.cluster+' / '+r.namespace+' / '+r.pod+' / '+r.container+' · '+r.platform)));
     if(r.declared&&r.declared!==r.digest)item.append(note('Declared digest · may identify an image index'),el('code',r.declared));
@@ -195,22 +210,37 @@ function clusterInventory({el,api,$,scanManifest}){
     evidence.append(el('summary','Export evidence'),note('Pod UID · '+r.uid),note('Reviewed '+diskTime(x.reviewed)+(x.reader?' · Signed observation':' · Capture time unverified')),el('code',x.sha256));
     if(x.reader){
       evidence.append(note('Collected '+diskTime(x.captured)+' · Scoped reader '+x.reader.identity+coverage(x)));
-      evidence.append(button('Save signed snapshot',()=>{
+      evidence.append(download(x));
+    }
+    item.append(evidence);
+    return item;
+  }
+  function download(x){
+    return button('Save signed snapshot',()=>{
         const a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(x.record)],{type:'application/json'}));
         a.download=x.cluster+'-runtime.json';
         a.href=url;
         a.click();
         setTimeout(()=>URL.revokeObjectURL(url),30000);
-      }));
-    }
-    item.append(evidence);
-    return item;
+    });
   }
   function draw(){
     clearTimeout(expiry);
     const query=search.value.trim().toLowerCase(),items=[],ids=new Set();
     let running=0,missing=0,soon=Infinity;
-    for(const x of filtered())x.rows.forEach((r,i)=>{
+    for(const x of snapshots.values()){
+      if(!x.saved)continue;
+      if(Date.parse(x.until)<=Date.now()){
+        snapshots.delete(x.cluster);
+        cluster.replaceChildren(new Option('All clusters',''),...Array.from(snapshots.keys()).sort().map(n=>new Option(n,n)));
+        state.textContent='Saved observation expired for '+x.cluster+'.';
+        namespaces();
+        return;
+      }
+      soon=Math.min(soon,Date.parse(x.until));
+    }
+    const observations=filtered();
+    for(const x of observations)x.rows.forEach((r,i)=>{
       if(namespace.value&&r.namespace!==namespace.value)return;
       if(query&&![r.pod,r.owner,r.container,r.repository,r.digest].some(s=>s?.toLowerCase().includes(query)))return;
       const reports=(x.matches[i]||[]).map(id=>x.reports[id]).filter(v=>Date.parse(v.due)>Date.now());
@@ -222,8 +252,11 @@ function clusterInventory({el,api,$,scanManifest}){
       }
     });
     if(Number.isFinite(soon))expiry=setTimeout(draw,Math.min(86400000,Math.max(10,soon-Date.now()+5)));
-    stats.replaceChildren(el('strong',running+' running containers'),el('span',ids.size+' distinct runtime digests'),el('span',missing+' without a usable digest'));
+    stats.replaceChildren(el('strong',running+(observations.some(x=>x.saved)?' running at observation time':' running containers')),el('span',ids.size+' distinct runtime digests'),el('span',missing+' without a usable digest'));
     rows.replaceChildren(...items.slice(offset,offset+batch).map(v=>row(v.x,v.r,v.reports)));
+    for(const x of observations){
+      if(x.reader&&!x.pods)rows.append(note(x.cluster+' · No pods observed at '+diskTime(x.captured)+'.'),download(x));
+    }
     summary.textContent=items.length?'Showing '+(offset+1)+'–'+Math.min(offset+batch,items.length)+' of '+items.length+' containers':'No matching containers.';
     summary.tabIndex=-1;
     pages.replaceChildren();
@@ -242,7 +275,7 @@ function clusterInventory({el,api,$,scanManifest}){
     if(snapshots.get(alias)?.reader){notice.textContent='Alias in use by a signed reader. Choose a different alias.';return;}
     if(!snapshots.has(alias)&&snapshots.size>=8){notice.textContent='Eight clusters loaded. Clear the view before adding more.';return;}
     const request=++generation;
-    connect.disabled=refresh.disabled=fields.disabled=clear.disabled=add.disabled=true;
+    connect.disabled=refresh.disabled=saved.disabled=fields.disabled=clear.disabled=add.disabled=true;
     notice.textContent='Checking inventory and saved assessments…';
     try{
       const raw=new Uint8Array(await input.arrayBuffer());
@@ -264,7 +297,7 @@ function clusterInventory({el,api,$,scanManifest}){
       notice.textContent=alias+' · '+result.pods+' pods reviewed. Uploading this alias again replaces its view.';
       summary.focus();
     }catch(err){if(request===generation)notice.textContent=err.message;}
-    finally{if(request===generation)connect.disabled=refresh.disabled=fields.disabled=clear.disabled=add.disabled=false;}
+    finally{if(request===generation)connect.disabled=refresh.disabled=saved.disabled=fields.disabled=clear.disabled=add.disabled=false;}
   };
 }
 

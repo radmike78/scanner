@@ -12,18 +12,22 @@ import (
 // Trial scope comes from an out-of-band policy pin. The observer can report
 // measurements, but cannot choose the expected outcomes or relax budgets.
 type trialPlan struct {
-	Runtime    *trialRuntime `json:"runtime,omitempty"`
-	Basis      string        `json:"basis"`
-	Schema     string        `json:"schema"`
-	Workload   string        `json:"workload"`
-	Model      string        `json:"model_sha256"`
-	Suite      string        `json:"suite_sha256"`
-	Public     string        `json:"observer_pem"`
-	Issued     time.Time     `json:"issued"`
-	Expires    time.Time     `json:"expires"`
-	MaxMemory  uint32        `json:"max_memory_mib"`
-	MaxLatency uint32        `json:"max_latency_us"`
-	Cases      []trialCase   `json:"cases"`
+	Deployment *DeploymentScope `json:"deployment,omitempty"`
+	Publisher  *trialPublisher  `json:"publisher,omitempty"`
+	MaxCPU     int64            `json:"max_cpu_us,omitzero"`
+	MaxElapsed int64            `json:"max_elapsed_us,omitzero"`
+	Runtime    *trialRuntime    `json:"runtime,omitempty"`
+	Basis      string           `json:"basis"`
+	Schema     string           `json:"schema"`
+	Workload   string           `json:"workload"`
+	Model      string           `json:"model_sha256"`
+	Suite      string           `json:"suite_sha256"`
+	Public     string           `json:"observer_pem"`
+	Issued     time.Time        `json:"issued"`
+	Expires    time.Time        `json:"expires"`
+	MaxMemory  uint32           `json:"max_memory_mib"`
+	MaxLatency uint32           `json:"max_latency_us"`
+	Cases      []trialCase      `json:"cases"`
 }
 
 type trialCase struct {
@@ -37,14 +41,18 @@ type trialObservation struct {
 	Latency uint32 `json:"latency_us"`
 }
 type trialReceipt struct {
-	Runtime  *trialRuntime      `json:"runtime,omitempty"`
-	Schema   string             `json:"schema"`
-	Plan     string             `json:"plan_sha256"`
-	Model    string             `json:"model_sha256"`
-	Suite    string             `json:"suite_sha256"`
-	Observed time.Time          `json:"observed"`
-	Memory   uint32             `json:"peak_memory_mib"`
-	Results  []trialObservation `json:"results"`
+	Deployment *DeploymentScope   `json:"deployment,omitempty"`
+	Envelope   []byte             `json:"publisher_envelope,omitempty"`
+	CPU        int64              `json:"cpu_us,omitzero"`
+	Elapsed    int64              `json:"elapsed_us,omitzero"`
+	Runtime    *trialRuntime      `json:"runtime,omitempty"`
+	Schema     string             `json:"schema"`
+	Plan       string             `json:"plan_sha256"`
+	Model      string             `json:"model_sha256"`
+	Suite      string             `json:"suite_sha256"`
+	Observed   time.Time          `json:"observed"`
+	Memory     uint32             `json:"peak_memory_mib"`
+	Results    []trialObservation `json:"results"`
 }
 type TrialCheck struct {
 	Reference string `json:"reference"`
@@ -55,6 +63,12 @@ type TrialCheck struct {
 	Guidance string `json:"guidance,omitempty"`
 }
 type TrialReview struct {
+	Deployment *DeploymentScope   `json:"deployment,omitempty"`
+	Publisher  *TrialStatement    `json:"publisher,omitempty"`
+	MaxCPU     int64              `json:"max_cpu_us,omitzero"`
+	MaxElapsed int64              `json:"max_elapsed_us,omitzero"`
+	CPU        int64              `json:"cpu_us,omitzero"`
+	Elapsed    int64              `json:"elapsed_us,omitzero"`
 	Runtime    *RuntimeComparison `json:"runtime,omitempty"`
 	Behavior   string             `json:"behavior"`
 	Budget     string             `json:"budget"`
@@ -124,11 +138,22 @@ func ReviewTrial(policy, receipt, signature []byte, pin string, now time.Time) (
 	if err != nil {
 		return nil, badTrial
 	}
-	review := &TrialReview{Runtime: runtime, Behavior: "matched", Budget: "within",
+	if !plan.Deployment.valid(plan.Basis) || !plan.Deployment.matches(run.Deployment) ||
+		plan.Deployment != nil && (plan.Runtime == nil || plan.Runtime.Image != plan.Deployment.Image) {
+		return nil, badTrial
+	}
+	publisher, err := plan.Publisher.verify(plan.Model, observer, run.Envelope)
+	if err != nil {
+		return nil, err
+	}
+	review := &TrialReview{Deployment: plan.Deployment, Publisher: publisher, Runtime: runtime, Behavior: "matched", Budget: "within",
 		Basis: plan.Basis, Workload: plan.Workload, Model: plan.Model, Suite: plan.Suite,
 		Plan: pin, Receipt: contextHash(receipt), Observer: observer,
 		Observed: run.Observed, Expires: plan.Expires,
 		Memory: run.Memory, MaxMemory: plan.MaxMemory, MaxLatency: plan.MaxLatency,
+	}
+	if err := review.resources(plan, run); err != nil {
+		return nil, err
 	}
 	if run.Memory > plan.MaxMemory {
 		review.Budget = "exceeded"

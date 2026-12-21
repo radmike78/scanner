@@ -89,3 +89,9 @@ request returns 400. A bad signature, tenant other than local, or mismatch of
 workload, container, source, proposal or candidate returns 422. A signed failure
 is still a failure. A valid historical receipt makes no assertion about present
 cluster state. This endpoint has no cluster credentials or deployment authority.
+
+## Guard related policy resources
+
+For an isolated canary, both approvers can bind the decision to up to eight reviewed namespace resources. Before signing, add an optional `related` array to the authority. Each item needs `kind`, `name`, `uid` and `resource_version` copied from the exact reviewed object. Allowed kinds are Role, RoleBinding, ServiceAccount and NetworkPolicy. The trial namespace is fixed by the authority. Grant the worker only the extra `get` verb for the specific resource names required. No policy, grant or identity writes are performed.
+
+The worker checks these identities before staging, again after server dry-run and before the actual patch, after a healthy candidate and after a healthy restore. A missing, deleting or changed object before submission blocks the candidate. Later drift prevents a passing disposition. The separately approved, guarded Deployment reversal remains available. A restored Deployment with unconfirmed policy state still requires intervention. The signed receipt includes a digest of the ordered pin list and phase results, displayed alongside the application checks. A false result can mean a check did not run. Compare the digest with the approved record before use. These reads do not create a cross-resource transaction, calculate effective permissions or establish enforcement by a network plugin.

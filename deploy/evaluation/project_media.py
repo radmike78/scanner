@@ -84,6 +84,9 @@ def stage(root, job_pin, build_pin, target):
               PIN.fullmatch(build["nonce"]) and re.fullmatch("sha256:[a-f0-9]{64}", build["base_manifest"]) and
               re.fullmatch("[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,179}", build["entry"]) and
               ".." not in build["entry"].split("/") and instant(build["expires"]) <= expires)
+        if "original_manifest" in build:
+            check(re.fullmatch("sha256:[a-f0-9]{64}", build["original_manifest"]) and
+                  build["original_manifest"] != build["base_manifest"], "Invalid original application manifest digest.")
         expires = instant(build["expires"])
         files["runtime.tar"] = (64*MIB, build["runtime_sha256"])
         files["source.tar"] = (5*MIB, build["source_sha256"])
@@ -117,22 +120,22 @@ def stage(root, job_pin, build_pin, target):
     return review["tool"], expires
 
 
-def provision(pod, owned, label, archive, job_pin, build_pin):
-    names = [PROJECT, OUTPUT] if build_pin else [PROJECT]
+def provision(pod, owned, label, archive, job_pin, build_pin, *, project=PROJECT, output=OUTPUT):
+    names = [project, output] if build_pin else [project]
     check(all(owned("volume", n) is None for n in names),
           "Existing project or candidate volume. Refusing to overwrite reviewed material.")
     for name in reversed(names):
-        key = "io.krino.project="+job_pin if name == PROJECT else "io.krino.build="+build_pin
+        key = "io.krino.project="+job_pin if name == project else "io.krino.build="+build_pin
         pod("volume", "create", "--label", label, "--label", key, name)
         volume = owned("volume", name)
         check(volume and volume["Driver"] == "local" and not volume.get("Options") and
               volume["Labels"][key.split("=")[0]] == key.split("=")[1])
-        if name == PROJECT:
+        if name == project:
             pod("volume", "import", name, str(archive), timeout=180)
         path = Path(volume["Mountpoint"])
         check(path.is_absolute() and path.name == "_data" and path.parent.name == name)
         pod("unshare", "chown", "70:70", "--", str(path))
-        pod("unshare", "chmod", "0500" if name == PROJECT else "0700", "--", str(path))
+        pod("unshare", "chmod", "0500" if name == project else "0700", "--", str(path))
 
 
 def main(argv, prerequisites, owned, pod, label):

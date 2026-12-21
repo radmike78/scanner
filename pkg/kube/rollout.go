@@ -20,14 +20,15 @@ import (
 // RolloutAuthority is the out-of-band trust record for one disposable
 // Deployment. Never derive this identity from the submitted manifest.
 type RolloutAuthority struct {
-	Check       *CanaryCheck `json:"application,omitzero"`
-	Tenant      string       `json:"tenant"`
-	Deployment  string       `json:"deployment"`
-	Server      string       `json:"server"`
-	Certificate string       `json:"certificate_sha256"`
-	StageKey    []byte       `json:"stage_key"`
-	RecoveryKey []byte       `json:"recovery_key"`
-	RecorderKey []byte       `json:"recorder_key"`
+	Related     []ResourcePin `json:"related,omitzero"`
+	Check       *CanaryCheck  `json:"application,omitzero"`
+	Tenant      string        `json:"tenant"`
+	Deployment  string        `json:"deployment"`
+	Server      string        `json:"server"`
+	Certificate string        `json:"certificate_sha256"`
+	StageKey    []byte        `json:"stage_key"`
+	RecoveryKey []byte        `json:"recovery_key"`
+	RecorderKey []byte        `json:"recorder_key"`
 }
 
 type RolloutConfig struct {
@@ -50,6 +51,10 @@ type RolloutRequest struct {
 // RolloutResult records controller observations only. No release or
 // independent security decision can be made from a staging receipt.
 type RolloutResult struct {
+	Related          string    `json:"related_sha256,omitzero"`
+	BeforeRelated    bool      `json:"before_related,omitzero"`
+	AfterRelated     bool      `json:"after_related,omitzero"`
+	RestoredRelated  bool      `json:"restored_related,omitzero"`
 	Application      string    `json:"application,omitzero"`
 	BaselineChecked  bool      `json:"baseline_checked,omitzero"`
 	CandidateChecked bool      `json:"candidate_checked,omitzero"`
@@ -90,7 +95,7 @@ func loopbackServer(server string) bool {
 	return found && err == nil && n >= 1024 && strconv.FormatUint(n, 10) == port
 }
 func (a RolloutAuthority) valid() bool {
-	if !a.checkValid() || !loopbackServer(a.Server) || !hexPin.MatchString(a.Certificate) ||
+	if !validRelated(a.Related) || !a.checkValid() || !loopbackServer(a.Server) || !hexPin.MatchString(a.Certificate) ||
 		len(validation.IsDNS1123Label(a.Tenant)) != 0 || len(validation.IsDNS1123Label(a.namespace())) != 0 ||
 		len(validation.IsDNS1123Label(a.Deployment)) != 0 {
 		return false
@@ -176,6 +181,10 @@ func RunRollout(ctx context.Context, cfg RolloutConfig, q RolloutRequest) ([]byt
 		return nil, trialDenied
 	}
 	result := RolloutResult{Tenant: a.Tenant, Workload: r.Workload, Container: r.Container, SourceSHA256: r.SourceSHA256, CandidateSHA256: r.CandidateSHA256, ProposalSHA256: r.ProposalSHA256, DecisionSHA256: id, Started: now}
+	if len(a.Related) > 0 {
+		raw, _ := json.Marshal(a.Related, json.Deterministic(true))
+		result.Related = checksum(raw)
+	}
 	if a.Check != nil {
 		check, _ := json.Marshal(a.Check, json.Deterministic(true))
 		result.Application = checksum(check)
@@ -216,6 +225,13 @@ func VerifyRollout(data []byte, key ed25519.PublicKey) (RolloutResult, error) {
 	if err != nil || !ed25519.Verify(key, msg, e.Signature) || r.Started.IsZero() || r.Finished.Before(r.Started) || !hexPin.MatchString(r.SourceSHA256) || !hexPin.MatchString(r.CandidateSHA256) || !hexPin.MatchString(r.ProposalSHA256) || !hexPin.MatchString(r.DecisionSHA256) {
 		return RolloutResult{}, trialDenied
 	}
+	if r.Related != "" {
+		if !hexPin.MatchString(r.Related) || r.Attempted && !r.BeforeRelated || r.AfterRelated && !r.Attempted || r.RestoredRelated && !r.Recovered {
+			return RolloutResult{}, trialDenied
+		}
+	} else if r.BeforeRelated || r.AfterRelated || r.RestoredRelated {
+		return RolloutResult{}, trialDenied
+	}
 	if r.Application != "" {
 		if !hexPin.MatchString(r.Application) || r.Attempted && !r.BaselineChecked || r.Healthy != r.CandidateChecked || r.Recovered != r.RestoreChecked {
 			return RolloutResult{}, trialDenied
@@ -234,9 +250,9 @@ func (r RolloutResult) disposition() string {
 	switch {
 	case !r.Attempted:
 		return "dry-run-failed"
-	case !r.Recovered:
+	case !r.Recovered || r.Related != "" && !r.RestoredRelated:
 		return "recovery-required"
-	case !r.Healthy:
+	case !r.Healthy || r.Related != "" && !r.AfterRelated:
 		return "failed-recovered"
 	default:
 		return "passed-recovered"

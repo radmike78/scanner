@@ -126,10 +126,10 @@ def candidate_mount(pin):
             "-e", "KRINO_BUILD_PIN=" + pin]
 
 
-def project_mount(pin):
+def project_mount(pin, suffix=""):
     if pin is None:
         return []
-    name = "krino-eval-project"
+    name = "krino-eval-project"+suffix
     volume = owned("volume", name)
     if not volume or volume.get("Driver") != "local" or volume.get("Options"):
         raise RuntimeError("Provision the private local krino-eval-project volume first.")
@@ -243,7 +243,7 @@ def access(port):
     print("Stop with ./quickstart.sh stop  ·  Help with ./quickstart.sh --help")
 
 
-def main():
+def main(approved=None):
     if sys.argv[1:2] == ["sample"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import sample
@@ -253,11 +253,17 @@ def main():
         import maintenance
         return maintenance.main(sys.argv[2:], run("git", "rev-parse", "HEAD").stdout.strip(),
                                 prerequisites, owned, DB, DATA)
-    if sys.argv[1:2] == ["delivery"]:
+    if approved is None and sys.argv[1:2] == ["delivery"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import delivery
         return delivery.main(sys.argv[2:], run("git", "rev-parse", "HEAD").stdout.strip(),
-                             prerequisites, owned, pod, INPUT, RESOURCE)
+                             prerequisites, owned, pod, INPUT, RESOURCE, main)
+    if sys.argv[1:2] == ["gradle-lock"]:
+        if sys.version_info < (3, 11):
+            raise RuntimeError("Use Python 3.11 or newer for Gradle preparation.")
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import gradle_lock
+        return gradle_lock.main(sys.argv[2:], prerequisites, pod)
     if sys.argv[1:2] == ["project-media"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import project_media
@@ -291,13 +297,18 @@ def main():
     parser.add_argument("--offline-kit", type=Path, help="private directory of prebuilt evaluation images")
     parser.add_argument("--kit-pin", help="independently approved SHA-256 of images.json")
     parser.add_argument("--signer-pin", help="trusted Ed25519 signer DER SHA-256")
+    parser.add_argument("--trial-id", help="Include a pinned trial worker in export-images")
     parser.add_argument("--include", choices=("demo","scanner","registry"), help="services to export")
-    args = parser.parse_args()
+    args = parser.parse_args(approved.argv if approved else None)
+    suffix = "-"+approved.manifest if approved else ""
+    audit_input = INPUT+suffix
     if args.action == "export-images":
         if not args.offline_kit or args.kit_pin is not None or args.signer_pin is not None:
             parser.error("Provide --offline-kit with a new output directory for export.")
-    elif args.include:
-        parser.error("--include is for export-images only.")
+        if args.trial_id is not None and not re.fullmatch("[a-f0-9]{64}", args.trial_id):
+            parser.error("Provide the full approved trial image ID.")
+    elif args.include or args.trial_id is not None:
+        parser.error("--include and --trial-id are for export-images only.")
     elif args.offline_kit or args.kit_pin is not None or args.signer_pin is not None:
         if args.action not in ("demo","live") or not args.offline_kit or not all(
                 re.fullmatch("[0-9a-f]{64}", v or "") for v in (args.kit_pin, args.signer_pin)):
@@ -337,6 +348,8 @@ def main():
             targets[AUDIT] = "localhost/krino-eval-audit:local"
         if args.include == "registry":
             targets[TRANSFER] = "localhost/krino-eval-transfer:local"
+        if args.trial_id:
+            targets[TRIAL] = trial_image(args.trial_id, run("git", "rev-parse", "HEAD").stdout.strip())
         image_kit().export(args.offline_kit, targets, run("git", "rev-parse", "HEAD").stdout.strip(), owned, pod)
         return
     if requested == "doctor":
@@ -374,7 +387,7 @@ def main():
         IMAGES[TRANSFER] = "localhost/krino-eval-transfer:local"
     network = "none"
     if args.audit_pin:
-        media = owned("volume", INPUT)
+        media = owned("volume", audit_input)
         if not media:
             parser.error("Stage the approved offline volume first. See ./quickstart.sh scanner-media --help.")
         if (media.get("Driver") != "local" or media.get("Options") or
@@ -447,8 +460,8 @@ def main():
     revision = run("git", "rev-parse", "HEAD").stdout.strip()
     if args.trial_image:
         trial_image(args.trial_image, revision)
-        project = project_mount(args.project_pin) + candidate_mount(args.build_pin)
-    if args.offline_kit and any(containers.values()):
+        project = project_mount(args.project_pin, suffix) + candidate_mount(args.build_pin)
+    if (approved or args.offline_kit) and any(containers.values()):
         parser.error("Stop existing evaluation services before importing offline media.")
     if running and not trial and not args.trial_image and not transfer and not args.audit_pin and all(c["Config"]["Labels"].get("io.krino.revision")==revision for c in containers.values()):
         if actual == port and db_ready() and ready(port):
@@ -461,7 +474,10 @@ def main():
                 sock.bind(("127.0.0.1", port))
             except OSError as exc:
                 raise RuntimeError(f"Cannot bind port {port}. Try ./quickstart.sh --port 8181") from exc
-    if args.offline_kit:
+    if approved:
+        build(info, revision, check_only=True)
+        IMAGES.update(approved.validate(owned, IMAGES, revision, INPUT))
+    elif args.offline_kit:
         build(info, revision, check_only=True)
         identifiers = image_kit().restore(args.offline_kit, IMAGES, revision, args.kit_pin, args.signer_pin, owned, pod)
         IMAGES.update(identifiers)
@@ -483,7 +499,7 @@ def main():
     if args.audit_pin:
         launch(AUDIT, "4g", "--network=" + network, "-e", "KRINO_AUDIT_PIN=" + args.audit_pin,
                "-e", "GOMAXPROCS=2", "-e", "GOMEMLIMIT=1GiB",
-               "-v", SOCKET+":/audit:z,U", "-v", INPUT+":/approved:ro,z", *link)
+               "-v", SOCKET+":/audit:z,U", "-v", audit_input+":/approved:ro,z", *link)
     if args.trial_image:
         # The worker has no manager, database, scanner, registry or Podman socket.
         pod("run", "-d", "--pull=never", "--name", TRIAL, "--label", RESOURCE,
@@ -510,6 +526,11 @@ def main():
         return ready(port)
 
     wait(WEB, stack_ready)
+    if approved:
+        try:
+            approved.record_ready(pod, RESOURCE)
+        except (OSError, subprocess.SubprocessError):
+            raise RuntimeError("Services started but activation history failed. Run ./quickstart.sh stop.") from None
     access(port)
 
 

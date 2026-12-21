@@ -243,6 +243,8 @@ infrastructure, authenticate feed freshness or certify compliance.
 
 ### Prerequisites and platform coverage
 
+For **Fedora Workstation**, follow the [DNF and rootless Podman setup](docs/evaluation-readiness.md#fedora-workstation). Keep SELinux enabled.
+
 - Tested on Ubuntu 24.04 x86-64 with rootless Podman 4.9.3. Use local
   Podman 4.9 or newer, delegated cgroup v2 CPU, memory and PID controllers,
   and at least 65,536 subordinate UIDs and GIDs. Other versions and

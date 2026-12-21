@@ -21,17 +21,19 @@ import (
 )
 
 type projectRequest struct {
-	Receipt    []byte               `json:"receipt,omitempty"`
-	Recorder   string               `json:"recorder,omitempty"`
-	TrialPin   string               `json:"trial_pin,omitempty"`
-	Container  string               `json:"container,omitempty"`
-	Digest     string               `json:"digest,omitempty"`
-	Harden     bool                 `json:"harden,omitempty"`
-	Kind       string               `json:"kind"`
-	Files      map[string][]byte    `json:"files"`
-	Hashes     map[string]string    `json:"hashes"`
-	Targets    map[string][2]string `json:"targets,omitempty"`
-	Authorized bool                 `json:"authorized"`
+	Reader         string               `json:"reader,omitempty"`
+	ReaderIdentity string               `json:"reader_identity,omitempty"`
+	Receipt        []byte               `json:"receipt,omitempty"`
+	Recorder       string               `json:"recorder,omitempty"`
+	TrialPin       string               `json:"trial_pin,omitempty"`
+	Container      string               `json:"container,omitempty"`
+	Digest         string               `json:"digest,omitempty"`
+	Harden         bool                 `json:"harden,omitempty"`
+	Kind           string               `json:"kind"`
+	Files          map[string][]byte    `json:"files"`
+	Hashes         map[string]string    `json:"hashes"`
+	Targets        map[string][2]string `json:"targets,omitempty"`
+	Authorized     bool                 `json:"authorized"`
 }
 
 type projectReview struct {
@@ -56,6 +58,11 @@ var logicalFile = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_.-]*/){0,6}[a-zA-
 var badProject = errors.New("Use sanitized files with matching fingerprints and distinct relative names. Review requires authorization.")
 
 func (p *projectRequest) valid() bool {
+	if p.Reader != "" || p.ReaderIdentity != "" {
+		if p.Kind != "routes" && p.Kind != "trial" || p.Reader == "" || len(p.Reader) > 63 || len(p.ReaderIdentity) != 64 {
+			return false
+		}
+	}
 	if p.Receipt != nil || p.Recorder != "" {
 		if p.Kind != "kubernetes" || p.Container == "" || len(p.Receipt) == 0 || len(p.Receipt) > 8192 || len(p.Recorder) != 64 {
 			return false
@@ -119,6 +126,10 @@ func (s *localService) project(w http.ResponseWriter, r *http.Request) {
 		}
 		if e != nil {
 			http.Error(w, "Check the plan fingerprint, approval dates, observer signature and observation scope.", 422)
+			return
+		}
+		if p.Reader != "" {
+			p.compareDeployment(w, r.Context(), review)
 			return
 		}
 		send(w, 200, review)
@@ -204,7 +215,8 @@ func (p *projectRequest) review(index *report.Research, now time.Time) (*project
 		view.MavenModules = result.MavenModules
 		view.GradleImport = result.GradleImportReady(p.Files)
 		if view.GradleImport {
-			view.Checks = append(view.Checks, "Supply a separately regenerated and approved Gradle lock for this direct-only project. The builder verifies both graphs and compiles with JDK 21 without executing Gradle scripts.")
+			view.LockOnly = result.GradleTransitive()
+			view.Checks = append(view.Checks, "Supply an approved Gradle lock regenerated offline. Include every changed transitive dependency in your targets. The builder verifies both graphs and compiles with JDK 21 without executing Gradle scripts.")
 		}
 		if result.ResolverReady && result.Tool == "Maven" {
 			before, e1 := result.MavenRequest(false)

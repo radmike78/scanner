@@ -189,3 +189,45 @@ for regression snapshots, `synthetic` for fixtures or `evaluation` for an
 authorized evaluation feed. The operator declares the origin. Omitted values
 show as **Origin unspecified**. Updating this field changes the policy bytes
 and requires a fresh approved pin. No signing key or credential belongs here.
+
+### Automatic checks in the local evaluation
+
+Select a single approved image and scanners, leave start delay at zero and
+open **Schedule automatic checks**. Choose **Authorize schedule** to create
+a rule. **Start image scan** still submits only a single request.
+
+* Repeat a check 1, 2, 4 or 8 times at intervals of 5, 15 or 60 minutes.
+  The first check follows the first interval. The final planned check must
+  fall inside both the pinned policy and at least one selected scanner's
+  current authorization. Actual coverage is reported for each scan.
+* To reassess when a specific tag changes, start from one connected registry
+  image. Choose the one-time tag trigger and the exact replacement digest.
+  This requires a second approved image for the same application and
+  platform. A remote replacement must match the same registry, authority,
+  repository and any approved index. Keep the administrator's discovery timer
+  running. Krino reads the latest capture every 15 seconds. Changes between
+  captures can go unseen. There is no wildcard pull or webhook authority.
+* Expand the schedule to see its state and stop future checks. Cancel already
+  queued work separately. **Sent to queue** confirms submission only. Read
+  the assessment and any gaps in **Scan queue and history**.
+
+The console server sends the current analyst fingerprint over its private
+socket while running. Closing a browser does not cancel schedules. A console
+restart changes this fingerprint. Old schedules become inaccessible and
+receive no new ticks. Their reservations count until expiry, so stop them
+before restarting. A processor restart alone does not lose schedules. A
+missing worker defers dispatch until its return or expiry. Missed periods
+never cause a catch-up burst. An unexpected tag change, ambiguous or stale
+capture, changed policy, duplicate job or exhausted queue capacity blocks
+dispatch. Refresh and review before creating another schedule.
+
+The local analyst can POST one request, seconds and count (and, for tag
+changes, successor with seconds zero and count one) to
+`/local/scan-rules`. GET returns the current analyst's 24 most recent rules
+with active rules first. POST an empty object to `/local/scan-rules/{id}`
+to stop future checks. These routes use the existing console origin, session
+and intent checks. Schema 12 stores at most eight active schedules per tenant
+and one per original manifest, with 128 records in total. On admission,
+records over one day past their deadline are removed. The tenant audit keeps
+the rule ID and dispatch associations. Ordinary worker grants, queue quotas,
+source checks, evidence requirements and expiration still apply.

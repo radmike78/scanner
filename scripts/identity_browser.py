@@ -1,5 +1,6 @@
 """Controlled, offline decision filter and exception delegation UI check."""
 import argparse
+import csv
 from html import escape, unescape
 import json
 from pathlib import Path
@@ -22,7 +23,7 @@ def fixture(binary, cap=None):
     subject = obj["Subjects"][0]
     row = dict(index=0, subject=subject, actor="owner", at="2026-12-20T00:00:00Z")
     obj["Session"] = dict(Role="delegate", Actor="tester", Tenant="isolated",
-                          Credential="Client certificate", History=[
+                          BrowserUntil="2099-01-01T00:00:00Z", Credential="Client certificate", History=[
                               dict(row, action="assign", due="2099-01-01",
                                    owner="owner", reason="Review package"),
                               dict(row, action="exception", until="2099-01-01",
@@ -58,6 +59,7 @@ def main():
             if menu.is_visible():
                 menu.click()
             page.locator("nav").get_by_role("button", name="Settings", exact=True).click()
+            assert page.get_by_role("button", name="Sign out of Krino").is_visible()
             page.get_by_text("Search decision history").click()
             field = page.get_by_role("searchbox", name="Search by actor", exact=False)
             field.fill("protection")
@@ -67,6 +69,35 @@ def main():
             field.fill("owner")
             assert page.locator("main .audit").count() == 2
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if menu.is_visible():
+                menu.click()
+            page.locator("nav").get_by_role("button", name="Reports", exact=True).click()
+            page.get_by_text("Filtered counts only", exact=True).click()
+            def counts(fmt):
+                with page.expect_download() as saved:
+                    page.get_by_role("button", name="Counts " + fmt).click()
+                return saved.value.path().read_text()
+            all_data = json.loads(counts("JSON"))
+            assert all_data["Decisions in view"] == 2
+            assert all_data["Observed instances"] > 0
+            page.locator("dialog select").first.select_option(index=1)
+            page.locator("dialog select").last.select_option("Urgent")
+            filtered = json.loads(counts("JSON"))
+            assert filtered["Scope"] == "One application"
+            assert filtered["Priority"] == "Urgent"
+            assert filtered["Observed instances"] <= all_data["Observed instances"]
+            rows = list(csv.reader(counts("CSV").splitlines()))
+            assert dict(rows[1:]) == {name: str(value) for name, value in filtered.items()}
+            assert not any(x in str(rows) for x in ("owner", "Temporary protection", "tester"))
+            page.evaluate("""window.print=()=>{
+                window.dispatchEvent(new Event('beforeprint'));
+                window.countsPrint=document.querySelector('#paper').textContent;
+                window.dispatchEvent(new Event('afterprint'));
+            }""")
+            page.get_by_role("button", name="Print counts").click()
+            summary = page.evaluate("window.countsPrint")
+            assert "Filtered counts" in summary and "SHA-256" not in summary
+            assert "tester" not in summary and "owner" not in summary
             page.set_content(limited)
             page.get_by_role("button", name="Review exception", exact=True).click()
             choices = page.locator("dialog select").first.locator("option").all_text_contents()
@@ -74,7 +105,7 @@ def main():
             assert page.get_by_text("Exception needs review", exact=True).is_visible()
             assert not errors, errors
             page.close()
-            print(width, "PASS bounded delegation and decision history")
+            print(width, "PASS bounded delegation, session controls, decision history and filtered exports")
         browser.close()
 
 

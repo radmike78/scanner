@@ -63,6 +63,7 @@ def authorize(request, approval, receipt, pin, now):
     require(set(q) == {"schema", "receipt_sha256", "original", "candidate", "nonce",
                        "expires", "original_stdout", "candidate_stdout"})
     require(q["schema"] == "krino.transaction/v1" and q["receipt_sha256"] == sha(receipt) and
+            record["build"].get("original_manifest", q["original"]) == q["original"] and
             q["candidate"] == out["manifest"] and q["original"] != q["candidate"] and
             all(re.fullmatch("sha256:[0-9a-f]{64}", q[k]) for k in ("original", "candidate")) and
             all(valid(q[k]) for k in ("nonce", "original_stdout", "candidate_stdout")) and

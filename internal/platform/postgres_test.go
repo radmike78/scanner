@@ -82,6 +82,7 @@ func TestPostgres(t *testing.T) {
 	t.Run("profiles", func(t *testing.T) { verifyProfiles(t, a) })
 	t.Run("mapping", func(t *testing.T) { verifyLinks(t, a) })
 	t.Run("scan-queue", func(t *testing.T) { verifyScanQueue(t, a) })
+	t.Run("scan-rules", func(t *testing.T) { verifyScanRules(t, a) })
 	// Roll back a deliberately altered checksum after confirming the migration gate.
 	if _, err := owner.db.ExecContext(ctx, "UPDATE krino.migrations SET checksum=decode('00','hex') WHERE v=2"); err != nil {
 		t.Fatal(err)

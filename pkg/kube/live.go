@@ -20,24 +20,31 @@ import (
 // RuntimeReader is installed on a separate operator host. Nothing in a
 // browser request can select a URL, namespace, token or additional API kind.
 type RuntimeReader struct {
-	Alias       string `json:"alias"`
-	Namespace   string `json:"namespace"`
-	Server      string `json:"server"`
-	CA          []byte `json:"ca"`
-	Token       string `json:"token"`
-	Controllers bool   `json:"controllers"`
-	Nodes       bool   `json:"nodes"`
+	SystemUID    string `json:"system_uid,omitzero"`
+	NamespaceUID string `json:"namespace_uid,omitzero"`
+	EverySeconds int    `json:"every_seconds,omitzero"`
+	Alias        string `json:"alias"`
+	Namespace    string `json:"namespace"`
+	Server       string `json:"server"`
+	CA           []byte `json:"ca"`
+	Token        string `json:"token"`
+	Controllers  bool   `json:"controllers"`
+	Nodes        bool   `json:"nodes"`
 }
 
 type ReaderScope struct {
-	Alias       string `json:"alias"`
-	Namespace   string `json:"namespace"`
-	Identity    string `json:"identity"`
-	Controllers bool   `json:"controllers"`
-	Nodes       bool   `json:"nodes"`
+	SystemUID    string `json:"system_uid,omitzero"`
+	NamespaceUID string `json:"namespace_uid,omitzero"`
+	EverySeconds int    `json:"every_seconds,omitzero"`
+	Alias        string `json:"alias"`
+	Namespace    string `json:"namespace"`
+	Identity     string `json:"identity"`
+	Controllers  bool   `json:"controllers"`
+	Nodes        bool   `json:"nodes"`
 }
 
 type ReaderSnapshot struct {
+	Delta     *RuntimeDelta  `json:"delta,omitzero"`
 	Scope     ReaderScope    `json:"scope"`
 	Captured  time.Time      `json:"captured"`
 	Omitted   []string       `json:"omitted"`
@@ -58,7 +65,35 @@ func (r RuntimeReader) client() (*kubeclient.Client, ReaderScope, error) {
 		return nil, empty, errReader
 	}
 	id := checksum([]byte(r.Server + "\n" + r.Namespace + "\n" + checksum(r.CA)))
-	return c, ReaderScope{r.Alias, r.Namespace, id, r.Controllers, r.Nodes}, nil
+	if r.SystemUID != "" || r.NamespaceUID != "" {
+		if !uidFormat.MatchString(r.SystemUID) || !uidFormat.MatchString(r.NamespaceUID) || (r.Namespace == "kube-system") != (r.NamespaceUID == r.SystemUID) {
+			return nil, empty, errReader
+		}
+		id = checksum([]byte(id + "\n" + r.SystemUID + "\n" + r.NamespaceUID))
+	}
+	if r.EverySeconds != 0 && (r.EverySeconds < 300 || r.EverySeconds > 86400) {
+		return nil, empty, errReader
+	}
+	return c, ReaderScope{Alias: r.Alias, Namespace: r.Namespace, Identity: id, Controllers: r.Controllers, Nodes: r.Nodes, SystemUID: r.SystemUID, NamespaceUID: r.NamespaceUID, EverySeconds: r.EverySeconds}, nil
+}
+
+// Read exactly the two namespace identities authorized by the operator.
+// kube-system is a provisioning marker, not a globally unique cluster ID.
+func (r RuntimeReader) confirmScope(ctx context.Context, c *kubeclient.Client) error {
+	if r.SystemUID == "" {
+		return nil
+	}
+	for ns, expected := range map[string]string{"kube-system": r.SystemUID, r.Namespace: r.NamespaceUID} {
+		var nsObject struct {
+			Kind    string     `json:"kind"`
+			Version string     `json:"apiVersion"`
+			Meta    exportMeta `json:"metadata"`
+		}
+		if c.Get(ctx, "/api/v1/namespaces/"+ns, &nsObject) != nil || nsObject.Version != "v1" || nsObject.Kind != "Namespace" || nsObject.Meta.Name != ns || nsObject.Meta.UID != expected || nsObject.Meta.Deleting != "" {
+			return errReader
+		}
+	}
+	return nil
 }
 
 type readerResource struct{ group, version, kind string }
@@ -68,6 +103,9 @@ func (r RuntimeReader) collect(ctx context.Context) (ReaderSnapshot, error) {
 	c, scope, err := r.client()
 	if err != nil {
 		return out, err
+	}
+	if r.confirmScope(ctx, c) != nil {
+		return out, errReader
 	}
 	resources := []readerResource{{"/api/v1", "v1", "Pod"}}
 	if r.Controllers {
@@ -142,8 +180,11 @@ func (r RuntimeReader) collect(ctx context.Context) (ReaderSnapshot, error) {
 			inputs = append(inputs, b)
 		}
 	}
-	data, _, err := RuntimeList(r.Alias, r.Namespace, inputs)
+	data, _, err := runtimeList(r.Alias, r.Namespace, inputs, true)
 	if err != nil {
+		return ReaderSnapshot{}, errReader
+	}
+	if r.confirmScope(ctx, c) != nil {
 		return ReaderSnapshot{}, errReader
 	}
 	out.Inventory = data
@@ -158,11 +199,14 @@ type ReaderQuery struct {
 }
 
 type ReaderReply struct {
-	Query    ReaderQuery     `json:"query"`
-	Scopes   []ReaderScope   `json:"scopes,omitzero"`
-	Snapshot *ReaderSnapshot `json:"snapshot,omitzero"`
-	Failure  string          `json:"failure,omitzero"`
-	Trial    *CanaryStatus   `json:"trial,omitzero"`
+	Ownership *GitOwnership     `json:"ownership,omitzero"`
+	Schedule  []RuntimeProgress `json:"schedule,omitzero"`
+	Until     time.Time         `json:"until,omitzero"`
+	Query     ReaderQuery       `json:"query"`
+	Scopes    []ReaderScope     `json:"scopes,omitzero"`
+	Snapshot  *ReaderSnapshot   `json:"snapshot,omitzero"`
+	Failure   string            `json:"failure,omitzero"`
+	Trial     *CanaryStatus     `json:"trial,omitzero"`
 }
 
 type ReaderRecord struct {
@@ -186,8 +230,13 @@ func (s ReaderRecord) Verify(q ReaderQuery, pin string) (ReaderReply, error) {
 		json.Unmarshal(s.Message, &result, json.RejectUnknownMembers(true)) != nil || result.Query != q {
 		return ReaderReply{}, errReader
 	}
+	if result.Ownership != nil && !result.Ownership.matches(q) {
+		return ReaderReply{}, errReader
+	}
 	if x := result.Snapshot; x != nil {
-		if q.Action != "refresh" || q.Alias != x.Scope.Alias || q.Identity != x.Scope.Identity || time.Since(x.Captured) < -time.Minute || time.Since(x.Captured) > time.Minute {
+		age := time.Since(x.Captured)
+		if (q.Action != "refresh" && q.Action != "saved") || q.Alias != x.Scope.Alias || q.Identity != x.Scope.Identity || age < -time.Minute ||
+			(q.Action == "refresh" && age > time.Minute) || (q.Action == "saved" && (x.Scope.NamespaceUID == "" || x.Scope.SystemUID == "" || !result.Until.After(time.Now()) || result.Until.Sub(x.Captured) > 7*24*time.Hour)) {
 			return ReaderReply{}, errReader
 		}
 	} else if result.Scopes != nil && q.Action != "catalog" {

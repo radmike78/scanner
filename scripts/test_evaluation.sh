@@ -175,7 +175,12 @@ trap 'rm -rf -- "$kit"' EXIT
     openssl genpkey -algorithm ED25519 -out "$kit/custodian"
     openssl pkey -in "$kit/custodian" -pubout -out "$kit/trust/public.pem"
     openssl pkeyutl -sign -rawin -inkey "$kit/custodian" -in "$kit/backup/manifest.json" -out "$kit/backup/manifest.sig"
+    openssl genpkey -algorithm ED25519 -out "$kit/next-custodian"
+    openssl pkey -in "$kit/next-custodian" -pubout -out "$kit/trust/next.pem"
+    openssl pkeyutl -sign -rawin -inkey "$kit/next-custodian" -in "$kit/backup/manifest.json" -out "$kit/backup/rotation.sig"
+    next_pin=$(openssl pkey -in "$kit/next-custodian" -pubout -outform DER | sha256sum | cut -d' ' -f1)
     ./quickstart.sh maintenance rehearse "$kit/backup" --image "${image#sha256:}" --authorize-all-tenants \
+        --next-key "$kit/trust/next.pem" --next-key-sha256 "$next_pin" \
         --approved-sha256 "$(sha256sum "$kit/backup/manifest.json" | cut -d' ' -f1)" --key "$kit/trust/public.pem"
 )
 ./quickstart.sh export-images --offline-kit "$kit/media"

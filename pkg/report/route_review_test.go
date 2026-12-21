@@ -132,4 +132,30 @@ func TestRouteAuthorization(t *testing.T) {
 	if e != nil || decision.Matched != 0 || decision.Missing != 3 || decision.Checks[0].State != "timeout" || calls != 3 {
 		t.Fatal("timeout did not stop execution", e, decision)
 	}
+
+	plan.Deployment = testDeployment()
+	plan.Cases = plan.Cases[:1]
+	policy = encode(plan)
+	pin = contextHash(policy)
+	tests = map[string]RouteTest{"invoice": run(false, true)}
+	target := *plan.Deployment
+	target.UID = "another-pod"
+	if _, e := ObserveRoutes(t.Context(), policy, pin, revision, tests); e == nil {
+		t.Fatal("missing required identity")
+	}
+	if _, e := ObserveDeployedRoutes(t.Context(), policy, pin, revision, tests, target); e == nil || calls != 3 {
+		t.Fatal("wrong pod reached tests")
+	}
+	evidence, e := ObserveDeployedRoutes(t.Context(), policy, pin, revision, tests, *plan.Deployment)
+	if e != nil {
+		t.Fatal(e)
+	}
+	accepted, e := ReviewRoutes(policy, evidence, sign(evidence), pin, time.Now())
+	if e != nil || accepted.Matched != 1 || !accepted.Deployment.matches(plan.Deployment) {
+		t.Fatal(e, accepted)
+	}
+	other := []byte(strings.Replace(string(evidence), "12345", "12346", 1))
+	if _, e := ReviewRoutes(policy, other, sign(other), pin, time.Now()); e == nil {
+		t.Fatal("signed observation for wrong Pod accepted")
+	}
 }

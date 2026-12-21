@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/radmike78/scanner/internal/automation"
@@ -23,6 +24,7 @@ var fleetPage string
 
 type action struct {
 	platform.FleetTask
+	Notices    []noticeLink
 	Shared     int
 	Workload   string
 	Historical bool
@@ -48,6 +50,17 @@ type trialReview struct {
 }
 
 func renderQualification(w io.Writer, result platform.FleetSummary, r *automation.Receipt, review *trialReview) error {
+	return renderHistory(w, result, r, review, nil)
+}
+
+func renderHistory(w io.Writer, result platform.FleetSummary, r *automation.Receipt, review *trialReview, pageHistory *noticePage) error {
+	links := map[[2]int][]noticeLink{}
+	if pageHistory != nil {
+		for _, l := range pageHistory.Links {
+			key := [2]int{l.Inventory, l.Task}
+			links[key] = append(links[key], l)
+		}
+	}
 	if r != nil && !r.ValidTrial(result.At) {
 		return failure("inconsistent lab evidence")
 	}
@@ -55,9 +68,9 @@ func renderQualification(w io.Writer, result platform.FleetSummary, r *automatio
 	var list []action
 	type workload struct{ app, name string }
 	groups := map[string]map[workload]bool{}
-	for _, item := range result.Entries {
-		for _, task := range item.Tasks {
-			a := action{FleetTask: task, Workload: item.Workload, Historical: item.Status != "partial" || task.Missing}
+	for i, item := range result.Entries {
+		for j, task := range item.Tasks {
+			a := action{Notices: links[[2]int{i, j}], FleetTask: task, Workload: item.Workload, Historical: item.Status != "partial" || task.Missing}
 			link := automation.FleetLink{Artifact: task.Asset, Job: task.Job, Campaign: task.Campaign, App: task.App}
 			if !a.Historical && task.State == "open" && task.Job == item.Job && link.Valid() && task.Action != "" {
 				b, err := json.Marshal(link)
@@ -118,7 +131,8 @@ func renderQualification(w io.Writer, result platform.FleetSummary, r *automatio
 	return page.Execute(w, struct {
 		platform.FleetSummary
 		Actions []action
-	}{result, list})
+		History *noticePage
+	}{result, list, pageHistory})
 }
 
 func fleet(ctx context.Context, args []string, out io.Writer) error {
@@ -128,6 +142,7 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 	config := fs.String("config", "", "private database login")
 	var planPath, inbox, pubPath, pin, researchDir string
 	var after int64
+	var historyCursor string
 	var relayPath string
 	var interval int
 	var dashboard bool
@@ -147,6 +162,7 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 			fs.StringVar(&profile, "qualification-profile", "", "independent test authority profile for the trial directory")
 			fs.StringVar(&trialDir, "trial-dir", "", "private directory of signed guest receipt")
 			fs.StringVar(&trialPin, "trial-key-sha256", "", "independently pinned lab evidence key")
+			fs.StringVar(&historyCursor, "notice-after", "", "include one page of linked fleet notices after this sequence")
 			fs.BoolVar(&dashboard, "dashboard", false, "export a standalone HTML report")
 		}
 	}
@@ -156,6 +172,14 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	} else if err != nil || fs.NArg() != 0 || after < 0 || op == "software-fleet" && inbox == "" || interval != 0 && (interval < 30 || interval > 86400) {
 		return failure("invalid fleet options")
+	}
+	var cursor int64
+	if historyCursor != "" {
+		n, err := strconv.ParseInt(historyCursor, 10, 64)
+		if err != nil || n < 0 || strconv.FormatInt(n, 10) != historyCursor {
+			return failure("invalid notice cursor")
+		}
+		cursor = n
 	}
 	var reviewed *automation.Receipt
 	var validation *trialReview
@@ -225,6 +249,13 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 		return failure("independent reviewer key required")
 	}
 	key := platform.SoftwareAuthority{Public: pub, Pin: pin}
+	var notices []platform.FleetBatch
+	if historyCursor != "" {
+		notices, err = db.FleetNotices(ctx, cursor)
+		if err != nil {
+			return failure("read fleet notices")
+		}
+	}
 	for {
 		var result platform.FleetSummary
 		if researchDir == "" {
@@ -241,6 +272,19 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 			}
 			slog.Warn("fleet cycle failed, check research revision, policy, capacity, permissions and database")
 		} else {
+			if historyCursor != "" {
+				page, err := linkedHistory(result, cursor, notices)
+				if err != nil {
+					return err
+				}
+				if dashboard {
+					return renderHistory(out, result, reviewed, validation, page)
+				}
+				return write(struct {
+					platform.FleetSummary
+					History *noticePage `json:"notice_page"`
+				}{result, page})
+			}
 			if dashboard {
 				return renderQualification(out, result, reviewed, validation)
 			}

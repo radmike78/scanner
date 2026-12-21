@@ -171,6 +171,76 @@
     a.download = '';
     return a;
   }
+  // The export is built from counts and fixed vocabulary only. Never serialize
+  // the selected objects and try to redact fields after the fact.
+  function countReport() {
+    const app = select('All applications', apps, refresh);
+    const priority = select('All priorities', order, refresh);
+    const summary = el('div', 'stack');
+    summary.setAttribute('aria-live','polite');
+    function aggregate() {
+      const inScope = x => !app.value || x.application === app.value;
+      const scans = runs.filter(inScope);
+      const findings = list.filter(f=>inScope(f) && (!priority.value || f.Level===priority.value));
+      const ids = new Set(findings.map(f=>f.id));
+      const reviews = findings.map(caseInfo);
+      const gap = !scans.length || scans.some(r=>r.status!=='complete' || validity(r)) ||
+        !!p.snapshot_authentication?.policy_incomplete_runs;
+      const counts = {
+        'Source': s.Evaluation ? 'Synthetic sample' : s.Lab ? 'Lab' : 'Saved assessment',
+        'Scope': app.value ? 'One application' : 'All applications',
+        'Priority': order.find(level=>level===priority.value) || 'All',
+        'Coverage': gap ? 'Incomplete or expired' : 'As reported',
+        'Application runs': scans.length,
+        'Incomplete runs': scans.filter(r=>r.status!=='complete').length,
+        'Observed instances': findings.length,
+        'Distinct advisories observed': new Set(findings.map(f=>f.advisory)).size,
+        'Scanner disagreements': findings.filter(f=>f.overlap.disagreements?.length).length,
+        'Conflicting fixes': findings.filter(f=>f.conflicting_proposals).length,
+        'Campaigns involved': (p.campaigns||[]).filter(c=>c.finding_indices.some(id=>ids.has(id))).length,
+      };
+      if (s.Role && !s.Current) {
+        counts['Decisions in view'] = reviews.reduce((n,r)=>n+r.events.length,0);
+        counts['Overdue'] = reviews.filter(r=>r.overdue).length;
+        counts['Active exceptions'] = reviews.filter(r=>r.status==='grant').length;
+        counts['Expired exceptions or requests'] = reviews.filter(r=>r.status==='expired').length;
+        counts['Approved for testing'] = reviews.filter(r=>r.status==='approve').length;
+        counts['Closed by review'] = reviews.filter(r=>r.status==='close').length;
+      }
+      return counts;
+    }
+    function lines(counts) {
+      return Object.entries(counts).map(([k,v])=>kv(k,String(v)));
+    }
+    function refresh() {
+      summary.replaceChildren(...lines(aggregate()));
+    }
+    function save(format) {
+      const counts=aggregate();
+      const data=format==='json'?JSON.stringify(counts,null,2):
+        'Metric,Value\r\n'+Object.entries(counts).map(([k,v])=>k+','+v+'\r\n').join('');
+      const blob=new Blob([data],{type:format==='json'?'application/json':'text/csv;charset=utf-8'});
+      const url=URL.createObjectURL(blob);
+      const a=download(url,'Download');
+      a.download='krino-counts.'+format;
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),10000);
+    }
+    refresh();
+    return el('details','',el('summary','','Filtered counts only'),
+      text('Excludes names, IDs, dates and free text. Small counts may identify a team. The priority filter applies to findings and reviews, not scanner runs.'),
+      el('div','stack', app,priority,summary,
+        text('Counts describe reported evidence. Zero observations cannot establish safety. Review decisions do not establish remediation.'),
+        el('div','row wrap',
+          btn('quiet',()=>save('csv'),'Counts CSV'),
+          btn('quiet',()=>save('json'),'Counts JSON'),
+          btn('quiet',()=>{
+            countsForPrint=lines(aggregate());
+            dialog.close();
+            window.print();
+          },'Print counts'))));
+  }
+  let countsForPrint;
   function exports() {
     const buttons = el(
       'div',
@@ -212,6 +282,7 @@
       );
     panel(
       'Export assessment',
+      countReport(),
       text(
         (s.Evaluation ? 'Synthetic data. ' : '') + 'Includes all applications in this report, regardless of view filters. Keep exported files private.',
       ),
@@ -1442,6 +1513,22 @@
     const options=el('section','box stack',kv('Access',s.Role||'Read-only export'),
       kv('Evidence',p.snapshot_authentication?'Signed at export':'Unsigned'),
       link('All tools',()=>go('tools')));
+    if (s.BrowserUntil) {
+      const message=el('p','muted','Signing out here will not sign you out of your identity provider.');
+      message.setAttribute('role','status');
+      const end=btn('quiet',async()=>{
+        end.disabled=true;
+        try {
+          const r=await fetch('/sign-out',{method:'POST',credentials:'same-origin',redirect:'error',headers:{'X-Krino-Intent':'sign-out'}});
+          if (r.status!==204) throw new Error();
+          location.replace('/sign-in');
+        } catch {
+          message.textContent='Could not confirm sign-out. Close this browser profile or retry.';
+          end.disabled=false;
+        }
+      },'Sign out of Krino');
+      options.append(kv('Session expires',s.BrowserUntil),end,message);
+    }
     if(s.Credential) options.append(kv('Authentication',s.Credential));
     if(s.Role&&!s.Current) options.append(decisionSearch());
     if(local)options.append(localLink('My assessments','#history'),link('Integrations',integrations));
@@ -2165,6 +2252,11 @@
   });
   window.addEventListener('beforeprint', () => {
     const paper = $('#paper');
+    if (countsForPrint) {
+      paper.replaceChildren(el('h1','','Krino · Filtered counts'), ...countsForPrint,
+        text('Run counts cover the application scope. Counts describe reported evidence only. A review decision does not prove remediation.'));
+      return;
+    }
     paper.replaceChildren(
       el('h1', '', s.Evaluation ? 'Krino · Synthetic assessment' : s.Local ? 'Krino · Local evidence' : 'Krino assessment'),
       text(stamp + ' · ' + (p.scope || 'All supplied applications')),
@@ -2251,7 +2343,7 @@
       paper.append(group);
     }
   });
-  window.addEventListener('afterprint', () => $('#paper').replaceChildren());
+  window.addEventListener('afterprint', () => {countsForPrint=undefined; $('#paper').replaceChildren();});
   const taskRoute = s.Local && /^#task-(0|[1-9][0-9]{0,5})$/.exec(location.hash);
   const selected = taskRoute && list.find(f=>f.id===Number(taskRoute[1]));
   go(s.Lab||selected?'verify':s.Local?'results':'home');

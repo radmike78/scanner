@@ -142,8 +142,7 @@ func (s *Store) acceptResearch(ctx context.Context, r *report.Research, write bo
 	if err != nil || ok || !write {
 		return err == nil && ok
 	}
-	stamps := r.PublisherStamps()
-	raw, err := json.Marshal(stamps)
+	raw, err := researchStamps(r)
 	if err != nil {
 		return false
 	}
@@ -176,13 +175,14 @@ func (c *ResearchCache) Transitions(active string) []ResearchTransition {
 // AcceptedRevision identifies an accepted public release. It does not authorize
 // a prior revision for reuse, even if it has not reached its expiry date.
 type AcceptedRevision struct {
-	Digest    string                 `json:"sha256"`
-	Signer    string                 `json:"signer_sha256"`
-	Retrieved time.Time              `json:"retrieved"`
-	Expires   time.Time              `json:"expires"`
-	Accepted  time.Time              `json:"accepted"`
-	KEV       *report.SignalRevision `json:"kev"`
-	EPSS      *report.SignalRevision `json:"epss"`
+	Points    map[string]*ResearchPoint `json:"points"`
+	Digest    string                    `json:"sha256"`
+	Signer    string                    `json:"signer_sha256"`
+	Retrieved time.Time                 `json:"retrieved"`
+	Expires   time.Time                 `json:"expires"`
+	Accepted  time.Time                 `json:"accepted"`
+	KEV       *report.SignalRevision    `json:"kev"`
+	EPSS      *report.SignalRevision    `json:"epss"`
 }
 
 // AcceptedRevisions returns a bounded, newest-first ledger view. Refuse to
@@ -228,6 +228,9 @@ func (s *Store) AcceptedRevisions(ctx context.Context, active string) ([]Accepte
 	}
 	if len(revisions) == 0 {
 		return nil, invalid
+	}
+	if err := s.readResearchPoints(ctx, revisions); err != nil {
+		return nil, err
 	}
 	return revisions, nil
 }

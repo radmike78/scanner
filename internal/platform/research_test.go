@@ -36,6 +36,7 @@ func verifyContinuousFleet(t *testing.T, s, reader, other *Store, plan FleetPlan
 	write("research.pem", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
 	activate := func(pin string) { write("research.current", []byte(pin+"\n")) }
 	edit := func(b []byte) []byte { return b }
+	var contradictory bool
 	stage := func(minute int, id string, revision int, listed bool) string {
 		raw := []byte(fmt.Sprintf(`{"cveMetadata":{"cveId":%q,"state":"PUBLISHED","datePublished":"2025-01-01T00:00:00Z","dateUpdated":"2025-01-%02dT00:00:00Z"},"containers":{"cna":{}}}`, id, revision))
 		record := map[string]any{"record": raw, "source": "cveawg.mitre.org"}
@@ -47,7 +48,7 @@ func verifyContinuousFleet(t *testing.T, s, reader, other *Store, plan FleetPlan
 		d := map[string]any{"schema": "krino.research/v1", "retrieved": now.Add(time.Duration(minute) * time.Minute), "expires": now.Add(time.Hour), "entries": []any{record}}
 		if listed {
 			d["kev"] = map[string]any{"sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "published": now.Add(-time.Hour)}
-			record["kev_listed"] = true
+			record["kev_listed"] = !contradictory
 		}
 		doc, err := json.Marshal(d)
 		if err != nil {
@@ -106,6 +107,20 @@ func verifyContinuousFleet(t *testing.T, s, reader, other *Store, plan FleetPlan
 	if historyErr != nil || len(history) < 2 || history[0].Digest != b || history[1].Digest != a || history[0].KEV == nil || history[1].KEV != nil || history[0].EPSS != nil {
 		t.Fatal("accepted revision history", history, historyErr)
 	}
+	delta := RevisionChanges(history, time.Now())
+	if history[0].Points[id] == nil || history[0].Points[id].Listed == nil || !*history[0].Points[id].Listed || history[1].Points[id] == nil || history[1].Points[id].Listed != nil || len(delta) == 0 || len(delta[len(delta)-1].Reassess) != 1 || delta[len(delta)-1].Reassess[0] != id {
+		t.Fatal("persistent public projection", delta)
+	}
+	contradictory = true
+	stage(-6, id, 2, true)
+	if _, err := s.ResearchFleet(ctx, plan, key, inbox, dir); err == nil {
+		t.Fatal("identical KEV digest accepted incompatible projection")
+	}
+	if _, err := reader.AcceptedRevisions(ctx, b); err != nil {
+		t.Fatal("rejected projection changed active release", err)
+	}
+	contradictory = false
+	activate(b)
 	if _, err := s.AcceptedRevisions(ctx, a); err == nil {
 		t.Fatal("accepted superseded history head")
 	}
@@ -140,4 +155,19 @@ func verifyContinuousFleet(t *testing.T, s, reader, other *Store, plan FleetPlan
 		t.Fatal("omission reset source floor")
 	}
 	t.Log("Signed fleet renewal, new exact inventory lead, escalation, deduplication, historical retention, cross-tenant rejection and restart rollback protection passed")
+}
+
+func TestResearchTransitions(t *testing.T) {
+	now := time.Now()
+	zero := 0.0
+	old := AcceptedRevision{Digest: "a", Expires: now.Add(time.Hour), Points: map[string]*ResearchPoint{
+		"same": {Edition: "x"}, "unknown": nil, "omitted": {Edition: "y"}, "zero": {Edition: "y", Score: &zero},
+	}}
+	latest := AcceptedRevision{Digest: "b", Expires: now.Add(time.Hour), Points: map[string]*ResearchPoint{
+		"same": {Edition: "x"}, "unknown": {Edition: "x"}, "added": {Edition: "z"}, "zero": {Edition: "y"},
+	}}
+	changes := RevisionChanges([]AcceptedRevision{latest, old}, now)
+	if len(changes) != 1 || changes[0].Updated != 3 || changes[0].Omitted != 1 || fmt.Sprint(changes[0].Reassess) != "[added omitted unknown zero]" {
+		t.Fatal(changes)
+	}
 }

@@ -52,17 +52,18 @@ type tenant struct {
 }
 
 type config struct {
-	ClientCRL   *crlFile    `json:"client_crl,omitempty"`
-	Federation  *federation `json:"federation,omitempty"`
-	LogEvents   bool        `json:"log_events,omitempty"`
-	Revoked     []string    `json:"revoked_cert_sha256,omitempty"`
-	Schema      string      `json:"schema"`
-	Port        int         `json:"port"`
-	Certificate string      `json:"certificate"`
-	Key         string      `json:"key"`
-	CA          string      `json:"client_ca"`
-	State       string      `json:"state"`
-	Tenants     []tenant    `json:"tenants"`
+	Browser     *browserConfig `json:"browser_login,omitempty"`
+	ClientCRL   *crlFile       `json:"client_crl,omitempty"`
+	Federation  *federation    `json:"federation,omitempty"`
+	LogEvents   bool           `json:"log_events,omitempty"`
+	Revoked     []string       `json:"revoked_cert_sha256,omitempty"`
+	Schema      string         `json:"schema"`
+	Port        int            `json:"port"`
+	Certificate string         `json:"certificate"`
+	Key         string         `json:"key"`
+	CA          string         `json:"client_ca"`
+	State       string         `json:"state"`
+	Tenants     []tenant       `json:"tenants"`
 }
 type principal struct {
 	member
@@ -70,6 +71,7 @@ type principal struct {
 	limit *allowance
 }
 type service struct {
+	browser     *browserLogin
 	revocations *revocations
 	verifier    *verifier
 	logger      *slog.Logger
@@ -258,6 +260,12 @@ func configureState(c config, recoveryTarget string) (*http.Server, error) {
 			return nil, errConfig
 		}
 	}
+	if c.Browser != nil {
+		srv.browser, err = openBrowserLogin(*c.Browser, srv.verifier, srv.host)
+		if err != nil {
+			return nil, errConfig
+		}
+	}
 	subjects := map[string]bool{}
 	srv.revoked = map[string]bool{}
 	srv.identities = map[string]bool{}
@@ -409,6 +417,12 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
+	if s.browser != nil && (r.URL.Path == "/sign-in" || r.URL.Path == "/sign-out" || r.URL.Path == "/oidc/return" || r.URL.Path == "/oidc/confirm") {
+		if status := s.handleLogin(w, r, now); status != 0 {
+			deny(status)
+		}
+		return
+	}
 	user, ok := s.authorize(r, now)
 	if !ok {
 		deny(403)
@@ -575,7 +589,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch path {
 	case "/":
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		if err := Render(w, view, Session{ExceptionDays: ws.exceptionLimits(), Delegation: user.Delegation, Credential: user.credentialSummary(), Current: ws.current != nil, Originals: len(ws.sources) > 0, Tenant: ws.id, Role: user.Role, Actor: user.ID, History: events, Analysts: ws.analysts, Expires: r.TLS.VerifiedChains[0][0].NotAfter.UTC().Format(time.RFC3339)}); err != nil {
+		if err := Render(w, view, Session{BrowserUntil: s.browser.expires(r, now), ExceptionDays: ws.exceptionLimits(), Delegation: user.Delegation, Credential: user.credentialSummary(), Current: ws.current != nil, Originals: len(ws.sources) > 0, Tenant: ws.id, Role: user.Role, Actor: user.ID, History: events, Analysts: ws.analysts, Expires: r.TLS.VerifiedChains[0][0].NotAfter.UTC().Format(time.RFC3339)}); err != nil {
 			panic(http.ErrAbortHandler)
 		}
 	case "/history.json":

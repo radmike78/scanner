@@ -90,3 +90,43 @@ func TestBindAssessmentToApprovedFeed(t *testing.T) {
 		}
 	}
 }
+
+func TestScanRuleScope(t *testing.T) {
+	now := time.Now()
+	pin := strings.Repeat("f", 64)
+	im := audit.Image{Application: "Team", Platform: "linux/amd64", Digest: "sha256:" + pin}
+	until := now.Add(20 * time.Minute)
+	c := audit.Catalog{Policy: pin, Images: []audit.Image{im}, Expires: now.Add(time.Hour), Feeds: map[string]time.Time{"krino": until}}
+	p := platform.ScanPlan{Request: platform.ScanRequest{Selection: audit.Selection{Policy: pin, Image: im, Engines: []string{"krino", "trivy"}, Mode: "adaptive"}}, Seconds: 300, Count: 3}
+	if end := approvedThrough(p, c, now.Add(15*time.Minute)); !end.Equal(until) {
+		t.Fatal(end)
+	}
+	if !approvedThrough(p, c, until).IsZero() {
+		t.Fatal("past last feed")
+	}
+	p.Request.Selection.Policy = strings.Repeat("e", 64)
+	if !approvedThrough(p, c, now).IsZero() {
+		t.Fatal("stale policy")
+	}
+	p.Request.Selection.Policy = pin
+	for _, bad := range []platform.ScanPlan{
+		{Count: 1, Seconds: 128, Request: p.Request},
+		{Count: 1, Successor: &im, Request: p.Request},
+		{Count: 9, Seconds: 300, Request: p.Request},
+	} {
+		if bad.Valid() {
+			t.Fatal("invalid plan")
+		}
+	}
+	s := localService{}
+	for _, path := range []string{"/internal/scan-clock", "/local/scan-rules", "/local/scan-rules/other"} {
+		req := httptest.NewRequest("POST", path, strings.NewReader("{}"))
+		req.Header.Set("X-Local-Key", pin)
+		req.Header.Set("X-Local-Role", "approver")
+		w := httptest.NewRecorder()
+		s.scanRules(w, req)
+		if w.Code != 403 {
+			t.Fatal("approver should not have analyst access", w.Code)
+		}
+	}
+}

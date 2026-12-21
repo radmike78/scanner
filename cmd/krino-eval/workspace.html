@@ -73,6 +73,13 @@
 <p id="projectHint"></p>
 <label id="planField" hidden>Approved plan SHA-256<input id="trialPin" maxlength="64" autocomplete="off" spellcheck="false" pattern="[a-f0-9]{64}"></label>
 <label>Review files<input type="file" id="projectFiles" multiple required></label>
+<details id="compareInventory" hidden>
+<summary>Compare with a running container</summary>
+<p>Optional for lab plans with a deployment identity. Selecting a reader requests fresh inventory when you compare results. The application receives no requests.</p>
+<button type="button" class="quiet" id="listTrialReaders">List approved readers</button>
+<label>Inventory source<select id="trialReader"><option value="">Review offline</option></select></label>
+<p id="readerNote" role="status"></p>
+</details>
 <div id="projectNames"></div>
 <details id="manifestOptions" hidden><summary>Preview a workload change</summary>
 <label>Container name<input id="manifestContainer" autocomplete="off" maxlength="63"></label>
@@ -198,8 +205,22 @@
 <label>Start delay in minutes<input id="auditDelay" type="number" value="0" min="0" max="1440" step="1" required></label>
 <p id="auditScope"></p>
 <button id="auditStart" type="submit">Start image scan</button>
+<details id="ruleInputs" hidden>
+<summary>Schedule automatic checks</summary>
+<p>Uses this image, execution mode and selected scanners. Leave the start delay at zero. Schedules end when approvals expire or the console server restarts. You can close the browser.</p>
+<label>Trigger<select id="rulePeriod">
+<option value="300">Every 5 minutes</option><option value="900">Every 15 minutes</option>
+<option value="3600">Every hour</option><option value="0">Once on an approved tag change</option>
+</select></label>
+<label id="ruleRepeat">Checks<select id="ruleCount"><option>1</option><option selected>2</option><option>4</option><option>8</option></select></label>
+<label id="ruleReplacement" hidden>Replacement digest<select id="ruleNext"></select></label>
+<p id="ruleScope"></p>
+<button type="button" id="ruleSave" class="quiet" disabled>Authorize schedule</button>
+</details>
 </fieldset>
 </form>
+<p id="scheduleStatus" role="status"></p>
+<div id="scheduleList"></div>
 <div id="auditProgress" aria-live="polite"></div>
 <div id="pairReceipt" class="actions"></div>
 <div class="actions">
@@ -232,6 +253,30 @@
 <label>Restore for review<input type="file" accept=".json" id="restoreSelection"></label>
 <p id="selectionStatus" role="status"></p></details>
 <details id="reviewSelection" hidden><summary>Review selected scope</summary><ol id="selectionPage"></ol></details>
+<details id="readerPolicy"><summary>Prepare a registry connection</summary>
+<p>Download a policy for your administrator. This step makes no network connection to a registry. Keep credentials on the trusted reader.</p>
+<form id="readerForm" autocomplete="off">
+<div class="registryControls">
+<label>Connection ID<input id="readerID" required pattern="[a-z][a-z0-9_\-]{0,47}" placeholder="payments"></label>
+<label>Registry host<input id="readerHost" required maxlength="253" placeholder="registry.example:5443"></label>
+<label>Discovery scope<select id="readerMode">
+<option value="exact">Exact repositories</option>
+<option value="distribution">Distribution catalog</option>
+<option value="quay">Quay</option><option value="harbor">Harbor</option>
+<option value="nexus">Nexus</option><option value="artifactory">Artifactory</option>
+<option value="dockerhub">Docker Hub</option><option value="ecr">Amazon ECR</option>
+<option value="gar">Google Artifact Registry</option>
+</select></label>
+<label>Sync interval in minutes<input id="readerInterval" type="number" value="15" min="1" max="1440" step="1" required></label>
+<label id="listingLabel" hidden>Catalog host<input id="listingHost" maxlength="253"></label>
+<label id="projectLabel" hidden>Backing repository<input id="readerProject" maxlength="63"></label>
+</div>
+<label><span id="scopeLabel">Repository paths, one per line</span>
+<textarea id="readerScope" rows="3" required maxlength="3000" placeholder="payments/api"></textarea></label>
+<p id="listingWarning" hidden>Listing can reveal other names and include new repositories. Use exact repositories for narrow access.</p>
+<button type="submit" class="quiet" id="saveReader">Validate and download policy</button>
+<p id="readerResult" role="status"></p>
+</form></details>
 <details><summary>Connect a registry or open an offline inventory</summary>
 <p>Administrators run <code>krino-platform registry-sync</code> from a trusted reader. This page has no registry credentials. For an isolated evaluation, open the sanitized JSON from <code>registry-list</code>. Local files remain unverified and disappear on reload.</p>
 <label>Open registry inventory (JSON)<input type="file" id="localCatalog" accept=".json"></label>

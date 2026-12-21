@@ -43,3 +43,14 @@ Choose a single expected status per case. Use `require_audit` to require a corre
 For API use, call [POST /local/project](project-review.md) with `kind` set to `routes`, `trial_pin` set to the trusted plan hash, the three files and matching hashes. Omit package edits and deployment options. The review can be repeated while the plan remains current.
 
 This is a narrow comparison of observed application test outcomes. Matching HTTP status alone cannot confirm response contents, effective identity, absence of side effects or security. Assess [sanitized headers](application-headers.md), [configuration](workload-posture.md) and dependency findings separately. OWASP mappings name related risks. No complete application or API certification is issued.
+
+## Associate the tested build with a running Pod
+
+An authorized lab test can include the [deployment scope](ai-trials.md#compare-a-running-container).
+Use `report.ObserveDeployedRoutes(ctx, policy, pin, revision, tests, observed)`
+with a separately observed `report.DeploymentScope`. A mismatch stops execution
+before any callbacks run. Sign the resulting bytes as usual. In Project review,
+optionally select the pinned reader for a fresh inventory comparison within
+five minutes of the first callback. Keep the application test results separate
+from this later container identity check. Neither establishes that a particular
+network request reached the application. Offline review never requests inventory.

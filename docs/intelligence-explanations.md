@@ -30,6 +30,19 @@ For CVE-2024-39689 a client using an affected certifi trust list may trust the w
 
 At image level, **Configuration risks** uses only accepted workload review fields. It can flag an unconfined system call filter, extra Restricted Linux capabilities, uncovered network directions or the combination of a mounted secret and writable storage. Each observation includes potential impact, corrective options, side effects, checks and a pinned Kubernetes source. Missing fields produce no endorsement. These observations do not change signed practice pack hashes or establish CIS, OpenShift, DISA or NSA/CISA compliance.
 
+## Schedule different source intervals
+
+On a connected Linux staging host, run this command from an operator timer, for example every 15 minutes. Keep the current public scope pin in the timer configuration. Do not put a customer inventory or credential in the staging directory.
+
+```sh
+python3 -IB scripts/prepare_intelligence.py --stage-dir "$PRIVATE_STAGE" \
+  --renew-from "$APPROVED_PUBLIC_SCOPE_SHA256" --schedule-hours 4 12 8 6
+```
+
+This example refreshes CVE Program records every four hours, NVD every twelve, Debian OSV every eight, and GitHub together with its OSV aliases every six. Each interval must be 1–23 whole hours. Only approved combinations are fetched. The first tick fetches every configured source. Later ticks fetch just the sources due. A concurrent run fails closed. A tick with nothing due exits successfully without a download. Use a private, owner-only local directory supporting advisory locks and atomic renames.
+
+A successful change prints a new pending digest. Retain the original approved file, its `<scope>.cursor` and the pending file named inside the cursor. The cursor records retrieval times and serves only as a staging cache. Expiry is capped at 24 hours after the **oldest** input was fetched. If a source fails, repair the input or connection and run the timer again. The previous cursor remains in force. Changing the public identifier set requires a newly reviewed scope. Keep KEV and EPSS under their separate catalog approval procedure. Review and sign the complete pending bundle before transferring or activating it. No timer runs on the disconnected processor.
+
 ## Renew an approved public scope
 
 On an authorized connected staging host, schedule the following command before the existing bundle expires. Pin a previously reviewed public staging file named `<sha256>.pending` in an absolute private directory. Only public CVE program identifiers may be approved for this purpose. Never derive the pin from an incoming customer report.

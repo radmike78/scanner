@@ -18,7 +18,7 @@ async function materialDigest(bytes){
   const digest=await crypto.subtle.digest('SHA-256',bytes);
   return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
 }
-async function resolutionJob(review,files,groups,current){
+async function resolutionJob(review,files,groups,current,prepareGradle=false){
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const guard=()=>check(current()&&resolutionCurrent(review),'Review changed or expired. Start a new review.');
   guard();
@@ -31,7 +31,8 @@ async function resolutionJob(review,files,groups,current){
   const budget=(npm?22:java?48:128)*1024*1024;
   const limit=java?1024:npm?256:128;
   let total=0;
-  check(groups.length===(npm||gradle?2:1),'Select the required material.');
+  check(!prepareGradle||gradle,'Lock preparation requires a supported Gradle project.');
+  check(groups.length===(npm||(gradle&&!prepareGradle)?2:1),'Select the required material.');
   for(const [i,list] of groups.entries()){
     check(list.length&&list.length<=limit,'Select between one and '+limit+' files in each group.');
     if(gradle&&i===1){
@@ -91,6 +92,7 @@ function resolutionPanel({review,files,current,el,details,note}){
   const names=['npm','pnpm','yarn'].includes(review.tool)?['Original package tarballs','Candidate package tarballs']:
     review.tool==='pip'?['Wheels for both graphs']:review.tool==='Gradle'?['Approved local Maven repository','Separately regenerated gradle.lockfile']:['Approved local Maven repository'];
   const panel=details(review.tool==='Gradle'?'Verify an external Gradle lock':'Prepare offline resolution',note('Select only approved material. The browser saves a private job with the original manifests and review. Node.js also includes the package archives. Keep the job in protected storage.'));
+  if(review.tool==='Gradle')panel.append(note('Include the exact POM and JAR for every direct and transitive dependency in both locks. The builder rejects missing packages, version conflicts and unreviewed changes.'));
   const status=note(''),save=el('button','Prepare private job','quiet'),fields=el('fieldset');
   status.setAttribute('role','status');
   const inputs=names.map((name,index)=>{
@@ -104,29 +106,42 @@ function resolutionPanel({review,files,current,el,details,note}){
     fields.append(label);
     return input;
   });
-  save.type='button';
-  save.onclick=async()=>{
+  const prepare=async native=>{
     fields.disabled=true;
     status.textContent='Checking fingerprints locally…';
     try{
-      const {bytes,digest}=await resolutionJob(review,files,inputs.map(i=>Array.from(i.files)),current);
+      const {bytes,digest}=await resolutionJob(review,files,(native?inputs.slice(0,1):inputs).map(i=>Array.from(i.files)),current,native);
       if(!current())return;
       const link=el('a'),url=URL.createObjectURL(new Blob([bytes],{type:'application/json'}));
       link.href=url;
-      link.download='job.json';
+      link.download=native?'gradle-request.json':'job.json';
       link.click();
       setTimeout(()=>URL.revokeObjectURL(url),30000);
+      if(native){
+        status.replaceChildren(note('Send this request and the approved repository to your offline operator. Compare the fingerprint separately.'),
+          el('code','./quickstart.sh gradle-lock --from-dir "$STAGED" --approved-image "$IMAGE_ID" --request-pin '+digest),
+          note('Review the returned gradle.lockfile, select it above, then prepare the private job.'));
+        return;
+      }
       status.replaceChildren(note('Send this fingerprint for separate operator review. No build has been authorized.'),el('code',digest),
         constructionPanel({review,digest,current,el,details,note}));
     }catch(error){status.textContent=error.message;}
     finally{fields.disabled=false;}
   };
+  if(review.tool==='Gradle'){
+    const request=el('button','Request offline Gradle locks','quiet');
+    request.type='button';
+    request.onclick=()=>prepare(true);
+    fields.append(request);
+  }
+  save.type='button';
+  save.onclick=()=>prepare(false);
   fields.append(save);
   panel.append(fields,status);
   return panel;
 }
 
-async function constructionScope(review,digest,source,runtime,base,entry){
+async function constructionScope(review,digest,source,runtime,base,entry,original=''){
   if(!resolutionSupported(review)||!resolutionCurrent(review)||!/^[a-f0-9]{64}$/.test(digest))throw Error('Start with a current job.');
   if(!/^sha256:[a-f0-9]{64}$/.test(base))throw Error('Enter the approved platform manifest digest including sha256:.');
   if(!(source?.size>=1536&&source.size<=5*1024*1024&&runtime?.size>=1536&&runtime.size<=64*1024*1024)||
@@ -134,9 +149,12 @@ async function constructionScope(review,digest,source,runtime,base,entry){
   const main=['Maven','Gradle'].includes(review.tool),ext=['npm','pnpm','yarn'].includes(review.tool)?/\.(?:js|mjs|cjs)$/:/\.py$/;
   if(entry.length>180||!(main?/^[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*$/.test(entry):
     entry.split('/').every(part=>/^[a-zA-Z0-9_][\w.-]{0,89}$/.test(part))&&ext.test(entry)))throw Error('Enter a supported application entry.');
+  if(original&&(!/^sha256:[a-f0-9]{64}$/.test(original)||original===base))
+    throw Error('Use the original application manifest digest. It must differ from the runtime base.');
   const data={schema:'krino.build/v1',job_sha256:digest,source_sha256:await materialDigest(await source.arrayBuffer()),
     runtime_sha256:await materialDigest(await runtime.arrayBuffer()),base_manifest:base,entry,
     expires:review.expires,nonce:await materialDigest(crypto.getRandomValues(new Uint8Array(32)))};
+  if(original)data.original_manifest=original;
   if(!resolutionCurrent(review))throw Error('The review expired. Start again.');
   const bytes=new TextEncoder().encode(JSON.stringify(data));
   return {bytes,digest:await materialDigest(bytes)};
@@ -153,7 +171,8 @@ function constructionPanel({review,digest,current,el,details,note}){
     return input;
   };
   const source=field('Source tar · 5 MiB maximum',true),runtime=field('OCI runtime tar · 64 MiB maximum',true),
-    base=field('Base image manifest digest'),entry=field(['Maven','Gradle'].includes(review.tool)?'Fully qualified main class':'Relative application entry file');
+    base=field('Base image manifest digest'),original=field('Original application manifest digest (optional for source-only builds)'),
+    entry=field(['Maven','Gradle'].includes(review.tool)?'Fully qualified main class':'Relative application entry file');
   const validateFolder=localSources({el,note,details,review,current,source,entry,fields,status});
   save.type='button';
   status.setAttribute('role','status');
@@ -162,7 +181,7 @@ function constructionPanel({review,digest,current,el,details,note}){
     status.textContent='Checking build inputs locally…';
     try{
       validateFolder();
-      const request=await constructionScope(review,digest,source.files[0],runtime.files[0],base.value.trim(),entry.value.trim());
+      const request=await constructionScope(review,digest,source.files[0],runtime.files[0],base.value.trim(),entry.value.trim(),original.value.trim());
       if(!current()||!box.isConnected)return;
       const link=el('a'),url=URL.createObjectURL(new Blob([request.bytes],{type:'application/json'}));
       link.href=url;link.download='build.json';link.click();

@@ -6,7 +6,7 @@ function projectReview({el,api,$}) {
   const names=$('projectNames'), pins=$('projectPins'), consent=$('projectConsent');
   const message=$('projectMessage'), output=$('projectOutput');
   const hints={
-    routes:['Select plan.json, observations.json and signature.txt from an authorized route test. Enter the plan fingerprint from its owner. Only signed records are reviewed here. No requests are sent.'],
+    routes:['Select plan.json, observations.json and signature.txt from an authorized route test. Enter the plan fingerprint from its owner. No request goes to the application.'],
     trial:['Enter the fingerprint from the plan owner. Select plan.json, observations.json and signature.txt together. Exclude prompts, outputs and private keys.'],
     headers:['Select one sanitized krino.headers/v1 capture. Exclude URLs, bodies and credentials. No request goes to the application.'],
     kubernetes:['Select one rendered YAML or JSON workload to check container, application and AI settings. No cluster access is needed.'],
@@ -21,6 +21,7 @@ function projectReview({el,api,$}) {
     output.replaceChildren();
     output.hidden=true;
     message.textContent='';
+    if(lookup.disabled)$('readerNote').textContent='';
   }
   function field(row,label,value){
     const container=el('label',label),input=el('input');
@@ -56,6 +57,33 @@ function projectReview({el,api,$}) {
     names.querySelectorAll('input').forEach((input,i)=>{input.value=relative[i];});
     pins.querySelector('input').focus();
   }});
+  const reader=$('trialReader'), compare=$('compareInventory'), lookup=$('listTrialReaders');
+  function clearReaders(){
+    reader.replaceChildren(new Option('Review offline',''));
+    $('readerNote').textContent='';
+    lookup.disabled=false;
+  }
+  lookup.onclick=async()=>{
+    resetResult();
+    const turn=epoch;
+    clearReaders();
+    lookup.disabled=true;
+    $('readerNote').textContent='Checking approved readers…';
+    try{
+      const response=await api('kube-inventory',{action:'catalog',authorized:true});
+      if(turn!==epoch)return;
+      for(const v of response.scopes||[]){
+        if(!v.system_uid||!v.namespace_uid)continue;
+        const option=new Option(v.alias+' · '+v.namespace+' · '+v.identity.slice(0,12),v.identity);
+        option.dataset.alias=v.alias;
+        reader.add(option);
+      }
+      $('readerNote').textContent=reader.length===1?'No readers with pinned namespace identities. Offline review is available.':'Use the reader named in the approved plan. Observations must be less than five minutes old.';
+    }catch(err){if(turn===epoch)$('readerNote').textContent=err.message;}
+    finally{lookup.disabled=false;}
+  };
+  reader.onchange=()=>{consent.checked=false;};
+  $('trialPin').oninput=clearReaders;
   function clear(){
     clearFolder();
     resetResult();
@@ -71,6 +99,9 @@ function projectReview({el,api,$}) {
     $('trialPin').value='';
     $('trialPin').required=trial;
     $('planField').hidden=!trial;
+    clearReaders();
+    compare.open=false;
+    compare.hidden=!trial;
     $('projectPackages').hidden=workload||headers||trial;
     $('manifestOptions').hidden=!workload;
     $('manifestOptions').open=false;
@@ -97,6 +128,7 @@ function projectReview({el,api,$}) {
   $('clearProject').onclick=()=>{clear();kind.focus();};
   form.oninput=resetResult;
   files.onchange=()=>{
+    clearReaders();
     names.replaceChildren();
     consent.checked=false;
     if(files.files.length>32){files.value='';message.textContent='Select up to 32 files.';return;}
@@ -133,6 +165,23 @@ function projectReview({el,api,$}) {
     output.append(details('Evidence',note(r.captured_at||'Capture time unavailable'),note('SHA-256 · '+r.sha256),
       download('Save review JSON',r,'krino-headers.json')));
   }
+  function needsComparison(r){
+    return r.deployment&&r.inventory?.state!=='matched';
+  }
+  function workloadReview(r){
+    const d=r.deployment, i=r.inventory;
+    if(!d)return;
+    const panel=details('Running container · '+(i?.state||'unconfirmed'),
+      note([d.cluster,d.namespace,d.pod,d.container].join(' / ')),
+      note('Pod UID · '+d.pod_uid),note('Expected image · '+d.repository+'@sha256:'+d.image_sha256),
+      note('Reader · '+d.reader_sha256));
+    if(i)panel.append(note('Inventory taken '+i.captured),
+      details('Signed reader reference',note('Relay key · '+i.relay_spki_sha256),
+        note('Reply · '+i.message_sha256),note('Inventory · '+i.inventory_sha256)));
+    panel.append(note(needsComparison(r)?'Do not apply these results to a running service. Check the reader, Pod identity, readiness and runtime image.':'The ready container and image matched at collection time. This does not establish which code or model handled the tests.'));
+    panel.open=needsComparison(r);
+    output.append(panel);
+  }
   function routeReview(r){
     const areas={normal:'Normal operation',ownership:'Record ownership',role:'Role permissions',authentication:'Authentication',validation:'Input validation',budget:'Resource budget'};
     const other=r.checks.filter(c=>c.state!=='matched');
@@ -145,10 +194,11 @@ function projectReview({el,api,$}) {
         ...(c.guidance?[note(c.guidance)]:[]),note(c.reference));
     };
     output.append(el('span',r.basis==='lab'?'Signed lab observations':'Signed synthetic exercise','badge warn'),
-      el('h2',r.application),el('h3',other.length?'Review required':'Submitted cases matched'),
+      el('h2',r.application),el('h3',other.length||needsComparison(r)?'Review required':'Submitted cases matched'),
       note(r.matched+' of '+r.checks.length+' matched · '+r.missing+' missing'),
       note('Only status and requested audit events were compared. No route contents, identity or application safety were verified.'),
       ...other.map(item));
+    workloadReview(r);
     if(r.matched)output.append(details('Matching checks',...r.checks.filter(c=>c.state==='matched').map(item)));
     output.append(details('Scope and signature',
       note('No valid observation for '+[...r.untested.map(k=>areas[k]),'other application and API controls'].join(', ')+'.'),
@@ -162,11 +212,17 @@ function projectReview({el,api,$}) {
     const runtime=r.runtime;
     const heading=el('div','','trialHeading');
     heading.append(el('h2',r.workload),el('strong','Signed observations'));
-    output.append(heading,el('span',r.basis==='lab'?'Lab evaluation':'Synthetic exercise','badge warn'),el('h3',attention.length||over||(runtime&&runtime.state!=='matched')?'Review required':'Within submitted limits'),
+    output.append(heading,el('span',r.basis==='lab'?'Lab evaluation':'Synthetic exercise','badge warn'),el('h3',attention.length||r.budget!=='within'||needsComparison(r)||(runtime&&runtime.state!=='matched')?'Review required':'Within submitted limits'),
       note(r.matched+' of '+r.checks.length+' checks matched · '+r.missing+' missing'),
       note('Behavior · '+r.behavior+' · Budget · '+r.budget),
       note('Peak memory '+r.peak_memory_mib+' MiB of '+r.max_memory_mib+' MiB'+(over?' · Over budget':'')),
       note('The signature matches the supplied plan. These observations alone cannot establish model safety.'));
+    if(r.max_cpu_us)output.append(note('CPU time '+r.cpu_us+' of '+r.max_cpu_us+' µs · Elapsed '+r.elapsed_us+' of '+r.max_elapsed_us+' µs'));
+    workloadReview(r);
+    if(r.publisher)output.append(details('Publisher statement matched',
+      note('The publisher signed a statement for the reported model digest. Loaded model bytes were not measured here.'),
+      note('Publisher key · '+r.publisher.signer_spki_sha256),note('Builder · '+r.publisher.builder_id_sha256),
+      note('Statement · '+r.publisher.statement_sha256),note('Envelope · '+r.publisher.envelope_sha256)));
     if(runtime){
       const describe=v=>v?[v.engine,v.version,v.accelerator,v.driver?'Driver '+v.driver:'',v.cuda?'CUDA '+v.cuda:''].filter(Boolean).join(' · '):'No observation';
       const panel=details('Serving environment · '+runtime.state,
@@ -244,7 +300,14 @@ function projectReview({el,api,$}) {
     try{
       const body={kind:kind.value,files:Object.create(null),hashes:Object.create(null),targets:Object.create(null),authorized:consent.checked};
       const signed=['trial','routes'].includes(body.kind);
-      if(signed)body.trial_pin=$('trialPin').value;
+      if(signed){
+        body.trial_pin=$('trialPin').value;
+        if(compare.open&&reader.value){
+          body.reader_identity=reader.value;
+          body.reader=reader.selectedOptions[0].dataset.alias;
+          message.textContent='Checking signatures and refreshing the selected inventory…';
+        }
+      }
       if(body.kind==='kubernetes' && $('manifestOptions').open){
         body.container=$('manifestContainer').value.trim();
         body.harden=$('manifestHarden').checked;

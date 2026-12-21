@@ -1,5 +1,7 @@
 """Private backup and isolated restore rehearsal for the two-tenant evaluation."""
 import argparse
+import base64
+import io
 import fcntl
 import hashlib
 import os
@@ -37,18 +39,34 @@ def unpack(tape, destination, revision, image):
     print("Unsigned backup. Verify tenant histories and sign before any restore.")
 
 
-def inputs(tape, folder, key, pin):
+def rotation_key(raw):
+    # Compare canonical key material, not filenames or alternative PEM encodings.
+    match = re.fullmatch(rb"-----BEGIN PUBLIC KEY-----\n([A-Za-z0-9+/]{59}=)\n-----END PUBLIC KEY-----\n", raw)
+    check(match, "Rotation requires canonical Ed25519 SPKI public keys.")
+    der = base64.b64decode(match.group(1), validate=True)
+    check(der.startswith(bytes.fromhex("302a300506032b6570032100")) and
+          base64.b64encode(der) == match.group(1), "Expected a canonical Ed25519 public key.")
+    return der
+
+
+def inputs(tape, folder, key, pin, next_key=None, next_pin=None):
     # Only host-created, fixed-name regular entries reach the isolated reader.
     root = os.open(folder, FLAGS | os.O_DIRECTORY)
     try:
         secure_dir(root)
         with tarfile.open(fileobj=tape, mode="w", format=tarfile.USTAR_FORMAT) as tar:
-            for name, limit in {"manifest.sig": 64, **LIMITS, "trusted.pem": 4096}.items():
-                if name == "trusted.pem":
-                    source = os.open(key.parent, FLAGS | os.O_DIRECTORY)
+            keys = {"trusted.pem": key}
+            limits = {"manifest.sig": 64, **LIMITS, "trusted.pem": 4096}
+            previous = None
+            if next_key is not None:
+                keys["next.pem"] = next_key
+                limits.update({"rotation.sig": 64, "next.pem": 4096})
+            for name, limit in limits.items():
+                if name in keys:
+                    source = os.open(keys[name].parent, FLAGS | os.O_DIRECTORY)
                     try:
                         secure_dir(source)
-                        handle = opened(source, key.name, limit)
+                        handle = opened(source, keys[name].name, limit)
                     finally:
                         os.close(source)
                 else:
@@ -58,10 +76,21 @@ def inputs(tape, folder, key, pin):
                     member.size = os.fstat(handle.fileno()).st_size
                     member.mode = 0o600
                     member.uid = member.gid = 70
-                    if name == "manifest.json":
-                        check(hashlib.sha256(handle.read(limit+1)).hexdigest() == pin, "Wrong approved revision.")
-                        handle.seek(0)
-                    tar.addfile(member, handle)
+                    if name == "manifest.json" or name in keys:
+                        raw = handle.read(limit+1)
+                        check(len(raw) == member.size <= limit, "Recovery inputs changed during staging.")
+                        if name == "manifest.json":
+                            check(hashlib.sha256(raw).hexdigest() == pin, "Wrong approved revision.")
+                        elif next_key is not None:
+                            der = rotation_key(raw)
+                            if name == "trusted.pem":
+                                previous = der
+                            else:
+                                check(previous and previous != der and hashlib.sha256(der).hexdigest() == next_pin,
+                                      "Expected a distinct approved next public key.")
+                        tar.addfile(member, io.BytesIO(raw))
+                    else:
+                        tar.addfile(member, handle)
                     check(not handle.read(1), "Backup changed during staging.")
         tape.seek(0)
     finally:
@@ -90,12 +119,19 @@ def main(argv, revision, prerequisites, owned, database, data):
                    help="Confirm the change record permits this operation for both evaluation and local data")
     p.add_argument("--approved-sha256", help="Approved database recovery manifest pin")
     p.add_argument("--key", type=Path, help="Trusted public key outside the recovery media")
+    p.add_argument("--next-key", type=Path, help="Second public key for a dual-signature rehearsal")
+    p.add_argument("--next-key-sha256", help="Separately approved SHA-256 of the next Ed25519 DER public key")
     args = p.parse_args(argv)
     os.umask(0o077)
     target = args.directory
     check(PIN.fullmatch(args.image) and re.fullmatch("[a-f0-9]{40}", revision))
     check(target.is_absolute() and target.resolve() == target,
           "Choose a private absolute directory without symlinks.")
+    if args.next_key is not None or args.next_key_sha256 is not None:
+        check(args.action == "rehearse" and args.next_key and args.next_key.is_absolute()
+              and args.next_key.resolve() == args.next_key and not args.next_key.is_relative_to(target)
+              and PIN.fullmatch(args.next_key_sha256 or ""),
+              "Use both next key options, with a separate trust directory, for a rotation rehearsal.")
     if args.action == "backup":
         check(args.key is None and args.approved_sha256 is None and not target.exists(),
               "Backup needs a new directory and no verification options.")
@@ -130,9 +166,13 @@ def main(argv, revision, prerequisites, owned, database, data):
                 subprocess.run(command, stdout=tape, stderr=subprocess.DEVNULL, check=True, timeout=450)
                 unpack(tape, target, revision, args.image)
             else:
-                inputs(tape, target, args.key, args.approved_sha256)
+                inputs(tape, target, args.key, args.approved_sha256, args.next_key, args.next_key_sha256)
+                if args.next_key:
+                    command.append("rotate")
                 subprocess.run(command, stdin=tape, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                check=True, timeout=450)
+                if args.next_key:
+                    print("Current and next key signatures verified. No trust register modified.")
                 print("Signature, restore, migrations, role readiness and evaluation audit replay passed.")
                 print("The disposable restore has ended. No cutover or service startup.")
     except subprocess.CalledProcessError as exc:

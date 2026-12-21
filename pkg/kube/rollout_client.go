@@ -249,7 +249,7 @@ func (c *rolloutClient) wait(ctx context.Context, target deploymentState, genera
 
 // Both submissions use identical bytes including server-side fences. If the
 // dry run admits anything else or a concurrent writer intervenes, fail closed.
-func (c *rolloutClient) transition(ctx context.Context, from, to deploymentState, ops []PatchOperation, dry *bool) bool {
+func (c *rolloutClient) transition(ctx context.Context, from, to deploymentState, ops []PatchOperation, dry *bool, guard bool) bool {
 	patch := []PatchOperation{
 		{"test", "/metadata/uid", from.uid},
 		{"test", "/metadata/resourceVersion", from.version},
@@ -262,6 +262,11 @@ func (c *rolloutClient) transition(ctx context.Context, from, to deploymentState
 	next := from.generation + 1
 	result, err := c.request(ctx, body, true)
 	if err != nil || !result.matches(to, next) || ctx.Err() != nil {
+		return false
+	}
+	// Recovery must remain available after policy drift. Never broaden
+	// the worker's write scope to attempt a repair of a related object.
+	if guard && !c.related(ctx) {
 		return false
 	}
 	*dry = true
@@ -286,10 +291,19 @@ func (c *rolloutClient) execute(ctx context.Context, result *RolloutResult) {
 			return
 		}
 	}
-	result.Healthy = c.transition(stage, d, c.end, c.review.Patch, &result.DryRun)
+	if len(c.a.Related) > 0 {
+		result.BeforeRelated = c.related(stage)
+		if !result.BeforeRelated {
+			return
+		}
+	}
+	result.Healthy = c.transition(stage, d, c.end, c.review.Patch, &result.DryRun, true)
 	if result.Healthy && c.a.Check != nil {
 		result.CandidateChecked = c.applicationCheck(stage, c.a.Check.Candidate)
 		result.Healthy = result.CandidateChecked
+	}
+	if result.Healthy && len(c.a.Related) > 0 {
+		result.AfterRelated = c.related(stage)
 	}
 	result.Attempted = result.DryRun
 	if !result.Attempted {
@@ -304,9 +318,12 @@ func (c *rolloutClient) execute(ctx context.Context, result *RolloutResult) {
 	if err != nil || !current.matches(c.end, d.generation+1) {
 		return
 	}
-	result.Recovered = c.transition(recoverCtx, current, c.start, c.review.RollbackPatch, &result.RecoveryDryRun)
+	result.Recovered = c.transition(recoverCtx, current, c.start, c.review.RollbackPatch, &result.RecoveryDryRun, false)
 	if result.Recovered && c.a.Check != nil {
 		result.RestoreChecked = c.applicationCheck(recoverCtx, c.a.Check.Baseline)
 		result.Recovered = result.RestoreChecked
+	}
+	if result.Recovered && len(c.a.Related) > 0 {
+		result.RestoredRelated = c.related(recoverCtx)
 	}
 }

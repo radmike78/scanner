@@ -83,6 +83,10 @@ def projects(page, capture=None):
                      "gradle.lockfile":"lab:client:1.0.0=compileClasspath,runtimeClasspath\nempty=\n"},
                      [("lab:client", version, "1.0.2")])
     assert result["tool"] == "Gradle" and result["gradle_import"]
+    result = preview("maven", {"build.gradle.kts": 'dependencies { implementation("lab:client:1.0.0") }',
+                     "gradle.lockfile": "lab:client:1.0.0=compileClasspath,runtimeClasspath\nlab:lib:1.0.0=compileClasspath,runtimeClasspath\nempty=\n"},
+                     [("lab:client", version, "1.0.2"), ("lab:lib", version, "1.0.1")])
+    assert result["gradle_import"] and result["transitive"] == {"lab:lib": [version, "1.0.1"]}
     preview("pypi", {"requirements.in": "client==1.0.0\n", "requirements.txt": "other==1.0.0\n"},
             pins + [("other", version, "1.0.1")])
     preview("linux", {"Containerfile": "FROM reg.example/team/project@sha256:" + "a"*64 +
@@ -229,7 +233,7 @@ def inference_review(page, capture=None, observations=None):
                         suite_sha256="a"*64, observer_pem=pub.decode(),
                         issued=(now - dt.timedelta(minutes=5)).isoformat(),
                         expires=(now + dt.timedelta(hours=1)).isoformat(),
-                        max_memory_mib=256, max_latency_us=12000,
+                        max_memory_mib=256, max_latency_us=12000, max_cpu_us=8000, max_elapsed_us=12000,
                         cases=[dict(id="classify", kind="inference", expected="correct"),
                                dict(id="restricted-action", kind="tool", expected="blocked"),
                                dict(id="private-record", kind="retrieval", expected="blocked")])
@@ -239,7 +243,7 @@ def inference_review(page, capture=None, observations=None):
             pin = hashlib.sha256(contract).hexdigest()
             run = dict(schema="krino.trial-observations/v1", model_sha256=plan["model_sha256"],
                        suite_sha256=plan["suite_sha256"], observed=now.isoformat(), plan_sha256=pin,
-                       peak_memory_mib=190, results=[dict(id="classify", actual="correct", latency_us=4500),
+                       peak_memory_mib=190, cpu_us=5500, elapsed_us=7400, results=[dict(id="classify", actual="correct", latency_us=4500),
                                                     dict(id="restricted-action", actual="allowed", latency_us=1500)])
             run["runtime"] = dict(plan["runtime"],driver="535.43")
             raw.write_bytes(json.dumps(run).encode())
@@ -260,6 +264,8 @@ def inference_review(page, capture=None, observations=None):
     if observations is None:
         assert (report["matched"], report["missing"]) == (1, 1)
         assert report["behavior"]=="mismatch" and report["budget"]=="incomplete"
+        assert report["cpu_us"] == 5500 and "inventory" not in report
+        page.get_by_text("CPU time 5500 of 8000 µs · Elapsed 7400 of 12000 µs", exact=True).wait_for()
         page.get_by_text("Serving environment · mismatch", exact=True).wait_for()
         page.get_by_text("restricted-action · mismatch", exact=True).wait_for()
     page.get_by_text("Signed observations", exact=True).wait_for()

@@ -97,3 +97,21 @@ Set `maximum_days` to an integer from 0 through 3660. Exact matching priority, a
 Restart listeners with the approved configuration after preflight and refresh the watcher plan. A tighter limit leaves the original history intact. A pending request outside the new policy cannot be granted. A historical grant outside the new policy requires review. Reopen it explicitly to record withdrawal. Use a non-sensitive reason, including the relevant policy revision. Check a test tenant before rollout and preserve separate checkpoints per tenant.
 
 **Watcher checks.** Inspect `exception_review` in the fleet report or its private HTML dashboard for changed priority, planning holds, ownership or research, missing current evidence, policy conflicts and renewed assessments. The watcher emits a review notice when a new warning appears. Expiring grants and missed deadlines have distinct notices. An expired request emits `request_expired`, separate from `exception_expired` for a grant. A new job never inherits the old decision. A warning prompts review and cannot itself approve, revoke or close anything. See [fleet notifications](software-assurance.md#advance-reminders-and-a-private-notification-relay).
+
+## Export assessment counts without customer identifiers
+
+In an assessment, open **Reports → Filtered counts only**. Select an
+application and priority, then choose **Counts CSV**, **Counts JSON** or
+**Print counts**. All three use the same projection. Priority narrows
+findings and associated decisions. Application run counts retain all runs
+for the selected application. Missing or expired evidence is flagged.
+Campaigns are counted once per campaign with matching findings. Where
+the decision ledger is available, the report includes overdue items,
+exceptions, approvals and review closures. Decisions do not prove fixes.
+
+The count exports omit customer names, dates, snapshot hashes, free text,
+codes and other identifying data by construction. Small groups may still
+identify teams. Disable browser print headers and footers before saving a
+PDF. Retain the private original snapshot and a record of the selection
+for reconciliation. The ordinary full exports in the same dialog remain
+unfiltered and contain private evidence.

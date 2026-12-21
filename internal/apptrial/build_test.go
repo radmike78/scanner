@@ -22,7 +22,8 @@ func TestCandidateAuthorization(t *testing.T) {
 			if w.update(Action{"request", w.current.Ticket, "build"}, "analyst", a, now) {
 				t.Fatal("no authorization")
 			}
-			scope := BuildScope{"krino.build/v1", p.Job, a, b, "sha256:" + a, "src/app.py", b, now.Add(time.Minute)}
+			scope := BuildScope{Schema: "krino.build/v1", Job: p.Job, Source: a, Runtime: b, Base: "sha256:" + a,
+				Original: "sha256:" + hash([]byte("original application")), Entry: "src/app.py", Nonce: b, Expires: now.Add(time.Minute)}
 			raw, _ := json.Marshal(scope)
 			committed := false
 			build := func(ctx context.Context, ticket string, validate func([]byte) bool) (BuildReceipt, func() error, error) {
@@ -33,6 +34,14 @@ func TestCandidateAuthorization(t *testing.T) {
 					ticket = b
 				}
 				return BuildReceipt{b, nil, 0, ticket, hash(raw), a, "sha256:" + b, "sha256:" + a, a, b, 5, 1}, func() error { committed = true; return nil }, nil
+			}
+			for _, invalid := range []string{scope.Base, "latest", a} {
+				invalidScope := scope
+				invalidScope.Original = invalid
+				changed, _ := json.Marshal(invalidScope)
+				if w.EnableBuild(hash(changed), changed, build) == nil {
+					t.Fatal("accepted invalid original application manifest")
+				}
 			}
 			bad := scope
 			bad.Job = a
@@ -61,7 +70,7 @@ func TestCandidateAuthorization(t *testing.T) {
 				r := w.current
 				w.mu.Unlock()
 				if r.State == outcome {
-					if committed != (outcome == "held") || len(r.Output) > 0 != committed || r.Build == nil || r.BuildPin != hash(raw) {
+					if committed != (outcome == "held") || len(r.Output) > 0 != committed || r.Build == nil || r.Build.Original != scope.Original || r.BuildPin != hash(raw) {
 						t.Fatal("incorrect signed fields")
 					}
 					if !act("clear", "approver", b, pending, "", now) || act("request", "analyst", a, w.current.Ticket, "build", now) {

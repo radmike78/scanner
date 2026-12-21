@@ -136,3 +136,42 @@ func TestSharedCandidate(t *testing.T) {
 		t.Fatal("incorrect reuse scope", err)
 	}
 }
+
+func TestLinkedNoticePage(t *testing.T) {
+	entry := platform.FleetEntry{FleetTarget: platform.FleetTarget{Root: "authorized", App: "payments", Workload: "worker"}, Job: "current", Status: "partial"}
+	task := platform.FleetTask{Job: "current"}
+	task.App, task.Component, task.Advisory, task.Asset, task.Installed = "payments", "parser", "DEMO-42", "api", "1.0"
+	entry.Tasks = []platform.FleetTask{task}
+	result := platform.FleetSummary{Tenant: "alpha", At: time.Now(), Entries: []platform.FleetEntry{entry}}
+	valid := platform.FleetAlert{Identity: task.Identity, Kind: "deadline_missed", Workload: "worker", Owner: "hidden-owner", Reference: "hidden-reference"}
+	changed, other := valid, valid
+	changed.Installed, other.Workload = "2.0", "secret"
+	batches := []platform.FleetBatch{
+		{Sequence: 5, Root: "authorized", Recorded: result.At, Job: "prior", Alerts: []platform.FleetAlert{valid, changed, other}},
+		{Sequence: 8, Root: "different", Recorded: result.At, Job: "hidden-review", Alerts: []platform.FleetAlert{valid}},
+	}
+	page, err := linkedHistory(result, 2, batches)
+	if err != nil || page.Through != 8 || len(page.Links) != 1 || page.Links[0].Review != "prior" {
+		t.Fatalf("incorrect link: %#v %v", page, err)
+	}
+	var html bytes.Buffer
+	if err := renderHistory(&html, result, nil, nil, page); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, output := range []string{html.String(), string(raw)} {
+		if strings.Contains(output, "hidden") || strings.Contains(output, "secret") || !strings.Contains(output, "deadline_missed") {
+			t.Fatal("wrong projection")
+		}
+	}
+	if _, err := linkedHistory(result, 5, batches); err == nil {
+		t.Fatal("accepted stale cursor")
+	}
+	result.Entries[0].Tasks = append(entry.Tasks, task)
+	if _, err := linkedHistory(result, 2, batches); err == nil {
+		t.Fatal("accepted ambiguous match")
+	}
+}

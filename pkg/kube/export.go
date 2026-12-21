@@ -14,11 +14,15 @@ import (
 // RuntimeList reduces native typed lists from one authorized namespace to
 // the console's input. It neither contacts a cluster nor asserts provenance.
 func RuntimeList(cluster, namespace string, inputs [][]byte) ([]byte, ExportInventory, error) {
+	return runtimeList(cluster, namespace, inputs, false)
+}
+
+func runtimeList(cluster, namespace string, inputs [][]byte, collected bool) ([]byte, ExportInventory, error) {
 	var empty ExportInventory
 	if len(validation.IsDNS1123Label(namespace)) != 0 || len(inputs) == 0 || len(inputs) > 16 {
 		return nil, empty, invalidList
 	}
-	var items []exportItem
+	items := make([]exportItem, 0)
 	aliases := map[string]string{}
 	size := 0
 	for _, raw := range inputs {
@@ -72,7 +76,7 @@ func RuntimeList(cluster, namespace string, inputs [][]byte) ([]byte, ExportInve
 	if err != nil {
 		return nil, empty, invalidList
 	}
-	review, err := ReviewInventory(cluster, data)
+	review, err := reviewInventory(cluster, data, collected)
 	if err != nil {
 		return nil, empty, err
 	}

@@ -75,6 +75,8 @@ function buildExercise({el,api,$}){
     const digests=el('details');
     digests.append(el('summary','Source and runtime'),note('Source archive · '+r.build.source_sha256),
       note('Runtime archive · '+r.build.runtime_sha256),note('Base manifest · '+r.build.base_manifest));
+    if(r.build.original_manifest)target.append(note('Original application'),el('code',r.build.original_manifest));
+    else target.append(note('Source-only approval · No original application digest was bound.'));
     target.append(digests);
   }
   function results(record){
@@ -255,6 +257,9 @@ async function verifiedReceipt(evidence,pin){
   const out=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(r.output),c=>c.charCodeAt(0))));
   check(out.build_sha256===r.build_sha256&&out.ticket===r.ticket&&/^sha256:[0-9a-f]{64}$/.test(out.manifest),
     'The outcome does not match the approval.');
+  if(Object.hasOwn(r.build,'original_manifest'))check(/^sha256:[a-f0-9]{64}$/.test(r.build.original_manifest)&&
+    r.build.original_manifest!==r.build.base_manifest&&r.build.original_manifest!==out.manifest,
+    'Invalid original application identity in build approval.');
   return {r,out};
 }
 async function verifyHeldBuild(data,pin,files){

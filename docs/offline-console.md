@@ -78,3 +78,79 @@ approval=(--manifest-pin "$INPUTS_SHA256" --signer-pin "$SIGNER_DER_SHA256")
 ```
 
 Use an independently signed scanner service kit for the last command. Confirm the expected feed basis and dates in Integrations. The [trial worker](project-build.md) runs separately, in demonstration mode with a pinned local worker image. A transfer permits neither candidate construction nor deployment. Before retirement, use [backup and recovery rehearsal](evaluation-recovery.md#back-up-and-rehearse-an-upgrade-from-the-launcher). Private host prerequisites, operator identities, vendor software rights, external service keys and independent signer trust remain site responsibilities.
+
+## Install and refresh one disconnected delivery
+
+Use a rootless Linux account on the receiving host. On Fedora keep SELinux enforcing and install the prerequisites in the [Fedora guide](evaluation-readiness.md#fedora-workstation), including Git and OpenSSL 3. Work under the same verified revision at both ends. Use a disposable account for a different service revision. The installed service IDs must match the signed kit exactly. Never delete conflicting service tags automatically.
+
+This workflow combines signed console services and independently approved scanner or project inputs. Signing authority, resource limits, each worker's authorization and protected storage requirements still apply. Reserve scratch for all service archives, both input sets and their overhead together. In the Podman graph reserve at least the larger of 4 GiB or the service archive total, plus the input sets, 256 MiB and room for unpacked layers and prior generations. Use private encrypted scratch and allow for a second full copy on export. Every service archive is limited to 512 MiB.
+
+### Prepare the delivery
+
+Build or obtain the [approved isolated worker](project-build.md) separately. Use its full local image ID, without the SHA-256 prefix. The following Bash example includes the worker, its approved project and offline scanner inputs. For scanner-only use omit both trial IDs, both project options and the build pin. For project-only use change both service selections to `demo` and omit both scanner pins and the scanner directory. For a resolution-only project omit the build pin.
+
+```bash
+set -eu
+umask 077
+./quickstart.sh export-images --offline-kit "$KIT" --include scanner --trial-id "$TRIAL_ID"
+```
+
+Review and sign the service export as above. Include the trial toolchain only if redistribution, review and capacity permit. For a larger toolchain preinstall the exact approved worker locally, omit both `--trial-id` options and pass `--trial-image "$TRIAL_ID"` only to the project launch. Confirm that the worker contains no credentials. Keep registry grants and Clair credentials local.
+
+```bash
+scope=(--recipient "$SITE" --audit-pin "$AUDIT" --media-pin "$MEDIA"
+       --project-pin "$PROJECT" --build-pin "$BUILD" --trial-id "$TRIAL_ID"
+       --include scanner --kit-pin "$IMAGE_MANIFEST_SHA256" --kit-signer-pin "$IMAGE_SIGNER_DER_SHA256")
+./quickstart.sh delivery export "$OUTBOX" "${scope[@]}" --services "$KIT" \
+  --scanner-dir "$SCANNER" --project-dir "$PROJECT_DIR"
+```
+
+Review and sign `inputs.json` as above. Transfer the entire protected outbox to the private inbox. Transport the latest authorized fingerprints and revocation decisions separately. Reject any missing, expired or unapproved input.
+
+### Verify and run
+
+Recreate the same `scope` array using trusted site records on the receiving host. Set the approval values from the private input approval. Verification needs no Podman and starts nothing.
+
+```bash
+approval=(--manifest-pin "$INPUTS_SHA256" --signer-pin "$SIGNER_DER_SHA256")
+bundle=("$INBOX" "${scope[@]}" "${approval[@]}")
+./quickstart.sh delivery verify "${bundle[@]}"
+./quickstart.sh stop
+./quickstart.sh delivery install "${bundle[@]}"
+./quickstart.sh delivery launch "${bundle[@]}" --run scanner
+./quickstart.sh delivery history
+```
+
+Open the printed loopback address and sign in. Confirm engine availability, source basis and expiry in the console before scanning. A ready service alone does not establish scanner coverage. For an authorized internal registry, export and select `registry` instead of `scanner` and pass the separate locally provisioned `--transfer-pin "$TRANSFER"` to the scanner launch. Without this grant no registry service starts. Add `--retain-originals` only with existing authorized local evidence volumes. To also attach the separately provisioned private review workflow, include `--review-build` alongside retention. The delivery never creates, transfers or renews these grants.
+
+To exercise the project on the same installation, stop the scanner before switching roles. A project launch uses the demonstration console with a real isolated trial worker. The sample assessment remains synthetic.
+
+```bash
+./quickstart.sh stop
+./quickstart.sh delivery launch "${bundle[@]}" --run project
+```
+
+Follow [the separate build approval and comparison steps](project-build.md). Keep candidates on hold. Submit a held candidate for a new scanner approval with its exact manifest and the original image before comparing findings. No deployment, candidate promotion or transfer of assessment authority occurs.
+
+### Refresh and recover
+
+Stop services and repeat verification and installation with a new signed scanner generation. Generations are addressed by the private input manifest digest. Installation never overwrites an earlier generation. If interrupted, quarantine partial volumes. A ready marker is created only after all imports succeed. Every launch verifies the signed delivery again, checks current local service identities and mounts the chosen input volumes read-only. Retain the signed delivery for repeat launches.
+
+Use `delivery history` to see installed generations and UTC launch observations in this rootless store. The empty, labeled `krino-ready-*` and `krino-launch-*` volumes are local operator records. They cannot replace independent signed evidence. Retain these and the corresponding `krino-audit-approved-*` and `krino-eval-project-*` volumes under site policy. Never delete a candidate reservation to reset a single-use authorization. Use a fresh authorized workspace for a different held build. For a permitted rollback stop services, confirm the older generation is still approved, compatible and fresh, then launch with its original pins. Restore the database separately if needed. No selection ever falls back to the latest tag or a public download.
+
+### Schedule scanner renewal without interrupting a session
+
+For a scanner-only combined delivery, the connected custodian prepares and signs another complete kit for the same services, tenant, images, limits and engines. Use the existing export and independent signature procedure above. Keep the old scanner policy directory. Configure an operator timer on the receiving host using the next delivery's exact verification arguments. Use a rootless account and a private environment file for the approved paths and pins.
+
+```sh
+./quickstart.sh delivery renew "$NEXT" --recipient "$SITE" \
+  --manifest-pin "$NEXT_MANIFEST" --signer-pin "$SIGNER" \
+  --include scanner --kit-pin "$KIT" --kit-signer-pin "$KIT_SIGNER" \
+  --audit-pin "$NEXT_POLICY" --media-pin "$NEXT_MEDIA" \
+  --prior-policy "$PREVIOUS/scanner" --prior-pin "$PREVIOUS_POLICY" \
+  --prior-manifest "$PREVIOUS_MANIFEST" --within-hours 3
+```
+
+For a registry kit, use the signed `--include registry` selection. Use a window of 1–12 hours. Each run verifies every file before reporting whether renewal is due. Allow the temporary space and hashing time of a full verification, plus a second scanner generation and the normal installation reserve. The previous local volume and completion marker must match the operator's pins. The replacement needs a later minimum expiry and at least one new evaluation database. Changed databases require newer issue times and different digests. Changed assessment permissions, service images, historical refreshes and Grype compatibility changes require separate provisioning. No Clair tokens may travel with a kit.
+
+A due tick stages a new private volume and records completion. Repetition verifies the existing installation markers. It never loads changed service images, stops workers, starts scanners, deletes the previous generation or grants activation. Use `delivery history`, stop the current evaluation and explicitly launch the newly approved generation as above. Only after reviewing that result should the operator advance the timer's prior pins. On failure, retain the original generation and investigate any incomplete volume before retrying. Expired inputs remain unusable.

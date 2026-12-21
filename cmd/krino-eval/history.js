@@ -212,25 +212,63 @@ function briefingControls({el,$,api}){
   };
 }
 
+// Only public records in this tenant's accepted ledger. No CVE selection
+// or application name is sent to a publisher.
+function pointText(point){
+  if(point===undefined)return 'Outside this revision';
+  if(point===null)return 'Older record · no saved signal values';
+  const kev=point.kev==null?'KEV unknown':point.kev?'Listed by CISA':'Not listed by CISA';
+  const score=point.epss==null?'EPSS unknown':('EPSS '+(point.epss>0 && point.epss<0.000001?'<0.0001':Number((point.epss*100).toFixed(4)))+'%');
+  return kev+' · '+score;
+}
+
+function researchTimeline(el,history){
+  const ids=[...new Set(history.flatMap(r=>Object.keys(r.points||{})))].sort();
+  if(!ids.length)return null;
+  const panel=el('details'),label=el('label','Vulnerability'),choice=el('select'),rows=el('div');
+  panel.append(el('summary','Exploitation history by CVE'),
+    el('p','KEV lists vulnerabilities with evidence of exploitation. EPSS estimates the chance of exploitation in the next 30 days. Neither establishes exposure here.'));
+  for(const id of ids)choice.append(el('option',id));
+  label.append(choice);
+  rows.setAttribute('aria-live','polite');
+  panel.append(label,rows);
+  function draw(){
+    rows.replaceChildren();
+    for(const [i,r] of history.entries()){
+      const point=r.points?.[choice.value],prior=history[i+1]?.points?.[choice.value];
+      const entry=el('p');
+      entry.append(el('strong',(i===0?'Current · ':'')+new Date(r.retrieved).toISOString().slice(0,16).replace('T',' ')+' UTC'),el('br'),el('span',pointText(point)));
+      if(prior&&point&&prior.edition!==point.edition)entry.append(el('br'),el('span','Advisory evidence changed · review the affected versions again.'));
+      rows.append(entry);
+    }
+  }
+  choice.onchange=draw;draw();
+  return panel;
+}
+
 function researchControls({el,$,api}){
   const info=$('researchSummary'),list=$('researchChanges'),update=$('refreshResearch');
-  let current=0,timer;
+  let current=0,timer,lastDigest;
   async function check(){
     const token=++current;
-    clearTimeout(timer);list.replaceChildren();update.disabled=true;
+    clearTimeout(timer);update.disabled=true;
     info.textContent='Checking signatures and expiry…';
     try{
       const {notice,active,count,transitions,accepted_revisions}=await api('research-status');
       if(token!==current)return;
-      if(!active){info.textContent=notice||'No approved research available.';return;}
+      if(!active){list.replaceChildren();lastDigest=null;info.textContent=notice||'No approved research available.';return;}
       const remaining=Date.parse(active.expires)-Date.now();
-      if(!(remaining>0)){info.textContent='Research expired. Refresh the approved media.';return;}
+      if(!(remaining>0)){list.replaceChildren();lastDigest=null;info.textContent='Research expired. Refresh the approved media.';return;}
       info.textContent=count+' public records · '+(remaining<86400000?'Refresh soon · ':'')+'Expires '+active.expires;
+      if(lastDigest===active.sha256)return;
+      lastDigest=active.sha256;list.replaceChildren();
       list.append(el('p','CISA exploitation list · '+(active.kev?.published||'Unavailable')+
         ' · FIRST exploit likelihood · '+(active.epss?.published||'Unavailable')),
         el('p','Retrieved '+active.retrieved+' · Revision '+active.sha256),
-        el('p','Up to 12 changes seen by this processor since startup. Removed sources need review. This does not update scanner databases.'));
+        el('p','These records survive a restart. A missing entry does not mean a fix. Scanner databases are separate.'));
       if(accepted_revisions?.length){
+        const timeline=researchTimeline(el,accepted_revisions);
+        if(timeline)list.append(timeline);
         const ledger=el('details');
         ledger.append(el('summary','Accepted revisions in this workspace ('+accepted_revisions.length+')'),
           el('p','Newest first. Earlier revisions are historical and cannot be reactivated here.'));
@@ -246,12 +284,12 @@ function researchControls({el,$,api}){
       }
       for(const r of (transitions||[]).slice().reverse()){
         const row=el('details');
-        row.append(el('summary',r.retrieved+' · '+r.updated+' sources updated · '+r.omitted+' omitted'),
+        row.append(el('summary',r.retrieved+' · '+(r.updated+r.omitted)+' CVEs to revisit · '+r.omitted+' omitted'),
           el('p','Check again · '+(r.reassess?.join(', ')||'No identified changes to CVEs')),
           el('p','From '+r.previous+' to '+r.current));
         list.append(row);
       }
-    }catch{if(token===current)info.textContent='Could not verify the approved revision. Check processor health.';}
+    }catch{if(token===current){lastDigest=null;list.replaceChildren();info.textContent='Could not verify the approved revision. Check processor health.';}}
     finally{if(token===current){
       update.disabled=false;
       timer=setTimeout(check,60000);
