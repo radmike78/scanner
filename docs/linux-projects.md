@@ -80,3 +80,29 @@ env -i PATH=/usr/bin HOME=/tmp LC_ALL=C /usr/bin/python3 -IB scripts/linux_resol
 Accept output for review only after a zero exit and matching job digest. Retain the controller's signed input bindings alongside the result. The worker replays edits and verifies RPM signatures in an ephemeral keyring, checks each advisory build, verifies installed constraints and rejects any unplanned DNF additions, removals or architecture changes. The `resolution_only` record covers the local DNF solution with weak dependencies disabled. It cannot establish vendor applicability, the final microdnf transaction, application health or vulnerability closure. Compare the actual rebuilt inventory separately using the procedure above.
 
 `python3 -B scripts/test_linux_resolve.py` checks decision boundaries using synthetic inputs. Native solver execution on entitled media remains unqualified.
+
+### Connect a reviewed EL9 solution to image-only construction
+
+A successful current resolver record now includes the tenant, platform, family, approval window and per-binary architectures from DNF alongside the existing job, recipe and advisory evidence. To keep the application layers intact while changing a compatible vendor base, submit the exact solver output under a [separately authorized rebase profile](image-only.md#use-an-independently-pinned-worker-profile). The worker checks the approved replacement inventories against the solver decision. It does not install RPMs into a customer image or execute package scripts. Never treat the solution as authority to fetch, distribute or deploy vendor content.
+
+## Check an APT solution offline
+
+A controller can submit an exact **Debian 12 or 13** or **Ubuntu 22.04 or 24.04** security upgrade for offline simulation on Linux amd64. The worker accepts one architecture per package name, either amd64 or all. It checks every installed direct pin, then uses native APT to solve the reviewed upgrades together. No package or application code runs. No repository access, downloads, package installation or build permission is granted.
+
+1. Save the Linux review of a **Containerfile** with the supported APT line. Select 1–32 upgrades without changing the base. Check each distribution security notice, release, repository origin, signed InRelease or Release metadata, freshness, Packages index and package SHA-256 on a trusted system. Preserve this chain of evidence. The resolver relies on the controller for these checks and for authenticating the association between the frozen status file and the original application manifest.
+2. Mount only the following immutable files on a read-only volume at `/input`. Use the original `Containerfile` and `review.json` (128 KiB each), `status` from the installed image's /var/lib/dpkg/status (16 MiB, at most 2,048 records) and `0.deb`, `1.deb` and so on in ascending binary name order (128 MiB each and 256 MiB total). No auxiliary files, mounted root filesystem, links or credentials. Use a clean installed database without pending operations, duplicate names, held packages or configuration remnants. Unsupported version syntax requires manual review.
+3. Prepare a separately authenticated job of at most 32 KiB. Use the [example fields](../scripts/test_apt_resolve.py) with schema `krino.apt-resolution/v1`, tenant, platform `linux/amd64`, family `debian` or `ubuntu`, release as a string, baseline application manifest digest prefixed with `sha256:`, UTC issued and expires ending in Z no more than 24 hours apart, advisories mapping changed names to DSA or USN identifiers such as `DSA-1234-1` or `USN-1234-1`, and hashes mapping each input filename to its lowercase SHA-256. Replace all example data. Supply the approved digest of the exact job bytes independently and enforce one-use authorization at the controller.
+4. Run as a non-root user in a disposable pinned matching distribution worker with APT 2 or 3, dpkg, Python 3.9+ and libseccomp. Include `apt_resolve.py`, `linux_resolve.py` and `node_isolation.py` in the trusted scripts directory. Drop capabilities and disable networking. Provide no host sockets. Apply external CPU, memory, process, scratch and wall time limits as for the EL9 trial. Use a private empty temporary directory. Keep the immutable inputs mounted until exit.
+
+```sh
+umask 077
+set -C
+env -i PATH=/usr/bin HOME=/tmp LC_ALL=C /usr/bin/python3 -IB scripts/apt_resolve.py \
+  "$APPROVED_JOB_SHA256" < job.json > resolution.json
+```
+
+The worker isolates APT configuration, lists and cache, disables its dpkg installation backend and runs only a no-download simulation. It requires the exact install and configure lines for each approved upgrade. Unexpected output, native warnings, extra changes, an unmet dependency, missing direct constraints or an altered epoch fail closed. Check the exit status, job digest and controller evidence before retaining the `resolution_only` record. An unsupported native output format requires review.
+
+To bind this evidence to a [held OCI rebase](image-only.md#use-an-independently-pinned-worker-profile), pin the exact result in the separately approved profile. The worker compares the original base and application with the solver's complete installed package projection. This projection is SHA-256 over ASCII records sorted by binary name, each consisting of name, tab, exact version, tab, architecture and LF. The rebase still requires a separately approved replacement image. The comparison cannot verify installed file content, package scripts, runtime health or vulnerability closure.
+
+Use `python3 -B scripts/test_apt_resolve.py -v` to check claims and run the isolated native simulation with synthetic metadata on a non-root Linux amd64 worker. The native case requires APT and dpkg. Use `go test ./pkg/rebase -run TestBuildOCIAPTResolution` to verify construction, held status and rejection of drift.

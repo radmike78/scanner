@@ -27,8 +27,11 @@ type AssignmentRef struct {
 }
 
 type CampaignRow struct {
-	Assignment *AssignmentRef   `json:"assignment,omitempty"`
-	Deadline   *DeadlineHistory `json:"deadline_history,omitempty"`
+	PriorException  *CampaignTask `json:"prior_exception,omitempty"`
+	ExceptionReview string        `json:"exception_review,omitempty"`
+	exceptionAt     time.Time
+	Assignment      *AssignmentRef   `json:"assignment,omitempty"`
+	Deadline        *DeadlineHistory `json:"deadline_history,omitempty"`
 	CampaignTask
 	report.Identity
 	Scope           *report.PackageScope `json:"package_scope,omitempty"`
@@ -160,9 +163,16 @@ func (d *LocalCampaigns) Add(ctx context.Context, backend ReviewBackend, job, or
 // AddWithResearch applies the same public facts and planning holds as the
 // image review. Never project a repository-specific workload onto other tags.
 func (d *LocalCampaigns) AddWithResearch(ctx context.Context, backend ReviewBackend, job, origin string, now time.Time, index *report.Research, offline bool) error {
+	_, err := d.ReplayAssessment(ctx, backend, job, origin, now, index, offline)
+	return err
+}
+
+// ReplayAssessment uses the same verified source and ledger for the campaign
+// and coverage summaries, without rereading either between projections.
+func (d *LocalCampaigns) ReplayAssessment(ctx context.Context, backend ReviewBackend, job, origin string, now time.Time, index *report.Research, offline bool) (*report.Portfolio, error) {
 	ws, err := localWorkspace(ctx, backend)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if offline {
 		ws.portfolio.UseOfflineCoverage()
@@ -171,7 +181,7 @@ func (d *LocalCampaigns) AddWithResearch(ctx context.Context, backend ReviewBack
 		ws.portfolio.AttachResearch(index, now)
 		ws.portfolio.ExplainAt(now)
 	}
-	return d.collect(ws, job, origin, now)
+	return ws.portfolio, d.collect(ws, job, origin, now)
 }
 
 func (d *LocalCampaigns) collect(ws *workspace, job, origin string, now time.Time) error {
@@ -209,6 +219,21 @@ func (d *LocalCampaigns) collect(ws *workspace, job, origin string, now time.Tim
 			if !ws.blocked && !f.Intelligence.Incident && !f.Conflict && f.Proposal != "" && f.Decision == nil && state != "close" && state != "evidence" && state != "exception" && state != "request" && len(ws.events) < maxEvents {
 				r.Assignment = &AssignmentRef{Digest: p.Digest, Revision: len(ws.events), Subject: subject(f)}
 			}
+			if state == "grant" || state == "exception" {
+				r.exceptionAt = last.At
+				switch {
+				case last.At.After(now):
+					r.ExceptionReview = "Decision arrived after this report started. Refresh before relying on it."
+				case f.Intelligence.Incident || f.Intelligence.Confidence == "conflicting" || f.Conflict:
+					r.ExceptionReview = "The evidence indicates a conflict or an incident review. Reassess the exception."
+				case !r.Overdue && (f.Overlap.Expected == 0 || f.Overlap.Complete != f.Overlap.Expected || len(f.Overlap.Disagreements) > 0):
+					r.ExceptionReview = "Scanner coverage is incomplete or disputed. Reassess the exception against the original evidence."
+				case f.Intelligence.Wild:
+					r.ExceptionReview = "Exploitation is reported. Reassess the exception against the latest evidence."
+				case r.Overdue:
+					r.ExceptionReview = "The deadline has passed. An exception does not extend it."
+				}
+			}
 			if state == "close" {
 				r.closed = last.At
 			}
@@ -239,12 +264,26 @@ func (d *LocalCampaigns) Rows() []CampaignRow {
 		return cmp.Or(a.Captured.Compare(b.Captured), cmp.Compare(a.Job, b.Job), cmp.Compare(a.Index, b.Index))
 	})
 	closures := make(map[match]*CampaignRow)
+	exceptions := make(map[match]*CampaignRow)
 	for i := range rows {
 		r := &rows[i]
 		if r.Scope == nil || r.engines == "" {
 			continue
 		}
 		k := match{r.Identity, *r.Scope, r.Origin, r.Action, r.engines}
+		// Compare the observed scope, regardless of changed scanner selections or proposed fixes.
+		// An association only prompts review. Never copy approval or expiry.
+		priorKey := match{Identity: r.Identity, scope: *r.Scope, origin: r.Origin}
+		former := exceptions[priorKey]
+		if former != nil && former.digest != r.digest && former.Captured.Before(r.Captured) && former.exceptionAt.Before(r.Captured) &&
+			(r.State == "open" || r.State == "reopen" || r.State == "request") {
+			prevTask := former.CampaignTask
+			r.PriorException = &prevTask
+			r.ExceptionReview = "An earlier exception does not cover this assessment. Review the new evidence."
+		}
+		if r.State == "grant" && !r.exceptionAt.IsZero() && (former == nil || r.exceptionAt.After(former.exceptionAt)) {
+			exceptions[priorKey] = r
+		}
 		prev := closures[k]
 		if prev != nil && prev.Captured.Before(r.Captured) && prev.closed.Before(r.Captured) && prev.digest != r.digest && r.affected {
 			prior := prev.CampaignTask

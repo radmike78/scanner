@@ -15,25 +15,29 @@ import (
 	"unicode/utf8"
 
 	"github.com/radmike78/scanner/internal/console"
+	"github.com/radmike78/scanner/pkg/kube"
 	"github.com/radmike78/scanner/pkg/plan"
 	"github.com/radmike78/scanner/pkg/report"
 )
 
 type projectRequest struct {
-	Receipt    []byte               `json:"receipt,omitempty"`
-	Recorder   string               `json:"recorder,omitempty"`
-	TrialPin   string               `json:"trial_pin,omitempty"`
-	Container  string               `json:"container,omitempty"`
-	Digest     string               `json:"digest,omitempty"`
-	Harden     bool                 `json:"harden,omitempty"`
-	Kind       string               `json:"kind"`
-	Files      map[string][]byte    `json:"files"`
-	Hashes     map[string]string    `json:"hashes"`
-	Targets    map[string][2]string `json:"targets,omitempty"`
-	Authorized bool                 `json:"authorized"`
+	Reader         string               `json:"reader,omitempty"`
+	ReaderIdentity string               `json:"reader_identity,omitempty"`
+	Receipt        []byte               `json:"receipt,omitempty"`
+	Recorder       string               `json:"recorder,omitempty"`
+	TrialPin       string               `json:"trial_pin,omitempty"`
+	Container      string               `json:"container,omitempty"`
+	Digest         string               `json:"digest,omitempty"`
+	Harden         bool                 `json:"harden,omitempty"`
+	Kind           string               `json:"kind"`
+	Files          map[string][]byte    `json:"files"`
+	Hashes         map[string]string    `json:"hashes"`
+	Targets        map[string][2]string `json:"targets,omitempty"`
+	Authorized     bool                 `json:"authorized"`
 }
 
 type projectReview struct {
+	GradleImport bool                   `json:"gradle_import,omitempty"`
 	Kind         string                 `json:"kind"`
 	MavenModules map[string][2]string   `json:"maven_modules,omitempty"`
 	Maven        []string               `json:"maven_requests,omitempty"`
@@ -54,6 +58,11 @@ var logicalFile = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_.-]*/){0,6}[a-zA-
 var badProject = errors.New("Use sanitized files with matching fingerprints and distinct relative names. Review requires authorization.")
 
 func (p *projectRequest) valid() bool {
+	if p.Reader != "" || p.ReaderIdentity != "" {
+		if p.Kind != "routes" && p.Kind != "trial" || p.Reader == "" || len(p.Reader) > 63 || len(p.ReaderIdentity) != 64 {
+			return false
+		}
+	}
 	if p.Receipt != nil || p.Recorder != "" {
 		if p.Kind != "kubernetes" || p.Container == "" || len(p.Receipt) == 0 || len(p.Receipt) > 8192 || len(p.Recorder) != 64 {
 			return false
@@ -102,14 +111,25 @@ func (s *localService) project(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if p.Kind == "trial" {
+	if p.Kind == "trial" || p.Kind == "routes" {
 		if p.Container != "" || p.Digest != "" || p.Harden || len(p.Targets) != 0 || len(p.Files) != 3 {
 			http.Error(w, "Supply only the plan, observations and signature.", 400)
 			return
 		}
-		review, e := report.ReviewTrial(p.Files["plan.json"], p.Files["observations.json"], p.Files["signature.txt"], p.TrialPin, time.Now().UTC())
+		var review any
+		var e error
+		plan, observations, signature := p.Files["plan.json"], p.Files["observations.json"], p.Files["signature.txt"]
+		if p.Kind == "routes" {
+			review, e = report.ReviewRoutes(plan, observations, signature, p.TrialPin, time.Now().UTC())
+		} else {
+			review, e = report.ReviewTrial(plan, observations, signature, p.TrialPin, time.Now().UTC())
+		}
 		if e != nil {
 			http.Error(w, "Check the plan fingerprint, approval dates, observer signature and observation scope.", 422)
+			return
+		}
+		if p.Reader != "" {
+			p.compareDeployment(w, r.Context(), review)
 			return
 		}
 		send(w, 200, review)
@@ -125,6 +145,32 @@ func (s *localService) project(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Container != "" || p.Digest != "" || p.Harden {
 		http.Error(w, "Workload options are unavailable for package changes.", 400)
+		return
+	}
+	if mode, found := strings.CutPrefix(p.Kind, "kube-policy-"); found {
+		if len(p.Targets) != 0 || len(p.Files) > 16 {
+			http.Error(w, "Select one policy and supporting namespace files.", 400)
+			return
+		}
+		if mode == "grants" {
+			if len(p.Files) < 2 {
+				http.Error(w, "Select the workload and sanitized account records.", 400)
+				return
+			}
+			review, e := kube.ReviewAccount(p.Files)
+			if e != nil {
+				http.Error(w, "Check the workload namespace, service account, bound roles and authorization review subjects. Use one supported resource per file.", 422)
+				return
+			}
+			send(w, 200, review)
+			return
+		}
+		edit, e := kube.PreviewPolicy(p.Files, mode)
+		if e != nil {
+			http.Error(w, "No narrow change identified. Check the policy type, namespace, selector, role inputs and workload identity.", 422)
+			return
+		}
+		send(w, 200, edit)
 		return
 	}
 	if p.Kind == "headers" {
@@ -163,12 +209,15 @@ func (p *projectRequest) review(index *report.Research, now time.Time) (*project
 	case "npm":
 		result, _, err := plan.CoordinateNode(p.Files, p.Targets)
 		if err != nil {
-			return nil, errors.New("Check exact package pins, workspace names and the matching npm v3 lock.")
+			return nil, errors.New("Check exact package pins and provide one supported lock. Use npm v3 for workspaces, or pnpm v9 or Yarn Classic for a single manifest.")
 		}
 		view.Files = result.Files
 		view.LockOnly = result.Transitive
-		view.Tool = "npm"
+		view.Tool = result.Tool
 		view.Checks = []string{"Resolve the full lock offline and reject unplanned dependency changes. Test every affected workspace."}
+		if result.Tool != "npm" {
+			view.Checks = []string{"Reproduce the native lock offline and verify each archive with SHA-512. Test the hoisted npm installation against the native dependency graph."}
+		}
 	case "maven":
 		result, _, err := plan.CoordinateJava(p.Files, p.Targets)
 		if err != nil {
@@ -177,6 +226,11 @@ func (p *projectRequest) review(index *report.Research, now time.Time) (*project
 		view.Files = result.Files
 		view.Tool, view.Checks = result.Tool, result.Checks
 		view.MavenModules = result.MavenModules
+		view.GradleImport = result.GradleImportReady(p.Files)
+		if view.GradleImport {
+			view.LockOnly = result.GradleTransitive()
+			view.Checks = append(view.Checks, "Supply an approved Gradle lock regenerated offline. Include every changed transitive dependency in your targets. The builder verifies both graphs and compiles with JDK 21 without executing Gradle scripts.")
+		}
 		if result.ResolverReady && result.Tool == "Maven" {
 			before, e1 := result.MavenRequest(false)
 			after, e2 := result.MavenRequest(true)
@@ -198,7 +252,7 @@ func (p *projectRequest) review(index *report.Research, now time.Time) (*project
 		if pyproject || locked || bytes.Contains(p.Files["requirements.txt"], []byte("--hash")) {
 			result, _, err := plan.CoordinateLockedPython(p.Files, p.Targets)
 			if err != nil {
-				return nil, errors.New("Check exact dependencies, optional constraints and the matching SHA-256 lock. Use one direct manifest and one lock.")
+				return nil, errors.New("Use one direct manifest and one matching SHA-256 lock. Check exact pins and bounded ranges such as >=1.0,<2 in the manifest and constraints. Both versions must fit every range.")
 			}
 			view.Files, view.LockOnly, view.Compared = result.Files, result.Transitive, result.Compared
 		} else {
@@ -224,7 +278,7 @@ func (p *projectRequest) review(index *report.Research, now time.Time) (*project
 		view.Matches = index.ComparePins(p.Kind, p.Targets, now)
 		for _, m := range view.Matches {
 			if len(m.Conflicts) > 0 {
-				view.Holds = append(view.Holds, "Do not use "+m.Package+" "+m.Target+". The proposed version is listed as affected.")
+				view.Holds = append(view.Holds, "Do not use "+m.Package+" "+m.Target+". The replacement conflicts with an advisory version list or a corroborated affected range.")
 			}
 		}
 	}

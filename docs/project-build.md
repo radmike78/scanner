@@ -19,10 +19,29 @@ tar --format=ustar -cf ../source.tar src/app.py src/catalog.py
 
 The worker reads relative regular files from uncompressed tar without filesystem extraction. Use at most 512 source files of at most 1 MiB each, 4 MiB of content and 5 MiB for the archive. Avoid hidden paths, links, devices, duplicate names and embedded archives. Use one language per request. See [Python and npm](dependency-build.md), [Java](java-build.md) and the [OCI runtime contract](oci-assembly.md) for supported layouts. No build from an arbitrary Dockerfile, plugin, lifecycle hook or shell command is authorized here.
 
-4. In **Prepare a candidate build**, select source.tar and the approved runtime.tar. Enter the trusted platform manifest digest and entry file or Java main class. Choose **Save build request**. The browser computes fingerprints locally and saves build.json. The file picker does no remote upload. An accepted request format alone does not prove the archive is usable.
+4. In **Prepare a candidate build**, select source.tar and the approved runtime.tar. Enter the trusted platform manifest digest for the runtime and the entry file or Java main class. For an image repair enter the approved **original application manifest digest** as well. Use the specific platform manifest from the original scan, not the runtime base, tag or multi-architecture index. Verify the source checkout and dependency manifests correspond to that image using your build provenance. Omitting this field creates a source-only request. Choose **Save build request**. The browser computes fingerprints locally and saves build.json. The file picker does no remote upload. An accepted request format alone does not prove the archive is usable.
+
+   Before saving, you can open **Build limits and archive checks**. Supply either or both expected tar SHA-256 values from an independent source, using 64 lowercase hexadecimal digits. A mismatch blocks the download. The runtime tar hash covers the entire archive. The base manifest digest identifies the platform image inside it.
+
+   By default the build expires with the research review. To shorten the window, select 30 minutes, 2 hours or 8 hours from preparation. The earlier deadline wins. Check the displayed local time against the UTC expiry in build.json. The worker checks this deadline before accepting the request and before committing the held candidate. Changing any input requires saving and authorizing a fresh request.
+
 5. Pass the private inputs and fingerprints through your approved channel. The operator must verify job.json, source.tar, runtime.tar and build.json against the review, including each hash inside build.json. Verify the entry, dependencies, manifest, source revision, tenant, toolchain and expiry. Each authorization needs a unique nonce. A digest supplied by the uploader cannot authorize construction.
 
-## Stage one approved request
+## Install reviewed material
+
+Use one private directory per approved job, outside the checkout. Place the saved job.json, build.json, source.tar and runtime.tar there. For Python add the approved files under wheels. For Maven and [supported Gradle imports](java-projects.md#build-from-a-separately-resolved-gradle-lock) use the original repository layout under repository. [Node.js](node-projects.md#pnpm-and-yarn-classic) archives are embedded in job.json. Use mode 0700 for the directories, 0600 for local files and no links. Keep at least 256 MiB free for temporary staging, plus the input size and 256 MiB in Podman storage. Enforce a private host quota.
+
+Stop the previous evaluation. Check both fingerprints against the authenticated decision, never just the same download. From the checkout run the inspection first. The operator adds `--install` only after accepting the exact inputs. Installation requires rootless Podman and fresh project and candidate volume names. It never replaces an existing reservation.
+
+```sh
+./quickstart.sh project-media --from-dir "$STAGED" --project-pin "$APPROVED_JOB_SHA256" --build-pin "$APPROVED_BUILD_SHA256"
+./quickstart.sh project-media --from-dir "$STAGED" --project-pin "$APPROVED_JOB_SHA256" --build-pin "$APPROVED_BUILD_SHA256" --install
+./quickstart.sh demo --trial-image "$TRIAL_ID" --project-pin "$APPROVED_JOB_SHA256" --build-pin "$APPROVED_BUILD_SHA256"
+```
+
+Omit both build pin options for a resolution-only job. The installer opens only approved relative paths, compares the source, runtime and package bytes and checks review expiry and holds. The isolated worker still rederives the edits, resolves the graphs and validates image construction. Installation does not authorize execution. If interrupted, keep the volumes offline until reconciled by the operator. Never repair or reuse a consumed build slot.
+
+## Alternative manual staging procedure
 
 Use fresh operator-owned local volumes in a dedicated evaluation account. Keep at least 256 MiB free for a held result plus storage for the project and toolchain. Apply a host volume quota. Never share these volumes between tenants. First follow the project volume creation steps in [offline resolution](project-resolve.md), stopping before starting the console. Run the following in the private staging directory. Set APPROVED_BUILD_SHA256 from the authenticated operator decision.
 
@@ -82,7 +101,7 @@ The browser verifies the signed worker payload, request and approval sequence, t
 
 ## Compare package evidence after a worker stops
 
-Open **Remediation → Compare a signed build with installed packages**. Enter the trusted observer fingerprint obtained independently and select the signed held record saved during the build. Supply the expected original platform manifest digest from the approved inventory. Use the same trusted Syft version and settings for the original, candidate and optional recovered image. Select image SBOMs in Syft JSON format, up to 8 MiB and 10,000 package records each. They must include the base64 image manifest and its SHA-256 digest. Do not use a filesystem-only inventory.
+Open **Remediation → Compare a signed build with installed packages**. For a build with an approved original digest, leave the original manifest field blank to use the signed value. The console rejects another digest, and the transaction worker checks the same binding before any test. For older or source-only builds, supply the digest separately. The report records whether the baseline was bound to the approval. A digest in the signed request identifies the selected image. It does not independently prove source provenance. Enter the trusted observer fingerprint obtained independently and select the signed held record saved during the build. Supply the expected original platform manifest digest from the approved inventory. Use the same trusted Syft version and settings for the original, candidate and optional recovered image. Select image SBOMs in Syft JSON format, up to 8 MiB and 10,000 package records each. They must include the base64 image manifest and its SHA-256 digest. Do not use a filesystem-only inventory.
 
 Choose **Compare packages**. The browser checks the Ed25519 signature, request and approval actors, candidate manifest digest and application layer. It checks the original and recovered manifests against the entered baseline. A matched change requires one copy of the expected version before and after, plus worker evidence of the target. Multiple versions, missing packages and additional changes require review. Compare recovery differences before accepting any restored state.
 

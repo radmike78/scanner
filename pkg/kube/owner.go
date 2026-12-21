@@ -32,7 +32,7 @@ type OwnerEdit struct {
 }
 
 var (
-	ownerMismatch  = errors.New("use one local Kustomization resource matching the original filename or Helm values with a single matching image digest and no hardening edits")
+	ownerMismatch  = errors.New("use local Kustomize resources including the original file or Helm values with one matching digest and no hardening edits. Multiple resources and nested image values need both renders")
 	renderMismatch = errors.New("the supplied render differs from the reviewed workload or proposed changes")
 	localResource  = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,160}\.(yaml|yml|json)$`)
 )
@@ -57,10 +57,10 @@ func PreviewOwner(manifest []byte, workloadFile, owner string, source, candidate
 	switch owner {
 	case "values.yaml", "values.yml", "values.json":
 		info.Tool = "Helm"
-		err = helmOwner(&edit, source, doc, manifest, review)
+		err = helmOwner(&edit, source, doc, manifest, review, candidate != nil && recovery != nil)
 	case "kustomization.yaml", "kustomization.yml":
 		info.Tool = "Kustomize"
-		err = overlayOwner(&edit, source, doc, workloadFile, review)
+		err = overlayOwner(&edit, source, doc, workloadFile, review, candidate != nil && recovery != nil)
 	default:
 		return empty, ownerMismatch
 	}
@@ -103,7 +103,7 @@ func sameWorkload(a, b []byte) bool {
 	return e1 == nil && e2 == nil && reflect.DeepEqual(x, y)
 }
 
-func helmOwner(edit *OwnerEdit, source []byte, doc map[string]any, manifest []byte, r ChangeReview) error {
+func helmOwner(edit *OwnerEdit, source []byte, doc map[string]any, manifest []byte, r ChangeReview, compared bool) error {
 	if r.Digest == "" || r.Harden || len(r.Changes) != 1 || doc["kind"] != nil || doc["apiVersion"] != nil {
 		return ownerMismatch
 	}
@@ -135,6 +135,33 @@ func helmOwner(edit *OwnerEdit, source []byte, doc map[string]any, manifest []by
 			}
 		}
 	}
+	if _, ok := doc["image"]; !ok && compared {
+		// Chart subvalues under one or two plain mapping keys are supported
+		// only after both renders were supplied. Exactly one key can own it.
+		var match map[string]any
+		var find func(map[string]any, int) bool
+		find = func(parent map[string]any, depth int) bool {
+			for name, v := range parent {
+				if name == "image" {
+					if match != nil {
+						return false
+					}
+					match = parent
+					continue
+				}
+				if nested, ok := v.(map[string]any); ok && depth < 2 {
+					if !find(nested, depth+1) {
+						return false
+					}
+				}
+			}
+			return true
+		}
+		if !find(doc, 0) || match == nil {
+			return ownerMismatch
+		}
+		doc = match
+	}
 	switch v := doc["image"].(type) {
 	case string:
 		if v != image {
@@ -158,9 +185,26 @@ func helmOwner(edit *OwnerEdit, source []byte, doc map[string]any, manifest []by
 	return nil
 }
 
-func overlayOwner(edit *OwnerEdit, source []byte, doc map[string]any, workloadFile string, r ChangeReview) error {
+func overlayOwner(edit *OwnerEdit, source []byte, doc map[string]any, workloadFile string, r ChangeReview, compared bool) error {
 	resources, ok := doc["resources"].([]any)
-	if !ok || len(resources) != 1 || resources[0] != workloadFile || len(doc) != 3 || doc["apiVersion"] != "kustomize.config.k8s.io/v1beta1" || doc["kind"] != "Kustomization" || source[len(source)-1] != '\n' {
+	if !ok || len(resources) == 0 || len(resources) > 32 || len(resources) > 1 && !compared || len(doc) != 3 || doc["apiVersion"] != "kustomize.config.k8s.io/v1beta1" || doc["kind"] != "Kustomization" || source[len(source)-1] != '\n' {
+		return ownerMismatch
+	}
+	seen := map[string]bool{}
+	for _, raw := range resources {
+		name, ok := raw.(string)
+		if !ok || !localResource.MatchString(name) || strings.Contains(name, "..") || strings.EqualFold(name, edit.Name) || seen[strings.ToLower(name)] {
+			return ownerMismatch
+		}
+		seen[strings.ToLower(name)] = true
+	}
+	found := false
+	for _, raw := range resources {
+		if raw == workloadFile {
+			found = true
+		}
+	}
+	if !found {
 		return ownerMismatch
 	}
 	// JSON6902 tests still guard API version, identity, container and original

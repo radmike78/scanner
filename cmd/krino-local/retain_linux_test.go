@@ -66,3 +66,50 @@ func TestRetainPrivateOriginals(t *testing.T) {
 		t.Fatal("modified capture")
 	}
 }
+
+func TestReplayWorkerInventory(t *testing.T) {
+	vault := t.TempDir()
+	dir, key := filepath.Join(vault, "store/private"), filepath.Join(vault, "keys/key")
+	for _, p := range []string{dir, filepath.Dir(key)} {
+		if err := os.MkdirAll(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var secret [32]byte
+	rand.Read(secret[:])
+	if err := os.WriteFile(key, secret[:], 0600); err != nil {
+		t.Fatal(err)
+	}
+	sha := func(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
+	now := time.Now().UTC().Truncate(time.Second)
+	inv, raw := []byte("inventory"), []byte("report")
+	s := audit.Selection{Image: audit.Image{Application: "app", Digest: "sha256:" + sha(nil), Platform: "linux/amd64"}, Policy: sha(raw), Mode: "sequential", Engines: []string{"krino", "trivy"}}
+	r := audit.Result{Inventory: sha(inv), Request: s, Started: now, Finished: now, Expires: now.Add(time.Hour), Runs: []audit.Run{{Engine: "krino", Status: "insufficient_resources"}, {Engine: "trivy", Status: "partial", Feed: sha(nil), Source: sha(raw), Version: "v1"}}}
+	if err := json.Unmarshal([]byte("[]"), &r.Runs[1].Observations); err != nil {
+		t.Fatal(err)
+	}
+	data, err := r.Snapshot(s, now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	for _, b := range [][]byte{inv, raw} {
+		if err := json.MarshalWrite(&buf, b); err != nil {
+			t.Fatal(err)
+		}
+		buf.WriteByte('\n')
+	}
+	if err := retain(t.Context(), jsontext.NewDecoder(&buf), &r, data, dir, key); err != nil {
+		t.Fatal(err)
+	}
+	m, err := retainedWorker(t.Context(), data, vault)
+	if err != nil || !bytes.Equal(m[sha(inv)], inv) || !bytes.Equal(m[sha(raw)], raw) {
+		t.Fatal(err)
+	}
+	if _, err := retainedWorker(t.Context(), append(data, ' '), vault); err == nil {
+		t.Fatal("accepted changed job")
+	}
+	if _, err := retainedWorker(t.Context(), data, ""); err == nil {
+		t.Fatal("no custody")
+	}
+}

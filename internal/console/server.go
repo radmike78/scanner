@@ -27,17 +27,20 @@ import (
 )
 
 type member struct {
-	Policy  string `json:"certificate_policy_oid,omitempty"`
-	Subject string `json:"federated_subject,omitempty"`
-	URI     string `json:"uri,omitempty"`
-	Next    string `json:"next_spki_sha256,omitempty"`
-	Retire  string `json:"retire_at,omitempty"`
-	ID      string `json:"id"`
-	Role    string `json:"role"`
-	Key     string `json:"spki_sha256"`
+	Delegation *exceptionMandate `json:"exception_delegation,omitempty"`
+	Policy     string            `json:"certificate_policy_oid,omitempty"`
+	Subject    string            `json:"federated_subject,omitempty"`
+	URI        string            `json:"uri,omitempty"`
+	Next       string            `json:"next_spki_sha256,omitempty"`
+	Retire     string            `json:"retire_at,omitempty"`
+	ID         string            `json:"id"`
+	Role       string            `json:"role"`
+	Key        string            `json:"spki_sha256"`
 }
 
 type tenant struct {
+	Access            *accessPolicy          `json:"access_review,omitempty"`
+	Exceptions        report.ExceptionPolicy `json:"exception_policy,omitzero"`
 	current           CurrentSource
 	backend           ReviewBackend
 	RequireFederation bool        `json:"require_federation,omitempty"`
@@ -50,17 +53,20 @@ type tenant struct {
 }
 
 type config struct {
-	ClientCRL   *crlFile    `json:"client_crl,omitempty"`
-	Federation  *federation `json:"federation,omitempty"`
-	LogEvents   bool        `json:"log_events,omitempty"`
-	Revoked     []string    `json:"revoked_cert_sha256,omitempty"`
-	Schema      string      `json:"schema"`
-	Port        int         `json:"port"`
-	Certificate string      `json:"certificate"`
-	Key         string      `json:"key"`
-	CA          string      `json:"client_ca"`
-	State       string      `json:"state"`
-	Tenants     []tenant    `json:"tenants"`
+	RequireFloor  bool           `json:"require_directory_floor,omitempty"`
+	DirectoryPoll jsontext.Value `json:"directory_poll,omitempty"`
+	Browser       *browserConfig `json:"browser_login,omitempty"`
+	ClientCRL     *crlFile       `json:"client_crl,omitempty"`
+	Federation    *federation    `json:"federation,omitempty"`
+	LogEvents     bool           `json:"log_events,omitempty"`
+	Revoked       []string       `json:"revoked_cert_sha256,omitempty"`
+	Schema        string         `json:"schema"`
+	Port          int            `json:"port"`
+	Certificate   string         `json:"certificate"`
+	Key           string         `json:"key"`
+	CA            string         `json:"client_ca"`
+	State         string         `json:"state"`
+	Tenants       []tenant       `json:"tenants"`
 }
 type principal struct {
 	member
@@ -68,6 +74,7 @@ type principal struct {
 	limit *allowance
 }
 type service struct {
+	browser     *browserLogin
 	revocations *revocations
 	verifier    *verifier
 	logger      *slog.Logger
@@ -117,10 +124,10 @@ func loadWorkspace(t tenant, state string) (*workspace, error) {
 }
 
 func loadWorkspaceContext(ctx context.Context, t tenant, state string) (*workspace, error) {
-	if !idPattern.MatchString(t.ID) || t.current == nil && t.backend == nil && (t.Results == "") == (t.Snapshot == "") || len(t.Members) == 0 {
+	if !t.Exceptions.Valid() || !idPattern.MatchString(t.ID) || t.current == nil && t.backend == nil && (t.Results == "") == (t.Snapshot == "") || len(t.Members) == 0 {
 		return nil, errConfig
 	}
-	ws := &workspace{id: t.ID, sources: make(map[string][]byte)}
+	ws := &workspace{exceptions: t.Exceptions, id: t.ID, sources: make(map[string][]byte)}
 	if t.current != nil {
 		ws.current = t.current
 		return ws, nil
@@ -256,6 +263,12 @@ func configureState(c config, recoveryTarget string) (*http.Server, error) {
 			return nil, errConfig
 		}
 	}
+	if c.Browser != nil {
+		srv.browser, err = openBrowserLogin(*c.Browser, srv.verifier, srv.host)
+		if err != nil {
+			return nil, errConfig
+		}
+	}
 	subjects := map[string]bool{}
 	srv.revoked = map[string]bool{}
 	srv.identities = map[string]bool{}
@@ -271,6 +284,10 @@ func configureState(c config, recoveryTarget string) (*http.Server, error) {
 			return nil, errConfig
 		}
 		ids[tenant.ID] = true
+		access, err := srv.openAccess(&tenant, c.State)
+		if err != nil {
+			return nil, err
+		}
 		ws, err := loadWorkspace(tenant, c.State)
 		if err != nil {
 			return nil, err
@@ -278,10 +295,18 @@ func configureState(c config, recoveryTarget string) (*http.Server, error) {
 		if (tenant.ID != recoveryTarget || len(ws.events) > 0) && !ws.matches(tenant.Checkpoint) {
 			return nil, errStore
 		}
+		ws.access = access
 		actors := map[string]bool{}
 		for _, m := range tenant.Members {
+			if !m.validMandate(tenant, ws) {
+				return nil, errConfig
+			}
 			switch m.Role {
-			case "analyst", "approver", "viewer", "custodian", "monitor":
+			case "inactive":
+				if access == nil || access.roles[m.ID] != "inactive" {
+					return nil, errConfig
+				}
+			case "analyst", "approver", "viewer", "custodian", "monitor", "delegate":
 			default:
 				return nil, errConfig
 			}
@@ -303,8 +328,14 @@ func configureState(c config, recoveryTarget string) (*http.Server, error) {
 			}
 		}
 	}
+	if c.DirectoryPoll != nil && srv.configurePoll(c.DirectoryPoll, pair.Leaf) != nil {
+		return nil, errConfig
+	}
 	if !srv.verifier.coversSubjects(subjects) {
 		return nil, errConfig
+	}
+	if err := srv.loadDirectoryFloor(c); err != nil {
+		return nil, err
 	}
 	return &http.Server{Addr: srv.host, Handler: srv, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192,
 		TLSConfig: &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: pool, SessionTicketsDisabled: true},
@@ -335,6 +366,12 @@ func Serve(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	srv := server.Handler.(*service)
+	if srv.verifier != nil && srv.verifier.directory != nil {
+		if r := srv.verifier.directory.restrictions; r != nil && !r.persist() {
+			return errStore
+		}
+	}
 	return listen(ctx, server)
 }
 
@@ -342,6 +379,10 @@ func listen(ctx context.Context, server *http.Server) error {
 	ln, err := net.Listen("tcp4", server.Addr)
 	if err != nil {
 		return errors.New("cannot bind private console")
+	}
+	if srv, ok := server.Handler.(*service); ok {
+		stopPoll := srv.startPoll(ctx)
+		defer stopPoll()
 	}
 	stop := make(chan struct{})
 	done := make(chan error, 1)
@@ -404,6 +445,12 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
+	if s.browser != nil && (r.URL.Path == "/sign-in" || r.URL.Path == "/sign-out" || r.URL.Path == "/oidc/return" || r.URL.Path == "/oidc/confirm") {
+		if status := s.handleLogin(w, r, now); status != 0 {
+			deny(status)
+		}
+		return
+	}
 	user, ok := s.authorize(r, now)
 	if !ok {
 		deny(403)
@@ -500,8 +547,18 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if r.URL.Path == "/access" {
+		if !ws.access.administrator(user.ID) || !stillAuthorized() {
+			deny(403)
+			return
+		}
+		if status := ws.access.handle(w, r, user, stillAuthorized); status != 0 {
+			deny(status)
+		}
+		return
+	}
 	if r.URL.Path == "/decision" {
-		if r.Method != "POST" || user.Role != "analyst" && user.Role != "approver" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != "https://"+s.host || len(r.Header.Values("X-Krino-Intent")) != 1 || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("X-Krino-Intent") != "review" || r.Header.Get("Content-Type") != "application/json" {
+		if r.Method != "POST" || user.Role != "analyst" && user.Role != "approver" && user.Role != "delegate" || len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != "https://"+s.host || len(r.Header.Values("X-Krino-Intent")) != 1 || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("X-Krino-Intent") != "review" || r.Header.Get("Content-Type") != "application/json" {
 			deny(403)
 			return
 		}
@@ -570,7 +627,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch path {
 	case "/":
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		if err := Render(w, view, Session{Current: ws.current != nil, Originals: len(ws.sources) > 0, Tenant: ws.id, Role: user.Role, Actor: user.ID, History: events, Analysts: ws.analysts, Expires: r.TLS.VerifiedChains[0][0].NotAfter.UTC().Format(time.RFC3339)}); err != nil {
+		if err := Render(w, view, Session{DirectoryUntil: s.directoryUntil(user), BrowserUntil: s.browser.expires(r, now), ExceptionDays: ws.exceptionLimits(), Delegation: user.Delegation, Credential: user.credentialSummary(), Current: ws.current != nil, Originals: len(ws.sources) > 0, Tenant: ws.id, Role: user.Role, Actor: user.ID, History: events, Analysts: ws.analysts, Expires: r.TLS.VerifiedChains[0][0].NotAfter.UTC().Format(time.RFC3339)}); err != nil {
 			panic(http.ErrAbortHandler)
 		}
 	case "/history.json":

@@ -44,6 +44,10 @@ def release(candidate):
             name = prop.tag.rsplit("}", 1)[-1]
             value = prop.text.strip()
             if name in ("maven.compiler.release", "java.version", "maven.compiler.target", "maven.compiler.source"):
+                # Legacy Maven source/target spelling. javac --release only
+                # accepts "8". Do not accept "1.8" as a literal --release.
+                if name != "maven.compiler.release" and value == "1.8":
+                    value = "8"
                 require(value in {"8", "11", "17", "21"})
                 levels.add(value)
             if name == "project.build.sourceEncoding":

@@ -22,11 +22,12 @@ const mock=path=>({name:path.split('/').at(-1),webkitRelativePath:'checkout/'+pa
   const files=[long,'src/main.py','src/.env','.git/hook.py','venv/config.py','node_modules/main.js','web/a.js','lib/A.java'].map(mock);
   const list=projectSourceList(files,'pip');
   assert.deepEqual(list.map(x=>x.path),[long,'src/main.py']);
-  assert.deepEqual(projectSourceList(files,'npm').map(x=>x.path),['web/a.js']);
+  for (const tool of ['npm','pnpm','yarn'])assert.deepEqual(projectSourceList(files,tool).map(x=>x.path),['web/a.js']);
   assert.deepEqual(projectSourceList(files,'Maven').map(x=>x.path),['lib/A.java']);
   assert.throws(()=>projectSourceList([...files,mock('src/MAIN.py')],'pip'));
   assert.throws(()=>projectSourceList([mock('bad name.py')],'pip'));
   assert.throws(()=>projectSourceList([mock('a.py')],'Gradle'));
+  assert.deepEqual(projectSourceList(files,'Gradle').map(x=>x.path),['lib/A.java']);
   assert.throws(()=>projectSourceList(Array.from({length:513},(_,i)=>mock(i+'.py')),'pip'));
   await assert.rejects(sourceArchive(list,()=>false),/Selection changed/);
   const huge={...list[0],file:{size:1048577,arrayBuffer(){throw Error('read');}}};

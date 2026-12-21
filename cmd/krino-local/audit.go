@@ -72,7 +72,7 @@ func (a *auditSession) catalog(parent context.Context) (audit.Catalog, error) {
 			return c, invalid
 		}
 		switch issue {
-		case "ecosystem", "reader", "database", "metadata", "matcher", "credential":
+		case "ecosystem", "reader", "database", "metadata", "matcher", "credential", "listener":
 		default:
 			return c, invalid
 		}
@@ -226,7 +226,16 @@ func runAuditQueue(ctx context.Context, db *platform.Store, socket string) {
 			return
 		case <-timer.C:
 		}
-		c, err := db.ClaimScan(ctx)
+		if n, err := db.PendingScans(ctx); err != nil || n == 0 {
+			continue
+		}
+		// Do not consume an attempt on another processor's approved policy.
+		// Even without media, let PostgreSQL expire abandoned work.
+		var policy string
+		if catalog, err := a.catalog(ctx); err == nil {
+			policy = catalog.Policy
+		}
+		c, err := db.ClaimScan(ctx, policy)
 		if err == nil && c != nil {
 			a.execute(ctx, db, c)
 		}
@@ -324,7 +333,7 @@ func (a *auditSession) auditRun(ctx context.Context, v audit.Selection, progress
 			return "failed", nil
 		}
 		for _, run := range result.Runs {
-			if run.Status == "partial" && result.Expires.After(c.Feeds[run.Engine]) {
+			if !acceptedRun(c, run, result.Expires) {
 				return "failed", nil
 			}
 			progress[run.Engine] = run.Status
@@ -339,4 +348,16 @@ func (a *auditSession) auditRun(ctx context.Context, v audit.Selection, progress
 		return "submitted", raw
 	}
 	return "failed", nil
+}
+
+// Snapshot validation authenticates the selection and checks shape. Bind
+// each observation-bearing report to the approved reader and database too.
+// Failed or unavailable engines remain gaps, including on mixed selections.
+func acceptedRun(c audit.Catalog, run audit.Run, expires time.Time) bool {
+	if run.Status != "partial" {
+		return true
+	}
+	identity, ok := c.Identities[run.Engine]
+	until := c.Feeds[run.Engine]
+	return ok && identity.Valid(until) && run.Version == identity.Reader && run.Feed == identity.Digest && !expires.After(until)
 }

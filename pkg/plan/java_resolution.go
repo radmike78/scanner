@@ -153,3 +153,59 @@ func (p *JavaPlan) CompareGradleLocks(before, after map[string][]byte) error {
 	}
 	return nil
 }
+
+// GradleTransitive returns explicit changes to locked dependencies without a
+// declaration. Both the reviewer and the execution worker bind this exact set.
+func (p *JavaPlan) GradleTransitive() map[string][2]string {
+	changes := map[string][2]string{}
+	for name, pair := range p.Locked {
+		if pair[0] != pair[1] && p.Direct[name][0] == "" {
+			changes[name] = pair
+		}
+	}
+	return changes
+}
+
+// GradleImportReady admits one literal implementation-only project with
+// matching compile and runtime dependency sets. No Gradle code is executed.
+func (p *JavaPlan) GradleImportReady(files map[string][]byte) bool {
+	if p == nil || p.Tool != "Gradle" || len(p.Files) == 0 || len(p.Direct) == 0 || len(p.Locked) > 32 || len(p.Locked) < len(p.Direct) {
+		return false
+	}
+	key := "build.gradle"
+	if _, ok := files[key]; !ok {
+		key = "build.gradle.kts"
+	}
+	expected := 2
+	if _, ok := files[gradleCatalogName]; ok {
+		expected++
+	}
+	if len(files) != expected || len(files["gradle.lockfile"]) > 96<<10 {
+		return false
+	}
+	block := gradleBlock.FindStringSubmatch(string(files[key]))
+	if block == nil {
+		return false
+	}
+	for raw := range strings.SplitSeq(block[1], "\n") {
+		if line := strings.TrimSpace(raw); line != "" {
+			if gradleReference.MatchString(line) && strings.HasPrefix(line, "implementation(") {
+				continue
+			}
+			pin := gradlePin.FindStringSubmatch(line)
+			if pin == nil || pin[1] != "implementation" {
+				return false
+			}
+		}
+	}
+	lock, err := gradleGraph(files["gradle.lockfile"])
+	if err != nil || lock["empty"][1] != "" {
+		return false
+	}
+	for name, v := range p.Locked {
+		if lock[name] != [2]string{v[0], "compileClasspath,runtimeClasspath"} {
+			return false
+		}
+	}
+	return true
+}

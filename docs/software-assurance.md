@@ -376,3 +376,53 @@ notification reconciliation. CPU and sampled summed resident memory cover
 the manager and worker children. PostgreSQL activity and storage growth
 are measured separately. These local socket measurements characterize
 review processing only. They convey no vulnerability detection accuracy.
+
+### Advance reminders and a private notification relay
+
+Optionally add `"reminder_hours":24` to the fleet plan. Choose 1–168 hours, or zero to disable advance alerts. Poll more often than that interval. A poll entering the reminder window creates `deadline_approaching` or `exception_expiring`. The stored projection prevents duplicate reminders for an unchanged job, owner and date. Renewed evidence and reassignment can generate fresh notices. Active exceptions do not extend the SLA clock. Expired and missed notices continue independently.
+
+To hand off counts to an operator-managed service, configure a separate private subscription file for each tenant and audience. This is optional and requires a manager login. Existing reader inbox access is unchanged.
+
+```json
+{
+  "schema":"krino.fleet-relay/v1",
+  "tenant":"evaluation",
+  "socket":"/run/krino-private/alerts.sock",
+  "ed25519":"<unpadded base64url of the relay's 32-byte public key>",
+  "priorities":["Urgent","High"],
+  "owners":["billing-oncall"]
+}
+```
+
+Use an administrator-controlled path, private socket directory (0700) and subscription file (0600). Omit the owners list for all owners. The relay must authenticate local peers, keep its signing key private and deduplicate messages before acknowledging. Never give the relay database credentials.
+
+```sh
+bin/krino-platform software-notices --config "$MANAGER" \
+  --relay-policy "$SUBSCRIPTION" --after 0
+```
+
+For each matching batch the service receives one newline-terminated JSON packet per Unix connection. Its `schema` is `krino.fleet-counts/v1`. The `id` is the stable SHA-256 of the subscription and batch. `urgent`, `high` and `other` count selected alerts. `deadlines` and `exceptions` count overlapping categories. No application names, owner names, findings, reasons or job IDs are sent. After durable acceptance, write the raw 64-byte Ed25519 signature of the exact packet including its newline. No internet service or fallback destination is contacted.
+
+The command returns `after`, `accepted_batches`, `filtered_batches` and `attempts`. Advance the private per-subscription cursor only on success. Poll again until no batches remain. A missing or incorrect acknowledgement triggers up to three attempts with a two-second timeout per connection and a 30-second page budget. On failure reuse the previous cursor. Replays for unchanged policy and records reuse the same ID. Keep a separate cursor when changing filters or relay policy. A signed receipt proves relay acknowledgement only. The operator remains responsible for delivery to people, escalation and monitoring.
+
+### Link operational notices across fleet reviews
+
+Add `--notice-after 0` to `software-fleet-report` with the same reader
+configuration, plan and reviewer key. Use `--dashboard` and expand
+**Notice history** on a matching action, or inspect `notice_page.links`
+in JSON. Each zero-based `inventory_index` and `task_index` addresses
+`inventories[i].tasks[j]` in that response only. The link carries the
+prior review ID, notification kind, UTC timestamp and batch sequence.
+
+Use `--notice-pages 1` (default) through `--notice-pages 4` with a cursor. The report checks one more page for `more_available` in detailed exports. Any read failure or repeated sequence aborts the export. A short page can mean the byte budget was reached. The report reads this bounded window through the same tenant login
+before collecting the current inventories. Each link requires the baseline,
+workload, application, asset, kind, advisory, component and installed version
+to match. A former reviewer, action or reference is never carried into the
+history. The underlying report still contains private task details.
+Ambiguous matches fail the export. The history and inventory reads do not
+share an atomic snapshot.
+
+Use the returned `through` value as the next cursor, even if no links matched.
+When it equals `after`, no further page was available at read time. A missing
+link cannot establish an absence of earlier findings, deployment, closure or
+absence of a notice on another page.

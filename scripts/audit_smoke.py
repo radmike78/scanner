@@ -144,6 +144,63 @@ if __name__ == "__main__":
         subprocess.run([*cmd, "--install", media], check=True)
         assert subprocess.run([*cmd, "--install", media], capture_output=True).returncode != 0
         subprocess.run(["./quickstart.sh", "start", "--audit-pin", pin], check=True)
-        check()
         subprocess.run(["./quickstart.sh", "stop"], check=True)
         subprocess.run(["podman", "volume", "rm", volume], check=True)
+
+        # Separate custody rehearsal. Keep the two historical image inputs
+        # and use ephemeral test-only approval for this disposable runner.
+        def disposable_sign(directory, prefix):
+            key = root.parent/(prefix+"-key")
+            subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", key], check=True)
+            public = directory/"signer.der"
+            manifest = directory/(prefix+".json")
+            subprocess.run(["openssl", "pkey", "-in", key, "-pubout", "-outform", "DER",
+                            "-out", public], check=True)
+            subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", key,
+                            "-in", manifest, "-out", directory/(prefix+".sig")], check=True)
+            return sha(manifest.read_bytes()), sha(public.read_bytes())
+
+        services = root.parent/"services"
+        subprocess.run(["./quickstart.sh", "export-images", "--offline-kit", services,
+                        "--include", "scanner"], check=True)
+        kit_pin, kit_signer = disposable_sign(services, "images")
+        dest = root.parent/"signed"
+        opts = [str(dest), "--recipient", "local-ci", "--audit-pin", pin, "--media-pin", media,
+                "--include", "scanner", "--kit-pin", kit_pin, "--kit-signer-pin", kit_signer]
+        transfer = ["./quickstart.sh", "delivery"]
+        subprocess.run([*transfer, "export", *opts, "--scanner-dir", str(root),
+                        "--services", services], check=True)
+        generation, signer = disposable_sign(dest, "inputs")
+        opts += ["--manifest-pin", generation, "--signer-pin", signer]
+        for action in ("verify", "install"):
+            subprocess.run([*transfer, action, *opts], check=True)
+        assert subprocess.run([*transfer, "install", *opts], capture_output=True).returncode != 0
+        subprocess.run([*transfer, "launch", *opts, "--run", "scanner"], check=True)
+        check()
+        history = subprocess.check_output([*transfer, "history"], text=True)
+        assert "scanner " + generation in history
+        subprocess.run(["./quickstart.sh", "stop"], check=True)
+        for operation in ("retire", "recover"):
+            decision = root.parent/operation
+            scope = [str(dest), "--recipient", "local-ci", "--manifest-pin", generation,
+                     "--signer-pin", signer, "--operation", operation, "--decision-dir", str(decision)]
+            subprocess.run([*transfer, "request", *scope], check=True)
+            decision_pin, custodian = disposable_sign(decision, "decision")
+            apply = [*transfer, "apply", *scope, "--decision-pin", decision_pin,
+                     "--decision-signer-pin", custodian]
+            subprocess.run(apply, check=True)
+            assert subprocess.run(apply, capture_output=True).returncode != 0
+            history = subprocess.check_output([*transfer, "history"], text=True)
+            assert f"{operation} {generation} decision {decision_pin} signer {custodian}" in history
+            if operation == "retire":
+                denied = subprocess.run([*transfer, "launch", *opts, "--run", "scanner"],
+                                        capture_output=True, text=True)
+                assert denied.returncode != 0 and "Delivery retired" in denied.stderr
+        subprocess.run([*transfer, "launch", *opts, "--run", "scanner"], check=True)
+        subprocess.run(["./quickstart.sh", "stop"], check=True)
+        volumes = subprocess.check_output(["podman", "volume", "ls", "--quiet",
+                                            "--filter", "label=io.krino.delivery="+generation],
+                                          text=True).splitlines()
+        assert len(volumes) == 5 and "krino-ready-"+generation in volumes
+        assert any(v.startswith("krino-launch-") and "-scanner-"+generation+"-" in v for v in volumes)
+        subprocess.run(["podman", "volume", "rm", volume+"-"+generation, *volumes], check=True)

@@ -171,6 +171,76 @@
     a.download = '';
     return a;
   }
+  // The export is built from counts and fixed vocabulary only. Never serialize
+  // the selected objects and try to redact fields after the fact.
+  function countReport() {
+    const app = select('All applications', apps, refresh);
+    const priority = select('All priorities', order, refresh);
+    const summary = el('div', 'stack');
+    summary.setAttribute('aria-live','polite');
+    function aggregate() {
+      const inScope = x => !app.value || x.application === app.value;
+      const scans = runs.filter(inScope);
+      const findings = list.filter(f=>inScope(f) && (!priority.value || f.Level===priority.value));
+      const ids = new Set(findings.map(f=>f.id));
+      const reviews = findings.map(caseInfo);
+      const gap = !scans.length || scans.some(r=>r.status!=='complete' || validity(r)) ||
+        !!p.snapshot_authentication?.policy_incomplete_runs;
+      const counts = {
+        'Source': s.Evaluation ? 'Synthetic sample' : s.Lab ? 'Lab' : 'Saved assessment',
+        'Scope': app.value ? 'One application' : 'All applications',
+        'Priority': order.find(level=>level===priority.value) || 'All',
+        'Coverage': gap ? 'Incomplete or expired' : 'As reported',
+        'Application runs': scans.length,
+        'Incomplete runs': scans.filter(r=>r.status!=='complete').length,
+        'Observed instances': findings.length,
+        'Distinct advisories observed': new Set(findings.map(f=>f.advisory)).size,
+        'Scanner disagreements': findings.filter(f=>f.overlap.disagreements?.length).length,
+        'Conflicting fixes': findings.filter(f=>f.conflicting_proposals).length,
+        'Campaigns involved': (p.campaigns||[]).filter(c=>c.finding_indices.some(id=>ids.has(id))).length,
+      };
+      if (s.Role && !s.Current) {
+        counts['Decisions in view'] = reviews.reduce((n,r)=>n+r.events.length,0);
+        counts['Overdue'] = reviews.filter(r=>r.overdue).length;
+        counts['Active exceptions'] = reviews.filter(r=>r.status==='grant').length;
+        counts['Expired exceptions or requests'] = reviews.filter(r=>r.status==='expired').length;
+        counts['Approved for testing'] = reviews.filter(r=>r.status==='approve').length;
+        counts['Closed by review'] = reviews.filter(r=>r.status==='close').length;
+      }
+      return counts;
+    }
+    function lines(counts) {
+      return Object.entries(counts).map(([k,v])=>kv(k,String(v)));
+    }
+    function refresh() {
+      summary.replaceChildren(...lines(aggregate()));
+    }
+    function save(format) {
+      const counts=aggregate();
+      const data=format==='json'?JSON.stringify(counts,null,2):
+        'Metric,Value\r\n'+Object.entries(counts).map(([k,v])=>k+','+v+'\r\n').join('');
+      const blob=new Blob([data],{type:format==='json'?'application/json':'text/csv;charset=utf-8'});
+      const url=URL.createObjectURL(blob);
+      const a=download(url,'Download');
+      a.download='krino-counts.'+format;
+      a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),10000);
+    }
+    refresh();
+    return el('details','',el('summary','','Filtered counts only'),
+      text('Excludes names, IDs, dates and free text. Small counts may identify a team. The priority filter applies to findings and reviews, not scanner runs.'),
+      el('div','stack', app,priority,summary,
+        text('Counts describe reported evidence. Zero observations cannot establish safety. Review decisions do not establish remediation.'),
+        el('div','row wrap',
+          btn('quiet',()=>save('csv'),'Counts CSV'),
+          btn('quiet',()=>save('json'),'Counts JSON'),
+          btn('quiet',()=>{
+            countsForPrint=lines(aggregate());
+            dialog.close();
+            window.print();
+          },'Print counts'))));
+  }
+  let countsForPrint;
   function exports() {
     const buttons = el(
       'div',
@@ -212,6 +282,7 @@
       );
     panel(
       'Export assessment',
+      countReport(),
       text(
         (s.Evaluation ? 'Synthetic data. ' : '') + 'Includes all applications in this report, regardless of view filters. Keep exported files private.',
       ),
@@ -301,7 +372,7 @@
       el('span','sample-chip',icon('inventory'),'Synthetic sample · No live scans'),link('Guided tour',()=>tour(0))));
     if (s.Local) {
       main.append(el('div','context-strip',el('span','sample-chip',icon('lock'),'Local evidence · '+s.LocalOrigin+' · '+s.Actor),
-        s.Role==='analyst'?localLink('New assessment','#assess/all'):null));
+        localLink('Reports','#history'),localLink('Remediation','#campaigns'),s.Role==='analyst'?localLink('New assessment','#assess/all'):null));
       if (p.comparison) {
         const c = p.comparison;
         if (s.BaselineOrigin) main.append(text('Comparison baseline · ' + s.BaselineOrigin));
@@ -318,6 +389,14 @@
           s.Tenant + ' · ' + s.Actor + ' · ' + s.Role + ' · Certificate expires ' + s.Expires,
         ),
       );
+    if (s.Delegation) {
+      const scope=s.Delegation;
+      const target=history.slice(0,scope.revision).findLast(e=>e.subject===scope.subject);
+      const finding=list.find(f=>f.id===target?.index);
+      main.append(el('div','context-strip',
+        text('Exception review for '+scope.sponsor+' · '+(scope.revision===history.length?'Ends '+scope.end:'Authorization used or superseded')),
+        finding ? link('Review exception',()=>detail(finding)) : null));
+    }
     if (s.Current) {
       const proof = p.snapshot_authentication;
       main.append(
@@ -824,6 +903,11 @@
     breakdown.append(el('div','split',queue,cover),byApplication());
     main.append(breakdown);
   }
+  function componentLabel(f){
+    const name=f.component||'Component unknown';
+    if(!f.installed||name.endsWith(':'+f.installed)||name.endsWith('@'+f.installed))return name;
+    return name+' · '+f.installed;
+  }
   function findingRow(f) {
     return btn(
       'finding',
@@ -832,7 +916,7 @@
         'div',
         'identity',
         el('strong', '', f.advisory),
-        el('span', 'muted', f.application + ' · ' + f.component + ' ' + f.installed),
+        el('span', 'muted', f.application + ' · ' + componentLabel(f)),
       ),
       badge(f.Level, f.Level),
       el('span', 'sources', f.engines.length + ' / ' + f.overlap.expected_engines + ' sources'),
@@ -969,10 +1053,15 @@
       if(q.incident_review)answer.append(note('Incident response required',q.next_step));
       const x=f.response?.explanation;
       if(role==='Executive' && x){
-        answer.append(kv('Why this matters',x.summary),kv('Application',x.application),kv('Why this priority',x.reason),kv('Response',f.response.direction),kv('Recommended action',x.next),kv('If deferred',x.delay));
-        if(x.advice)answer.append(kv('Temporary protection if affected',x.advice.protect),kv('Repair to test if affected',x.advice.repair));
-        if(x.conditions_text)answer.append(kv('Access conditions',x.conditions_text));
-        if(x.verification)answer.append(kv('Functional checks',x.verification));
+        answer.append(kv('Why this matters',x.summary),kv('Why this priority',x.reason));
+        if(x.advice)answer.append(kv('Temporary protection if affected',x.advice.protect));
+        answer.append(kv('Recommended action',x.next));
+        if(x.advice)answer.append(kv('Repair to test if affected',x.advice.repair));
+        const context=el('details','box',el('summary','','Exposure, delays and verification'),
+          kv('Application',x.application),kv('If deferred',x.delay));
+        if(x.conditions_text)context.append(kv('Access conditions',x.conditions_text));
+        if(x.verification)context.append(kv('Functional checks',x.verification));
+        answer.append(context);
       } else if(role==='Executive'){
         answer.append(kv('Applicability',q.applicability),kv('Possible impact',q.consequence),
           kv('If deferred',q.incident_review?'The incident may continue. Escalate now.':f.signed_decision?'Review the disposition again at expiry.':'Exposure remains unresolved until the evidence or affected build changes.'),
@@ -1016,12 +1105,13 @@
       'div',
       'stack',
       row(badge(f.Level, f.Level), el('strong', '', f.application)),
+      kv('Component',componentLabel(f)),
+      f.response?.direction?kv('Response',f.response.direction):null,
       f.intelligence ? intelligence(f) : null,
-      h2('Why this priority'),text(f.Reasons.join(' ')),
-      kv('Workload', f.asset),
-      kv('Component', f.component + ' ' + f.installed),
-      kv('Severity', f.Severity),
-      kv('Reporting engines', f.engines.length + ' of ' + f.overlap.expected_engines),
+      el('details','box',el('summary','','Priority factors and coverage'),
+        text(f.Reasons.join(' ')),kv('Workload', f.asset),kv('Severity', f.Severity),
+        kv('Reporting engines', f.engines.length + ' of ' + f.overlap.expected_engines),
+        kv('Complete checks', (f.overlap.complete_engines??0)+' of '+f.overlap.expected_engines)),
     );
     if(s.Lab)body.append(note('Vendor advisory',f.evidence[0].impact),kv('Scope','Installed trust bundle only. Network reachability and local compromise remain unknown.'));
     if (f.overlap.shared_lineages)
@@ -1040,7 +1130,8 @@
     if (s.Evaluation) body.append(download('/sample.json', 'Original sample evidence'));
     if (f.conflicting_proposals)
       body.append(note('Conflicting fixes', 'Resolve the disagreement before proposing a change.'));
-    if (f.proposal) body.append(h2('Proposed change'), text(f.proposal), workflow(f));
+    if (f.proposal) body.append(h2('Proposed change'), kv('Reported version',f.proposal),
+      text('A scanner proposal alone does not establish vendor support or compatibility.'), workflow(f));
     const index=(p.campaigns||[]).findIndex(c=>c.finding_indices.includes(f.id));
     if(index>=0)body.append(link('Review campaign',()=>go('verify',index)));
     if(f.proposal){
@@ -1103,6 +1194,13 @@
       );
     if (status) box.append(kv('Status', labels[status]));
     if (status === 'grant') box.append(kv('Exception through', last.until + ' UTC'));
+    const limit=s.ExceptionDays?.[f.id];
+    const policyEnd=start=>new Date(Date.parse(start+'T00:00:00Z')+(limit-1)*86400000).toISOString().slice(0,10);
+    const requested=events.findLast(e=>e.action==='exception');
+    const outsideLimit=limit!==undefined&&['grant','exception'].includes(status)&&
+      (!limit||!requested||last.until>policyEnd(new Date(requested.at).toISOString().slice(0,10)));
+    if(limit!==undefined)box.append(kv('Exception limit',limit?quantity(limit,'UTC day')+' including the request date':'No new exceptions permitted'));
+    if(outsideLimit)box.append(note('Exception needs review','The recorded period exceeds current policy. Decline a pending request or reopen an existing grant.'));
     if (events.length) {
       const log = el('details', '', el('summary', '', quantity(events.length, 'audit event')));
       for (const e of events.slice().reverse()) {
@@ -1113,6 +1211,7 @@
           text(e.actor + ' · ' + e.at),
           el('p', '', e.reason),
         );
+        if (e.delegated_by) entry.append(kv('Delegated by',e.delegated_by));
         if (e.owner) entry.append(kv('Owner', e.owner), kv('Due', e.due));
         if (e.until) entry.append(kv('Through', e.until));
         if (e.evidence) entry.append(kv('Evidence SHA-256', e.evidence));
@@ -1134,14 +1233,19 @@
       options.push(['assign', 'Set owner and due date']);
     if (analyst && (!assigned || owner) && open)
       options.push(['request', 'Request testing review']);
-    if (analyst && owner && open) options.push(['exception', 'Request a temporary exception']);
+    if (analyst && owner && open && limit!==0) options.push(['exception', 'Request a temporary exception']);
     if (analyst && owner && ['approve', 'return'].includes(status))
       options.push(['evidence', 'Submit closure evidence']);
-    if (reviewer && last?.actor !== s.Actor && !owner) {
+    const delegated=s.Role==='delegate'&&status==='exception'&&history.length===s.Delegation?.revision&&
+      s.Delegation.subject===Subjects[f.id]&&history.findLast(e=>e.subject===s.Delegation.subject)?.index===f.id&&
+      last.actor!==s.Delegation.sponsor&&assigned?.owner!==s.Delegation.sponsor;
+    if ((reviewer||delegated) && last?.actor !== s.Actor && !owner) {
       if (status === 'request')
         options.push(['approve', 'Approve for testing'], ['reject', 'Request changes']);
-      if (status === 'exception')
-        options.push(['grant', 'Grant through ' + last.until], ['decline', 'Decline exception']);
+      if (status === 'exception') {
+        if(!outsideLimit)options.push(['grant','Grant through '+last.until]);
+        options.push(['decline','Decline exception']);
+      }
       if (status === 'evidence')
         options.push(['close', 'Confirm reviewed closure'], ['return', 'Return evidence']);
     }
@@ -1184,7 +1288,10 @@
         ownerField.value = assigned?.owner || s.Actor;
         form.append(field('Owner', ownerField), field('Due date (UTC)', date));
       }
-      if (action === 'exception') form.append(field('Exception through (UTC)', date));
+      if (action === 'exception') {
+        if(limit>0)date.max=policyEnd(today);
+        form.append(field('Exception through (UTC)', date));
+      }
       if (action === 'evidence' || action === 'close')
         form.append(field('Independent evidence SHA-256', evidence));
       const message = el('span', 'warn');
@@ -1207,7 +1314,7 @@
           }
           if (action === 'assign' || action === 'exception') {
             if (!date.value || !date.checkValidity()) {
-              message.textContent = 'Choose today or a future date.';
+              message.textContent = date.max?'Choose a date from today through '+date.max+' UTC.':'Choose today or a future date.';
               date.focus();
               return;
             }
@@ -1365,11 +1472,66 @@
     draw();
     main.append(box);
   }
+  // A local projection of the server-filtered decision history. No new
+  // request or credential fields are needed to inspect authorized events.
+  function decisionSearch(){
+    const box=el('details','box stack',el('summary','','Search decision history'));
+    const query=input('Search by actor, owner, application, advisory or reason');
+    const action=select('All decisions',Object.values(labels));
+    const rows=el('div','stack');
+    const count=text();
+    count.setAttribute('aria-live','polite');
+    const byID=new Map(list.map(f=>[f.id,f]));
+    function draw(limit=20){
+      const term=query.value.trim().toLowerCase();
+      const matches=history.filter(e=>{
+        const f=byID.get(e.index);
+        return (!action.value||labels[e.action]===action.value)&&
+          [e.actor,e.owner,e.delegated_by,e.reason,e.at,e.subject,e.evidence,f?.application,f?.advisory,f?.component]
+            .some(v=>v&&v.toLowerCase().includes(term));
+      }).reverse();
+      count.textContent=quantity(matches.length,'matching event');
+      rows.replaceChildren();
+      for(const e of matches.slice(0,limit)){
+        const f=byID.get(e.index);
+        const row=el('div','audit',el('strong','',labels[e.action]),text(e.actor+' · '+e.at),el('p','',e.reason));
+        if(e.delegated_by)row.append(kv('Delegated by',e.delegated_by));
+        if(e.owner)row.append(kv('Owner',e.owner),kv('Due',e.due));
+        if(e.until)row.append(kv('Through',e.until));
+        if(f)row.append(link(f.application+' · '+f.advisory,()=>detail(f)));
+        rows.append(row);
+      }
+      if(matches.length>limit)rows.append(link('Show more events',()=>draw(limit+20)));
+    }
+    query.oninput=action.onchange=()=>draw();
+    box.append(text('This assessment only. Search stays in this tab.'),query,action,count,rows);
+    draw();
+    return box;
+  }
   function settings(){
     page('Settings','Review access and configure available integrations.');
     const options=el('section','box stack',kv('Access',s.Role||'Read-only export'),
       kv('Evidence',p.snapshot_authentication?'Signed at export':'Unsigned'),
       link('All tools',()=>go('tools')));
+    if (s.BrowserUntil) {
+      const message=el('p','muted','Signing out here will not sign you out of your identity provider.');
+      message.setAttribute('role','status');
+      const end=btn('quiet',async()=>{
+        end.disabled=true;
+        try {
+          const r=await fetch('/sign-out',{method:'POST',credentials:'same-origin',redirect:'error',headers:{'X-Krino-Intent':'sign-out'}});
+          if (r.status!==204) throw new Error();
+          location.replace('/sign-in');
+        } catch {
+          message.textContent='Could not confirm sign-out. Close this browser profile or retry.';
+          end.disabled=false;
+        }
+      },'Sign out of Krino');
+      options.append(kv('Session expires',s.BrowserUntil),end,message);
+    }
+    if(s.DirectoryUntil) options.append(kv('Directory check valid until',s.DirectoryUntil));
+    if(s.Credential) options.append(kv('Authentication',s.Credential));
+    if(s.Role&&!s.Current) options.append(decisionSearch());
     if(local)options.append(localLink('My assessments','#history'),link('Integrations',integrations));
     main.append(options);
   }
@@ -2091,6 +2253,11 @@
   });
   window.addEventListener('beforeprint', () => {
     const paper = $('#paper');
+    if (countsForPrint) {
+      paper.replaceChildren(el('h1','','Krino · Filtered counts'), ...countsForPrint,
+        text('Run counts cover the application scope. Counts describe reported evidence only. A review decision does not prove remediation.'));
+      return;
+    }
     paper.replaceChildren(
       el('h1', '', s.Evaluation ? 'Krino · Synthetic assessment' : s.Local ? 'Krino · Local evidence' : 'Krino assessment'),
       text(stamp + ' · ' + (p.scope || 'All supplied applications')),
@@ -2177,7 +2344,7 @@
       paper.append(group);
     }
   });
-  window.addEventListener('afterprint', () => $('#paper').replaceChildren());
+  window.addEventListener('afterprint', () => {countsForPrint=undefined; $('#paper').replaceChildren();});
   const taskRoute = s.Local && /^#task-(0|[1-9][0-9]{0,5})$/.exec(location.hash);
   const selected = taskRoute && list.find(f=>f.id===Number(taskRoute[1]));
   go(s.Lab||selected?'verify':s.Local?'results':'home');

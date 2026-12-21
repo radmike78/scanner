@@ -12,10 +12,11 @@ import (
 	"github.com/radmike78/scanner/pkg/verify"
 )
 
-// NodePlan records requests against a single hoisted npm v3 graph. It is
-// neither a compatibility claim nor a lock. The offline npm solver must
+// NodePlan records requests against one single-version Node graph. It is
+// neither a compatibility claim nor a lock. The offline native solver must
 // reproduce the original graph and resolve the requested candidate.
 type NodePlan struct {
+	Tool       string               `json:"tool"`
 	Files      []ChangeSet          `json:"files"`
 	Inputs     map[string]string    `json:"inputs"`
 	Workspaces []string             `json:"workspaces"`
@@ -26,25 +27,29 @@ type NodePlan struct {
 }
 
 type nodeEntry struct {
-	Name         string            `json:"name"`
-	Version      string            `json:"version"`
-	Dependencies map[string]string `json:"dependencies"`
-	Workspaces   []string          `json:"workspaces"`
-	Integrity    string            `json:"integrity"`
-	Resolved     string            `json:"resolved"`
-	Link         bool              `json:"link"`
-	Dev          map[string]string `json:"devDependencies"`
-	Peer         map[string]string `json:"peerDependencies"`
-	Optional     map[string]string `json:"optionalDependencies"`
-	Overrides    map[string]any    `json:"overrides"`
-	Resolutions  map[string]any    `json:"resolutions"`
-	Bundle       any               `json:"bundleDependencies"`
-	Bundled      any               `json:"bundledDependencies"`
-	Install      bool              `json:"hasInstallScript"`
+	PackageManager   string            `json:"packageManager"`
+	Pnpm             map[string]any    `json:"pnpm"`
+	InstallConfig    map[string]any    `json:"installConfig"`
+	DependenciesMeta map[string]any    `json:"dependenciesMeta"`
+	Name             string            `json:"name"`
+	Version          string            `json:"version"`
+	Dependencies     map[string]string `json:"dependencies"`
+	Workspaces       []string          `json:"workspaces"`
+	Integrity        string            `json:"integrity"`
+	Resolved         string            `json:"resolved"`
+	Link             bool              `json:"link"`
+	Dev              map[string]string `json:"devDependencies"`
+	Peer             map[string]string `json:"peerDependencies"`
+	Optional         map[string]string `json:"optionalDependencies"`
+	Overrides        map[string]any    `json:"overrides"`
+	Resolutions      map[string]any    `json:"resolutions"`
+	Bundle           any               `json:"bundleDependencies"`
+	Bundled          any               `json:"bundledDependencies"`
+	Install          bool              `json:"hasInstallScript"`
 }
 
 var nodeRequirement = regexp.MustCompile(`^[~^]?(0|[1-9][0-9]{0,7})([.](0|[1-9][0-9]{0,7})){2}$`)
-var nodeWorkspace = regexp.MustCompile(`^packages/[a-z0-9][a-z0-9_-]{0,62}$`)
+var nodeWorkspace = regexp.MustCompile(`^(packages|apps)/[a-z0-9][a-z0-9_-]{0,62}$`)
 
 func nodeName(name string) bool {
 	return name != "node_modules" && name != "constructor" && name != "prototype" &&
@@ -72,8 +77,12 @@ func (e nodeEntry) pinned(name string) bool {
 // CoordinateNode takes already authenticated files, never filesystem paths.
 // Unchanged manifests and the original lock remain bound to the plan too.
 func CoordinateNode(sources map[string][]byte, targets map[string][2]string) (*NodePlan, map[string][]byte, error) {
-	bad := errors.New("npm requires matching exact manifests and a complete hoisted v3 lock with pinned integrity")
-	if len(sources) < 2 || len(sources) > 16 || len(targets) == 0 || len(targets) > 256 {
+	return coordinateNode(sources, targets, false)
+}
+
+func coordinateNode(sources map[string][]byte, targets map[string][2]string, verification bool) (*NodePlan, map[string][]byte, error) {
+	bad := errors.New("Node requires matching exact manifests and one supported integrity-pinned lock")
+	if len(sources) < 2 || len(sources) > 16 || !verification && len(targets) == 0 || len(targets) > 256 {
 		return nil, nil, bad
 	}
 	p := &NodePlan{Inputs: map[string]string{}, Inventory: map[string]string{}, Direct: map[string][2]string{}, Transitive: map[string][2]string{}}
@@ -84,19 +93,44 @@ func CoordinateNode(sources map[string][]byte, targets map[string][2]string) (*N
 		}
 		p.Inputs[name] = input.SHA256
 	}
+	p.Tool = "npm"
 	p.LockSHA256 = p.Inputs["package-lock.json"]
 	var lock struct {
 		Version  int                  `json:"lockfileVersion"`
 		Packages map[string]nodeEntry `json:"packages"`
 	}
-	if json.Unmarshal(sources["package-lock.json"], &lock) != nil || lock.Version != 3 || len(lock.Packages) > 300 {
+	if p.LockSHA256 == "" {
+		p.Tool = "pnpm"
+		p.LockSHA256 = p.Inputs["pnpm-lock.yaml"]
+		if p.LockSHA256 == "" {
+			p.Tool = "yarn"
+			p.LockSHA256 = p.Inputs["yarn.lock"]
+		}
+		lock.Packages = nativeEntries(sources, p.Tool)
+		if lock.Packages == nil {
+			return nil, nil, bad
+		}
+	} else if json.Unmarshal(sources["package-lock.json"], &lock) != nil || lock.Version != 3 || len(lock.Packages) > 300 {
 		return nil, nil, bad
 	}
 	root := lock.Packages[""]
-	if len(root.Workspaces)+2 != len(sources) {
+	p.Workspaces = slices.Clone(root.Workspaces)
+	// Resolve the one-level monorepo pattern from the authenticated inputs.
+	// A missing workspace is rejected by the lock and link checks below.
+	if len(root.Workspaces) == 1 && (root.Workspaces[0] == "packages/*" || root.Workspaces[0] == "apps/*") {
+		p.Workspaces = nil
+		for key := range sources {
+			if dir, ok := strings.CutSuffix(key, "/package.json"); ok && strings.HasPrefix(dir, strings.TrimSuffix(root.Workspaces[0], "*")) {
+				p.Workspaces = append(p.Workspaces, dir)
+			}
+		}
+		if len(p.Workspaces) == 0 {
+			return nil, nil, bad
+		}
+	}
+	if len(p.Workspaces)+2 != len(sources) {
 		return nil, nil, bad
 	}
-	p.Workspaces = slices.Clone(root.Workspaces)
 	slices.Sort(p.Workspaces)
 	seen := map[string]bool{}
 	direct := map[string]string{}
@@ -114,7 +148,7 @@ func CoordinateNode(sources map[string][]byte, targets map[string][2]string) (*N
 		entry := lock.Packages[dir]
 		// npm omits a workspace's name when it matches the directory.
 		if dir != "" && entry.Name == "" {
-			entry.Name = strings.TrimPrefix(dir, "packages/")
+			_, entry.Name, _ = strings.Cut(dir, "/")
 		}
 		if files[key] != nil || json.Unmarshal(data, &m) != nil || !m.supported() || !entry.supported() ||
 			!nodeName(m.Name) || seen[m.Name] || m.Name != entry.Name || m.Version != entry.Version ||
@@ -190,7 +224,8 @@ func CoordinateNode(sources map[string][]byte, targets map[string][2]string) (*N
 			if numericRelease.MatchString(req) && installed != req {
 				return nil, nil, bad
 			}
-			if numericRelease.MatchString(req) && targets[name][1] == "" && targets[child][1] != "" && targets[child][1] != req {
+			// pnpm snapshots record resolved versions, not package constraints.
+			if p.Tool != "pnpm" && numericRelease.MatchString(req) && targets[name][1] == "" && targets[child][1] != "" && targets[child][1] != req {
 				return nil, nil, errors.New("a retained parent pins a conflicting npm dependency")
 			}
 			queue = append(queue, child)

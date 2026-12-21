@@ -1,4 +1,4 @@
-"""One authorized offline transaction on a Krino application pair. Linux only."""
+"""One authorized offline transaction or checkpoint recovery trial on a Krino application pair. Linux only."""
 import argparse
 import base64
 import ctypes as ct
@@ -60,12 +60,17 @@ def authorize(request, approval, receipt, pin, now):
             and events[-1]["actor"] == pin and record["ticket"] == out["ticket"] and
             record["project"]["job_sha256"] == record["build"]["job_sha256"] and
             record["build_sha256"] == out["build_sha256"])
-    require(set(q) == {"schema", "receipt_sha256", "original", "candidate", "nonce",
-                       "expires", "original_stdout", "candidate_stdout"})
-    require(q["schema"] == "krino.transaction/v1" and q["receipt_sha256"] == sha(receipt) and
+    common = {"schema", "receipt_sha256", "original", "candidate", "nonce", "expires"}
+    if q["schema"] == "krino.transaction/v2":
+        require(set(q) == common | {"plan_sha256", "exchanges"} and valid(q["plan_sha256"]) and
+                record["build"].get("original_manifest") == q["original"])
+    else:
+        require(q["schema"] == "krino.transaction/v1" and set(q) == common | {"original_stdout", "candidate_stdout"}
+                and valid(q["original_stdout"]) and valid(q["candidate_stdout"]))
+    require(valid(q["nonce"]) and q["receipt_sha256"] == sha(receipt) and
+            record["build"].get("original_manifest", q["original"]) == q["original"] and
             q["candidate"] == out["manifest"] and q["original"] != q["candidate"] and
             all(re.fullmatch("sha256:[0-9a-f]{64}", q[k]) for k in ("original", "candidate")) and
-            all(valid(q[k]) for k in ("nonce", "original_stdout", "candidate_stdout")) and
             type(q["expires"]) is int and now < q["expires"] <= now + 3600)
     return q, record
 
@@ -198,7 +203,92 @@ def observe(cmd, expected, fd):
                 p.kill()
 
 
-def execute(img, expected):
+STATE_PHASES = ("original", "candidate", "restart", "restored")
+RESTORE_FROM = {"candidate": "original", "restart": "candidate", "restored": "original"}
+
+
+def bind_session(data, q):
+    """Recompute every private input commitment before reserving a worker."""
+    require(sha(data) == q["plan_sha256"])
+    plan = decode(data)
+    require(set(plan) == {"schema", *STATE_PHASES} and plan["schema"] == "krino.state-plan/v1")
+    exchanges, inputs = {}, {}
+    for phase in STATE_PHASES:
+        rows = plan[phase]
+        require(isinstance(rows, list) and 2 <= len(rows) <= 4)
+        inputs[phase], exchanges[phase] = [], []
+        for i, step in enumerate(rows):
+            require(isinstance(step, dict) and valid(step["output_sha256"]))
+            if i == 0 and phase in RESTORE_FROM:
+                source = RESTORE_FROM[phase]
+                require(set(step) == {"restore", "output_sha256"} and step["restore"] == source)
+                digest = exchanges[source][-1][1]
+                inputs[phase].append(None)
+            else:
+                require(set(step) == {"input", "output_sha256"} and isinstance(step["input"], str)
+                        and re.fullmatch(r"[ -~]{1,512}", step["input"]))
+                wire = (step["input"] + "\n").encode("ascii")
+                inputs[phase].append(wire)
+                digest = sha(wire)
+            exchanges[phase].append([digest, step["output_sha256"]])
+    require(q["exchanges"] == exchanges)
+    # Recovery must reproduce the baseline, including after a failed candidate.
+    for phase in ("restored", "restart"):
+        require(exchanges[phase][-1][1] == exchanges[RESTORE_FROM[phase]][-1][1])
+    return inputs
+
+
+def observe_session(cmd, expected, fd, inputs):
+    # One absolute deadline per phase. No supplied value reaches argv, a path,
+    # the environment, a socket or the returned evidence as plain text.
+    end = time.monotonic() + 12
+    total = passed = 0
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          preexec_fn=limits, env=ENV, pass_fds=(fd,), bufsize=0) as p:
+        try:
+            os.set_blocking(p.stdin.fileno(), False)
+            for wire, (source, target) in zip(inputs, expected, strict=True):
+                require(wire and len(wire) <= 513 and sha(wire) == source)
+                if time.monotonic() >= end:
+                    return "timeout", passed, None
+                if os.write(p.stdin.fileno(), wire) != len(wire):
+                    return "failed", passed, None
+                reply = bytearray()
+                while not reply.endswith(b"\n"):
+                    remain = end-time.monotonic()
+                    if remain <= 0 or not select.select([p.stdout], [], [], remain)[0]:
+                        return "timeout", passed, None
+                    part = os.read(p.stdout.fileno(), 4097-total)
+                    if not part:
+                        return "failed", passed, None
+                    total += len(part)
+                    if total > 4096:
+                        return "overflow", passed, None
+                    reply.extend(part)
+                if not re.fullmatch(rb"[ -~]{1,512}\n", reply) or sha(reply) != target:
+                    return "mismatch", passed, None
+                passed += 1
+            # EOF is the only shutdown convention. An extra reply or an
+            # unclean stop invalidates the otherwise matched checkpoint.
+            p.stdin.close()
+            remain = end-time.monotonic()
+            if remain <= 0 or not select.select([p.stdout], [], [], remain)[0]:
+                return "timeout", passed, None
+            if os.read(p.stdout.fileno(), 1):
+                return "overflow", passed, None
+            if p.wait(timeout=max(0, end-time.monotonic())):
+                return "failed", passed, None
+            return "matched", passed, bytes(reply)
+        except subprocess.TimeoutExpired:
+            return "timeout", passed, None
+        except OSError:
+            return "failed", passed, None
+        finally:
+            if p.poll() is None:
+                p.kill()
+
+
+def execute(img, expected, inputs=None):
     config, _, files = img
     with tempfile.TemporaryDirectory() as parent:
         root = Path(parent)/"image"
@@ -218,21 +308,36 @@ def execute(img, expected):
         with tempfile.TemporaryFile() as policy:
             sandbox_filter(policy)
             fd = policy.fileno()
-            return observe(command + ["--seccomp", str(fd), "--"] + config["Entrypoint"], expected, fd)
+            cmd = command + ["--seccomp", str(fd), "--"] + config["Entrypoint"]
+            if inputs is not None:
+                return observe_session(cmd, expected, fd, inputs)
+            return observe(cmd, expected, fd)
 
 
-def trial(q, images):
-    events = []
+def trial(q, images, inputs=None):
+    events, checkpoints = [], {}
     for phase, name in (("original", "original"), ("candidate", "candidate"),
                         ("restart", "candidate"), ("restored", "original")):
         if phase == "restart" and events[-1]["result"] != "matched":
             continue
         start = time.monotonic()
+        extra = {}
         try:
-            status = execute(images[name], q[name+"_stdout"])
+            if inputs is None:
+                status = execute(images[name], q[name+"_stdout"])
+            else:
+                extra["matched_steps"] = 0
+                rows = list(inputs[phase])
+                if phase in RESTORE_FROM:
+                    rows[0] = checkpoints[RESTORE_FROM[phase]]
+                status, passed, last = execute(images[name], q["exchanges"][phase], rows)
+                extra["matched_steps"] = passed
+                if status == "matched":
+                    checkpoints[phase] = last
+                    extra["checkpoint_sha256"] = sha(last)
         except (OSError, subprocess.SubprocessError):
             status = "failed"
-        events.append(dict(phase=phase, manifest=q[name], result=status,
+        events.append(dict(phase=phase, manifest=q[name], result=status, **extra,
                            elapsed_ms=int((time.monotonic()-start)*1000)))
         if phase == "original" and status != "matched":
             return "blocked", events
@@ -262,6 +367,12 @@ def run(args):
             and stat.S_IMODE(info.st_mode) == 0o700)
     request = read(args.request, 4096)
     q, r = authorize(request, args.approval, read(args.record, 512 << 10), args.worker_pin, time.time())
+    inputs = None
+    if q["schema"] == "krino.transaction/v2":
+        require(args.session_plan is not None)
+        inputs = bind_session(read(args.session_plan, 16384), q)
+    else:
+        require(getattr(args, "session_plan", None) is None)
     images, archives = {}, {}
     for name in ("original", "candidate"):
         data = read(getattr(args, name), LIMIT)
@@ -283,8 +394,9 @@ def run(args):
             os.fsync(fd)
         finally:
             os.close(fd)
-    state, events = trial(q, images)
-    pin = sign(dict(schema="krino.transaction-result/v1", request=q, approval=args.approval,
+    state, events = trial(q, images, inputs)
+    schema = "krino.transaction-result/v2" if inputs is not None else "krino.transaction-result/v1"
+    pin = sign(dict(schema=schema, request=q, approval=args.approval,
                     archives=archives, worker=args.worker_pin, state=state, events=events),
                destination/"result.json")
     print(state, q["nonce"], pin)
@@ -295,6 +407,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("ledger", "original", "candidate", "record", "request"):
         parser.add_argument("--"+name, type=Path, required=True)
+    parser.add_argument("--session-plan", type=Path, help="Private line-protocol plan for a signed baseline")
     parser.add_argument("--approval", required=True, help="Separately approved request SHA-256")
     parser.add_argument("--worker-pin", required=True, help="Observer fingerprint from trusted build log")
     os.umask(0o077)

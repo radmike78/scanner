@@ -1,12 +1,29 @@
 package main
 
 import (
+	"encoding/json/v2"
+	"net"
 	"path/filepath"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/match"
+	"github.com/radmike78/scanner/pkg/report"
 )
+
+// A worker is pinned to a single read-only mount. Cache admission failures
+// at startup to keep catalog reads bounded. Execution rehashes every reader.
+func readerPins(root string, feeds map[string]approval) map[string]bool {
+	rejected := map[string]bool{}
+	for name, pin := range map[string]string{"trivy": trivyReader, "grype": report.GrypeReader} {
+		if _, ok := feeds[name]; ok {
+			rejected[name] = !pinned(filepath.Join(root, name+"-bin"), pin, 200000000)
+		}
+	}
+	return rejected
+}
 
 // Report actionable local input problems without returning filenames, content,
 // system errors or credentials. A successful open never establishes integrity.
@@ -38,13 +55,13 @@ func (w *worker) mediaIssues() map[string]string {
 			}
 		case "grype":
 			budget := f.Grype.DatabaseBudget(name, versions[name], f.Digest, f.Issued, f.Expires)
-			if !ready("grype-bin", 200000000, 0, true) {
+			if w.rejectedReaders[name] || !ready("grype-bin", 200000000, 0, true) {
 				issues[name] = "reader"
 			} else if !ready("grype/6/vulnerability.db", budget, f.Grype.Bytes, false) {
 				issues[name] = "database"
 			}
 		case "trivy":
-			if !ready("trivy-bin", 200000000, 0, true) {
+			if w.rejectedReaders[name] || !ready("trivy-bin", 200000000, 0, true) {
 				issues[name] = "reader"
 			} else if !ready("trivy/db/metadata.json", 8192, 0, false) {
 				issues[name] = "metadata"
@@ -54,10 +71,39 @@ func (w *worker) mediaIssues() map[string]string {
 		case "clair":
 			if !ready("clair-state.json", 64<<10, 0, false) {
 				issues[name] = "matcher"
-			} else if !ready("clair.token", 4096, 0, false) {
+			} else if token, err := read(filepath.Join(w.root, "clair.token"), 4096); err != nil || strings.TrimSpace(string(token)) == "" || strings.ContainsAny(strings.TrimSpace(string(token)), " \t\r\n") {
 				issues[name] = "credential"
+			} else if !w.clairMedia(f) {
+				issues[name] = "matcher"
+			} else {
+				// No bearer, URL, layer or content leaves the worker during
+				// diagnostics. This establishes listener reachability only.
+				conn, err := net.DialTimeout("tcp", "127.0.0.1:6060", 300*time.Millisecond)
+				if err != nil {
+					issues[name] = "listener"
+				} else {
+					_ = conn.Close()
+				}
 			}
 		}
 	}
 	return issues
+}
+
+func (w *worker) clairMedia(f approval) bool {
+	raw, err := read(filepath.Join(w.root, "clair-state.json"), 64<<10)
+	var doc struct {
+		Version   string    `json:"version"`
+		Issued    time.Time `json:"issued"`
+		Manifests []string  `json:"manifests"`
+	}
+	if err != nil || hash(raw) != f.Digest || json.Unmarshal(raw, &doc) != nil || doc.Version != versions["clair"] || !doc.Issued.Equal(f.Issued) {
+		return false
+	}
+	for _, img := range w.catalog.Images {
+		if slices.Contains(doc.Manifests, img.Digest) {
+			return true
+		}
+	}
+	return false
 }

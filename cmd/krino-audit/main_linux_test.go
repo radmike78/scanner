@@ -179,3 +179,29 @@ func TestMediaReadinessIsPerScanner(t *testing.T) {
 		t.Fatal("unsupported ecosystem")
 	}
 }
+func TestReaderAdmissionAndMatcherScope(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"grype-bin", "trivy-bin"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("executable but not authorized"), 0500); err != nil {
+			t.Fatal(err)
+		}
+	}
+	feeds := map[string]approval{"grype": {}, "trivy": {}}
+	w := worker{root: root, feeds: feeds, rejectedReaders: readerPins(root, feeds)}
+	if issues := w.mediaIssues(); issues["grype"] != "reader" || issues["trivy"] != "reader" {
+		t.Fatal("accepted an unpinned binary")
+	}
+	now := time.Now().UTC()
+	w.catalog.Images = []audit.Image{{Digest: "sha256:" + hash([]byte("app"))}}
+	approved := func(version, manifest string) approval {
+		data, e := json.Marshal(map[string]any{"version": version, "issued": now, "manifests": []string{manifest}})
+		if e != nil || os.WriteFile(filepath.Join(root, "clair-state.json"), data, 0600) != nil {
+			t.Fatal("test receipt")
+		}
+		return approval{Issued: now, Digest: hash(data)}
+	}
+	good := approved(versions["clair"], w.catalog.Images[0].Digest)
+	if !w.clairMedia(good) || w.clairMedia(approved("other", w.catalog.Images[0].Digest)) || w.clairMedia(approved(versions["clair"], "sha256:"+hash(nil))) || w.clairMedia(good) {
+		t.Fatal("mismatched receipt scope, version or digest")
+	}
+}

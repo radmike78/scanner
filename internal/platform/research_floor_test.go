@@ -52,4 +52,8 @@ func TestResearchCacheRetainsOmittedFloors(t *testing.T) {
 	step(3, "CVE-2015-0001", "2025-09-02T00:00:00Z", true)
 	step(2, "CVE-2014-0160", "2025-08-01T00:00:00Z", false)
 	step(1, "CVE-2014-0160", "2025-10-01T00:00:00Z", true)
+	changes := cache.Transitions(cache.index.Digest)
+	if len(changes) != 2 || len(changes[1].Reassess) != 2 || changes[1].Omitted != 1 || changes[0].Current != changes[1].Previous || len(cache.Transitions("unknown")) != 0 {
+		t.Fatalf("wrong transitions %+v", changes)
+	}
 }

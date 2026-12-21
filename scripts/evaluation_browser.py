@@ -239,6 +239,8 @@ def workspace(browser, port, key, reviewer, capture=False):
     project_checks["manifest_review"](analyst)
     project_checks["headers_review"](analyst)
     project_checks["inference_review"](analyst)
+    project_checks["route_review"](analyst)
+    project_checks["pod_status_review"](analyst)
 
     def submit(kind, path, expected):
         if not analyst.locator("#format").is_visible():
@@ -540,6 +542,17 @@ def workspace(browser, port, key, reviewer, capture=False):
     analyst.get_by_text("pkg:pypi/example@2",exact=True).wait_for()
     scope_import(analyst,port)
     registry_journey(analyst,port)
+    for viewer in (approval,analyst):
+        viewer.goto(f"http://localhost:{port}/local/#history")
+        viewer.locator("#briefingPanel summary").first.click()
+        viewer.locator("#briefingRun").click()
+        viewer.locator("#briefingStatus").filter(has_text="Verified against").wait_for(timeout=25000)
+        with viewer.expect_download() as download:
+            viewer.get_by_role("button",name="Save signed JSON").click()
+        pin=viewer.request.get(f"http://localhost:{port}/local/briefing-key").json()["sha256"]
+        verifier=runpy.run_path(str(pathlib.Path(__file__).with_name("verify_briefing.py")))
+        signed=verifier["verify"](download.value.path().read_bytes(),pin)
+        assert signed["jobs"] and all("snapshot_sha256" in row for row in signed["jobs"])
     assert approval.request.get(f"http://localhost:{port}/local/image-history").status==403
     assert approval.request.get(f"http://localhost:{port}/local/profiles").status==403
     assert not errors, errors

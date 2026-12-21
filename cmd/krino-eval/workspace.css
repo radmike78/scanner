@@ -22,8 +22,8 @@ section { padding:26px; border:1px solid #dbe3eb; border-radius:16px; background
 section,button,select,input { font-size:15px; }
 label { display:block; font-weight:600; margin:16px 0; }
 fieldset { border:0; min-width:0; padding:0; margin:0; }
-input, select,button { font:inherit; padding:10px 13px; border:1px solid #97aabd; border-radius:9px; background:white; color:inherit; }
-select,input:not([type=checkbox]) { display:block; width:100%; margin-top:6px; font-weight:400; }
+input, textarea, select,button { font:inherit; padding:10px 13px; border:1px solid #97aabd; border-radius:9px; background:white; color:inherit; }
+select,textarea,input:not([type=checkbox]) { display:block; width:100%; margin-top:6px; font-weight:400; }
 .agree { display:flex; align-items:flex-start; gap:10px; font-weight:500; }
 input[type=checkbox] { width:18px; height:18px; flex:none; accent-color:#006857; }
 button,summary,select { cursor:pointer; }
@@ -77,7 +77,8 @@ dd {margin:0}
 nav .brand {margin-right:auto}
 #sampling {margin-top:22px}
 #notice:empty {margin:0}
-select,input {max-width:100%;min-width:0}
+select,input,textarea {max-width:100%;min-width:0}
+textarea {resize:vertical;line-height:1.5}
 @media(max-width:680px) {
   #steps li {font-size:0;padding:0}
   #steps {margin-bottom:18px}
@@ -92,7 +93,7 @@ select,input {max-width:100%;min-width:0}
 }
 :root[data-theme=dark] {color-scheme:dark}
 [data-theme=dark] body {background:#0d1823;color:#f0f5fa}
-[data-theme=dark] :is(header,.quiet,input,select,section) {background:#162432;border-color:#425a70}
+[data-theme=dark] :is(header,.quiet,input,textarea,select,section) {background:#162432;border-color:#425a70}
 [data-theme=dark] :is(p,#steps li) {color:#b2c4d4}
 [data-theme=dark] :is(.bar,#sampling,#limitations,#methodHelp) {background:#203649;color:#e3effa}
 [data-theme=dark] :is(a,.quiet,.origin,#position,#steps [aria-current]) {color:#7adfc9}
@@ -258,3 +259,16 @@ select,input {max-width:100%;min-width:0}
 .taskGroups a {display:block;width:fit-content;padding:10px 2px}
 #historyTools .registryControls {align-items:center}
 #historyActions {margin-bottom:14px}
+
+#offlineKit fieldset{min-inline-size:0;margin:.9rem 0;padding:1rem;border:1px solid currentColor;border-radius:.5rem}
+#offlineKit input,#kitResult select{max-width:100%;min-width:0;width:100%;box-sizing:border-box}
+#kitResult{overflow-wrap:anywhere}
+#kitResult label{display:block;margin:1rem 0}
+
+#buildInventoryForm .statePlan {grid-column:1/-1}
+#buildInventoryForm .statePlan fieldset {margin:18px 0}
+#buildInventoryForm .statePlan legend {font-weight:650}
+#buildInventoryForm .statePlan p {grid-column:1/-1;margin:6px 0}
+#buildInventoryForm .statePlan textarea {display:block;margin-top:.5em;padding:10px;font:1rem/1.5 monospace;width:100%;min-width:0;max-width:100%;resize:vertical;color:inherit;background:transparent;border:1px solid #8094a3;border-radius:8px}
+#buildInventoryForm .statePlan button {margin:4px 8px 4px 0;max-width:100%}
+[data-theme=dark] #buildInventoryForm [role=status]:not(:empty) {background:#203649}

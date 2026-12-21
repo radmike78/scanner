@@ -1,5 +1,7 @@
 # Build a reviewed Java application offline
 
+For a single Gradle implementation graph use [the operator-approved lock import](java-projects.md#build-from-a-separately-resolved-gradle-lock) and the same isolated JDK compilation and JAR checks below.
+
 The isolated Java builder compiles authorized sources with the corrected dependencies and returns a runnable application JAR plus the original dependency JARs. It never starts the submitted application. Keep the result on hold until application and security tests succeed under separate authorization.
 
 ## Prepare a build
@@ -33,3 +35,5 @@ The eventual startup arguments are `["java","-jar","application.jar"]` in that d
 ## Developer regression
 
 Run `python3 -B -m unittest discover -s scripts -p test_java_build.py -v`. The native test runs only the fixed test program and compares repeat builds. Missing Java 21 modules or non-root Linux isolation cause a visible skip. This exercise does not establish customer compatibility or vulnerability closure.
+
+For Maven projects using Java 8, the builder maps the legacy 1.8 spelling of source, target or java.version to javac --release 8. A literal compiler release must be 8. Conflicting levels stop construction. Use a complete JDK 21 including lib/ct.sym for previous target versions. A reduced runtime without those platform signatures cannot validate a Java 8 build.

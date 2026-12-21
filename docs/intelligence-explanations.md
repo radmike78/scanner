@@ -30,6 +30,19 @@ For CVE-2024-39689 a client using an affected certifi trust list may trust the w
 
 At image level, **Configuration risks** uses only accepted workload review fields. It can flag an unconfined system call filter, extra Restricted Linux capabilities, uncovered network directions or the combination of a mounted secret and writable storage. Each observation includes potential impact, corrective options, side effects, checks and a pinned Kubernetes source. Missing fields produce no endorsement. These observations do not change signed practice pack hashes or establish CIS, OpenShift, DISA or NSA/CISA compliance.
 
+## Schedule different source intervals
+
+On a connected Linux staging host, run this command from an operator timer, for example every 15 minutes. Keep the current public scope pin in the timer configuration. Do not put a customer inventory or credential in the staging directory.
+
+```sh
+python3 -IB scripts/prepare_intelligence.py --stage-dir "$PRIVATE_STAGE" \
+  --renew-from "$APPROVED_PUBLIC_SCOPE_SHA256" --schedule-hours 4 12 8 6
+```
+
+This example refreshes CVE Program records every four hours, NVD every twelve, Debian OSV every eight, and GitHub together with its OSV aliases every six. Each interval must be 1–23 whole hours. Only approved combinations are fetched. The first tick fetches every configured source. Later ticks fetch just the sources due. A concurrent run fails closed. A tick with nothing due exits successfully without a download. Use a private, owner-only local directory supporting advisory locks and atomic renames.
+
+A successful change prints a new pending digest. Retain the original approved file, its `<scope>.cursor` and the pending file named inside the cursor. The cursor records retrieval times and serves only as a staging cache. Expiry is capped at 24 hours after the **oldest** input was fetched. If a source fails, repair the input or connection and run the timer again. The previous cursor remains in force. Changing the public identifier set requires a newly reviewed scope. Keep KEV and EPSS under their separate catalog approval procedure. Review and sign the complete pending bundle before transferring or activating it. No timer runs on the disconnected processor.
+
 ## Renew an approved public scope
 
 On an authorized connected staging host, schedule the following command before the existing bundle expires. Pin a previously reviewed public staging file named `<sha256>.pending` in an absolute private directory. Only public CVE program identifiers may be approved for this purpose. Never derive the pin from an incoming customer report.
@@ -162,3 +175,59 @@ Use the same command in the receiving site's scheduler after each authorized del
 - A decrease in coverage emits the affected sources under `missing_sources` and exits unsuccessfully. Hold the update for review. Do not interpret omissions as fixes. Invalid pins, stale incoming data, mismatched signatures, non-advancing retrieval times, publisher rollback, conflicting same-date revisions or inconsistent projections of an identical signal file fail the check. Never consume an unsuccessful result as approval.
 
 The check compares one pair under the same signer. A key rotation requires a separate trust review. It does not edit the pin, enqueue jobs or close findings. Follow **Approve, transfer and replay** and the fleet procedure above. Standalone in-memory readers keep publisher revision limits for up to 100,000 source identifiers across omissions during the process lifetime. The existing PostgreSQL ledger provides durable tenant-specific rollback checks. Neither the standalone check nor the pairwise comparison replaces that ledger.
+
+## Ubuntu and public ranking feeds on the staging host
+
+Authorize only public identifiers. For example, stage the Ubuntu OSV record for OpenSSH alongside its CVE Program record.
+
+```sh
+python3 -IB scripts/prepare_intelligence.py --stage-dir "$PRIVATE_STAGE" \
+  --ubuntu CVE-2024-6387 CVE-2024-6387
+```
+
+The output is a pending digest. After reviewing the public scope, use the renewal timer above. An optional fifth interval in `--schedule-hours 4 12 8 6 8` controls Ubuntu separately. Four values keep the Debian interval for any Ubuntu sources. Renewal cannot add new sources to the approved scope.
+
+Use exact reviewed `deb` source identities with distribution `ubuntu-22.04` (jammy) or `ubuntu-24.04` (noble). The importer checks the upstream CVE link, source package URL, series and a simple closed source interval. A binary version, another series, an unsupported interval or an ESM-only entry gives no matching boundary. An equal boundary is vendor evidence for the reviewed source. Verify the actual installed binaries independently before considering closure.
+
+A connected Linux timer can also retain the exact public catalog bytes while reducing the staged scope. Use a custodian-controlled private directory (0700), a separate independently approved SHA-256 per catalog and a fresh private output for each run. Use the digest printed by the successful staging tick for `PENDING`. Never interpret the no-renewal message as a digest.
+
+```sh
+umask 077
+krino research-signals --acquire-dir "$CATALOGS" \
+  --kev-sha256 "$KEV_PIN" --epss-sha256 "$EPSS_PIN" \
+  < "$PRIVATE_STAGE/$PENDING.pending" > "$REVIEW_OUTPUT"
+```
+
+Only this explicit acquisition option enables the fixed HTTPS locations in the ranking stage. Omit a pin to omit that feed. No application data or identifiers are sent. A verified cached copy avoids another request. Each original is limited to 128 MiB, stored as `kev-<pin>` or `epss-<pin>`, and rechecked by the offline feed parser. Preserve the catalog bytes and pins for review. Reject failed or empty outputs. Investigate an inconsistent cache entry or abandoned `.part` under the custodian account before retrying. Retention and space limits belong to the staging host. A cached file grants no activation authority. Continue with independent review and signing. Use the local file flags on disconnected hosts.
+
+## Receive a signed pair of catalog pins
+
+An unattended staging job can consume an approved custodian delivery over
+its private input pipe. Provision the custodian Ed25519 public key's DER
+SPKI SHA-256 independently and obtain the pending research document digest
+from the local preparation job. Use a fresh unsigned research revision
+without embedded ranking signals.
+
+```sh
+umask 077
+krino research-signals --catalog-signer "$CUSTODIAN_SPKI" \
+  --research-sha256 "$EXPECTED" --kev "$KEV_FILE" --epss "$EPSS_FILE" \
+  < exchange.json > pending.json
+```
+
+On a connected Linux staging host only, replace the two file options with
+`--acquire-dir "$PRIVATE_CACHE"` for fixed-origin acquisition. Never add
+manual catalog pins in this mode. Verify the exit code before handing the
+output to a separate reviewer. Discard partial output on error.
+
+The exchange is JSON with `public_pem` (canonical PEM text) and three
+standard padded base64 values. They are `research` (original bytes),
+`grant` (custodian's exact JSON bytes), and `signature` (raw Ed25519
+signature over grant bytes). The grant has schema `krino.catalog-grant/v1`
+in the `schema` field, `research_sha256`, `kev_sha256`, `epss_sha256`
+and RFC 3339 `issued` and `expires` timestamps. It must start at or after
+research retrieval, last at most one hour and end by research expiry.
+The three hashes are lowercase hex. No network addresses are accepted.
+Reprocessing the same grant during its window can restage the same pins.
+Keep the exchange for review. Existing revision checks, independent
+approval, signing and activation remain mandatory.

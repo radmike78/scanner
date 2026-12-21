@@ -22,9 +22,11 @@ import (
 
 func integrateCmd(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: krino integrate add|list|check|grant|remove|kinds|export-runtime ...")
+		return fmt.Errorf("usage: krino integrate add|list|check|grant|remove|kinds|serve-runtime|export-runtime ...")
 	}
 	switch args[0] {
+	case "serve-runtime":
+		return serveRuntime(args[1:])
 	case "export-runtime":
 		return exportRuntime(args[1:])
 	case "add":

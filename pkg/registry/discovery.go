@@ -23,6 +23,8 @@ import (
 )
 
 type Connection struct {
+	CatalogHost       string        `json:"catalog_host,omitempty"`
+	CatalogProject    string        `json:"catalog_project,omitempty"`
 	CatalogAPI        string        `json:"catalog_api,omitempty"`
 	CatalogCredential string        `json:"catalog_credential_file,omitempty"`
 	TokenService      *TokenService `json:"token_service,omitempty"`
@@ -65,6 +67,7 @@ type credential struct {
 }
 type receiver struct {
 	exchanged scopedToken
+	renewed   bool
 	policy    Connection
 	client    *http.Client
 	auth      credential
@@ -98,7 +101,7 @@ func (c Connection) Valid() bool {
 		return false
 	}
 	for i, r := range c.Repositories {
-		if !repoValid(c.Host, r) || slices.Contains(c.Repositories[:i], r) || c.CatalogAPI != "" && !catalogNamespace.MatchString(r) {
+		if !repoValid(c.Host, r) || slices.Contains(c.Repositories[:i], r) || !c.validNamespace(r) {
 			return false
 		}
 	}
@@ -166,12 +169,16 @@ func (r *receiver) reserve(ctx context.Context) bool {
 
 func (r *receiver) request(ctx context.Context, path string, limit int64, cached *cachedLayer, hosts []string, dst io.Writer) ([]byte, http.Header, string) {
 	bearer := r.auth.Token
+	reused := false
 	if r.auth.TokenService != nil {
+		cachedToken := r.exchanged
+
 		token, state := r.exchange(ctx, path)
 		if state != "" {
 			return nil, nil, state
 		}
 		bearer = token
+		reused = cachedToken == r.exchanged
 	}
 	req, e := http.NewRequestWithContext(ctx, "GET", "https://"+r.policy.Host+path, nil)
 	if e != nil {
@@ -189,6 +196,24 @@ func (r *receiver) request(ctx context.Context, path string, limit int64, cached
 	resp, state := r.read(req, r.exchanged.until)
 	if state != "" {
 		return nil, nil, state
+	}
+	// Recover once if a cached pull token was retired early. Only reuse the
+	// pinned service, exact pull scope, request budget and deadline. Do not
+	// react to a challenge URL, retry a fresh denial or replay a redirected GET.
+	if resp.StatusCode == http.StatusUnauthorized && reused && !r.renewed {
+		_ = resp.Body.Close()
+		r.renewed = true
+		r.exchanged = scopedToken{}
+		renewed, status := r.exchange(ctx, path)
+		if status != "" {
+			return nil, nil, status
+		}
+		req = req.Clone(ctx)
+		req.Header.Set("Authorization", "Bearer "+renewed)
+		resp, state = r.read(req, r.exchanged.until)
+		if state != "" {
+			return nil, nil, state
+		}
 	}
 	// Discovery and manifests never follow redirects. A blob redirect
 	// requires an exact administrator-approved HTTPS authority. Start a

@@ -35,6 +35,14 @@ class BuildEvidence(unittest.TestCase):
             self.assertEqual(metadata["component"]["name"], app)
             self.assertIn(label, metadata["properties"][0]["value"])
 
+    def test_integrity_has_no_external_modules(self):
+        info = dict(self.info, Path=PROJECT + "/cmd/krino-integrity")
+        with self.assertRaises(ValueError):
+            check_build(info, self.revision, self.toolchain, self.sums, "krino-integrity")
+        info["Deps"] = None
+        modules = check_build(info, self.revision, self.toolchain, self.sums, "krino-integrity")
+        self.assertEqual(set(modules), {"stdlib"})
+
     def test_untrusted_metadata(self):
         for item in self.info["Settings"]:
             with self.subTest(setting=item["Key"]):

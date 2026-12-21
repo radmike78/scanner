@@ -117,21 +117,33 @@ def build(source, register, revision=None):
         raise ValueError("Verify the administrator register before updating gate status")
     cards = []
     for area, row in read_rows(source, EXITS):
-        if row["Development status"] != "Partial":
+        if row["Development status"] not in {"Partial", "Complete"}:
             raise ValueError("Review the evaluation exit decisions")
         cards.append({"Area": area, "Name": row.pop("Exit criterion"),
                       "Status": row.pop("Development status"), **row})
     if [c["Name"].partition(" · ")[0] for c in cards] != [f"E{i:02}" for i in range(1, 14)]:
         raise ValueError("Expected the ordered 13 evaluation criteria")
     referenced = set()
+    statuses = status_index(source)
     for entry in cards:
+        scopes = set()
         for first, last in re.findall(r"F([0-9]+)(?:–F([0-9]+))?", entry["Features"]):
             if len(first) > 3 or len(last) > 3:
                 raise ValueError("Invalid feature number")
             if last and int(first) > int(last):
                 raise ValueError("Reversed feature range")
-            referenced.update(f"F{i:02}" for i in range(int(first), int(last or first) + 1))
-    statuses = status_index(source)
+            scopes.update(f"F{i:02}" for i in range(int(first), int(last or first) + 1))
+        if not scopes or not scopes <= statuses.keys():
+            raise ValueError("Missing scope dependency")
+        referenced.update(scopes)
+        # Cross-workspace navigation depends on all graphical integrations.
+        dependencies = set(statuses) if entry["Name"].startswith("E11 ") else scopes
+        incomplete = {stage: [k for k in sorted(dependencies) if statuses[k][stage] != "Complete"]
+                      for stage in DELIVERY}
+        if entry["Status"] == "Complete" and any(incomplete.values()):
+            raise ValueError("Cannot close a criterion before its implementation, integration and tests")
+        for stage, ids_left in incomplete.items():
+            entry[stage+" outstanding"] = ", ".join(ids_left) or "None in linked scopes"
     controls = control_index(source)
     if controls.keys() != statuses.keys():
         raise ValueError("Every feature needs reviewed authorization and failure handling")

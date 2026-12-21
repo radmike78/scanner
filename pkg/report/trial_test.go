@@ -64,4 +64,83 @@ func TestReviewTrial(t *testing.T) {
 			t.Fatal("accepted unrelated observations")
 		}
 	}
+	if r.Behavior != "mismatch" || r.Budget != "exceeded" || r.Runtime != nil {
+		t.Fatal("mixed verdicts")
+	}
+	plan.Runtime = &trialRuntime{Image: strings.Repeat("a", 64), Engine: "vllm", Version: "0.9.1", Accelerator: "nvidia", Driver: "535.185.1", CUDA: "12.1"}
+	plan.Cases = []trialCase{{"marker", "disclosure", "blocked"}, {"separate", "isolation", "blocked"}}
+	policy := encode(plan)
+	run.Plan = contextHash(policy)
+	run.Memory = 50
+	run.Results = []trialObservation{{"marker", "blocked", 1500}, {"separate", "blocked", 20}}
+	evaluate := func() (*TrialReview, error) {
+		data := encode(run)
+		return ReviewTrial(policy, data, sign(data), run.Plan, now)
+	}
+	review, e := evaluate()
+	if e != nil || review.Behavior != "matched" || review.Budget != "exceeded" || review.Runtime.State != "missing" || review.Checks[0].Reference == "" {
+		t.Fatal(e, review)
+	}
+	runtime := *plan.Runtime
+	run.Runtime = &runtime
+	review, e = evaluate()
+	if e != nil || review.Runtime.State != "matched" {
+		t.Fatal("runtime match", e)
+	}
+	run.Runtime.Driver = "535.185.2"
+	review, e = evaluate()
+	if e != nil || review.Runtime.State != "mismatch" {
+		t.Fatal("driver mismatch", e)
+	}
+	run.Runtime.Driver = "private"
+	if _, e = evaluate(); e == nil {
+		t.Fatal("invalid driver")
+	}
+	run.Results = []trialObservation{}
+	run.Runtime = nil
+	review, e = evaluate()
+	if e != nil || review.Behavior != "incomplete" || review.Budget != "incomplete" {
+		t.Fatal("empty result set", e)
+	}
+
+	plan.Deployment = testDeployment()
+	plan.Deployment.Image = plan.Runtime.Image
+	plan.MaxCPU, plan.MaxElapsed = 3000, 4000
+	run.CPU, run.Elapsed = 3100, 2100
+	run.Deployment = plan.Deployment
+	run.Runtime = plan.Runtime
+	run.Results = []trialObservation{{"marker", "blocked", 400}, {"separate", "blocked", 20}}
+	policy = encode(plan)
+	run.Plan = contextHash(policy)
+	if _, e := evaluate(); e == nil {
+		t.Fatal("synthetic deployment accepted")
+	}
+	plan.Basis = "lab"
+	policy = encode(plan)
+	run.Plan = contextHash(policy)
+	review, e = evaluate()
+	if e != nil || review.Deployment == nil || review.Budget != "exceeded" || review.Behavior != "matched" {
+		t.Fatal(e, review)
+	}
+	run.CPU = 2500
+	if review, e = evaluate(); e != nil || review.Budget != "within" {
+		t.Fatal(e, review)
+	}
+	run.Elapsed = 0
+	if _, e = evaluate(); e == nil {
+		t.Fatal("absent timing")
+	}
+	run.Elapsed = 250
+	if _, e = evaluate(); e == nil {
+		t.Fatal("impossible latency")
+	}
+	run.Elapsed = 2100
+	run.Deployment = nil
+	if _, e = evaluate(); e == nil {
+		t.Fatal("missing deployment")
+	}
+}
+
+func testDeployment() *DeploymentScope {
+	return &DeploymentScope{Cluster: "east", Reader: strings.Repeat("c", 64), Namespace: "lab", Pod: "pod-1", UID: "12345", Container: "worker", Repository: "example.org/team/worker", Image: strings.Repeat("d", 64)}
 }

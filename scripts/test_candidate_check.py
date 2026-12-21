@@ -57,7 +57,9 @@ class Check(unittest.TestCase):
         with patch.object(check, "verify", return_value=record):
             raw = json.dumps(q).encode()
             self.assertEqual(check.authorize(raw, check.sha(raw), b"receipt", pin, 100), (q, record))
-            for data, approved, time in ((q, "1"*64, 100), (q, None, 102),
+            record["build"]["original_manifest"] = q["original"]
+            self.assertEqual(check.authorize(raw, check.sha(raw), b"receipt", pin, 100), (q, record))
+            for data, approved, time in ((dict(q, original="sha256:"+"d"*64), None, 100), (q, "1"*64, 100), (q, None, 102),
                                          (dict(q, candidate=q["original"]), None, 100),
                                          (dict(q, script="command"), None, 100)):
                 blob = json.dumps(data).encode()

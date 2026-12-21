@@ -23,6 +23,7 @@ var jobID = regexp.MustCompile("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}
 const maxJobs = 48
 
 type localService struct {
+	exports     reportSigner
 	audit       auditSession
 	research    platform.ResearchCache
 	contextRoot string
@@ -50,6 +51,13 @@ func routesWithAudit(manager, reviews *platform.Store, root, socket string) http
 		w.WriteHeader(204)
 	})
 	mux.HandleFunc("GET /local/jobs", s.jobs)
+	mux.HandleFunc("POST /local/briefing", s.briefing)
+	mux.HandleFunc("GET /local/briefing-key", s.briefingKey)
+	mux.HandleFunc("GET /local/research-status", s.researchStatus)
+	mux.HandleFunc("GET /local/scan-rules", s.scanRules)
+	mux.HandleFunc("POST /local/scan-rules", s.scanRules)
+	mux.HandleFunc("POST /local/scan-rules/{id}", s.scanRules)
+	mux.HandleFunc("POST /internal/scan-clock", s.scanRules)
 	mux.HandleFunc("GET /local/scan-queue", s.auditRoute)
 	mux.HandleFunc("POST /local/scan-queue", s.auditRoute)
 	mux.HandleFunc("GET /local/image-audit", s.auditRoute)
@@ -58,8 +66,11 @@ func routesWithAudit(manager, reviews *platform.Store, root, socket string) http
 	mux.HandleFunc("POST /local/image-audit/{id}", s.auditRoute)
 	mux.HandleFunc("GET /local/profiles", s.preferences)
 	mux.HandleFunc("POST /local/profiles", s.preferences)
+	mux.HandleFunc("POST /local/registry-policy", registryPolicy)
 	mux.HandleFunc("GET /local/registries", s.registries)
 	mux.HandleFunc("GET /local/image-history", s.imageHistory)
+	mux.HandleFunc("GET /local/inventory-review/{job}", s.inventoryReview)
+	mux.HandleFunc("GET /local/engine-review/{job}", s.engineReview)
 	mux.HandleFunc("POST /local/image-history", s.bindImage)
 	mux.HandleFunc("GET /local/linked/{link}/{job}/{file}", s.linked(s.show))
 	mux.HandleFunc("POST /local/linked/{link}/{job}/decision", s.linked(s.decision))
@@ -90,6 +101,7 @@ func send(w http.ResponseWriter, status int, v any) {
 }
 
 type entry struct {
+	Manifest  string     `json:"manifest,omitempty"`
 	Profile   string     `json:"profile_id,omitempty"`
 	Kinds     []string   `json:"kinds,omitempty"`
 	Revision  string     `json:"revision"`
@@ -144,6 +156,9 @@ func (s *localService) jobs(w http.ResponseWriter, r *http.Request) {
 		jobs[i].Scope = fmt.Sprintf("%x", sha256.Sum256(inventory))
 		id := items[0].Asset
 		if len(id) == 71 && id[:7] == "sha256:" {
+			if len(items) == 1 && items[0].Kind == "container" && imageaudit.Pin.MatchString(id[7:]) && r.Header.Get("X-Local-Role") == "analyst" {
+				jobs[i].Manifest = id
+			}
 			id = id[:19] + "…"
 		}
 		jobs[i].Label = items[0].Application + " · " + id

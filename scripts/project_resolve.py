@@ -21,7 +21,7 @@ MAX_JOB = 32 << 20
 MAX_LOCK = 96 << 10
 PIN = re.compile("[a-f0-9]{64}")
 VERSION = re.compile(r"[0-9]{1,8}(?:[.][0-9]{1,8}){1,3}")
-WORKSPACE = re.compile(r"packages/[a-z0-9][a-z0-9_-]{0,62}")
+WORKSPACE = re.compile(r"(?:packages|apps)/[a-z0-9][a-z0-9_-]{0,62}")
 LICENSE = re.compile(r"MIT|ISC|BSD-[23]-Clause|Apache-2[.]0|MPL-2[.]0|0BSD|Unlicense|CC0-1[.]0|UNLICENSED")
 
 
@@ -107,7 +107,9 @@ def public_npm_lock(data):
             allowed.update({"resolved", "integrity"})
         if path == "":
             allowed.add("workspaces")
-            require(all(WORKSPACE.fullmatch(item) for item in entry.get("workspaces", [])))
+            declared = entry.get("workspaces", [])
+            require(isinstance(declared, list) and (declared in (["packages/*"], ["apps/*"]) or
+                    all(WORKSPACE.fullmatch(item) for item in declared)))
         require(set(entry) <= allowed)
         if "license" in entry:
             require(LICENSE.fullmatch(entry["license"]))
@@ -119,10 +121,12 @@ def npm_lock(raw, job):
     require(all(isinstance(job[k], list) for k in ("original", "candidate")))
     require(isinstance(job["files"].get("package.json"), str))
     solved = node_resolve.regenerate(raw)
-    lock = base64.b64decode(solved["candidate"]["package-lock.json"], validate=True)
+    tool = job["review"].get("tool", "npm")
+    lock = base64.b64decode(solved["candidate"][node_resolve.LOCKS[tool]], validate=True)
     require(len(lock) <= MAX_LOCK)
-    public_npm_lock(lock)
-    return "npm", solved["npm"], lock, solved["sha256"]
+    if tool == "npm":
+        public_npm_lock(lock)
+    return tool, solved[tool], lock, solved["sha256"]
 
 
 def invalid_number(_):
@@ -136,13 +140,18 @@ def resolve(pin):
     kind = job["review"]["kind"]
     if kind == "maven":
         sys.path.insert(0, str(Path(__file__).resolve().parent))
+        if job["review"].get("tool") == "Gradle":
+            from gradle_import import checked
+            result, _ = checked(job, pin, sealed)
+            read_job(pin)
+            return result
         from maven_project_worker import resolve_maven
         result = resolve_maven(raw, job, pin, sealed)
         read_job(pin)
         return result
     require(kind in ("pypi", "npm"))
     tool, version, lock, files = python_lock(job) if kind == "pypi" else npm_lock(raw, job)
-    lock_name = pep621.locked_names(job["review"])[1] if tool == "pip" else "package-lock.json"
+    lock_name = pep621.locked_names(job["review"])[1] if tool == "pip" else node_resolve.LOCKS[tool]
     require(0 < len(lock) <= MAX_LOCK and VERSION.fullmatch(version) and files[lock_name] == sha(lock))
     require(set(files) == set(job["files"]) and all(PIN.fullmatch(v) for v in files.values()))
     read_job(pin)

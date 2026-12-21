@@ -50,6 +50,7 @@ type configuration struct {
 }
 
 type layout struct {
+	policy ocilimits.Policy
 	manifest
 	config    configuration
 	runtime   []byte
@@ -58,13 +59,17 @@ type layout struct {
 }
 
 func readImage(ctx context.Context, raw []byte, id, platform string) (*layout, error) {
+	return readWithLimits(ctx, ocilimits.Policy{}, raw, id, platform)
+}
+
+func readWithLimits(ctx context.Context, policy ocilimits.Policy, raw []byte, id, platform string) (*layout, error) {
 	// This is the same bounded verifier used by the acquisition worker.
 	// It authenticates every blob, platform, expanded diff ID and tar entry.
-	inv, cfg, err := collect.OfflineFile(ctx, bytes.NewReader(raw), int64(len(raw)), id, platform, ocilimits.Policy{})
+	inv, cfg, err := collect.OfflineFile(ctx, bytes.NewReader(raw), int64(len(raw)), id, platform, policy)
 	if err != nil || inv.Partial || len(inv.Gaps) > 0 {
 		return nil, errImage
 	}
-	l := &layout{inventory: inv, blobs: map[string][]byte{}}
+	l := &layout{policy: policy, inventory: inv, blobs: map[string][]byte{}}
 	r := bytes.NewReader(raw)
 	t := tar.NewReader(r)
 	for {
@@ -80,7 +85,7 @@ func readImage(ctx context.Context, raw []byte, id, platform string) (*layout, e
 	}
 	strict := json.RejectUnknownMembers(true)
 	if json.Unmarshal(l.blobs[descriptor{Digest: id}.name()], &l.manifest, strict) != nil ||
-		l.Media != ocilimits.OCI+"manifest.v1+json" || l.Config.Digest != cfg ||
+		ocilimits.Config(l.Media) == "" || l.Config.Digest != cfg ||
 		json.Unmarshal(l.blobs[l.Config.name()], &l.config, strict) != nil ||
 		len(l.Layers) != len(l.config.Root.IDs) {
 		return nil, errImage
@@ -98,11 +103,11 @@ func readImage(ctx context.Context, raw []byte, id, platform string) (*layout, e
 // No application layer may shadow the OS or an inherited file, including one
 // newly introduced by the replacement. Require a dedicated application tree.
 func (l *layout) separate(ctx context.Context, layers []descriptor, app bool, roots map[string]bool) bool {
-	left := (ocilimits.Policy{}).Expanded()
+	left := l.policy.Expanded()
 	hasPayload := false
 	for _, d := range layers {
 		var src io.Reader = bytes.NewReader(l.blobs[d.name()])
-		if d.Media == ocilimits.OCI+"layer.v1.tar+gzip" {
+		if d.Media == ocilimits.OCI+"layer.v1.tar+gzip" || d.Media == ocilimits.DockerLayer {
 			z, err := gzip.NewReader(src)
 			if err != nil {
 				return false
@@ -151,7 +156,7 @@ func compose(ctx context.Context, app, old, next *layout) ([]byte, string, []str
 	n := len(old.Layers)
 	if n >= len(app.Layers) || !slices.Equal(app.Layers[:n], old.Layers) || !slices.Equal(app.config.Root.IDs[:n], old.config.Root.IDs) ||
 		!bytes.Equal(old.runtime, next.runtime) || slices.Equal(old.config.Root.IDs, next.config.Root.IDs) ||
-		len(next.Layers)+len(app.Layers)-n > (ocilimits.Policy{}).Count() {
+		len(next.Layers)+len(app.Layers)-n > app.policy.Count() {
 		return nil, "", nil, errLayers
 	}
 	var runtime map[string]jsontext.Value
@@ -187,6 +192,15 @@ func compose(ctx context.Context, app, old, next *layout) ([]byte, string, []str
 	}
 	m := app.manifest
 	m.Layers = slices.Concat(next.Layers, app.Layers[n:])
+	// Docker schema 2 and OCI use the same gzip payload and SHA-256
+	// digest. Convert only the descriptors after checking the exact base
+	// prefix and verifying every compressed and inflated input.
+	m.Media = ocilimits.OCI + "manifest.v1+json"
+	for i := range m.Layers {
+		if m.Layers[i].Media == ocilimits.DockerLayer {
+			m.Layers[i].Media = ocilimits.OCI + "layer.v1.tar+gzip"
+		}
+	}
 	m.Config = describe("config.v1+json", cfgData)
 	manifestData, err := json.Marshal(m)
 	if err != nil {
@@ -200,7 +214,7 @@ func compose(ctx context.Context, app, old, next *layout) ([]byte, string, []str
 	var out bytes.Buffer
 	w := tar.NewWriter(&out)
 	add := func(name string, b []byte) bool {
-		if int64(out.Len()+len(b)+2048) > (ocilimits.Policy{}).Archive() || ctx.Err() != nil {
+		if int64(out.Len()+len(b)+2048) > app.policy.Archive() || ctx.Err() != nil {
 			return false
 		}
 		if w.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: int64(len(b)), Typeflag: tar.TypeReg, Format: tar.FormatUSTAR}) != nil {

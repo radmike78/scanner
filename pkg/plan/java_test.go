@@ -260,3 +260,32 @@ dependencies {
 		}
 	}
 }
+
+func TestGradleReviewedTransitive(t *testing.T) {
+	const locks = "lab:client:1.0.0=compileClasspath,runtimeClasspath\nlab:lib:1.1.0=compileClasspath,runtimeClasspath\nempty=\n"
+	files := map[string][]byte{
+		"build.gradle.kts": []byte("dependencies { implementation(libs.lab.client) }"),
+		gradleCatalogName:  []byte("[versions]\nservice = \"1.0.0\"\n[libraries]\nlab-client = { module = \"lab:client\", version.ref = \"service\" }\n"),
+		"gradle.lockfile":  []byte(locks),
+	}
+	targets := map[string][2]string{"lab:client": {"1.0.0", "1.0.2"}, "lab:lib": {"1.1.0", "1.1.1"}}
+	p, _, err := CoordinateJava(files, targets)
+	if err != nil || !p.GradleImportReady(files) || len(p.GradleTransitive()) != 1 || p.GradleTransitive()["lab:lib"] != targets["lab:lib"] {
+		t.Fatal(p, err)
+	}
+	next := strings.NewReplacer("1.0.0", "1.0.2", "1.1.0", "1.1.1").Replace(locks)
+	before := map[string][]byte{"gradle.lockfile": []byte(locks)}
+	compare := func(after string) error {
+		return p.CompareGradleLocks(before, map[string][]byte{"gradle.lockfile": []byte(after)})
+	}
+	if compare(next) != nil || compare(strings.Replace(next, "1.1.1", "1.1.2", 1)) == nil {
+		t.Fatal("changed transitive lock was not bound to the review")
+	}
+	if _, _, err := CoordinateJava(files, map[string][2]string{"lab:lib": targets["lab:lib"]}); err == nil {
+		t.Fatal("lock-only change without source correction")
+	}
+	files["gradle.lockfile"] = []byte(strings.Replace(locks, "1.1.0=compileClasspath,", "1.1.0=", 1))
+	if _, _, err := CoordinateJava(files, targets); err == nil {
+		t.Fatal("unsupported transitive scope accepted")
+	}
+}

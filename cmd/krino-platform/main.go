@@ -42,6 +42,8 @@ func stage(err error) string {
 	return "database or operation"
 }
 
+type registryEventFiles struct{ policy, event, signature string }
+
 func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) < 1 {
 		return failure("expected a command")
@@ -70,6 +72,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	var index int
 	var candidate, lab, permit string
 	var files console.TestFiles
+	var delivery registryEventFiles
 	var interval int
 	var after int64
 	var need platform.Budget
@@ -89,6 +92,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		fs.IntVar(&need.Scratch, "scratch", 0, "scratch MiB")
 	}
 	switch op {
+	case "scan-capacity":
+	case "scan-limits":
+		fs.StringVar(&path, "input", "", "private tenant scanner limits and current revision")
 	case "profile-poll":
 		fs.StringVar(&path, "input", "", "private saved results file")
 		fs.StringVar(&stream, "profile", "", "saved profile ID")
@@ -96,8 +102,13 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "profile-save":
 		fs.StringVar(&path, "input", "", "private profile JSON")
 	case "profile-list":
-	case "registry-sync":
+	case "registry-sync", "registry-event":
 		fs.StringVar(&path, "input", "", "private connection policy array")
+		if op == "registry-event" {
+			fs.StringVar(&delivery.policy, "policy", "", "private event subscription")
+			fs.StringVar(&delivery.event, "event", "", "private signed tag notification")
+			fs.StringVar(&delivery.signature, "signature", "", "private detached signature")
+		}
 	case "registry-list":
 		fs.StringVar(&path, "registry", "", "connection ID for history (default latest per connection)")
 	case "stream-ready", "migrate", "history", "fleet", "reap", "streams":
@@ -166,7 +177,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "audit":
 		fs.Int64Var(&after, "after", 0, "last sequence received")
 	default:
-		return failure("expected profile-save, profile-list, profile-poll, registry-sync, registry-list, migrate, enroll, ready, software-fleet, software-fleet-report, software-notices, software-context, software-watch, software-status, track, renew, current, current-console, test-order, exercise-test, verify-test, stream-ready, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, audit-backup, verify-audit, recovery-manifest, verify-recovery, review-checkpoint, snapshot or report")
+		return failure("expected scan-capacity, scan-limits, profile-save, profile-list, profile-poll, registry-sync, registry-event, registry-list, migrate, enroll, ready, software-fleet, software-fleet-report, software-notices, software-context, software-watch, software-status, track, renew, current, current-console, test-order, exercise-test, verify-test, stream-ready, streams, console, submit, worker, cancel, reap, history, inventory, fleet, audit, audit-backup, verify-audit, recovery-manifest, verify-recovery, review-checkpoint, snapshot or report")
 	}
 	if err := fs.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(os.Stderr)
@@ -200,6 +211,27 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return failure("schema version or membership")
 	}
 	switch op {
+	case "scan-capacity":
+		v, err := s.ScanCapacity(ctx)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(v)
+	case "scan-limits":
+		raw, err := platform.Private(path, 4096)
+		var limits struct {
+			Tenant   string `json:"tenant"`
+			Revision *int64 `json:"revision"`
+			platform.ScanResources
+		}
+		if err != nil || strict.Unmarshal(raw, &limits, strict.RejectUnknownMembers(true)) != nil || limits.Revision == nil || *limits.Revision < 0 {
+			return failure("scanner limit configuration")
+		}
+		v, err := s.SetScanLimits(ctx, platform.ScanLimits{Tenant: limits.Tenant, Revision: *limits.Revision, ScanResources: limits.ScanResources})
+		if err != nil {
+			return failure("scanner limits denied, invalid, stale or busy")
+		}
+		return json.NewEncoder(out).Encode(v)
 	case "profile-save":
 		b, e := platform.Private(path, 4096)
 		var profile platform.Profile
@@ -226,7 +258,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return failure("outdated report")
 		}
 		return json.NewEncoder(out).Encode(state)
-	case "registry-sync":
+	case "registry-sync", "registry-event":
 		b, err := platform.Private(path, 65536)
 		var sources []registry.Connection
 		if err != nil || strict.Unmarshal(b, &sources, strict.RejectUnknownMembers(true)) != nil || len(sources) < 1 || len(sources) > 16 {
@@ -239,6 +271,13 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 				return failure("registry scope")
 			}
 			seen[item.ID] = true
+		}
+		if op == "registry-event" {
+			source, err := delivery.consume(ctx, b, sources)
+			if err != nil {
+				return err
+			}
+			sources = []registry.Connection{source}
 		}
 		states := map[string]string{}
 		failed := false

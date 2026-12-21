@@ -69,3 +69,28 @@ func TestProjectConflicts(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestCorroboratedRangeVeto(t *testing.T) {
+	const id = "CVE-2099-90001"
+	const gh = `[{"ghsa_id":"GHSA-2222-3333-4444","cve_id":"CVE-2099-90001","type":"reviewed","updated_at":"2025-01-01T00:00:00Z","vulnerabilities":[{"package":{"name":"demo","ecosystem":"pip"},"vulnerable_version_range":">= 1.0.0, < 1.2.0","first_patched_version":"1.2.0"}]}]`
+	const osv = `{"id":"GHSA-2222-3333-4444","modified":"2025-01-01T00:00:00Z","published":"2025-01-01T00:00:00Z","aliases":["CVE-2099-90001"],"affected":[{"package":{"ecosystem":"PyPI","name":"demo","purl":"pkg:pypi/demo"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"1.0.0"},{"fixed":"1.2.0"}]}],"versions":["1.0.1"]}]}`
+	now := time.Now()
+	for _, confirm := range []bool{true, false} {
+		assertion := gh
+		if !confirm {
+			assertion = strings.ReplaceAll(gh, "1.2.0", "1.3.0")
+		}
+		r := Record{}
+		idx := Research{Retrieved: now, Expires: now.Add(time.Hour)}
+		if !r.addPackages(id, nil, []byte(assertion), [][]byte{[]byte(osv)}, now) || !idx.indexPackages(id, r) {
+			t.Fatal("invalid test source")
+		}
+		for _, v := range []string{"0.9.9", "1.0.0", "1.0.1", "1.1.9", "1.2.0", "1.2.1", "1.1.9b1"} {
+			got := idx.ComparePins("pypi", map[string][2]string{"Demo": {"1.1.8", v}}, now)[0]
+			hold := v == "1.0.1" || confirm && (v == "1.0.0" || v == "1.1.9")
+			if (len(got.Conflicts) > 0) != hold || len(got.Affected) != 0 || len(got.Conflicts) > 1 {
+				t.Fatalf("%v %+v", confirm, got)
+			}
+		}
+	}
+}

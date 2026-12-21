@@ -133,3 +133,40 @@ func TestMavenModuleScope(t *testing.T) {
 		t.Fatal("swapped Maven graphs")
 	}
 }
+
+func TestImportedGradleLock(t *testing.T) {
+	original := []byte("lab:client:1.0.0=compileClasspath,runtimeClasspath\nlab:lib:1.0.0=compileClasspath,runtimeClasspath\nempty=\n")
+	candidate := []byte(strings.ReplaceAll(string(original), "1.0.0", "1.0.1"))
+	files := map[string][]byte{"build.gradle": []byte("dependencies { implementation 'lab:client:1.0.0' }"), "gradle.lockfile": original}
+	targets := map[string][2]string{"lab:client": {"1.0.0", "1.0.1"}, "lab:lib": {"1.0.0", "1.0.1"}}
+	p, _, err := plan.CoordinateJava(files, targets)
+	if err != nil || !p.GradleImportReady(files) {
+		t.Fatal(err)
+	}
+	review := map[string]any{"kind": "maven", "tool": "Gradle", "inputs": map[string]string{"build.gradle": hash(files["build.gradle"]), "gradle.lockfile": hash(original)}, "targets": targets, "files": p.Files, "research": hash(original), "expires": time.Now().UTC().Add(time.Hour)}
+	worker := func(lock []byte) (*Worker, error) {
+		raw, e := json.Marshal(map[string]any{"files": files, "review": review, "candidate_lock": lock})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return NewProject(hash(original), strings.Repeat("f", 40), func(context.Context, string) ([]byte, error) { return nil, nil }, hash(raw), raw)
+	}
+	if _, err := worker(candidate); err == nil {
+		t.Fatal("accepted omitted transitive changes")
+	}
+	review["transitive"] = p.GradleTransitive()
+	if _, err := worker(original); err == nil {
+		t.Fatal("accepted unchanged lock")
+	}
+	w, err := worker(candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lock := range [][]byte{candidate, original} {
+		output := resolution{Job: w.project.Job, Tool: "Gradle", Version: "1.0", Lock: lock, SHA: hash(lock), Files: map[string]string{"build.gradle": p.Files[0].Candidate, "gradle.lockfile": hash(lock)}}
+		raw, _ := json.Marshal(output)
+		if w.accepted(raw, "resolve") != (hash(lock) == hash(candidate)) {
+			t.Fatal("unexpected lock decision")
+		}
+	}
+}

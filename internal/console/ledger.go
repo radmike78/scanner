@@ -21,13 +21,14 @@ func subject(f report.Instance) string { return report.ReviewSubject(f) }
 
 type Event struct {
 	fields
-	Key     string    `json:"key,omitempty"`
-	Subject string    `json:"subject"`
-	Index   int       `json:"index"`
-	Action  string    `json:"action"`
-	Reason  string    `json:"reason"`
-	Actor   string    `json:"actor"`
-	At      time.Time `json:"at"`
+	DelegatedBy string    `json:"delegated_by,omitempty"`
+	Key         string    `json:"key,omitempty"`
+	Subject     string    `json:"subject"`
+	Index       int       `json:"index"`
+	Action      string    `json:"action"`
+	Reason      string    `json:"reason"`
+	Actor       string    `json:"actor"`
+	At          time.Time `json:"at"`
 }
 
 type decision struct {
@@ -50,6 +51,8 @@ type ledger struct {
 const maxEvents = 4096
 
 type workspace struct {
+	access      *accessReview
+	exceptions  report.ExceptionPolicy
 	current     CurrentSource
 	backend     ReviewBackend
 	counts      counters
@@ -141,9 +144,29 @@ func (ws *workspace) commit(parent context.Context, m member, d decision, author
 	if d.Action == "assign" && !slices.Contains(ws.analysts, d.Owner) {
 		return Event{}, errTransition
 	}
-	e := Event{d.fields, m.Key, d.Subject, *d.Index, d.Action, d.Reason, m.ID, time.Now().UTC()}
-	if !ws.allowed(e, m.Role) {
+	e := Event{fields: d.fields, Key: m.Key, Subject: d.Subject, Index: *d.Index, Action: d.Action, Reason: d.Reason, Actor: m.ID, At: time.Now().UTC()}
+	role := m.Role
+	if role == "delegate" {
+		if !m.Delegation.permits(ws, e) {
+			return Event{}, errAuthorization
+		}
+		e.DelegatedBy = m.Delegation.Sponsor
+		role = "approver"
+	}
+	if !ws.allowed(e, role) {
 		return Event{}, errTransition
+	}
+	// Apply today's policy to new writes only. Never invalidate the
+	// historical decision ledger when an administrator tightens a rule.
+	if e.Action == "grant" || e.Action == "exception" {
+		at := e.At
+		if e.Action == "grant" {
+			at = ws.last[e.Index].At
+		}
+		f := ws.portfolio.Findings[e.Index]
+		if !report.InExceptionWindow(ws.exceptions.Days(f.Identity, f.Risk.Level), at, e.Until) {
+			return Event{}, errTransition
+		}
 	}
 	next := append(ws.events, e)
 	data, err := json.Marshal(ledger{"krino.review-log/v1", ws.id, d.Digest, next})

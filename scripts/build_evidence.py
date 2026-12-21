@@ -12,6 +12,13 @@ from urllib.parse import quote
 PROJECT = "github.com/radmike78/scanner"
 
 
+APPLICATIONS = {"krino": "CLI", "krino-platform": "platform service", "krino-eval": "evaluation console",
+                "krino-local": "local processor", "krino-audit": "assessment worker",
+                "krino-routes": "application CI recorder", "krino-compare": "comparison worker",
+                "krino-trial": "remediation trial", "krino-integrity": "integrity utility",
+                "krino-recovery-stage": "recovery staging"}
+
+
 def command(*args):
     return subprocess.check_output(args, text=True).strip()
 
@@ -28,7 +35,14 @@ def check_build(info, revision, toolchain, sums, name="krino"):
             or "Replace" in info["Main"] or info["GoVersion"] != toolchain):
         raise ValueError("unexpected application or toolchain")
     modules = {"stdlib": {"Version": toolchain}}
-    if not info["Deps"]:
+    deps = info.get("Deps")
+    # Only the integrity helper is intentionally stdlib-only. The evaluation
+    # collector also verifies its source import graph before accepting this.
+    if name == "krino-integrity":
+        if deps is not None and deps != []:
+            raise ValueError("unexpected integrity utility dependencies")
+        return modules
+    if not deps:
         raise ValueError("missing module inventory")
     for dep in info["Deps"]:
         name = dep["Path"]
@@ -43,7 +57,7 @@ def check_build(info, revision, toolchain, sums, name="krino"):
 
 
 def inventory(modules, revision, digest, app_name="krino"):
-    scope = {"krino": "CLI", "krino-platform": "platform service"}[app_name]
+    scope = APPLICATIONS[app_name]
     components = []
     for name, dep in sorted(modules.items()):
         version = dep["Version"]
@@ -67,14 +81,14 @@ def inventory(modules, revision, digest, app_name="krino"):
     }
 
 
-def main(output, name="krino"):
-    if name not in ("krino", "krino-platform"):
+def main(output, name="krino", directory=Path("bin")):
+    if name not in APPLICATIONS:
         raise ValueError("unexpected binary")
     revision = command("git", "rev-parse", "HEAD")
     if command("git", "status", "--porcelain", "--untracked-files=normal"):
         raise ValueError("build evidence requires a clean checkout")
     toolchain = "go" + json.loads(command("go", "mod", "edit", "-json"))["Go"]
-    binary = Path("bin") / name
+    binary = directory / name
     info = json.loads(command("go", "version", "-m", "-json", str(binary)))
     sums = {tuple(line.split()) for line in Path("go.sum").read_text().splitlines()}
     modules = check_build(info, revision, toolchain, sums, name)
@@ -84,6 +98,7 @@ def main(output, name="krino"):
     output.write_text(json.dumps(data, indent=2) + "\n")
     print(f"Verified build metadata for {revision} and {len(modules)-1} linked modules")
     print(f"{name} SHA-256 {digest}")
+    return data
 
 
 if __name__ == "__main__":

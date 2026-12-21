@@ -46,6 +46,11 @@ class JavaBuild(unittest.TestCase):
             builder.group_sources(sources, poms, poms, "shop.App\r\nInjected: bad")
 
     def test_release(self):
+        legacy = model("<maven.compiler.source>1.8</maven.compiler.source>"
+                       "<maven.compiler.target>8</maven.compiler.target>")
+        self.assertEqual(builder.release({"pom.xml": legacy}), "8")
+        with self.assertRaises(ValueError):
+            builder.release({"pom.xml": model("<maven.compiler.release>1.8</maven.compiler.release>")})
         old = model("<maven.compiler.release>17</maven.compiler.release>")
         new = model("<java.version>21</java.version>")
         self.assertEqual(builder.release({"pom.xml": old}), "17")
@@ -92,18 +97,30 @@ class JavaBuild(unittest.TestCase):
 
 
 NATIVE = r"""
-import sys,tempfile
+import shutil,sys,tempfile
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
 import java_build as b
 from java_trial import run
 b.private_worker(b.require)
 source = {'demo/App.java': b'package demo; public class App { public static void main(String[] args) { System.out.println(275); } }'}
-def package():
-    compiled = b.compile_module(source, {}, set(), '21', 'demo.App')
+def package(level='21'):
+    compiled = b.compile_module(source, {}, set(), level, 'demo.App')
     return b.application(compiled, 'demo.App', [])
 raw = package()
 b.require(package() == raw)
+if (Path(shutil.which("java")).resolve().parents[1]/"lib/ct.sym").is_file():
+    legacy = package('8')
+    b.require(legacy != raw)
+    with b.zipfile.ZipFile(b.io.BytesIO(legacy)) as jar:
+        b.require(int.from_bytes(jar.read('demo/App.class')[6:8], 'big') == 52)
+else:
+    try:
+        package('8')
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('legacy target accepted without platform signatures')
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
     b.write(root/'application.jar', raw)

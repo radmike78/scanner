@@ -54,6 +54,30 @@ def with_deadlines():
 
 @unittest.skipUnless(shutil.which("node"), "Node required for browser data transformations")
 class FleetExport(unittest.TestCase):
+    def test_numeric_projection_ignores_unknown_fields(self):
+        data = dict(with_deadlines(), focus="extended_late")
+        report = evaluate("fleetReport(" + json.dumps(data) + ")")
+        for group in ("summary", "sla", "exceptions", "deadlines"):
+            report[group]["private"] = "private"
+        selected = evaluate("fleetCounts(" + json.dumps(report) + ")")
+        self.assertNotIn("private", json.dumps(selected))
+        self.assertEqual((selected["tasks"], selected["extended_late"]), (1, 1))
+        report["summary"]["tasks"] = "private"
+        self.assertIsNone(evaluate("fleetCounts(" + json.dumps(report) + ")"))
+
+    def test_renewed_scope_never_inherits_grant(self):
+        request = fixture()
+        request["rows"].append(dict(index=9, state="open", job=JOB,
+                                    exception_review="Reassess the earlier grant",
+                                    prior_exception=dict(job=JOB, index=0, reason="private")))
+        expr = "fleetReport(" + json.dumps(dict(request, focus="recheck")) + ")"
+        report, text = evaluate("[" + expr + ",fleetCSV(" + expr + ")]")
+        self.assertEqual(report["exceptions"]["granted"], 0)
+        self.assertEqual(report["scope"]["matching_tasks"], 1)
+        self.assertEqual(report["tasks"][0]["state"], "open")
+        self.assertNotIn("private", text + json.dumps(report))
+        self.assertEqual(next(csv.DictReader(io.StringIO(text)))["prior_exception_index"], "0")
+
     def test_change_and_closure_dates(self):
         data = with_deadlines()
         for focus in ["changed", "extended", "extended_late", "original_late", "met"]:
@@ -184,6 +208,7 @@ class Browser(unittest.TestCase):
         from playwright.sync_api import sync_playwright
 
         request = with_deadlines()
+        request["rows"][7].update(exception_review="Recheck the exception", prior_exception=dict(job=JOB, index=3))
         request["rows"][0]["component"] = "<img src=x onerror=alert(1)>"
         request["rows"].extend([dict(request["rows"][4], index=i) for i in range(8, 12)])
         with sync_playwright() as p:
@@ -209,6 +234,11 @@ class Browser(unittest.TestCase):
                     self.assertEqual(page.get_by_text("Earlier closure").get_attribute("href"),
                                      "/local/report/" + JOB + "/view#task-8")
                     self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+                    page.get_by_label("Report focus").select_option("recheck")
+                    page.get_by_text("Source tasks", exact=False).press("Enter")
+                    self.assertEqual(page.locator(".fleetSources > li").count(), 1)
+                    self.assertEqual(page.get_by_text("Earlier exception").get_attribute("href"),
+                                     "/local/report/" + JOB + "/view#task-3")
                     page.get_by_label("Report focus").select_option("extended_late")
                     page.get_by_text("Deadline changes and closures", exact=True).press("Enter")
                     self.assertTrue(page.get_by_text("Closed tasks · original date", exact=True).is_visible())
@@ -239,6 +269,26 @@ class Browser(unittest.TestCase):
                       window.sheet=document.querySelector(".fleetPrint").cloneNode(true);
                       window.deskHidden=getComputedStyle(document.querySelector("main")).display;
                     }}""")
+                    detail = page.get_by_label("Report detail")
+                    detail.select_option("counts")
+                    self.assertEqual(page.locator(".fleetSources").count(), 0)
+                    self.assertEqual(page.get_by_role("button", name="Save report JSON").count(), 0)
+                    with page.expect_download() as download:
+                        page.get_by_role("button", name="Save counts JSON").click()
+                    counts = json.loads(download.value.path().read_text())
+                    self.assertEqual((counts["tasks"], counts["expiring"]), (1, 1))
+                    self.assertTrue(all(type(v) is int and v >= 0 for v in counts.values()))
+                    with page.expect_download() as download:
+                        page.get_by_role("button", name="Save counts CSV").click()
+                    rows = list(csv.DictReader(io.StringIO(download.value.path().read_text())))
+                    self.assertEqual(rows, [{k: str(v) for k, v in counts.items()}])
+                    page.get_by_role("button", name="Print counts").click()
+                    self.assertEqual(page.evaluate("window.deskHidden"), "none")
+                    printed = page.evaluate("window.printed")
+                    self.assertIn("Campaign counts", printed)
+                    for private in ("2028", "case-2", "Owners", "private"):
+                        self.assertNotIn(private, printed)
+                    detail.select_option("full")
                     page.get_by_role("button", name="Print summary").click()
                     self.assertEqual(page.evaluate("window.deskHidden"), "none")
                     self.assertIn("History by assessment month", page.evaluate("window.printed"))

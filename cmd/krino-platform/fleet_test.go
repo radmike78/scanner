@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -134,5 +135,101 @@ func TestSharedCandidate(t *testing.T) {
 	var buf bytes.Buffer
 	if err := renderFleet(&buf, s); err != nil || strings.Count(buf.String(), "Shared image · 2 workloads") != 4 {
 		t.Fatal("incorrect reuse scope", err)
+	}
+}
+
+func TestLinkedNoticePage(t *testing.T) {
+	entry := platform.FleetEntry{FleetTarget: platform.FleetTarget{Root: "authorized", App: "payments", Workload: "worker"}, Job: "current", Status: "partial"}
+	task := platform.FleetTask{Job: "current"}
+	task.App, task.Component, task.Advisory, task.Asset, task.Installed = "payments", "parser", "DEMO-42", "api", "1.0"
+	entry.Tasks = []platform.FleetTask{task}
+	result := platform.FleetSummary{Tenant: "alpha", At: time.Now(), Entries: []platform.FleetEntry{entry}}
+	valid := platform.FleetAlert{Identity: task.Identity, Kind: "deadline_missed", Workload: "worker", Owner: "hidden-owner", Reference: "hidden-reference"}
+	changed, other := valid, valid
+	changed.Installed, other.Workload = "2.0", "secret"
+	batches := []platform.FleetBatch{
+		{Sequence: 5, Root: "authorized", Recorded: result.At, Job: "prior", Alerts: []platform.FleetAlert{valid, changed, other}},
+		{Sequence: 8, Root: "different", Recorded: result.At, Job: "hidden-review", Alerts: []platform.FleetAlert{valid}},
+	}
+	page, err := linkedHistory(result, 2, batches)
+	if err != nil || page.Through != 8 || len(page.Links) != 1 || page.Links[0].Review != "prior" {
+		t.Fatalf("incorrect link: %#v %v", page, err)
+	}
+	var html bytes.Buffer
+	if err := renderHistory(&html, result, nil, nil, page); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, output := range []string{html.String(), string(raw)} {
+		if strings.Contains(output, "hidden") || strings.Contains(output, "secret") || !strings.Contains(output, "deadline_missed") {
+			t.Fatal("wrong projection")
+		}
+	}
+	if _, err := linkedHistory(result, 5, batches); err == nil {
+		t.Fatal("accepted stale cursor")
+	}
+	result.Entries[0].Tasks = append(entry.Tasks, task)
+	if _, err := linkedHistory(result, 2, batches); err == nil {
+		t.Fatal("accepted ambiguous match")
+	}
+}
+
+func TestFilteredFleetCounts(t *testing.T) {
+	secret := "secret"
+	result := platform.FleetSummary{Tenant: secret, Entries: []platform.FleetEntry{
+		{Status: "partial", Job: secret, Tasks: []platform.FleetTask{
+			{Owner: secret, Priority: "Urgent", Overdue: true, Held: true},
+			{Owner: secret, State: "human closure", Priority: "Urgent", Overdue: true, Held: true},
+		}},
+		{Status: "expired", Tasks: []platform.FleetTask{{Owner: secret, Priority: "High"}}},
+	}}
+	page := &noticePage{Links: []noticeLink{{Inventory: 0, Task: 0, Review: secret}, {Inventory: 0, Task: 0, Review: secret}, {Inventory: 0, Task: 1, Review: secret}}}
+	for focus, want := range map[string][2]int{"all": {3, 3}, "active": {2, 2}, "overdue": {1, 2}, "urgent": {1, 2}, "held": {1, 2}, "historical": {1, 0}} {
+		got := filteredCounts(result, page, focus)
+		if !validCountFocus(focus) || got.Tasks != want[0] || got.Active+got.Closed != got.Tasks || got.Linked == nil || *got.Linked != want[1] {
+			t.Fatalf("%s counts %#v", focus, got)
+		}
+		raw, err := json.Marshal(got)
+		var counts map[string]int
+		if err != nil || json.Unmarshal(raw, &counts) != nil || bytes.Contains(raw, []byte(secret)) || len(counts) != 8 {
+			t.Fatalf("counts only: %s", raw)
+		}
+	}
+	if validCountFocus(secret) || filteredCounts(result, nil, "all").Linked != nil {
+		t.Fatal("unknown focus or invented notice count")
+	}
+}
+
+func TestCountsOptionFailsClosed(t *testing.T) {
+	for _, args := range [][]string{{"--counts", ""}, {"--counts", "other"}, {"--counts", "active", "--counts", "urgent"}, {"--counts", "urgent", "--dashboard"}} {
+		var buf bytes.Buffer
+		err := fleet(t.Context(), append([]string{"software-fleet-report"}, args...), &buf)
+		if err == nil || buf.Len() != 0 || strings.Contains(err.Error(), "database") {
+			t.Fatalf("failed to reject %v before database login", args)
+		}
+	}
+}
+
+func TestNoticeWindow(t *testing.T) {
+	read := func(_ context.Context, n int64) ([]platform.FleetBatch, error) {
+		if n >= 9 {
+			return nil, nil
+		}
+		return []platform.FleetBatch{{Sequence: n + 3}}, nil
+	}
+	for limit := 1; limit <= 4; limit++ {
+		b, pages, more, err := collectHistory(t.Context(), read, 0, limit)
+		if err != nil || pages != min(limit, 3) || len(b) != pages || more != (limit < 3) || b[pages-1].Sequence != int64(3*pages) {
+			t.Fatal(b, pages, more, err)
+		}
+	}
+	bad := func(_ context.Context, n int64) ([]platform.FleetBatch, error) {
+		return []platform.FleetBatch{{Sequence: 3}}, nil
+	}
+	if b, _, _, err := collectHistory(t.Context(), bad, 0, 1); err == nil || b != nil {
+		t.Fatal("accepted repeated boundary")
 	}
 }

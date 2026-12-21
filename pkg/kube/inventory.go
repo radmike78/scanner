@@ -219,6 +219,10 @@ func (i exportItem) addRows(out *ExportInventory, index map[string]exportItem, n
 // ReviewInventory accepts one Kubernetes v1 Pod, PodList or mixed List.
 // It never contacts a cluster and does not persist raw inputs.
 func ReviewInventory(cluster string, raw []byte) (ExportInventory, error) {
+	return reviewInventory(cluster, raw, false)
+}
+
+func reviewInventory(cluster string, raw []byte, collected bool) (ExportInventory, error) {
 	var empty ExportInventory
 	var list struct {
 		Version string           `json:"apiVersion"`
@@ -294,7 +298,7 @@ func ReviewInventory(cluster string, raw []byte) (ExportInventory, error) {
 			return empty, badInventory
 		}
 	}
-	if len(pods) == 0 {
+	if len(pods) == 0 && (!collected || list.Kind != "List" || list.Items == nil) {
 		return empty, badInventory
 	}
 	out := ExportInventory{Cluster: cluster, SHA256: checksum(raw)}

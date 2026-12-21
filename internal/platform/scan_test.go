@@ -43,7 +43,7 @@ func verifyScanQueue(t *testing.T, s *Store) {
 	if _, e := other.QueueScans(ctx, key, []ScanRequest{req}, 0, until); e == nil {
 		t.Fatal("cross tenant enqueue")
 	}
-	if _, e := reader.ClaimScan(ctx); e == nil {
+	if _, e := reader.ClaimScan(ctx, key); e == nil {
 		t.Fatal("read-only worker")
 	}
 	next := ScanRequest{Selection: v}
@@ -64,11 +64,11 @@ func verifyScanQueue(t *testing.T, s *Store) {
 	if list, e := s.Scans(ctx, key, ids[1], true); e != nil || len(list) != 1 || list[0].State != "cancelled" {
 		t.Fatal("cancel", e)
 	}
-	q, e := s.ClaimScan(ctx)
+	q, e := s.ClaimScan(ctx, key)
 	if e != nil || q == nil || q.ID != ids[0] {
 		t.Fatal("lease", q, e)
 	}
-	if again, e := s.ClaimScan(ctx); again != nil || e != nil {
+	if again, e := s.ClaimScan(ctx, key); again != nil || e != nil {
 		t.Fatal("duplicate lease", e)
 	}
 	progress := map[string]string{"krino": "running"}
@@ -83,7 +83,7 @@ func verifyScanQueue(t *testing.T, s *Store) {
 	// Simulate a terminated consumer on a disposable database only. Wait for
 	// the real lease to expire. Neither old nor cross-tenant tokens may commit.
 	time.Sleep(31 * time.Second)
-	second, e := resumed.ClaimScan(ctx)
+	second, e := resumed.ClaimScan(ctx, key)
 	if e != nil || second == nil || second.Token == q.Token || second.ID != q.ID {
 		t.Fatal("recovery", e)
 	}
@@ -133,7 +133,7 @@ func verifyScanQueue(t *testing.T, s *Store) {
 	if err != nil || len(delayed) != 1 {
 		t.Fatal("schedule", err)
 	}
-	if claim, err := s.ClaimScan(ctx); err != nil || claim != nil {
+	if claim, err := s.ClaimScan(ctx, key); err != nil || claim != nil {
 		t.Fatal("early start", err)
 	}
 	if _, err = s.Scans(ctx, key, delayed[0], true); err != nil {
@@ -147,15 +147,15 @@ func verifyScanQueue(t *testing.T, s *Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claim, err := s.ClaimScan(ctx)
+	claim, err := s.ClaimScan(ctx, key)
 	if err != nil || claim == nil || !s.AdvanceScan(ctx, claim, "retry", nil, nil, "") {
 		t.Fatal("transport loss", err)
 	}
-	if early, err := s.ClaimScan(ctx); err != nil || early != nil {
+	if early, err := s.ClaimScan(ctx, key); err != nil || early != nil {
 		t.Fatal("backoff", err)
 	}
 	time.Sleep(5200 * time.Millisecond)
-	claim, err = resumed.ClaimScan(ctx)
+	claim, err = resumed.ClaimScan(ctx, key)
 	if err != nil || claim == nil || claim.ID != ids[0] || !s.AdvanceScan(ctx, claim, "retry", nil, nil, "") {
 		t.Fatal("second attempt", err)
 	}

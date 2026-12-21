@@ -103,6 +103,15 @@ func CompareResearch(prior, next ResearchMedia, key io.Reader, now time.Time) (*
 	if err != nil {
 		return nil, errResearch
 	}
+	return ResearchChanges(a, b, now)
+}
+
+// ResearchChanges compares two already authenticated snapshots. Consumers
+// must verify the active revision and chain separately before using a delta.
+func ResearchChanges(a, b *Research, now time.Time) (*ResearchDelta, error) {
+	if a == nil || b == nil || a.Signer == "" || a.Signer != b.Signer || b.Retrieved.After(now) || !now.Before(b.Expires) {
+		return nil, errResearch
+	}
 	old, cur := a.PublisherStamps(), b.PublisherStamps()
 	if !AdvancesResearch(a, b, old) {
 		return nil, errResearch

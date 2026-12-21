@@ -70,6 +70,14 @@ class NodeOffline(unittest.TestCase):
         self.assertNotEqual(held.returncode, 0)
         self.assertEqual(held.stdout, b"")
 
+    def test_mixed_managers(self):
+        manifest = b'{"name":"test","version":"1.0.0","packageManager":"pnpm@11.25.0"}'
+        files = {"package.json":manifest,"package-lock.json":b"{}"}
+        review = dict(kind="npm", research="d"*64, expires="2099-01-01T00:00:00Z",
+                      targets={"example":["1.0.0","1.0.1"]}, inputs={k:solver.sha(v) for k,v in files.items()})
+        with self.assertRaises(ValueError):
+            solver.regenerate(json.dumps(dict(review=review,files={k:encode(v) for k,v in files.items()})).encode())
+
     def test_sources(self):
         for spec in ("../outside", "git+ssh://example.org/x", "https://example.org/a.tgz"):
             with self.assertRaises(ValueError):

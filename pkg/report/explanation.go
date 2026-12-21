@@ -287,6 +287,15 @@ func explainResponse(f *Instance, w *WorkloadEvidence, rec Record, current, stal
 			if out.Hold != "" {
 				advice.Repair = "Hold changes until the evidence is reconciled. If confirmed, prepare this option for review. " + advice.Repair
 			}
+			// Keep the hold visible even when a concrete defensive step exists.
+			// A scanner-only observation cannot establish runtime reachability.
+			if out.Direction == "Investigate applicability" && out.Hold != "" && r == nil && out.PackageMatch == nil && out.Replacement == nil && !exploited {
+				x.Summary = problem
+				x.Next = out.Hold
+				if w == nil && f.Advisory == "CVE-2024-39689" && f.Installed != "" && f.Component == "python:certifi:"+f.Installed {
+					x.Reason = "Prioritize clients that use this certificate list to send credentials or private data. The report identifies the package, but the active trust list is unknown."
+				}
+			}
 			x.Advice = &advice
 			x.Verification = advice.Verify
 		}

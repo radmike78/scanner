@@ -9,6 +9,26 @@ In the Linux evaluation, sign in as the analyst. Choose **New assessment → Sca
 
 **Import saved reports** remains a separate operation. The default quickstart needs no scanner software. Neither imports nor the inventory wizard launch this worker. The isolated synthetic comparison is unchanged.
 
+### Worker diagnostics
+
+The isolated worker checks pinned Trivy and Grype reader hashes at startup, then hashes again before use. Restart after replacing media under a fresh approval. Clair checks its pinned state, reader version, issue time, intersection with approved manifests and the local listener on port 6060. A listening service does not establish matcher readiness. An authenticated response for the selected image remains mandatory. The processor checks each returned partial run against the approved database hash, reader version and expiry. A mismatch invalidates the assessment.
+
+After inspecting a policy, a reminder follows you across the workspace when a grant is within one hour of expiry or has expired. This uses the last observed times, without background service requests. Refresh **System health** to check changes or revocation. For a selection larger than one batch use [save and restore](registry-profiles.md#select-and-review).
+
+## Request a fresh assessment
+
+In **History**, choose **Review for a new scan** for a saved single-container assessment with an immutable manifest. For a running Pod export, expand its row in **Kubernetes** and choose **Review for a local scan**. A known platform and matching repository identity are required for this shortcut. To enter the digest directly, use **Scan approved images → Find by manifest digest**.
+
+These actions only select an image. The analyst must review the current local approval, choose engines and start a new assessment. A missing or ambiguous match stops the handoff. The worker never treats an import as a transfer grant. For a registry association use **Integrations**. A local scan does not prove which image is currently running in a cluster.
+
+## Check a saved inventory
+
+In **History**, choose **Check saved packages** on a native OCI inventory or the original software inventory. A linked registry inventory offers the same action. The analyst session calls `GET /local/inventory-review/{job}` without downloading an image. Open **Evidence and limits → Save signed review** to retain the result privately. It includes the snapshot, research and signer hashes, package versions, prior observations and expiry. The browser checks the local evaluation signature against the session key. The signature does not establish independent qualification.
+
+Install current signed research first. Native archive review accepts one verified inventory of at most 2,000 packages. It matches exact Python, npm and Go package versions and omits unsupported coordinates. For a signed software inventory, complete the [software review](software-assurance.md) with `software-context` and `software-watch`. In the processor’s read-only context mount supply the trusted reviewer public key as `software.pem` and its independently pinned DER SHA-256 as `software.pin` (64 lowercase hexadecimal digits and one newline). The server verifies the current decision, original subject, source hashes and capture time. Stale or missing approvals block that review.
+
+These matches guide investigation. They never replace scanner findings or count as new scans, proof of exposure or evidence of a fix.
+
 ## Operator procedure
 
 Use an isolated rootless Linux evaluation account with delegated cgroup v2 CPU, memory and PID limits. Keep the normal quickstart prerequisites and reserve an additional 4 GiB worker memory, two CPUs and storage for approved data. Use only reviewed, non-executable release archives. No registry pulls, arbitrary executables, container socket, production credentials or image execution. Only the processor and worker share a private Unix socket.
@@ -152,7 +172,7 @@ KRINO_CERTIFI_TEST="$STAGED" KRINO_CERTIFI_PIN="$APPROVED_PIN" go test -count=1 
 
 This constructs inert archives from actual wheel contents. The single advisory matches the older package only and identifies 2024.7.4 as a proposed fix. Neither image is started. The newer package is a comparison point, without a claim of independent closure. The disposable rootless evaluation test separately exercises the original minimist fixture and an isolated regression-only snapshot.
 
-One active selection per evaluation, up to four tasks, 120 seconds per engine, 150 seconds for the worker batch. Sequential runs share this total budget. The worker uses 512 MiB temporary storage and a 1 MiB report cap per engine. Larger reports fail closed. Cancellation stops the request and external process groups. Native decoding may finish a bounded read before stopping. Schema 10 persists progress and accepts one active digest per tenant at a time. A transport failure can retry once after five seconds. A processor restart can reclaim an expired 30-second lease. Both count against the two-attempt maximum. Recovery restarts the approved operation. It never appends observations to a previous attempt. A cancelled or expired claim cannot save a late result. A failed check or changed approval requires a fresh review. Cancellation of active work propagates on progress or heartbeat. Once the report job is submitted, follow it in History. After submission PostgreSQL stores the normalized snapshot with engine states, observations, report hashes, inventory hash, policy, platform and expiry. By default raw scanner bytes are transient. With retention enabled, the processor archives validated originals before submission. Failed or unavailable engines supply no vulnerability claims.
+One active selection per image worker, up to four tasks, 120 seconds per engine, 150 seconds for the worker batch. Sequential runs share this total budget. The worker uses 512 MiB temporary storage and a 1 MiB report cap per engine. Larger reports fail closed. Cancellation stops the request and external process groups. Native decoding may finish a bounded read before stopping. The queue persists progress and prevents two active requests for the same digest within one tenant. The default is one running selection per tenant. A manager can [authorize additional workers](platform-storage.md#scanner-capacity) for different digests. Work waits for the exact approved policy and available capacity until its deadline. A processor with another policy cannot spend an attempt. A transport failure can retry once after five seconds. A processor restart can reclaim an expired 30-second lease. Both count against the two-attempt maximum. Recovery restarts the approved operation. It never appends observations to a previous attempt. A cancelled or expired claim cannot save a late result. A failed check or changed approval requires a fresh review. Cancellation of active work propagates on progress or heartbeat. Once the report job is submitted, follow it in History. After submission PostgreSQL stores the normalized snapshot with engine states, observations, report hashes, inventory hash, policy, platform and expiry. By default raw scanner bytes are transient. With retention enabled, the processor archives validated originals before submission. Failed or unavailable engines supply no vulnerability claims.
 
 S0 remains open for verified per-engine inventories, independent retention review, signed coverage v2, private offline four-engine trials with independent ground truth, resource measurements and production registry qualification. See [the engineering handoff](s0-acceptance.md). No deployment or independent remediation closure is authorized.
 
@@ -169,3 +189,47 @@ for regression snapshots, `synthetic` for fixtures or `evaluation` for an
 authorized evaluation feed. The operator declares the origin. Omitted values
 show as **Origin unspecified**. Updating this field changes the policy bytes
 and requires a fresh approved pin. No signing key or credential belongs here.
+
+### Automatic checks in the local evaluation
+
+Select a single approved image and scanners, leave start delay at zero and
+open **Schedule automatic checks**. Choose **Authorize schedule** to create
+a rule. **Start image scan** still submits only a single request.
+
+* Repeat a check 1, 2, 4 or 8 times at intervals of 5, 15 or 60 minutes.
+  The first check follows the first interval. The final planned check must
+  fall inside both the pinned policy and at least one selected scanner's
+  current authorization. Actual coverage is reported for each scan.
+* To reassess when a specific tag changes, start from one connected registry
+  image. Choose the one-time tag trigger and the exact replacement digest.
+  This requires a second approved image for the same application and
+  platform. A remote replacement must match the same registry, authority,
+  repository and any approved index. Keep the administrator's discovery timer
+  running. Krino reads the latest capture every 15 seconds. Changes between
+  captures can go unseen. There is no wildcard pull or webhook authority.
+* Expand the schedule to see its state and stop future checks. Cancel already
+  queued work separately. **Sent to queue** confirms submission only. Read
+  the assessment and any gaps in **Scan queue and history**.
+
+The console server sends the current analyst fingerprint over its private
+socket while running. Closing a browser does not cancel schedules. A console
+restart changes this fingerprint. Old schedules become inaccessible and
+receive no new ticks. Their reservations count until expiry, so stop them
+before restarting. A processor restart alone does not lose schedules. A
+missing worker defers dispatch until its return or expiry. Missed periods
+never cause a catch-up burst. An unexpected tag change, ambiguous or stale
+capture, changed policy, duplicate job or exhausted queue capacity blocks
+dispatch. Refresh and review before creating another schedule.
+
+The local analyst can POST one request, seconds and count (and, for tag
+changes, successor with seconds zero and count one) to
+`/local/scan-rules`. GET returns the current analyst's 24 most recent rules
+with active rules first. POST an empty object to `/local/scan-rules/{id}`
+to stop future checks. These routes use the existing console origin, session
+and intent checks. Schema 12 stores at most eight active schedules per tenant
+and one per original manifest, with 128 records in total. On admission,
+records over one day past their deadline are removed. The tenant audit keeps
+the rule ID and dispatch associations. Ordinary worker grants, queue quotas,
+source checks, evidence requirements and expiration still apply.
+
+See [Compare retained scanner inventories](scanner-inventory-review.md) for analyst review of signed per-engine inventories and optional publisher evidence.

@@ -4,7 +4,7 @@ Use **rebase-oci** on a Linux worker when you have the original OCI image, its e
 
 ## When this works
 
-- Use single-platform OCI layout tar archives for Linux amd64, arm64 or arm64/v8. Pin each platform manifest by SHA-256. The existing offline verifier limits each archive and expanded layers to 64 MiB each, 16 layers and bounded metadata. Only supported regular files and directories in USTAR layers, optionally gzip-compressed, are accepted. Links, special files, ambiguous paths, Docker-only manifests and unsupported metadata fail closed. Some common distribution images exceed these limits.
+- Use single-platform OCI layout tar archives for Linux amd64, arm64 or arm64/v8. Pin each platform manifest by SHA-256. The default verifier limits each archive and expanded layers to 64 MiB each, 16 layers and bounded metadata. The optional worker profile below requires separate authorization. Only supported regular files and directories in USTAR layers, optionally gzip-compressed, are accepted. Links, special files, ambiguous paths, standalone Docker save archives and unsupported metadata fail closed. OCI layouts may contain Docker schema 2 manifests with gzip layers. The verifier authenticates the compressed bytes and each expanded digest before preserving the layers under OCI media types. An original application must still match its base descriptors exactly. Some common distribution images exceed these limits.
 - The approved old base must be the exact layer prefix of the application, including compressed descriptors and uncompressed digests. Additional layers must contain application files entirely under dedicated top-level app, workspace, srv or opt directories absent from **both** bases. Application whiteouts, system overwrites, setuid, setgid and world-writable entries are rejected. Do not strip links or rewrite inputs to force a match.
 - Base runtime configurations must match after JSON compaction. The application runtime settings and compressed application layers carry over unchanged in meaning and bytes respectively. Prior history, timestamps and authorship are discarded. An application with explicit OCI base labels needs a source rebuild to refresh its provenance.
 - Require the same observed distribution, release and platform. Debian and Ubuntu use deb, Alpine uses apk and RHEL uses rpm package ordering. All observed version differences must exactly match the approved, sorted upgrades in both the base comparison and the application comparison. Detected package additions, removals, ambiguous identities, reported inventory gaps and unexpected changes stop construction. The collector cannot detect arbitrary unrecorded file changes or prove ABI compatibility. Inspect vendor backports and candidate packages independently. This has no RHEL or UBI operational qualification.
@@ -62,3 +62,33 @@ bin/krino inventory-oci --input "$LEDGER/job-001/candidate.tar" \
 Compare against an independently obtained SBOM, reassess both application manifests with approved intelligence and review all new findings and coverage gaps. Exercise application behavior, restart and authorized recovery separately in isolation. Recovery can restore the original exposure. See [image qualification](image-qualification.md). No vulnerability closure follows from the package comparison.
 
 Run `go test -race ./pkg/rebase ./cmd/krino -run 'RebaseOCI|BuildOCI|OCISame'` on Linux. The synthetic tests construct and inventory actual archive bytes, including gzip layers and a concurrent CLI replay test. They provide no evidence of application functionality or vendor support.
+
+## Use an independently pinned worker profile
+
+Keep v1 for the normal limits. For a separately authorized budget or an approved EL9 or APT solution, prepare a private `profile.json` up to 4 KiB alongside the input files. This example increases only the layer ceiling.
+
+```json
+{
+  "schema": "krino.rebase-profile/v1",
+  "tenant": "demo",
+  "limits": {"archive_mib":64,"expanded_mib":64,"layers":32}
+}
+```
+
+1. Select limits that fit the operator's disk and memory quotas. The upper bounds are 192 MiB per archive, 384 MiB expanded per image and 64 layers. Missing and zero limits retain the defaults. At the maximum archive ceiling allow at least 768 MiB for three immutable inputs and one output, plus the ledger, two inventory exports up to 16 MiB each and filesystem overhead. The process holds the input archives and candidate buffer in memory. Reserve additional space for buffer growth, retained package records, decompression and independent review. Rehearse peak use on a disposable worker. Do not rely on the file caps as memory quotas.
+2. If binding a solution, first complete the authorization and offline solving procedure for [EL9](linux-projects.md#check-the-el9-package-solution-offline) or [APT](linux-projects.md#check-an-apt-solution-offline). Have the controller authenticate the successful job and its outputs, retain the job decision and repository evidence, put its unmodified `resolution.json` (maximum 64 KiB) alongside the profile, and add `resolution_sha256` with the 64 lowercase hex characters from that file to the profile. Otherwise omit the field. Do not modify older solution records to fit the new format.
+3. Have the administrator verify the **exact** profile including the solution binding and provision its SHA-256 independently, outside the job directory. The construction authority separately reviews the images, complete upgrade set and profile, then signs an approval as above with schema `krino.rebase/v2` and additional field `profile_sha256` containing the same lowercase hex digest. The worker requires both. Never derive the trusted command-line value from the incoming directory.
+4. Use a fresh output location under the same tenant ledger and preserve all v1 isolation, deadline and replay safeguards.
+
+```sh
+umask 077
+bin/krino rebase-oci --tenant "$TENANT" --authority "$PINNED_PUBLIC_HEX" \
+  --profile-sha256 "$ADMINISTRATOR_PROFILE_SHA256" \
+  --input "$PRIVATE_INPUT" --output "$LEDGER/job-002"
+```
+
+An APT solution requires the exact Debian or Ubuntu release, approved DSA or USN upgrade set, architecture and original installed package projection under the approved solver window. Retain separate proof of repository authenticity and applicability. New Debian and Alpine inventories preserve the package architecture where recorded. Recollect both sides before comparing inventory digests with older exports.
+
+The optional EL9 solution restricts upgrades to the exact EL9 x86-64 original, solver window, RPM architecture, versions and RHSA-linked package set. A zero epoch can be omitted in solver pins. The signed construction list still needs the exact observed versions. The replacement must contain the approved changes and satisfy the ordinary layer, distribution, source identity, architecture and drift checks. The result retains the vendor evidence hold. The controller must confirm image family and distribution rights independently. A matching file cannot establish UBI eligibility, authorized repositories or vendor support.
+
+On success, compare `original.inventory.json` and `candidate.inventory.json` with `original_inventory_sha256` and `candidate_inventory_sha256` in the held v2 review. These are private inventory projections from the actual worker, excluding runtime commands, user configuration and binary metadata. Preserve their capture times. For larger images the standalone default `inventory-oci` limits still apply. Use a separately provisioned scanner and independent SBOM producer sized for the profile. The unsigned review binds the worker observations for comparison only. It cannot grant release authority or prove a vulnerability repair.

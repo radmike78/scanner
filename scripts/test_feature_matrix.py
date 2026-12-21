@@ -91,6 +91,13 @@ class FeatureMatrix(unittest.TestCase):
             with self.subTest(change=changed), self.assertRaises(ValueError):
                 matrix.build(self.source.replace(control, changed, 1), self.register)
 
+    def test_unsubstantiated_closure(self):
+        exits = matrix.build(self.source, self.register)["rows"][:13]
+        self.assertIn("F22", exits[1]["Integration outstanding"])
+        self.assertIn("F22", exits[10]["Integration outstanding"])
+        with self.assertRaises(ValueError):
+            matrix.build(self.source.replace("| Partial |", "| Complete |", 1), self.register)
+
     def test_exit_traceability(self):
         for reference in ("F20–F62", "F21–F28", "F28–F20"):
             with self.subTest(reference), self.assertRaises(ValueError):

@@ -2,6 +2,7 @@
 import base64
 from datetime import datetime, timedelta, timezone
 import importlib.util
+import hashlib
 import json
 import os
 import subprocess
@@ -49,9 +50,17 @@ def fixture_wheel(folder, name, version, dependency=None):
         meta = f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
         if dependency:
             meta += "Requires-Dist: " + dependency + "\n"
-        archive.writestr(info + "METADATA", meta + "\n")
-        archive.writestr(info + "WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
-        archive.writestr(info + "RECORD", "")
+        record = []
+        for path, content in {
+            info + "METADATA": meta + "\n",
+            info + "WHEEL": "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+            name + "/__init__.py": f"raise RuntimeError('unexpected import of {name} {version}')\n",
+        }.items():
+            data = content.encode()
+            archive.writestr(path, data)
+            digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+            record.append(f"{path},sha256={digest},{len(data)}\n")
+        archive.writestr(info + "RECORD", "".join(record) + info + "RECORD,,\n")
     return {filename: adapter.sha((folder / filename).read_bytes())}
 
 

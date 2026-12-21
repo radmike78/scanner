@@ -30,8 +30,9 @@ type volumeWriter struct {
 	subPath   string
 }
 type manifestStorage struct {
-	types   map[string]string
-	writers map[string][]volumeWriter
+	tokenReview map[string]bool
+	types       map[string]string
+	writers     map[string][]volumeWriter
 }
 
 func (m manifestStorage) index(groups [][]manifestContainer, object map[string]any) {
@@ -72,7 +73,7 @@ type containerAccess struct {
 
 func (m manifestStorage) permissions(c manifestContainer, add addManifestIssue) containerAccess {
 	var a containerAccess
-	var host, propagation, mutableImage bool
+	var host, propagation, mutableImage, reviewToken bool
 	for _, v := range c.Mounts {
 		propagation = propagation || v.Propagation == "Bidirectional"
 		switch m.types[v.Name] {
@@ -81,6 +82,7 @@ func (m manifestStorage) permissions(c manifestContainer, add addManifestIssue) 
 		case "mutable-image":
 			mutableImage = true
 		case "token":
+			reviewToken = reviewToken || m.tokenReview[v.Name]
 			a.token = true
 			a.mountedCredential = true
 		case "secret":
@@ -97,6 +99,9 @@ func (m manifestStorage) permissions(c manifestContainer, add addManifestIssue) 
 	}
 	if propagation {
 		add("propagation", "Container", "high", "Mount changes can propagate to the node", "A bidirectional mount can expose changes to the host or other consumers of the mount.", "Remove bidirectional propagation unless required by a separately reviewed storage component.", "Check mount propagation at runtime and exercise storage attachment and removal.", "kube")
+	}
+	if reviewToken {
+		add("token-scope", "Container", "review", "Check the projected token audience and lifetime", "A missing audience normally selects the API server. A custom lifetime outside ten to sixty minutes needs review. A stolen token may remain usable for longer than intended.", "Use the receiving service’s explicit audience and the shortest supported rotation period.", "Confirm issuer, intended recipient, expiry and renewal without writing tokens to the report.", "Kubernetes v1.34 · ServiceAccountTokenProjection · NIST SP 800-53 Rev. 5 IA-5")
 	}
 	if a.token {
 		add("projected-token", "Container", "review", "Explicit service account token projected", "A projected token can be mounted even with automatic mounting disabled. Its audience and effective permissions require separate evidence.", "Project a token only into the container that needs it. Restrict its audience, expiry and RBAC grants.", "Check the admitted volume, effective permissions and rotation with a disposable identity.", "kube")

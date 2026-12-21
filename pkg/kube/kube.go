@@ -27,6 +27,8 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+const rbacGroup = "rbac.authorization.k8s.io"
+
 // Objects is a parsed set of Kubernetes objects.
 type Objects struct {
 	objects      int
@@ -694,12 +696,12 @@ func (o *Objects) identity(ns, sa string, spec PodSpec) *asset.Identity {
 		rules, ok := o.Roles[key]
 		via := b.Kind + "/" + b.Name + " → " + b.RoleRef.Kind + "/" + b.RoleRef.Name
 		if !ok {
-			if b.RoleRef.Name == "cluster-admin" {
-				rules = []Rule{{APIGroups: []string{"*"}, Resources: []string{"*"}, Verbs: []string{"*"}}}
+			if b.RoleRef.Kind == "ClusterRole" && b.RoleRef.Name == "cluster-admin" && b.Namespace == "" {
+				id.Risks = append(id.Risks, "may have full control of the cluster if the missing cluster-admin role has its default rules")
 			} else {
 				id.Risks = append(id.Risks, "is bound to "+b.RoleRef.Kind+"/"+b.RoleRef.Name+", which was not in the exported objects, so its permissions are unknown")
-				continue
 			}
+			continue
 		}
 		for _, r := range rules {
 			g := asset.Grant{Namespace: b.Namespace, Verbs: r.Verbs, Resources: qualified(r), Via: via}
@@ -715,7 +717,11 @@ func bindsTo(b Binding, ns, sa string) bool {
 	for _, s := range b.Subjects {
 		switch s.Kind {
 		case "ServiceAccount":
-			if s.Name == sa && s.Namespace == ns {
+			if s.Name == sa && (s.Namespace == ns || s.Namespace == "" && b.Namespace == ns) {
+				return true
+			}
+		case "User":
+			if s.Name == "system:serviceaccount:"+ns+":"+sa {
 				return true
 			}
 		case "Group":
@@ -761,13 +767,13 @@ func risks(r Rule, ns string) []string {
 	}
 	named := len(r.ResourceNames) > 0
 	var out []string
-	if has(r.Resources, "*") && has(r.Verbs, "*") {
+	if has(r.APIGroups, "*") && has(r.Resources, "*") && has(r.Verbs, "*") && !named {
 		if ns == "" {
 			return []string{"has full control of the cluster (wildcard permissions on every resource)"}
 		}
 		return []string{"has full control of namespace " + ns + " (wildcard permissions)"}
 	}
-	if has(r.Resources, "secrets") && has(r.Verbs, "get", "list", "watch") {
+	if has(r.APIGroups, "") && has(r.Resources, "secrets") && has(r.Verbs, "get", "list", "watch") {
 		if named {
 			out = append(out, "can read the Secret(s) "+strings.Join(r.ResourceNames, ", ")+" "+where)
 		} else if has(r.Verbs, "list", "watch") {
@@ -776,25 +782,27 @@ func risks(r Rule, ns string) []string {
 			out = append(out, "can read any Secret "+where+" whose name it knows")
 		}
 	}
-	if has(r.Resources, "pods", "deployments", "daemonsets", "statefulsets", "replicasets", "jobs", "cronjobs") && has(r.Verbs, "create", "update", "patch") {
-		out = append(out, "can start or change workloads "+where+", so it can run any image and mount any Secret there")
+	if (has(r.APIGroups, "") && has(r.Resources, "pods") ||
+		has(r.APIGroups, "apps") && has(r.Resources, "deployments", "daemonsets", "statefulsets", "replicasets") ||
+		has(r.APIGroups, "batch") && has(r.Resources, "jobs", "cronjobs")) && (!named && has(r.Verbs, "create") || has(r.Verbs, "update", "patch")) {
+		out = append(out, "can start or change workloads "+where+", subject to object restrictions and admission controls")
 	}
-	if has(r.Resources, "pods/exec", "pods/attach") && has(r.Verbs, "create", "get") {
-		out = append(out, "can run commands inside other pods "+where)
+	if has(r.APIGroups, "") && has(r.Resources, "pods/exec", "pods/attach", "*/exec", "*/attach") && has(r.Verbs, "create", "get") {
+		out = append(out, "can request interactive pod access "+where)
 	}
-	if has(r.Resources, "roles", "rolebindings", "clusterroles", "clusterrolebindings") && has(r.Verbs, "create", "update", "patch", "bind", "escalate") {
-		out = append(out, "can grant itself more permissions "+where)
+	if has(r.APIGroups, rbacGroup) && (has(r.Resources, "roles", "rolebindings") || ns == "" && has(r.Resources, "clusterroles", "clusterrolebindings")) && (!named && has(r.Verbs, "create") || has(r.Verbs, "update", "patch", "bind", "escalate")) {
+		out = append(out, "has role-management access subject to privilege checks "+where)
 	}
-	if has(r.Verbs, "impersonate") {
+	if has(r.APIGroups, "") && (has(r.Resources, "serviceaccounts") || ns == "" && has(r.Resources, "users", "groups")) && has(r.Verbs, "impersonate") {
 		out = append(out, "can impersonate other users or service accounts")
 	}
-	if has(r.Resources, "serviceaccounts/token") && has(r.Verbs, "create") {
-		out = append(out, "can mint tokens for other service accounts "+where)
+	if has(r.APIGroups, "") && has(r.Resources, "serviceaccounts/token", "*/token") && has(r.Verbs, "create") {
+		out = append(out, "can request service account tokens "+where)
 	}
-	if has(r.Resources, "nodes/proxy") && has(r.Verbs, "get", "create") {
+	if ns == "" && has(r.APIGroups, "") && has(r.Resources, "nodes/proxy", "*/proxy") && has(r.Verbs, "get", "create") {
 		out = append(out, "can reach the kubelet API on nodes, which is usually a route to taking over the node")
 	}
-	if has(r.Resources, "configmaps") && has(r.Verbs, "update", "patch", "create") {
+	if has(r.APIGroups, "") && has(r.Resources, "configmaps") && (!named && has(r.Verbs, "create") || has(r.Verbs, "update", "patch")) {
 		out = append(out, "can change ConfigMaps "+where+", which other workloads read as configuration")
 	}
 	return out

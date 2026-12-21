@@ -5,17 +5,42 @@ All tracks share Krino's existing authorization, role isolation and evidence che
 | Track | Available today | Evidence needed to advance |
 |---|---|---|
 | Local demonstration | Rootless quickstart, local sign-in, synthetic sample, authorized report import and review | Run doctor and verify readiness on your host. No external feed or runner needed. |
-| Functional engineering evaluation | Partial. Registry transfer on approved lab inputs, selectable engines, isolated Python construction, signed application and recovery records | Bind the same registry manifest to a current signed job, original and candidate inventories, feed versions, independent reports and recovery. The two public labs have different inputs. |
-| Customer evaluation release | Held. No general-purpose installer for approved scanner content or private builder enrollment | Repeat from a clean supported workstation with owner-authorized media and registry. Demonstrate one continuous console session across roles with a signed final disposition and recovery evidence. Record cost and manual interventions. |
+| Functional engineering evaluation | Partial. Registry transfer on approved lab inputs, selectable engines, isolated Python construction, [signed one-shot checks](oci-assembly.md#check-a-one-shot-application-offline), paired synthetic scans and recovery records | Bind the same registry manifest to a current signed job, original and candidate inventories, feed versions, independent reports and recovery. The two public labs have different inputs. |
+| Customer evaluation release | Held. [Scanner media](approved-images.md#install-scanner-media-offline) and [private project enrollment](project-build.md#install-reviewed-material) support bounded offline profiles. Runtime and feed approval remain separate | Repeat from a clean supported workstation with owner-authorized media and registry. Demonstrate one continuous console session across roles with a signed final disposition and recovery evidence. Record cost and manual interventions. |
 | Enterprise production release | Unqualified | [All 17 gates](administrator-acceptance.md#one-administrator-handoff-for-the-17-outstanding-gates) require the stated site evidence and signatures. |
 
 ## A private workstation is sufficient for the demo
 
-Use a dedicated unprivileged account on an updated Ubuntu 24.04 amd64 desktop with systemd, two available CPUs, 4 GiB RAM including 2 GiB available, 4 GiB free in Podman storage for the cold build and separate temporary space. Use a local browser. No cloud service, GitHub secret or GPU is required. The host administrator can install prerequisites with the following commands.
+Use a dedicated unprivileged account on an updated x86-64 Linux desktop with systemd, two available CPUs, 4 GiB RAM including 2 GiB available, 4 GiB free in Podman storage for the cold build and separate temporary space. Use a local browser. No cloud service, GitHub secret or GPU is required. Choose the prerequisites for your host. Use administrator access only for installing packages. Run Krino as the user who will own the evaluation.
+
+### Fedora Workstation
+
+Use a current DNF-based x86-64 installation. Keep SELinux enforcing. The hosted Podman checks used Ubuntu. Fedora validation is pending.
+
+```sh
+sudo dnf install git python3 podman /usr/bin/newuidmap /usr/bin/newgidmap fuse-overlayfs passt container-selinux ca-certificates openssl tar gzip zstd diffutils
+```
+
+If the packages are already present, go straight to the checks below. The paths in the DNF command select the packages providing the subordinate ID tools. On Atomic desktops such as Silverblue and Kinoite, check the host prerequisites before considering any package changes. Do not run the launcher in a toolbox or point it at a remote socket.
+
+### Windows and macOS hosts
+
+Use a dedicated x86-64 Linux guest with systemd and a desktop browser, for example Fedora Workstation on an x86-64 host. Give the guest the resources above, store the checkout on the guest filesystem and follow the Linux instructions inside it. Open the loopback address in the guest browser. Keep registry credentials, operator keys and container storage out of shared folders. Do not expose the console on a network interface.
+
+The launcher relies on local Linux UID mappings, cgroups and Podman storage paths. A native Windows or macOS shell with a remote Podman client is outside this procedure. WSL, Podman Machine and ARM or emulated hosts have no validation claim. For Apple silicon or Windows on ARM, use a separate supported x86-64 Linux workstation or private desktop and open the browser there.
+
+### Ubuntu 24.04
 
 ```sh
 sudo apt-get update
-sudo apt-get install git python3 podman uidmap fuse-overlayfs slirp4netns ca-certificates openssl zstd
+sudo apt-get install git python3 podman uidmap fuse-overlayfs slirp4netns ca-certificates openssl tar gzip zstd diffutils
+```
+
+### Check the host and start from a Git checkout
+
+Run these commands in a regular login session. For the [signed evaluation archive](evaluation-distribution.md), use its verified installer instead of cloning a second checkout.
+
+```sh
 grep "^$(id -un):" /etc/subuid /etc/subgid
 podman info --format '{{.Host.Security.Rootless}} {{.Host.CgroupVersion}}'
 git clone https://github.com/radmike78/scanner.git

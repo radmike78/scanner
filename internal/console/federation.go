@@ -79,6 +79,9 @@ func newVerifier(f federation) (*verifier, error) {
 		if !ok || len(key) != ed25519.PublicKeySize || !identifier(kid) || bytes.Equal(key, make([]byte, ed25519.PublicKeySize)) {
 			return nil, errConfig
 		}
+		if directory != nil && directory.restrictions != nil && directory.restrictions.sync != nil && bytes.Equal(key, directory.restrictions.sync.key) {
+			return nil, errConfig
+		}
 		v.keys[kid] = key
 	}
 	return v, nil

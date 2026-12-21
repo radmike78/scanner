@@ -25,6 +25,7 @@ var errRebaseWorkspace = errors.New("offline rebase requires separate owner-priv
 
 func rebaseOCI(args []string) error {
 	fs := flag.NewFlagSet("rebase-oci", flag.ContinueOnError)
+	profilePin := fs.String("profile-sha256", "", "independent administrator pin for a signed v2 resource profile")
 	tenant := fs.String("tenant", "", "assigned tenant")
 	authority := fs.String("authority", "", "trusted construction authority Ed25519 public key in hex")
 	input := fs.String("input", "", "absolute path to private offline approval and image directory")
@@ -60,23 +61,31 @@ func rebaseOCI(args []string) error {
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	profile := rebase.OfflineProfile{Pin: *profilePin}
+	archiveLimit := (ocilimits.Policy{}).Archive()
+	read := func(file string, limit int64) ([]byte, error) {
+		f, size, e := fileguard.LocalFile(in, file, limit, true)
+		if e != nil {
+			return nil, errRebaseWorkspace
+		}
+		b, e := io.ReadAll(io.LimitReader(f, size+1))
+		if f.Close() != nil || e != nil || int64(len(b)) != size || ctx.Err() != nil {
+			return nil, errRebaseWorkspace
+		}
+		return b, nil
+	}
 	var data [5][]byte
 	for i, file := range []string{"approval.json", "approval.sig", "original.tar", "base.tar", "replacement.tar"} {
-		limit := (ocilimits.Policy{}).Archive()
+		limit := archiveLimit
 		if i == 0 {
 			limit = 64 << 10
 		} else if i == 1 {
 			limit = ed25519.SignatureSize
 		}
-		f, size, err := fileguard.LocalFile(in, file, limit, true)
+		data[i], err = read(file, limit)
 		if err != nil {
-			return errRebaseWorkspace
+			return err
 		}
-		b, e := io.ReadAll(io.LimitReader(f, size+1))
-		if f.Close() != nil || e != nil || int64(len(b)) != size || ctx.Err() != nil {
-			return errRebaseWorkspace
-		}
-		data[i] = b
 		if i == 1 {
 			a, err := rebase.VerifyApproval(*tenant, key, data[0], data[1])
 			if err != nil {
@@ -88,9 +97,29 @@ func rebaseOCI(args []string) error {
 			var end context.CancelFunc
 			ctx, end = context.WithDeadline(ctx, a.Expires)
 			defer end()
+			if profile.Pin != "" {
+				profile.Profile, err = read("profile.json", 4096)
+				if err != nil {
+					return err
+				}
+			}
+			needs, e := profile.NeedsResolution(a)
+			if e != nil {
+				return e
+			}
+			if needs {
+				profile.Resolution, err = read("resolution.json", 64<<10)
+				if err != nil {
+					return err
+				}
+			}
+			archiveLimit, err = profile.ArchiveLimit(a)
+			if err != nil {
+				return err
+			}
 		}
 	}
-	archive, review, err := rebase.BuildOCI(ctx, *tenant, key, data[0], data[1], data[2], data[3], data[4])
+	archive, review, err := rebase.BuildWithProfile(ctx, *tenant, key, data[0], data[1], data[2], data[3], data[4], profile)
 	if err != nil {
 		return err
 	}
@@ -111,6 +140,12 @@ func rebaseOCI(args []string) error {
 		return errRebaseWorkspace
 	}
 	defer dir.Close()
+	if profile.Pin != "" {
+		before, after := review.InventoryPair()
+		if len(before) == 0 || len(after) == 0 || ctx.Err() != nil || !writeRebase(dir, "original.inventory.json", before) || ctx.Err() != nil || !writeRebase(dir, "candidate.inventory.json", after) {
+			return errors.New("incomplete inventory output, quarantine the directory")
+		}
+	}
 	// Write the review last. No file is usable until a successful exit.
 	if !writeRebase(dir, "candidate.tar", archive) || ctx.Err() != nil || !writeRebase(dir, "review.json", raw) ||
 		!syncRebaseRoot(dir) || !syncRebaseRoot(root) || ctx.Err() != nil {

@@ -10,7 +10,7 @@ func TestApplicationComponents(t *testing.T) {
 	target := map[string][2]string{"test-app": {"1.0", "1.2"}}
 	pip := map[string][]byte{"test_app-1.2.dist-info/METADATA": []byte("Name: Test_App\nVersion: 1.2\n\n")}
 	npm := map[string][]byte{"node_modules/test-app/package.json": []byte(`{"name":"test-app","version":"1.2"}`)}
-	for tool, sample := range map[string]map[string][]byte{"pip": pip, "npm": npm} {
+	for tool, sample := range map[string]map[string][]byte{"pip": pip, "npm": npm, "pnpm": npm, "yarn": npm} {
 		g, e := image.Compare(tool, sample, target, nil)
 		if e != nil || g.Targets["test-app"] != "observed" || len(g.Files) != 1 || g.Layer != "layer" {
 			t.Fatal(g, e)

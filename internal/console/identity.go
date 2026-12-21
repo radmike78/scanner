@@ -72,7 +72,7 @@ func (s *service) enroll(ws *workspace, m member, required bool) error {
 func (s *service) identify(leaf *x509.Certificate, at time.Time) (principal, bool) {
 	key := hashHex(leaf.RawSubjectPublicKeyInfo)
 	p, ok := s.users[key]
-	if !ok || s.revoked[hashHex(leaf.Raw)] {
+	if !ok || p.Role == "inactive" || s.revoked[hashHex(leaf.Raw)] || p.Role == "delegate" && !p.Delegation.active(at) {
 		return principal{}, false
 	}
 	if p.Policy != "" {

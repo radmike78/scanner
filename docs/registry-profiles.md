@@ -2,9 +2,26 @@
 
 **Two operations have different evidence.** Registry sync performs authenticated HTTPS metadata reads. It records tag bindings, manifest digests and platforms. An assessment profile processes authorized **saved scanner reports**. Neither operation executes an image or discovers live vulnerabilities. Keep the [S0 handoff](s0-acceptance.md) open.
 
+## Prepare a reader policy in the console
+
+Sign in as analyst, open **Integrations → Prepare a registry connection**
+and enter a lower-case ID, HTTPS host without the scheme, interval and scope.
+Use exact paths for limited access. The optional listing modes below may
+expose other repository names. Choose **Validate and download policy** for
+a one-connection `connections.json` using tenant `local`. The server validates
+the policy structure without connecting or reading credentials. No secrets
+or local paths are accepted as input. This file contains sensitive names.
+
+An administrator must review the host, listing scope and interval. In the
+reader's private directory, install the referenced `<id>.pem` CA bundle and
+`<id>.json` manifest credential. Vendor APIs also use a distinct
+`<id>-list.json` credential. Follow the protected reader steps below. Keep
+existing connections when adding an entry. Verify the first connected
+capture before authorizing transfers.
+
 ## Install and connect
 
-Run the [platform provisioning and backup procedure](platform-storage.md) with PostgreSQL 15+ and schema 10. Stop old clients, rehearse restore, run `bin/krino-platform migrate --config "$OWNER"`, then upgrade clients together. Use the tenant manager for intake, a separate worker for decoding and a reader for export. The platform image includes the registry client and license notices. It has no system trust bundle by default. Supply a private CA file including the required roots.
+Run the [platform provisioning and backup procedure](platform-storage.md) with PostgreSQL 15+ and the current schema. Stop old clients, rehearse restore, run `bin/krino-platform migrate --config "$OWNER"`, then upgrade clients together. Use the tenant manager for intake, a separate worker for decoding and a reader for export. The platform image includes the registry client and license notices. It has no system trust bundle by default. Supply a private CA file including the required roots.
 
 On a trusted, egress-restricted reader, create a private directory (0700) and owner-only regular files (0600) using absolute paths. One manager and connection policy per tenant. Grant only tag list and metadata pull access to the approved repositories. Add catalog access only for explicitly authorized enumeration. Keep push credentials elsewhere. Example `connections.json` for the billing tenant follows.
 
@@ -27,9 +44,55 @@ bin/krino-platform registry-list --config "$READER" > "$PRIVATE/latest.json"
 bin/krino-platform registry-list --config "$READER" --registry east > "$PRIVATE/east-history.json"
 ```
 
-Invoke sync from an administrator timer every minute. Each ID has a transactional lock and its own 60–86400 second minimum interval. Failures also advance the next poll. A crash before commit rolls back. Catalogs are processed serially per invocation. Keep aliases in history and compare each tag across completed captures. A changed digest needs new evidence. For a future signed registry event, verify issuer, replay ID and tenant, then request this same bounded reconciliation using the saved policy. Never consume event-supplied endpoints or credentials.
+Invoke sync from an administrator timer every minute. Each ID has a transactional lock and its own 60–86400 second minimum interval. Failures also advance the next poll. A crash before commit rolls back. Catalogs are processed serially per invocation. Keep aliases in history and compare each tag across completed captures. A changed digest needs new evidence. A [signed tag notification](#signed-tag-notifications) can request the same bounded reconciliation.
 
 **Troubleshooting.** `connected` means the requested metadata was read. `empty` means no matching catalog entries. For `authentication_failed` (401) check credential validity and token protocol. For `forbidden` (403) check list rights or use approved manual scope. `configuration_error` includes private file or CA issues. `unavailable` includes TLS and transport failures. Inspect individual repositories on `incomplete` and reduce scope for page, timeout or size limits. Sync exits nonzero on an incomplete or failed discovery. `not_due_or_busy` means no new health check was made. Review timestamps before relying on any historical result.
+
+## Signed tag notifications
+
+On a Linux reader, use `registry-event` for a private, signed delivery from an approved registry bridge. The bridge must authenticate the provider event and map one exact tag to the agreed subscription. Provisioning the bridge and transporting its files are site responsibilities. Keep the timer running for missed, delayed or concurrent events.
+
+1. Review the complete `connections.json` above. Use `catalog:false` and list the exact repository. An accepted notification polls **all configured repositories in that one connection**. Preserve the full scope to avoid replacing a catalog with a partial view. Use `sha256sum "$PRIVATE/connections.json"` to pin the exact file. Share only the scope fields below with the bridge.
+2. Install an operator-controlled `subscription.json` in the private reader directory. Replace both placeholders. Enroll the bridge's dedicated 32-byte Ed25519 public key as unpadded base64url. Confirm its identity separately. Keep the signing key off the reader. Create an empty persistent ledger directory once, owned by the reader with mode 0700 under a trusted parent. Use one ledger across subscriptions and key rotations for this tenant.
+
+```json
+{
+  "schema":"krino.registry-subscription/v1",
+  "scope":{"issuer":"billing-ci","tenant":"billing","registry":"east",
+           "host":"registry.example:5443","repository":"payments/api",
+           "tag":"release","connections_sha256":"<64 lowercase hex digits>"},
+  "ed25519":"<bridge public key>",
+  "ledger":"/var/lib/krino/billing/registry-events"
+}
+```
+
+3. For each change the bridge signs the exact bytes of a UTF-8 JSON file like this one with a fresh ID, matching scope and current timestamps. Supply a detached 64-byte binary signature. The reader accepts up to 4096 bytes each for the subscription and notification. Times are Unix seconds with `issued <= now < expires` and a maximum lifetime of 300 seconds. Issuer, delivery ID and tag each match `^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`. Extra or duplicate fields fail verification. Any connection file edit requires a new reviewed pin on both sides.
+
+```json
+{
+  "schema":"krino.tag-changed/v1",
+  "scope":{"issuer":"billing-ci","tenant":"billing","registry":"east",
+           "host":"registry.example:5443","repository":"payments/api",
+           "tag":"release","connections_sha256":"<64 lowercase hex digits>"},
+  "id":"push-1280","issued":1800000000,"expires":1800000300
+}
+```
+
+   For example, on an isolated bridge with the approved private key and a completed event, use `openssl pkeyutl -sign -rawin -inkey "$SIGNING_KEY" -in event.json -out event.sig`. Preserve all bytes, including a final newline if present.
+
+4. Have the reader stage the two files in a fresh private delivery directory as 0600 regular files. The bridge must have no write access to reader policy, credentials or the ledger. Use fixed operator-selected paths on the reader.
+
+```sh
+bin/krino-platform registry-event --config "$MANAGER" \
+  --input "$PRIVATE/connections.json" --policy "$PRIVATE/subscription.json" \
+  --event "$DELIVERY/event.json" --signature "$DELIVERY/event.sig"
+```
+
+Review the returned connection status and latest captures as for `registry-sync`. Admission consumes the ID permanently per tenant and issuer **before** polling. Every accepted delivery reserves one private file containing the event hash. Even a failed poll, a crash or `not_due_or_busy` can leave a consumed ID. Use the normal timer or a due manual sync for recovery. Protect and back up the ledger separately from PostgreSQL. Never clear or roll it back to retry. Require exclusive file creation and durable directory sync, budget storage and inodes, and rate-limit deliveries upstream. Separate ledger copies cannot deduplicate each other. Stop delivery if the ledger is missing or damaged.
+
+A signature authenticates a notification only. Registry metadata determines the observed digest. A notification cannot supply credentials, a manifest, a grant or a scan request. Only a separately [authorized schedule](approved-images.md#automatic-checks-in-the-local-evaluation) can dispatch from these observations. The scheduler still checks the active owner, matching capture and approved successor. An unchanged or unexpected tag never authorizes a different image. Disable event delivery and remove the subscription to revoke the bridge. Existing schedules and the normal timer are separate controls.
+
+Exercise rejection and concurrent replay with `go test -race ./cmd/krino-platform -run '^TestRegistryEvent'`. Run `scripts/test_platform.sh` for the disposable PostgreSQL and TLS registry exercise including tenant isolation, poll spacing and one approved successor. These checks use generated keys and a local registry fixture.
 
 ## Pinned registry token service
 
@@ -41,7 +104,7 @@ For registries that issue short-lived pull tokens through the [Distribution toke
 
 Keep the registry authority in the credential's `host` field. Supply `username` and `password` there for the read-only service account. Never include an existing bearer, a pull secret or credentials in the connection JSON. The connection and the credential must name identical issuer and service values. A new endpoint requires review of both files and, for acquisition, a fresh transfer policy pin. An ordinary password rotation changes only the private credential. Trust the TLS chain for each approved authority. Restrict egress to exactly those services needed by the reader.
 
-The reader sends Basic credentials only to that configured token endpoint. It asks for `repository:<exact name>:pull` and uses only the returned bearer on the registry. The issuer must enforce the identity's permissions and issue appropriately restricted tokens. Krino never follows a challenge realm or retries with broader access. No catalog wildcard, issuer query parameters, proxy, browser credential entry or anonymous fallback. Token responses are capped at 32 KiB. Each token request uses the existing request count, time and rate budgets. The client can reuse one unexpired token within one repository and operation. A new poll or transfer reads the credential again. Invalid or expired responses stop that request. A 403 reports forbidden access. Unexpected redirects and oversized responses report incomplete coverage.
+The reader sends Basic credentials only to that configured token endpoint. It asks for `repository:<exact name>:pull` and uses only the returned bearer on the registry. The issuer must enforce the identity's permissions and issue appropriately restricted tokens. Krino never follows a challenge realm or retries with broader access. No catalog wildcard, issuer query parameters, proxy, browser credential entry or anonymous fallback. Token responses are capped at 32 KiB. Each token request uses the existing request count, time and rate budgets. The client can reuse one unexpired token within one repository and operation. If a reused bearer is refused with HTTP 401, the client can exchange it once per operation with the same pinned issuer and exact scope, then retry the original GET within the existing request budget. A fresh bearer denial ends the request. The client never consults a challenge endpoint. A new poll or transfer reads the credential again. Invalid or expired responses stop that request. A 403 reports forbidden access. Unexpected redirects and oversized responses report incomplete coverage.
 
 | Deployment | Configuration to verify with the issuer |
 |---|---|
@@ -75,9 +138,60 @@ A 429 response with an explicit HTTP date or seconds in Retry-After permits a si
 
 Run `go test -race -count=1 ./pkg/registry` to exercise both protocols against disposable HTTPS handlers, including cross-project rejection, pagination, separate tokens, throttling and attestation handling. These are protocol tests, with commercial deployments still to be qualified.
 
+## Scoped vendor and cloud inventory
+
+Use the same private reader policy with `catalog:true` and a **separate** `catalog_credential_file`. Keep `host` as the immutable Distribution authority. The list credential's `host` is the exact `catalog_host` (defaulting to the registry authority), with the matching `catalog_api`. Both services must validate under the approved TLS roots. The policy supplies all endpoints. Set the fields below alongside the ID, tenant, read credential, CA, page, rate and interval settings above.
+
+| catalog_api | Policy fields | Catalog login and operation |
+|---|---|---|
+| nexus | Set catalog_project to the Docker repository key. Set catalog_host if REST uses another port. | username and password for the components API. Krino follows encoded continuation tokens and checks repository and format. |
+| artifactory | Set catalog_project to the Docker repository key. Configure distribution access by dedicated hostname or port. | username and password or bearer token for the Artifactory Docker catalog under /artifactory/api/docker. Pages advance by the last returned name. |
+| dockerhub | Use registry-1.docker.io as host, hub.docker.com as catalog_host and namespace names as repositories. | Short-lived bearer token for the Hub namespace API. The reader regenerates numbered pages and checks the count. |
+| gar | Use LOCATION-docker.pkg.dev as host, artifactregistry.googleapis.com as catalog_host and project/repository pairs as repositories. | Short-lived Google OAuth bearer token for dockerImages.list. Every returned URI must match the approved authority and repository and include a digest. |
+| ecr | Use ACCOUNT.dkr.ecr.REGION.amazonaws.com as host and api.ecr.REGION.amazonaws.com as catalog_host. This path supports the standard commercial partition. | Temporary credentials for the read-only DescribeRepositories operation. Use the special format below. |
+| acr | Use the exact Azure public cloud login server ending in .azurecr.io, including any generated DNS suffix. Omit catalog_host and catalog_project. | A separate short-lived ACR data-plane bearer token for read-only repository listing. The metadata reader uses the same login server with its own credential. |
+
+Nexus, Artifactory, ECR, ACR and Distribution readers filter to the exact names or subtrees in `repositories`. Enable listing only when enumeration across the whole backing project or registry is permitted. A dedicated ECR catalog file contains `host` (the API host), `registry` (the exact registry authority), `catalog_api` set to `ecr`, `access_key_id`, `secret_access_key`, `session_token` and `expires` (UTC RFC 3339, no more than 12 hours ahead). The temporary identity must be limited to approved listing. No ECR API key is sent to the registry. Use a separate staged Docker read credential there. Renew credentials with an authorized identity agent by atomic file replacement before each expires. These readers do not mint credentials or extend grants.
+
+Each scan still requires the separate image approval and transfer grant. Only successfully enumerated names can receive follow-up tag or manifest requests. Catalog errors discard the listing. A throttled signed ECR POST ends this poll without replay. Run `go test -race ./pkg/registry` to exercise controlled transport responses, credential boundaries, malformed pages and revocation. These tests do not establish vendor interoperability.
+
+### Azure Container Registry
+
+Choose **Azure Container Registry** under **Discovery scope** for a reader
+authorized to enumerate the whole catalog. Enter the registry login host,
+without a scheme or port, and one approved repository path or prefix per
+line. For example, `team/app` also includes `team/app/api` but excludes
+`team/application`. Filtering occurs after listing. With repository-only
+permissions choose **Exact repositories** instead. Existing Distribution
+catalog policies continue to work unchanged.
+
+For a reader named `east`, the administrator stages the manifest credential
+in `east.json` and the separate listing credential in `east-list.json`.
+The latter contains only `host` matching the login server, `catalog_api`
+set to `acr` and `token`. Obtain a short-lived registry access token through
+approved identity tooling. An Azure management token, refresh token or client
+secret is unsuitable. Restrict the listing identity to catalog read access
+and rotate the files as described above. Keep credentials out of the console.
+
+The reader uses `GET /acr/v1/_catalog` with API version `2021-07-01`, the
+configured page size in `n` and the last validated name in `last` for later
+pages. A full page or Link header triggers another request to that same path.
+The reader ignores returned URLs. An invalid, duplicate or out-of-order
+entry, an authorization error on a later page, or more than 32 pages or 256
+names including filtered entries discards the whole listing. Split large
+registries into explicit repository lists to avoid broad catalog access.
+
+Check the downloaded connection for `catalog: true`, `catalog_api: acr` and
+separate file references. After administration, run the normal sync and
+inspect the retained names and platform digests. Validate against an
+authorized Azure test registry before relying on these results. The
+controlled tests cover protocol behavior without contacting Azure.
+
 ## Select and review
 
 In the rootless evaluation, sign in as analyst and open **Integrations → Image registries**. Use the local tenant's saved captures where available or open an approved latest JSON export from the reader. Standalone quickstart does not mount registry secrets. Offline files are unverified, session-only and limited to 4 MiB. Select a registry, filter repositories, select individual rows or all matching pages, then open a name to inspect tags and choose digests. Selection persists through back navigation. Aliases count once per manifest. A change of registry resets selection. Registry discovery alone supplies no vulnerability information.
+
+Under **Save or restore a selection**, download a private selection file before closing the browser. Between approved batches, **Save remaining selection** omits queued digests. Files hold up to 4,096 references and expose names, tags and digests. They carry no credentials or authorization. In a fresh analyst session refresh the registry, select the same connection and restore the JSON. A changed tag, platform, parent index, digest, repository, expired capture or missing reference stops restoration. Check queue history before proceeding. The current worker and server must independently accept each request.
 
 Open **Create an assessment profile**. Select any nonempty subset of Krino, Trivy, Grype and Clair. Pin up to 32 exact manifests if needed. Application assignments require an exact application name. For association choose exactly one scope. Organization matches the tenant ID (local in evaluation), registry matches the connection ID, repository matches ID/repository. A mismatch fails without a broader fallback. Cluster, namespace and application remain planning preferences for registry associations. A label cannot grant access. Save a new ID to revise a profile. Up to 64 immutable profiles per tenant.
 
@@ -122,7 +236,7 @@ bin/krino-platform worker --config "$WORKER" --cpu 750 --memory 384 --once
 bin/krino-platform history --config "$READER"
 ```
 
-Run profile-poll on a timer against an atomically replaced [results file](unified-reporting.md#select-expected-scanners). Use one ordered export stream per profile. Each newer capture can queue once after the persisted interval (60–86400 seconds). A future, regressing or more than 24-hour-old capture is rejected. A UUID identifies the job. `not_due` and `unchanged` submit nothing. Failed or cancelled processing needs manual review and retry. The capture clock cannot authenticate scanner intelligence. Use the existing [signed renewal](platform-storage.md#scheduled-signed-evidence) and fleet review for supported approved updates. New tags or updated intelligence require fresh authorized evidence. There is no registry-to-live-scanner trigger.
+Run profile-poll on a timer against an atomically replaced [results file](unified-reporting.md#select-expected-scanners). Use one ordered export stream per profile. Each newer capture can queue once after the persisted interval (60–86400 seconds). A future, regressing or more than 24-hour-old capture is rejected. A UUID identifies the job. `not_due` and `unchanged` submit nothing. Failed or cancelled processing needs manual review and retry. The capture clock cannot authenticate scanner intelligence. Use the existing [signed renewal](platform-storage.md#scheduled-signed-evidence) and fleet review for supported approved updates. New tags or updated intelligence require fresh authorized evidence. Profile polling never invokes a live scanner.
 
 ## Limits and recovery
 

@@ -21,6 +21,7 @@ func TestScopedService(t *testing.T) {
 	var mode atomic.Value
 	mode.Store("")
 	var calls, reads atomic.Int32
+	var denied atomic.Int32
 	issuer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		q := r.URL.Query()
@@ -87,6 +88,11 @@ func TestScopedService(t *testing.T) {
 			w.WriteHeader(401)
 			return
 		}
+		if r.URL.Path == prefix+"manifests/v1" && (mode.Load() == "reject-rest" || mode.Load() == "renew" && denied.Add(1) == 1) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="https://untrusted.invalid/"`)
+			w.WriteHeader(401)
+			return
+		}
 		if mode.Load() == "challenge" {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="`+issuer.URL+`/other",service="x"`)
 			w.WriteHeader(401)
@@ -148,6 +154,13 @@ func TestScopedService(t *testing.T) {
 	rotate("rotated", service)
 	run(200)
 	c.Repositories = c.Repositories[:1]
+	for m, want := range map[string]string{"renew": "connected", "reject-rest": "authentication_failed"} {
+		mode.Store(m)
+		n := calls.Load()
+		if got := c.Discover(t.Context()).State; got != want || calls.Load() != n+2 {
+			t.Fatal(m, got, calls.Load()-n)
+		}
+	}
 	for m, want := range map[string]string{"redirect": incomplete, "large": incomplete, "invalid": "authentication_failed", "expired": "authentication_failed", "conflict": "authentication_failed", "challenge": "authentication_failed", "forbid": "forbidden"} {
 		mode.Store(m)
 		n := calls.Load()

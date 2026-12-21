@@ -7,6 +7,30 @@ import prepare_intelligence as research
 
 class PublicResearchTests(unittest.TestCase):
     @patch.object(research, "get")
+    def test_ubuntu_approved_refresh(self, get):
+        import datetime
+        import tempfile
+        import base64
+        cve = "CVE-2024-6387"
+        raw = json.dumps({"cveMetadata": {"state": "PUBLISHED", "cveId": cve}}).encode()
+        data = json.dumps({"id": "UBUNTU-" + cve, "upstream": [cve]}).encode()
+        get.side_effect = [raw, data, raw, data, data, data.replace(b"6387", b"6388")]
+        doc = research.prepare([cve], ubuntu=[cve])
+        self.assertEqual(base64.b64decode(doc["entries"][0]["ubuntu_osv"]), data)
+        with tempfile.TemporaryDirectory() as root:
+            pin = research.stage(root, doc)
+            now = datetime.datetime.now(datetime.timezone.utc)
+            for hour in (0, 2):
+                self.assertTrue(research.scheduled(root, pin, [6, 3, 8, 4, 2],
+                    clock=lambda: now+datetime.timedelta(hours=hour)))
+            self.assertEqual(get.call_count, 5)
+            self.assertEqual(get.call_args.args, ("api.osv.dev", "/v1/vulns/UBUNTU-" + cve))
+            with self.assertRaises(SystemExit):
+                research.ubuntu_record(cve)
+            with self.assertRaises(SystemExit):
+                research.prepare([cve], ubuntu=["CVE-2024-9999"])
+
+    @patch.object(research, "get")
     def test_identity_before_network(self, get):
         for value in ["internal/service", "CVE-2021-44228?token=x", "CVE-2021-44228\n"]:
             with self.assertRaises(SystemExit):
@@ -111,3 +135,46 @@ class PublicResearchTests(unittest.TestCase):
             get.assert_not_called()
             self.assertEqual(len(research.renew(root, pin, due_hours=24)["entries"]), 1)
             get.assert_called_once()
+
+    @patch.object(research.time, "sleep")
+    @patch.object(research, "get")
+    def test_source_ticks(self, get, sleep):
+        import datetime as dt
+        import tempfile
+        from pathlib import Path
+        cve = "CVE-2024-39689"
+        def answer(host, path):
+            if host == "services.nvd.nist.gov":
+                return b'{"vulnerabilities":[]}'
+            return json.dumps({"cveMetadata": {"state": "PUBLISHED", "cveId": cve}}).encode()
+        get.side_effect = answer
+        now = dt.datetime.now(dt.timezone.utc)
+        with tempfile.TemporaryDirectory() as root:
+            pin = research.stage(root, research.prepare([cve], nvd=True))
+            cursor = Path(root) / (pin + ".cursor")
+            def tick(hour):
+                return research.scheduled(root, pin, [8, 3, 6, 6],
+                                          clock=lambda: now + dt.timedelta(hours=hour))
+            get.reset_mock()
+            first = tick(0)
+            self.assertEqual(get.call_count, 2)
+            get.reset_mock()
+            self.assertIsNone(tick(2))
+            get.assert_not_called()
+            second = tick(3)
+            get.assert_called_once_with("services.nvd.nist.gov", "/rest/json/cves/2.0?cveId=" + cve)
+            self.assertNotEqual(second, first)
+            self.assertEqual(research.approved(root, second)[0]["expires"], (now + dt.timedelta(hours=24)).isoformat())
+            cursor_before = cursor.read_bytes()
+            get.side_effect = OSError("feed offline")
+            with self.assertRaises(OSError):
+                tick(6)
+            self.assertEqual(cursor.read_bytes(), cursor_before)
+            get.reset_mock()
+            for hour in [-1, 2]:
+                with self.assertRaises(ValueError):
+                    tick(hour)
+            (Path(root) / (second + ".pending")).write_bytes(b"{}")
+            with self.assertRaises(ValueError):
+                tick(8)
+            get.assert_not_called()

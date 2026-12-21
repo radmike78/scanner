@@ -41,6 +41,17 @@ func TestModelTrustBoundaries(t *testing.T) {
 		return fmt.Sprintf(`{"payloadType":"%s","payload":"%s","signatures":[{"keyid":"%s","sig":"%s"}]}`, modelType, base64.StdEncoding.EncodeToString([]byte(data)), fingerprint, base64.StdEncoding.EncodeToString(sig))
 	}
 	valid := sign(body)
+	publisher := trialPublisher{Name: "m", Public: string(key), Builder: builder, Statement: contextHash([]byte(body))}
+	receipt, e := publisher.verify(digest, strings.Repeat("c", 64), []byte(valid))
+	if e != nil || receipt.Signer != fingerprint || receipt.Statement != publisher.Statement {
+		t.Fatal(e, receipt)
+	}
+	if _, e := publisher.verify(digest, fingerprint, []byte(valid)); e == nil {
+		t.Fatal("publisher cannot be trial observer")
+	}
+	if _, e := publisher.verify(strings.Repeat("d", 64), strings.Repeat("c", 64), []byte(valid)); e == nil {
+		t.Fatal("wrong trial model")
+	}
 	reject := func(snapshot, doc string, spec ModelTarget) {
 		t.Helper()
 		if data, err := VerifyModel(strings.NewReader(snapshot), unexpectedArtifact{t}, strings.NewReader(doc), bytes.NewReader(key), spec); err == nil || data != nil {

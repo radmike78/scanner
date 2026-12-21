@@ -287,3 +287,41 @@ Keep the rootless quickstart unchanged for a clean checkout. The demonstration d
 * **Live assessment** requires separately provisioned pull permission, approved worker inputs and current per-engine evidence. The console shows missing coverage. A default installation cannot independently assess a registry workload.
 * **Engineering qualification** uses disposable test identities, approved public application inputs and explicit construction approval. The same-workload private acceptance exercise requires independently managed assessment identities and signed observations at all three phases.
 * **Production** remains disabled. No evaluation permission authorizes promotion or deployment.
+
+## Offline installation and maintenance
+
+* [Signed service images and private scanner or build inputs](offline-console.md) cover separate site-bound input transfers with `./quickstart.sh delivery`. Verify each transfer before installation. No public download is needed for a fully staged start.
+* [Database backup and upgrade rehearsal](evaluation-recovery.md#back-up-and-rehearse-an-upgrade-from-the-launcher) use `./quickstart.sh maintenance`. The rehearsal verifies a signed recovery point in a disposable PostgreSQL copy and never replaces an active volume.
+
+## Try an isolated registry and sample application
+
+Use a **fresh disposable Linux account** with rootless Podman, Netavark and Aardvark DNS, OpenSSL 3, Git, Python 3.11+ and a clean reviewed checkout. Allow at least 8 GiB RAM for the optional worker and services, 4 GiB free in image storage plus build cache and 64 MiB private scratch. Use approved build mirrors or previously prepared images. This setup is optional. The ordinary synthetic demonstration requires no private registry.
+
+```sh
+./quickstart.sh doctor
+./quickstart.sh sample review
+```
+
+Review the two fixed linux/amd64 manifest digests. These are **synthetic, non-executable application images** containing minimist 1.2.5 and 1.2.6 package metadata. The worker uses one historical advisory. This exercise does not assess a customer application or provide a current feed. If this exact fixture and the isolated registry are authorized, run the following from a private terminal.
+
+```sh
+./quickstart.sh sample start --authorize-example
+./quickstart.sh status
+```
+
+The command creates a read-only fixture registry on a private internal bridge with no published registry port. It generates a temporary TLS key and separate random reader and pull credentials. Only the short-lived reader receives discovery credentials and the local manager socket. The relay can request only the two approved manifests and their content. The scanner volume contains the policy and historical advisory archive, with no application archives. The registry accepts only fixed GET routes for twenty minutes. The setup refuses a previous console database, conflicting bridge or existing grant. It does not submit an assessment.
+
+1. Open localhost using the displayed access key. Open **Integrations** and select **sample**, then **example/minimist**. Confirm the two digests match the review.
+2. Select the sample images and choose **Scan selected images**. Check the historical feed status. Select Krino and submit. Watch acquisition, inventory and assessment, then open the partial results. An unselected or unavailable engine contributes no evidence.
+3. Compare the two versions and review the explanation. A missing match against one advisory cannot establish vulnerability closure. Save any needed records before retirement. If setup fails or the twenty-minute grant expires, stop and clean up the example. Do not extend the feed date to recover service.
+
+### Retire or upgrade the example
+
+Stop services first. Use cleanup only after confirming this is the disposable exercise account. Cleanup removes the separately labelled sample registry, its internal network, sample credentials and input volumes. It leaves database records and cached images in place. If cleanup encounters an unrelated resource it refuses to remove it.
+
+```sh
+./quickstart.sh stop
+./quickstart.sh sample cleanup --yes
+```
+
+For upgrade tests, retain the original checkout and images, [back up and rehearse the target revision](evaluation-recovery.md#back-up-and-rehearse-an-upgrade-from-the-launcher), then repeat the exercise with the target revision using another clean account. Never run the new binary against the old volume to test a downgrade. If the exercise records are disposable and deletion is authorized, `./quickstart.sh uninstall --yes` removes them. After confirming ownership use `podman image rm localhost/krino-eval-sample-registry:local` to retire the optional registry image. Application services, external private media and shared build caches have separate custody.

@@ -12,14 +12,19 @@ async function compareBuildInventory({receipt,pin,baseline,original,candidate,re
       return [JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),await materialDigest(bytes)];
     }catch{throw Error('Cannot read JSON. Check the selected local files.');}
   }
-  check(image(baseline),'Enter the approved original image manifest digest.');
   const [envelope,receiptHash]=await read(receipt,512<<10);
   const {r,out}=await verifiedReceipt(envelope,pin);
+  const approved=r.build.original_manifest;
+  if(approved){
+    if(!baseline)baseline=approved;
+    check(approved===baseline,'The original image differs from the approved build baseline.');
+  }
+  check(image(baseline),'Enter the approved original image manifest digest for this source-only build.');
   const actors=r.events.map(e=>e.actor);
   check(actors.every(hex)&&new Set(actors).size===3&&hex(r.ticket)&&hex(r.build_sha256)&&
     hex(r.build.source_sha256)&&hex(r.project.job_sha256)&&image(out.layer)&&out.manifest!==baseline,
     'Expected distinct approvers and images in a held build.');
-  const type={pip:'python',npm:'npm',Maven:'java-archive'}[r.project.tool];
+  const type={pip:'python',npm:'npm',yarn:'npm',pnpm:'npm',Maven:'java-archive',Gradle:'java-archive'}[r.project.tool];
   const targets=Object.entries(r.project.targets||{});
   check(typeof type==='string'&&targets.length&&targets.length<=32,'Unsupported dependency targets.');
   const norm=(kind,name)=>kind==='python'?name.toLowerCase().replace(/[-_.]+/g,'-'):name;
@@ -81,7 +86,7 @@ async function compareBuildInventory({receipt,pin,baseline,original,candidate,re
   }
   for(const row of packages.values())if(!same(row.original,row.candidate)&&!expected.has(row))changes.push(row);
   return {schema:'krino.build-inventory/v1',state:'held',scope:'User-supplied package comparison only',
-    receipt_sha256:receiptHash,worker_key_sha256:pin,ticket:r.ticket,source_sha256:r.build.source_sha256,
+    candidate_archive_sha256:out.archive_sha256,original_bound_to_build:!!approved,receipt_sha256:receiptHash,worker_key_sha256:pin,ticket:r.ticket,source_sha256:r.build.source_sha256,
     job_sha256:r.project.job_sha256,build_sha256:r.build_sha256,syft:version,inputs,requested,changes,
     recovery:!recovered?'not supplied':recoveryDifferences.length?'different':'matching package records',recoveryDifferences};
 }
@@ -137,7 +142,7 @@ function inventoryReview({el,$,onScan,canScan}){
     label.append(input);fields.append(label);return input;
   };
   const pin=add('Trusted worker fingerprint',false),receipt=add('Signed build record');
-  const base=add('Approved original manifest digest',false),before=add('Original Syft JSON');
+  const base=add('Original manifest digest (leave blank if signed in the build)',false),before=add('Original Syft JSON');
   const after=add('Candidate Syft JSON'),restore=add('Recovered Syft JSON (optional)');
   const run=el('button','Compare packages'),clear=el('button','Clear files','quiet');
   run.type=clear.type='button';
@@ -159,6 +164,8 @@ function inventoryReview({el,$,onScan,canScan}){
       const count=report.requested.filter(t=>t.match).length;
       result.replaceChildren(el('h3',count+' of '+report.requested.length+' requested changes matched'),
         el('p','Signed build record verified · Supplied inventories are unverified · Candidate held'));
+      result.append(el('p',report.original_bound_to_build?'Original digest matches signed build scope.':
+        'Original digest supplied separately. The build approval did not identify this image.'),el('code',report.inputs.original.manifest));
       for(const t of report.requested)result.append(el('p',t.name+' '+t.from+' → '+t.to+' · '+(t.match?'Matched':'Needs review')));
       const list=(label,rows,field)=>{
         if(!rows.length)return;
@@ -194,23 +201,123 @@ function inventoryReview({el,$,onScan,canScan}){
   return reset;
 }
 
+const replayPhases=['original','candidate','restart','restored'];
+const checkpointSource={candidate:'original',restart:'candidate',restored:'original'};
+
+// No private lines enter a request, returned result or network call. The
+// operator checks a separate plan locally and sends only approved stdin.
+async function stateTransaction(report,lines){
+  if(!report.original_bound_to_build)throw Error('State checks require a signed original image in the build.');
+  const encode=value=>new TextEncoder().encode(value);
+  const commit=value=>materialDigest(encode(value+'\n'));
+  const plan={schema:'krino.state-plan/v1'},exchanges={};
+  const checkpoints={};
+  for(const phase of replayPhases){
+    const {inputs,outputs}=lines[phase],source=checkpointSource[phase];
+    const commands=source?[checkpoints[source],...inputs]:inputs;
+    if(!Array.isArray(inputs)||!Array.isArray(outputs)||outputs.length<2||outputs.length>4||
+       commands.length!==outputs.length||commands.some(x=>typeof x!=='string'||!/^[ -~]{1,512}$/.test(x))||
+       outputs.some(x=>typeof x!=='string'||!/^[ -~]{1,512}$/.test(x)))
+      throw Error('Check '+phase+'. Use 2–4 replies and one input per reply, excluding automatic restores. Use printable ASCII, 1–512 characters per line.');
+    plan[phase]=[];exchanges[phase]=[];
+    for(const [i,line] of outputs.entries()){
+      const output_sha256=await commit(line);
+      plan[phase].push({...(!i&&source?{restore:source}:{input:commands[i]}),output_sha256});
+      exchanges[phase].push([await commit(commands[i]),output_sha256]);
+    }
+    checkpoints[phase]=outputs.at(-1);
+  }
+  if(checkpoints.restored!==checkpoints.original||checkpoints.restart!==checkpoints.candidate)
+    throw Error('The restarted checkpoint must match the candidate. The recovered checkpoint must match the original.');
+  const bytes=encode(JSON.stringify(plan,null,2));
+  if(bytes.length>16384)throw Error('Shorten the private test plan to 16 KiB.');
+  return {bytes,scope:{schema:'krino.transaction/v2',plan_sha256:await materialDigest(bytes),exchanges}};
+}
+
+function verifyCheckpoints(q,events,hash,check){
+  check(hash(q.plan_sha256)&&q.exchanges&&Object.keys(q.exchanges).length===4);
+  for(const phase of replayPhases){
+    const rows=q.exchanges[phase],source=checkpointSource[phase];
+    check(Array.isArray(rows)&&rows.length>=2&&rows.length<=4&&
+      rows.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(hash)));
+    if(source){
+      const before=q.exchanges[source].at(-1)[1];
+      check(rows[0][0]===before&&(phase==='candidate'||rows.at(-1)[1]===before));
+    }
+  }
+  for(const event of events){
+    const rows=q.exchanges[event.phase],count=event.matched_steps;
+    check(Number.isSafeInteger(count)&&count>=0&&count<=rows.length);
+    check(event.result==='matched'?count===rows.length&&event.checkpoint_sha256===rows.at(-1)[1]:
+      !Object.hasOwn(event,'checkpoint_sha256'));
+  }
+}
+
+function sessionDesigner(el,form,report,status,button,save,request){
+  const box=el('details');
+  box.className='statePlan';
+  box.append(el('summary','Check state across restarts'));
+  form.append(box);
+  if(!report.original_bound_to_build){
+    box.append(el('p','Use a build approval that includes the original image digest to enable this test.'));
+    return;
+  }
+  box.append(el('p','Use a disposable application that reads and writes one line at a time and exits at end of input. Use only non-sensitive test data. Each final reply must be a snapshot the app can import as its first input.'),
+    el('p','Enter 2–4 expected replies per phase. For an automatic restore, leave out the first input and include its expected reply.'));
+  const names={original:'Original',candidate:'Candidate',restart:'Fresh candidate start',restored:'Recovered original'};
+  const fields={};
+  let saved=null;
+  const lineField=(section,title)=>{
+    const label=el('label',title),area=el('textarea');
+    area.rows=3;area.maxLength=2052;area.spellcheck=false;area.autocomplete='off';
+    label.append(area);section.append(label);return area;
+  };
+  for(const phase of replayPhases){
+    const part=el('fieldset'),source=checkpointSource[phase];
+    part.append(el('legend',names[phase]));
+    if(source)part.append(el('p','First input comes from the '+source+' checkpoint.'));
+    fields[phase]={inputs:lineField(part,source?'Remaining inputs':'Inputs'),outputs:lineField(part,'Expected replies')};
+    box.append(part);
+  }
+  const lines=area=>area.value.replace(/\n$/,'').split('\n');
+  button('Save private test plan',async()=>{
+    saved=null;
+    const values=Object.fromEntries(replayPhases.map(phase=>[phase,{
+      inputs:lines(fields[phase].inputs),outputs:lines(fields[phase].outputs)}]));
+    const draft=await stateTransaction(report,values);
+    save('session-plan.json',draft.bytes);
+    saved=draft.scope;
+    status.replaceChildren(el('p','Keep this plan private. Save the matching state test request next.'),el('code',saved.plan_sha256));
+  },box);
+  button('Save state test request',async()=>{
+    if(!saved)throw Error('Save the private test plan before creating a request.');
+    await request(saved);
+    status.append(el('p','Give the designated operator both files securely. Approve the state recovery test separately.'));
+  },box);
+  box.oninput=()=>{saved=null;};
+}
+
+
 async function checkTransaction(inventory,requestBytes,envelope,pin){
   const proof=await verifyLocalEnvelope(envelope,pin);
   const q=proof.request;
   const hash=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
   const check=ok=>{if(!ok)throw Error('The result, request and build must match.');};
-  check(proof.schema==='krino.transaction-result/v1'&&proof.worker===inventory.worker_key_sha256&&pin!==proof.worker&&
-    proof.approval===await materialDigest(requestBytes)&&q.schema==='krino.transaction/v1'&&
+  const service=q.schema==='krino.transaction/v2';
+  check(proof.schema===(service?'krino.transaction-result/v2':'krino.transaction-result/v1')&&proof.worker===inventory.worker_key_sha256&&pin!==proof.worker&&
+    proof.approval===await materialDigest(requestBytes)&&
     JSON.stringify(q)===JSON.stringify(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(requestBytes)))&&
-    hash(q.original_stdout)&&hash(q.candidate_stdout)&&hash(q.nonce)&&Number.isSafeInteger(q.expires)&&
+    (service?inventory.original_bound_to_build:q.schema==='krino.transaction/v1'&&hash(q.original_stdout)&&hash(q.candidate_stdout))&&hash(q.nonce)&&Number.isSafeInteger(q.expires)&&
     q.receipt_sha256===inventory.receipt_sha256&&q.original===inventory.inputs.original.manifest&&
-    q.candidate===inventory.inputs.candidate.manifest&&hash(proof.archives.original)&&hash(proof.archives.candidate));
+    q.candidate===inventory.inputs.candidate.manifest&&hash(proof.archives.original)&&hash(proof.archives.candidate)&&
+    proof.archives.candidate===inventory.candidate_archive_sha256);
   const events=proof.events;
   const pass=i=>events[i]?.result==='matched';
   const expected=!pass(0)?['original']:pass(1)?['original','candidate','restart','restored']:['original','candidate','restored'];
   check(Array.isArray(events)&&events.length===expected.length&&events.every((e,i)=>e.phase===expected[i]&&
     e.manifest===q[i===0||e.phase==='restored'?'original':'candidate']&&Number.isSafeInteger(e.elapsed_ms)&&e.elapsed_ms>=0&&
     ['matched','failed','mismatch','timeout','overflow'].includes(e.result)));
+  if(service)verifyCheckpoints(q,events,hash,check);
   check(proof.state===(!pass(0)?'blocked':events.every((e,i)=>pass(i))?'held':'quarantined'));
   return proof;
 }
@@ -225,8 +332,8 @@ function transactionPanel(el,report){
     else{node.maxLength=64;node.spellcheck=false;node.autocomplete='off';}
     label.append(node);form.append(label);return node;
   };
-  const button=(label,action)=>{
-    const b=el('button',label,'quiet');b.type='button';form.append(b);
+  const button=(label,action,parent=form)=>{
+    const b=el('button',label,'quiet');b.type='button';parent.append(b);
     b.onclick=async()=>{
       form.disabled=true;status.textContent='Checking…';delete report.transaction;
       try{await action();}catch(err){status.textContent=err.message;}
@@ -236,17 +343,25 @@ function transactionPanel(el,report){
   form.oninput=()=>{status.replaceChildren();delete report.transaction;};
   form.append(el('p','For one-shot applications, enter the SHA-256 of each expected output including line breaks. A separate operator must approve the run on a disposable Linux host.'));
   const original=input('Expected original output digest'),candidate=input('Expected candidate output digest');
-  button('Save test request',async()=>{
-    if(![original,candidate].every(n=>/^[a-f0-9]{64}$/.test(n.value.trim())))throw Error('Enter two lowercase SHA-256 values.');
-    const q={schema:'krino.transaction/v1',receipt_sha256:report.receipt_sha256,original:report.inputs.original.manifest,
-      candidate:report.inputs.candidate.manifest,original_stdout:original.value.trim(),candidate_stdout:candidate.value.trim(),
+  const save=(name,bytes)=>{
+    const a=el('a'),url=URL.createObjectURL(new Blob([bytes],{type:'application/json'}));
+    a.download=name;a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  };
+  const issue=async scope=>{
+    const q={...scope,receipt_sha256:report.receipt_sha256,original:report.inputs.original.manifest,
+      candidate:report.inputs.candidate.manifest,
       nonce:Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join(''),
       expires:Math.floor(Date.now()/1000)+1800};
-    const bytes=new TextEncoder().encode(JSON.stringify(q,null,2)),digest=await materialDigest(bytes);
-    const a=el('a'),url=URL.createObjectURL(new Blob([bytes],{type:'application/json'}));
-    a.download='transaction.json';a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    const bytes=new TextEncoder().encode(JSON.stringify(q)),digest=await materialDigest(bytes);
+    if(bytes.length>4096)throw Error('Request exceeds 4 KiB. Shorten the test.');
+    save('transaction.json',bytes);
     status.replaceChildren(el('p','Expires in 30 minutes. Give the operator the file and compare this request digest separately.'),el('code',digest));
+  };
+  button('Save test request',async()=>{
+    if(![original,candidate].every(n=>/^[a-f0-9]{64}$/.test(n.value.trim())))throw Error('Enter two lowercase SHA-256 values.');
+    await issue({schema:'krino.transaction/v1',original_stdout:original.value.trim(),candidate_stdout:candidate.value.trim()});
   });
+  sessionDesigner(el,form,report,status,button,save,issue);
   form.append(el('h4','Review a signed run'),el('p','Select the saved request and the operator’s result. These files stay on this device.'));
   const request=input('Saved test request',true),record=input('Signed transaction result',true),pin=input('Test operator fingerprint');
   button('Verify test result',async()=>{
@@ -259,7 +374,17 @@ function transactionPanel(el,report){
       quarantined:'Test failed · Quarantine required'}[proof.state];
     status.replaceChildren(el('h4',title));
     const names={original:'Original',candidate:'Candidate',restart:'Fresh candidate start',restored:'Original run again'};
-    for(const e of proof.events)status.append(el('p',names[e.phase]+' · '+e.result+' · '+e.elapsed_ms+' ms'));
+    const service=proof.schema==='krino.transaction-result/v2';
+    if(service)status.append(el('p','State test · verified against the approved plan'),el('code',proof.request.plan_sha256));
+    for(const e of proof.events){
+      const steps=service?' · '+e.matched_steps+' of '+proof.request.exchanges[e.phase].length+' replies matched':'';
+      status.append(el('p',names[e.phase]+' · '+e.result+steps+' · '+e.elapsed_ms+' ms'));
+    }
+    if(service){
+      const last=proof.events.at(-1);
+      status.append(el('p',last.phase!=='restored'?'No state recovery attempted.':last.result==='matched'?
+        'Original checkpoint reproduced after recovery.':'Original checkpoint recovery failed. Keep the candidate quarantined.'));
+    }
     status.append(el('p','Signature verified. This local test cannot change release status, prove vulnerability closure or confirm a live rollback.'));
     report.transaction={result,operator_key_sha256:key,request:await req.text()};
   });

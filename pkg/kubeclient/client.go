@@ -31,6 +31,8 @@ import (
 type Config struct {
 	Server string
 	// Controller clients constrain page sizes and reject redirects.
+	// Direct disables inherited proxies and compressed responses on isolated readers.
+	Direct          bool
 	ResponseLimit   int64
 	RejectRedirects bool
 	CAData          []byte
@@ -88,6 +90,12 @@ func New(cfg Config) (*Client, error) {
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = tlsCfg
+	if cfg.Direct {
+		tr.Proxy = nil
+		tr.DisableCompression = true
+		tr.DisableKeepAlives = true
+		tr.MaxResponseHeaderBytes = 16384
+	}
 	if cfg.Timeout == 0 {
 		cfg.Timeout = 30 * time.Second
 	}

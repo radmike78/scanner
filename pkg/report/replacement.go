@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radmike78/scanner/pkg/match"
 	"github.com/radmike78/scanner/pkg/plan"
 )
 
@@ -64,7 +65,7 @@ func (p *Portfolio) replacement(f *Instance, now time.Time) *ReplacementCheck {
 		return nil
 	}
 	key := replacementKey(coordinate{kind, name, version})
-	ids := idx.replacements[key]
+	ids := idx.blockers(key)
 	check.Total = len(ids)
 	check.Conflicts = slices.Clone(ids[:min(8, len(ids))])
 	return check
@@ -103,8 +104,29 @@ func (r *Research) ComparePins(kind string, pins map[string][2]string, now time.
 	}
 	var out []PinComparison
 	for name, pair := range pins {
-		out = append(out, PinComparison{name, pair[0], pair[1], ids(name, pair[0]), ids(name, pair[1])})
+		out = append(out, PinComparison{name, pair[0], pair[1], ids(name, pair[0]), r.blockers(coordinate{kind, name, pair[1]})})
 	}
 	slices.SortFunc(out, func(a, b PinComparison) int { return strings.Compare(a.Package, b.Package) })
 	return out
+}
+
+// Never use a range veto to claim an installed version is affected or a
+// boundary is supported. Distribution packages do not enter this index.
+type repairInterval struct{ kind, name, family, id, lower, fix string }
+
+func (r *Research) blockers(k coordinate) []string {
+	k = replacementKey(k)
+	ids := slices.Clone(r.replacements[k])
+	if !stableRelease.MatchString(k.version) {
+		return ids
+	}
+	v := k.version
+	k.version = ""
+	for _, entry := range r.limits[k] {
+		if match.Compare(entry.family, v, entry.lower) >= 0 && match.Compare(entry.family, v, entry.fix) < 0 {
+			ids = append(ids, entry.id)
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }

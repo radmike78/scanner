@@ -167,3 +167,30 @@ func TestOwnerRenderers(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderBoundOwner(t *testing.T) {
+	raw := []byte(strings.Replace(webTemplate, "- name: help\n        image: "+firstImage, "- name: help\n        image: other", 1))
+	review, err := PreviewChange(raw, "web", nextDigest, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := RenderCandidate(raw, review)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := []byte("api:\n  web:\n    " + strings.ReplaceAll(valuesDocument, "\n", "\n    "))
+	overlay := []byte(ownerKustomization + "  - policy.yaml\n")
+	for file, data := range map[string][]byte{"values.yaml": values, "kustomization.yaml": overlay} {
+		if _, err := PreviewOwner(raw, "deployment.yaml", file, data, next, nil, review); err == nil {
+			t.Fatal("missing recovery render")
+		}
+		if _, err := PreviewOwner(raw, "deployment.yaml", file, data, next, raw, review); err != nil {
+			t.Fatal(file, err)
+		}
+	}
+	for _, v := range []string{"  - ../policy.yaml\n", "  - deployment.yaml\n", "  - https://example.invalid/remote.yaml\n"} {
+		if _, err := PreviewOwner(raw, "deployment.yaml", "kustomization.yaml", []byte(ownerKustomization+v), next, raw, review); err == nil {
+			t.Fatal("accepted ambiguous resource", v)
+		}
+	}
+}

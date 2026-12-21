@@ -25,6 +25,43 @@ For a small example, save this fixture as `pom.xml`. Enter `lab:client` changing
 * Gradle accepts a single dependencies block with one exact implementation, api, compileOnly or runtimeOnly per line. For example use `dependencies { implementation("lab:client:1.0.0") }` in `build.gradle.kts`. The standard Java and Java Library plugin blocks, literal mavenCentral repository declaration and lockAllConfigurations are recognized in that order. Recognition never grants network access. Supply each module's matching `gradle.lockfile` if present. Uploaded scripts are never evaluated. Retained locks describe the baseline and must be regenerated in a separate approved native build. Review the generated locks with `JavaPlan.CompareGradleLocks`. It requires a lock per module, consistent configurations and only the expected version changes. It cannot establish Gradle artifact integrity. Require independently approved dependency verification metadata.
 * Use up to 16 files of 128 KiB each within the console request budget. Changes require increasing three-part numeric releases. Conflicting pins, ambiguous inputs and unsupported syntax hold the proposal. Unreviewed dependencies outside the selected files remain unknown. Do not omit unsupported sections and apply fragment edits to other bytes.
 
+## Build from a separately resolved Gradle lock
+
+Select one root build.gradle or build.gradle.kts with gradle.lockfile under **Project review**. Use the Java type. Candidate construction supports one implementation graph with up to 32 plain JARs, including transitive dependencies. Every entry must appear in both `compileClasspath` and `runtimeClasspath` only. Use the JDK 21 source layout under `src/main/java`. Include the complete `gradle/libs.versions.toml` for supported literal catalog references. Multi-module Gradle builds remain review-only.
+
+For example, if upgrading `lab:client` from `1.0.0` to `1.0.2` also changes its compile dependency `lab:lib` from `1.0.0` to `1.0.1`, enter **both** changes. The second appears as a transitive target. Only the client declaration or its catalog pin is edited. Never hand-edit the lock. Both sets of POMs must describe the exact reachable dependency graph. A missing or unrelated JAR, cycle, optional dependency, runtime-only scope, changed coordinate set, version conflict or unreviewed version change holds the build. A transitive change alone cannot authorize construction.
+
+1. Review the proposed files, verify their digests and download the edited copies. Use the optional offline preparer below or independently regenerate the lock in an authorized isolated build environment with the project's pinned offline Gradle distribution and verified repository. Resolve compileClasspath and runtimeClasspath only. The isolated Krino worker does not run project Gradle scripts, wrappers or plugins. Its fixed descriptor and socket limits are preserved.
+2. Choose **Verify an external Gradle lock** when current research permits the proposal. Select a minimal approved Maven-format repository with matching POM and JAR pairs for every original and candidate coordinate. Supply the regenerated gradle.lockfile separately, up to 96 KiB. Verify its provenance and toolchain with the originating operator. Krino compares lock content and artifacts without attesting to the external Gradle execution.
+3. Prepare the private job and the source and runtime package using [the candidate build workflow](project-build.md). The candidate lock is embedded in job.json as candidate_lock. Use the repository layout from the [Maven instructions](project-resolve.md). Preserve the separate job and build authorization fingerprints.
+4. In **Remediation**, compare the imported lock fingerprint and approval with the approved package. A separate reviewer authorizes verification or candidate construction. The worker revalidates the complete version delta, archive hashes, literal descriptors, class files and configuration set, then compiles the selected app using JDK 21 without annotation processors. It records the held image, JARs and installed target evidence. The lock verification receipt version 1.0 identifies the import contract.
+5. Compare independent package inventories, run application tests, reassess and validate recovery before considering release. Run `python3 -B -m unittest discover -s scripts -p test_gradle_import.py` with JDK 21 and libseccomp for the controlled compilation test.
+
+### Generate a lock with the optional offline preparer
+
+Use **Verify an external Gradle lock → Request offline Gradle locks** after selecting the approved Maven repository. Save `gradle-request.json`. Confirm its fingerprint over a separate channel. The request contains private project declarations, SHA-256 values and the review. It cannot authorize construction. A Linux operator can prepare the lock on a dedicated Fedora workstation with Python 3.11+, rootless Podman 4.9+, cgroup v2 delegation and at least 2 CPUs and 2 GiB available.
+
+Use an approved, preloaded Linux image with Java 21 in `/usr/bin`, Gradle 8.14.3 installed at `/opt/gradle`, `/usr/bin/env`, `/bin/sh`, tar and standard Unix utilities. Require an image without init scripts, credentials or external repositories. Verify the image ID against the operator's approved SHA-256 independently. For a local image assembled from reviewed media the Gradle 8.14.3 binary distribution ZIP has SHA-256 `bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531`. Check that value with your distribution custodian. No image or distribution is fetched by this command.
+
+Create a fresh private staging directory and copy in the approved request and dependency pairs. Use 0700 for directories and 0600 for files. Verify that the review and source provenance are approved before using the request pin. Do not use a project cache or grant access to a home directory.
+
+```sh
+umask 077
+STAGED=$(mktemp -d)
+install -m 600 "$REQUEST_FILE" "$STAGED/gradle-request.json"
+cp -R "$REVIEWED_REPOSITORY" "$STAGED/repository"
+find "$STAGED/repository" -type d -exec chmod 700 {} +
+find "$STAGED/repository" -type f -exec chmod 600 {} +
+./quickstart.sh gradle-lock --from-dir "$STAGED" --request-pin "$REQUEST_PIN" --approved-image "$IMAGE_ID"
+sha256sum "$STAGED/gradle.lockfile"
+```
+
+Use the full local image ID including `sha256:`. Keep the printed request, image and lock hashes for review. The preparer checks the exact pinned POMs, JARs and before/after graphs, then streams a fixed build, sanitized coordinates and the reviewed repository subset to a fresh network-disabled container. The build writes both native locks with Gradle offline. No submitted Gradle code, wrapper, plugin, source or cache reaches the resolver. The preparer checks both locks against the requested versions before saving the candidate. It refuses to overwrite an existing lock. If held, check project support, the image, permissions, expiration and repository hashes before retrying in a fresh directory.
+
+The separate container has no host mounts, no capabilities, a read-only root, 384 MiB of work space, 16 MiB of temporary storage, 1 GiB memory, 2 CPUs, 96 PIDs and a 120-second lifetime. Its descriptor limit is 512. The application worker retains its own 128-descriptor and socket restrictions. Return the generated `gradle.lockfile` and its digest, select the file in the same review, then choose **Prepare private job**. The worker independently verifies the imported lock and materials. The preparer's local output is unsigned. The approved job fingerprint binds the actual candidate lock bytes for the signed build.
+
+To reproduce the synthetic offline tool test with Java 21, set `KRINO_GRADLE_TEST_ZIP` to the approved local ZIP and run `python3 -B -m unittest discover -s scripts -p test_gradle_lock.py -v`. This test exercises Gradle on fixed test data only. It does not verify Podman integration.
+
 ## Gradle projects with shared dependencies
 
 Include the root file named `gradle/libs.versions.toml` together with each affected module, for example `app/build.gradle.kts` and `app/gradle.lockfile`. Use literal library entries and declare each reference once per module. Supply all consumers of the catalog. A reference shared by several libraries requires the same approved update for each. The planner edits the version at its byte offset once. Missing consumers, ambiguous aliases and mismatched dependency locks hold the proposal. No repository or build script is invoked.

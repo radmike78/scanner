@@ -5,6 +5,8 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+
+	"github.com/radmike78/scanner/pkg/match"
 )
 
 // PEP621Plan reviews static direct dependencies against a complete hash lock.
@@ -19,6 +21,7 @@ type PEP621Plan struct {
 var (
 	pepName    = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	pepRelease = regexp.MustCompile(`^(0|[1-9][0-9]{0,7})([.](0|[1-9][0-9]{0,7})){1,2}$`)
+	pepUpper   = regexp.MustCompile(`^(0|[1-9][0-9]{0,7})([.](0|[1-9][0-9]{0,7})){0,2}$`)
 	pepHash    = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	pepKey     = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	pepHeader  = regexp.MustCompile(`^\[(project|project[.]urls|project[.]scripts|build-system)\]$`)
@@ -26,9 +29,39 @@ var (
 )
 
 type pepPin struct {
-	version string
+	version string // exact version or inclusive lower bound
+	upper   string // exclusive, empty for exact pins
 	offset  int
 	literal string
+}
+
+// Parse a narrow numeric subset. Keep the upper bound outside the edit so a
+// repair can tighten an interval but can never relax a compatibility limit.
+func pepRequirement(text string, start int) (string, pepPin, bool) {
+	name, version, exact := strings.Cut(text, "==")
+	var upper string
+	if !exact {
+		var ok bool
+		name, version, ok = strings.Cut(text, ">=")
+		if !ok {
+			return "", pepPin{}, false
+		}
+		version, upper, ok = strings.Cut(version, ",<")
+		if !ok || !pepUpper.MatchString(upper) {
+			return "", pepPin{}, false
+		}
+	}
+	return name, pepPin{version: version, upper: upper, offset: start + len(name) + 2},
+		len(name) <= 96 && pepRelease.MatchString(version)
+}
+
+func (pin pepPin) allows(locked, target string) bool {
+	if pin.upper == "" {
+		return locked == pin.version
+	}
+	return locked != "" && match.Compare("pypi", locked, pin.version) >= 0 &&
+		match.Compare("pypi", locked, pin.upper) < 0 &&
+		(target == "" || match.Compare("pypi", target, pin.upper) < 0)
 }
 
 // Parse only an unambiguous TOML subset for preview. Full TOML parsing and
@@ -109,18 +142,56 @@ func pepDirect(data []byte) map[string]pepPin {
 				return nil
 			}
 			if array == "[project]dependencies" {
-				name, version, ok := strings.Cut(literal[1:len(literal)-1], "==")
+				text := literal[1 : len(literal)-1]
+				name, pin, ok := pepRequirement(text, start+len(line)-len(rest)+1)
 				key := PythonName(name)
-				if !ok || len(name) > 96 || !projectName.MatchString(name) || !pepRelease.MatchString(version) || out[key].version != "" || len(out) >= 64 {
+				if !ok || !projectName.MatchString(name) || out[key].version != "" || len(out) >= 64 {
 					return nil
 				}
-				out[key] = pepPin{version, start + len(line) - len(rest) + 1 + len(name) + 2, literal[1 : len(literal)-1]}
+				pin.literal = text
+				out[key] = pin
 			}
 			nextValue = false
 			rest = strings.TrimLeft(rest[len(literal):], " \t")
 		}
 	}
 	if array != "" || !seen["[project]name"] || !seen["[project]version"] || len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// directRows preserves user order, spacing and plain ASCII comments. Only
+// normalized pins enter the solver. Never pass the source file to pip.
+func directRows(data []byte) map[string]pepPin {
+	if len(data) == 0 || len(data) > 8192 || data[len(data)-1] != '\n' {
+		return nil
+	}
+	out := map[string]pepPin{}
+	offset := 0
+	for line := range strings.SplitSeq(string(data[:len(data)-1]), "\n") {
+		base := offset
+		offset += len(line) + 1
+		for _, c := range line {
+			if c != '\t' && (c < 32 || c > 126 || c == '\\' || c == '$') {
+				return nil
+			}
+		}
+		body, _, comment := strings.Cut(line, "#")
+		if comment && len(body) > 0 && !strings.HasSuffix(body, " ") && !strings.HasSuffix(body, "\t") {
+			return nil
+		}
+		body = strings.TrimSpace(body)
+		if body == "" {
+			continue
+		}
+		name, pin, ok := pepRequirement(body, base+strings.Index(line, body))
+		if !ok || !pepName.MatchString(name) || out[name].version != "" || len(out) >= 64 {
+			return nil
+		}
+		out[name] = pin
+	}
+	if len(out) == 0 {
 		return nil
 	}
 	return out
@@ -142,11 +213,11 @@ func pepRows(data []byte, locked bool) map[string]pepPin {
 				return nil
 			}
 		}
-		name, version, ok := strings.Cut(pin, "==")
-		if !ok || len(name) > 96 || !pepName.MatchString(name) || !pepRelease.MatchString(version) || name <= previous || len(pins) >= 64 {
+		name, parsed, ok := pepRequirement(pin, offset)
+		if !ok || locked && parsed.upper != "" || !pepName.MatchString(name) || name <= previous || len(pins) >= 64 {
 			return nil
 		}
-		pins[name] = pepPin{version: version, offset: offset + len(name) + 2}
+		pins[name] = parsed
 		previous = name
 		offset += len(row) + 1
 	}
@@ -174,7 +245,7 @@ func CoordinateLockedPython(sources map[string][]byte, targets map[string][2]str
 }
 
 func coordinateLocked(sources map[string][]byte, targets map[string][2]string, manifest, lock string) (*PEP621Plan, map[string][]byte, error) {
-	bad := errors.New("direct pins, constraints and the canonical hash lock must agree")
+	bad := errors.New("direct dependencies, constraints and the canonical hash lock must agree")
 	if len(sources) < 2 || len(sources) > 3 || len(targets) == 0 || len(targets) > 64 {
 		return nil, nil, bad
 	}
@@ -191,7 +262,7 @@ func coordinateLocked(sources map[string][]byte, targets map[string][2]string, m
 	}
 	direct := pepDirect(sources["pyproject.toml"])
 	if manifest == "requirements.in" {
-		direct = pepRows(sources[manifest], false)
+		direct = directRows(sources[manifest])
 	}
 	locked := pepRows(sources[lock], true)
 	if direct == nil || locked == nil {
@@ -222,7 +293,7 @@ func coordinateLocked(sources map[string][]byte, targets map[string][2]string, m
 		input := SourceInput{name, p.Inputs[name]}
 		var edits []Edit
 		for key, pin := range pins {
-			if pin.version != locked[key].version {
+			if !pin.allows(locked[key].version, targets[key][1]) {
 				return nil, nil, bad
 			}
 			if pair, ok := targets[key]; ok {
@@ -231,7 +302,7 @@ func coordinateLocked(sources map[string][]byte, targets map[string][2]string, m
 				if pin.literal != "" && bytes.Count(data, []byte(pin.literal)) != 1 {
 					return nil, nil, bad
 				}
-				change := input.edit(data, pin.offset, pair[0], pair[1])
+				change := input.edit(data, pin.offset, pin.version, pair[1])
 				if change == nil {
 					return nil, nil, bad
 				}

@@ -83,3 +83,41 @@ The operator receives the state, single-use request ID and temporary signer fing
 Both archives must have the same immutable base, working directory, runtime and approved entrypoint. This check accepts only the builder's uncompressed two-layer profile with ordinary USTAR files, at most 64 MiB per archive and 8,192 records per layer. Each start has a fresh read-only root, no host credentials, network, writable volume or child processes, a 1 GiB address space limit, six CPU seconds, twelve elapsed seconds and at most 4 KiB of nonempty output. The input programs must exit on their own. Long-running servers, JVMs requiring larger reservations, native modules needing extra system mounts and arbitrary test scripts are outside this profile.
 
 A failing baseline blocks the trial. A failed candidate skips its second start and triggers a fresh run of the original. Any later failure requires quarantine. Exit 2 indicates a blocked or quarantined trial. Exit 1 indicates refusal or incomplete evidence. Exit 0 means four matching responses and a held candidate. The test records no raw output. The test operator's ephemeral signature authenticates a local observation only. The result neither changes the builder's storage state nor authorizes deployment or live recovery. A fresh original run cannot establish restoration of customer data or independent vulnerability closure.
+
+## Exercise state across process restarts
+
+For a line-oriented application use the separate **Check state across restarts** option. This requires a build that names the approved original manifest. The operator must authorize both running the application and importing its test checkpoints. Only use disposable, non-sensitive data. Choose a workload that reads one line, writes one reply with a final LF, flushes after each reply and exits cleanly at end of input. Its export command must return a single line that the same application accepts as a restore request. Arbitrary servers, customer data stores and filesystem snapshots are outside this check.
+
+First compare the inventories as above. Open **Check application behavior offline → Check state across restarts**. Enter two to four expected replies per phase. Each input and reply must be 1–512 printable ASCII characters. Leave out the final newline. Place each message on its own line and preserve any significant spaces. The browser adds an LF to every line before hashing. Use independently approved results. Never paste keys or personal data.
+
+For example, a controlled counter accepts `add`, `save` and `restore=N`. For this example the original adds one and the candidate adds two. This change is deliberate to distinguish the processes. A real regression exercise should use the application's intended behavior.
+
+| Phase | Inputs to type, in order | Expected replies, in order |
+|---|---|---|
+| Original | `add` then `save` | `1` then `restore=1` |
+| Candidate | `add` then `save` | `1`, `3`, `restore=3` |
+| Fresh candidate start | `save` | `3` then `restore=3` |
+| Recovered original | `save` | `1` then `restore=1` |
+
+The last line from each successful process is its checkpoint. The next process receives the corresponding **actual verified bytes** as its first input. Do not type a restore command. Include the application's response to that automatic input. For the restart, expect the final candidate checkpoint again. For recovery, expect the original checkpoint again. The worker never substitutes the candidate's output for the original's recovery point.
+
+1. Choose **Save private test plan**, then **Save state test request**. The private file contains plaintext inputs and response hashes. The request binds that file, every input and response digest, both images, the signed build record and a one-time approval nonce. Changing an input requires saving the two files again. Keep the plan private. Even hashes of predictable responses can reveal information.
+2. Give both files to the authorized test operator. Obtain the approval digest and trusted worker fingerprint separately. Review the exact application, test inputs, results and permitted recovery scope before running on the isolated host.
+3. Run the following command with the same prerequisites as the one-shot test.
+
+```sh
+./quickstart.sh check-build --request transaction.json --session-plan session-plan.json \
+  --approval "$APPROVED_SHA256" --record record.json --worker-pin "$BUILD_OBSERVER" \
+  --original original.tar --candidate held.tar --ledger "$HOME/krino-checks"
+```
+
+4. Return the request, result and separately trusted temporary operator fingerprint to **Review a signed run**. Check the matched reply counts and final checkpoint outcome for each process. Save the comparison for later inspection.
+
+The checkpoint only passes after the expected number of matching replies, a clean exit and no extra bytes. A baseline failure blocks the candidate. Candidate failure skips its restart and still exercises the original checkpoint. A restart or recovery failure quarantines the candidate. The signed result carries commitments and counts. Raw replies remain in temporary memory. This exercise measures a bounded application protocol, without sockets or writable service storage. It cannot establish recovery of a database, remote service, customer environment or vulnerability closure.
+
+On a disposable Linux x86-64 worker with the above prerequisites, a standard Debian-family system Python under `/usr/bin/python3`, Chromium and Playwright, run the following optional regression check. It builds two synthetic OCI pairs with the host's Python runtime, forms the requests in Chromium, runs the isolated worker, checks both signatures in the browser and rejects request replay. Run it only on an authorized test account.
+
+```sh
+KRINO_TEST_STATE_WORKER=1 KRINO_TEST_FLEET_BROWSER=1 \
+  python3 -B -m unittest discover -s scripts -p test_state_recovery.py -v
+```

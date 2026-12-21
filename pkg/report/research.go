@@ -22,6 +22,7 @@ type researchFile struct {
 	Retrieved time.Time       `json:"retrieved"`
 	Expires   time.Time       `json:"expires"`
 	Entries   []struct {
+		Ubuntu []byte   `json:"ubuntu_osv,omitempty"`
 		Debian []byte   `json:"debian_osv,omitempty"`
 		GitHub []byte   `json:"github,omitempty"`
 		OSV    [][]byte `json:"github_osv,omitempty"`
@@ -34,6 +35,7 @@ type researchFile struct {
 }
 
 type Research struct {
+	limits       map[coordinate][]repairInterval
 	replacements map[coordinate][]string
 	packages     map[string][]advisoryHit
 	count        int
@@ -46,6 +48,7 @@ type Research struct {
 	Records      map[string]Record `json:"records"`
 }
 type Record struct {
+	limits      []repairInterval
 	CVERevision string           `json:"-"`
 	NVDRevision string           `json:"-"`
 	Sources     []AdvisorySource `json:"sources,omitempty"`
@@ -122,7 +125,8 @@ func parseResearch(raw []byte, signer, pin string, now time.Time) (*Research, er
 		if entry.NVD != nil && !r.addNVD(entry.NVD, m.ID, d.Retrieved) {
 			return nil, errResearch
 		}
-		if !r.addPackages(m.ID, entry.Debian, entry.GitHub, entry.OSV, d.Retrieved) {
+		if !r.addPackages(m.ID, entry.Debian, entry.GitHub, entry.OSV, d.Retrieved) ||
+			(entry.Ubuntu != nil && !r.addOSV(entry.Ubuntu, m.ID, nil, d.Retrieved, true)) {
 			return nil, errResearch
 		}
 		if !index.indexPackages(m.ID, r) {

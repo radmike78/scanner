@@ -8,11 +8,42 @@ Use the standalone CLI unchanged when a database is unavailable.
 
 Schema 7 adds [registry captures, profile assignments and scheduled report imports](registry-profiles.md). Only the trusted registry reader needs outbound registry access.
 
+## Public revision history
+
+Schema 11 introduces a read-only projection of the newest twelve accepted research revisions for the current tenant. Managers and readers can inspect revision and signer fingerprints, retrieval, acceptance and expiry times and KEV and EPSS publisher dates. Raw signals, tenant names and login IDs remain private. Existing revision and anti-rollback records are unchanged. Back up schema 10 before the owner migrates it, using the same stop, migrate and restore process below. The projection grants no activation or rollback authority.
+
 ## Approved scan queue migration
 
 Schema 10 adds the tenant-scoped scan queue and a trigger for partial results from queued requests. Stop old clients, take a verified backup and run `bin/krino-platform migrate --config "$OWNER"` before restarting the processor and workers. The processor requires the current schema. Rehearse rollback by restoring the original backup and matching binaries in isolation. Reconcile outstanding requests before resuming, including after a restore. Do not run a restored queue alongside its original.
 
 Queue access requires the existing tenant manager. Local analyst requests are further scoped by the key fingerprint. Rotating the analyst key removes access to the prior key’s queue controls. Authorized saved reports remain in History. Queued and running requests reserve slots in the 48-assessment evaluation budget. The request table holds at most 256 rows. New admissions discard unsuccessful terminal requests older than one day. Submission history and audit events remain separate. A delayed request does not reserve capacity on the scanner worker.
+
+### Scanner capacity
+
+Schema 14 replaces the single-worker claim with tenant-scoped reservations. Use the migration procedure above. The default still permits one selection at a time. The standard evaluation installation starts one processor and one image worker. For parallel operation, provision separate processor and image worker pairs with private sockets and separate temporary storage. All processors in a tenant use the same database queue. Each pair needs its own approved media and resource limits. A queued request can only start under its exact policy digest. A missing or mismatched catalog leaves it queued until a matching processor claims it, cancellation or timeout.
+
+Use the tenant manager connection for both commands. Read the current limits and reservations before making changes.
+
+```sh
+bin/krino-platform scan-capacity --config "$MANAGER"
+```
+
+Drain running selections. Copy the returned `limits` object into a private file, keeping the tenant and revision exactly as read. For example, a first edit for the local tenant might allow two image workers and five simultaneous tasks. Only Trivy could run on both workers at once.
+
+```json
+{"tenant":"local","revision":0,"workers":2,"slots":5,"krino":1,"trivy":2,"grype":1,"clair":1}
+```
+
+```sh
+bin/krino-platform scan-limits --config "$MANAGER" --input /private/scan-limits.json
+bin/krino-platform scan-capacity --config "$MANAGER"
+```
+
+The database accepts 1–8 workers, 4 to four times the worker count in slots and 1 to the worker count for each engine. It rejects stale revisions, another tenant, updates during active leases and non-manager access. A successful change increments the revision and records the limits in the audit log. After a restore, reconcile these limits against independent records before starting any processor. Return to single-worker operation by applying the current revision with one worker, four slots and one of each engine.
+
+One selection reserves one worker. Sequential mode reserves one task slot. Concurrent and adaptive modes reserve one slot per selected engine. Every selected engine counts against its own limit for the entire lease, including inventory and handoff. The image worker budgets 500 CPU millicores, 768 MiB memory and 128 MiB scratch per scanner task. Allow separately for acquisition, inventory, process overhead and cleanup. These counts describe database reservations. They do not measure actual consumption or replace host resource controls. Cancellation or lease loss may precede process termination.
+
+The oldest ready request fitting the policy and all limits wins. A waiting request spends no attempt and keeps its entire engine selection. Smaller requests can pass a larger one until capacity becomes available. The next poll reclaims expired leases, including when the catalog is unavailable. A stale token cannot publish. Check `reserved` alongside worker health and the analyst’s queue before retrying. Changing capacity never grants image, feed, catalog or registry access.
 
 ## Research migration
 
@@ -166,7 +197,7 @@ stored data. A review approval does not prove technical remediation.
 
 ## Scheduled signed evidence
 
-Migrate to schema 10 with the owner before updating all processes.
+Migrate to schema 14 with the owner before updating all processes. Stop older writers first. Schema 12 adds authorized scan schedules. Schema 13 adds public CVE projections to new research records and checks consistency within each pinned signal source. Historical rows cannot be backfilled from current material. Retain the original authenticated archives separately. The latest twelve revisions are visible to tenant managers and readers. Direct table access stays disabled.
 Schema 6 retains tenant-specific [fleet tasks and notices](software-assurance.md#monitor-a-fleet) in the same backup. Test restore with the same trusted reviewer pins.
 Schema 5 preserves existing signed streams and adds the optional
 [signed file review watcher](software-assurance.md#follow-an-independently-approved-review-in-postgresql).

@@ -22,6 +22,7 @@ import (
 // Approval grants only offline, deterministic construction. Its three
 // references are manifest digests, never tags or archive filenames.
 type Approval struct {
+	Profile     string          `json:"profile_sha256,omitempty"`
 	Schema      string          `json:"schema"`
 	Tenant      string          `json:"tenant"`
 	Platform    string          `json:"platform"`
@@ -35,20 +36,28 @@ type Approval struct {
 
 // CandidateReview describes untested bytes. No finding or closure is inferred.
 type CandidateReview struct {
-	Schema            string          `json:"schema"`
-	State             string          `json:"state"`
-	Tenant            string          `json:"tenant"`
-	Platform          string          `json:"platform"`
-	Original          string          `json:"original"`
-	Base              string          `json:"base"`
-	Replacement       string          `json:"replacement"`
-	Candidate         string          `json:"candidate"`
-	Archive           string          `json:"archive_sha256"`
-	Approval          string          `json:"approval_sha256"`
-	Key               string          `json:"key_sha256"`
-	ApplicationLayers []string        `json:"application_layers"`
-	Changes           []PackageChange `json:"changes"`
-	Holds             []string        `json:"holds"`
+	OriginalInventorySHA  string `json:"original_inventory_sha256,omitempty"`
+	CandidateInventorySHA string `json:"candidate_inventory_sha256,omitempty"`
+	originalInventory     []byte
+	candidateInventory    []byte
+	Profile               string            `json:"profile_sha256,omitempty"`
+	Resolution            string            `json:"resolution_sha256,omitempty"`
+	SolverJob             string            `json:"solver_job_sha256,omitempty"`
+	Advisories            map[string]string `json:"advisories,omitempty"`
+	Schema                string            `json:"schema"`
+	State                 string            `json:"state"`
+	Tenant                string            `json:"tenant"`
+	Platform              string            `json:"platform"`
+	Original              string            `json:"original"`
+	Base                  string            `json:"base"`
+	Replacement           string            `json:"replacement"`
+	Candidate             string            `json:"candidate"`
+	Archive               string            `json:"archive_sha256"`
+	Approval              string            `json:"approval_sha256"`
+	Key                   string            `json:"key_sha256"`
+	ApplicationLayers     []string          `json:"application_layers"`
+	Changes               []PackageChange   `json:"changes"`
+	Holds                 []string          `json:"holds"`
 }
 
 var (
@@ -63,7 +72,7 @@ var (
 func sum(raw []byte) string { return fmt.Sprintf("%x", sha256.Sum256(raw)) }
 
 func (a Approval) valid(tenant string, now time.Time) bool {
-	return a.Schema == "krino.rebase/v1" && a.Tenant == tenant && scope.MatchString(tenant) &&
+	return ((a.Schema == "krino.rebase/v1" && a.Profile == "") || (a.Schema == "krino.rebase/v2" && realHash(a.Profile))) && a.Tenant == tenant && scope.MatchString(tenant) &&
 		digest.MatchString(a.Original) && digest.MatchString(a.Base) && digest.MatchString(a.Replacement) &&
 		a.Base != a.Replacement && a.Base != a.Original && a.Original != a.Replacement &&
 		(a.Platform == "linux/amd64" || a.Platform == "linux/arm64" || a.Platform == "linux/arm64/v8") &&
@@ -87,32 +96,42 @@ func VerifyApproval(tenant string, authority ed25519.PublicKey, approval, signat
 // an independently pinned tenant construction key and private, immutable input
 // buffers. No registry, executable, filesystem extraction or signing key is used.
 func BuildOCI(ctx context.Context, tenant string, authority ed25519.PublicKey, approval, signature, original, base, replacement []byte) ([]byte, *CandidateReview, error) {
+	return BuildWithProfile(ctx, tenant, authority, approval, signature, original, base, replacement, OfflineProfile{})
+}
+
+// BuildWithProfile requires independent approval of all nondefault budgets.
+// The solver result, when supplied, can only restrict the approved changes.
+func BuildWithProfile(ctx context.Context, tenant string, authority ed25519.PublicKey, approval, signature, original, base, replacement []byte, profile OfflineProfile) ([]byte, *CandidateReview, error) {
 	a, err := VerifyApproval(tenant, authority, approval, signature)
+	if err != nil {
+		return nil, nil, err
+	}
+	settings, solution, err := profile.verify(a)
 	if err != nil {
 		return nil, nil, err
 	}
 	ctx, cancel := context.WithDeadline(ctx, a.Expires)
 	defer cancel()
-	app, err := readImage(ctx, original, a.Original, a.Platform)
+	app, err := readWithLimits(ctx, settings.Limits, original, a.Original, a.Platform)
 	if err != nil {
 		return nil, nil, err
 	}
-	previous, err := readImage(ctx, base, a.Base, a.Platform)
+	previous, err := readWithLimits(ctx, settings.Limits, base, a.Base, a.Platform)
 	if err != nil {
 		return nil, nil, err
 	}
-	next, err := readImage(ctx, replacement, a.Replacement, a.Platform)
+	next, err := readWithLimits(ctx, settings.Limits, replacement, a.Replacement, a.Platform)
 	if err != nil {
 		return nil, nil, err
 	}
-	if !a.expected(previous.inventory, next.inventory) || !reflect.DeepEqual(app.inventory.Platform, previous.inventory.Platform) {
+	if !solution.matches(previous.inventory) || !solution.matches(app.inventory) || !a.expected(previous.inventory, next.inventory) || !reflect.DeepEqual(app.inventory.Platform, previous.inventory.Platform) {
 		return nil, nil, errDrift
 	}
 	archive, id, layers, err := compose(ctx, app, previous, next)
 	if err != nil {
 		return nil, nil, err
 	}
-	check, err := readImage(ctx, archive, id, a.Platform)
+	check, err := readWithLimits(ctx, settings.Limits, archive, id, a.Platform)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -121,7 +140,7 @@ func BuildOCI(ctx context.Context, tenant string, authority ed25519.PublicKey, a
 		return nil, nil, errDrift
 	}
 	review := &CandidateReview{
-		Schema: "krino.rebase-review/v1", State: "held", Tenant: tenant, Platform: a.Platform,
+		Profile: a.Profile, Resolution: settings.Resolution, Schema: "krino.rebase-review/v1", State: "held", Tenant: tenant, Platform: a.Platform,
 		Original: a.Original, Base: a.Base, Replacement: a.Replacement, Candidate: id,
 		Archive: sum(archive), Approval: sum(approval), Key: sum(authority), ApplicationLayers: layers, Changes: a.Changes,
 		Holds: []string{
@@ -130,6 +149,23 @@ func BuildOCI(ctx context.Context, tenant string, authority ed25519.PublicKey, a
 			"Reassess both manifests with approved intelligence. Investigate new findings and coverage gaps.",
 			"Construction grants no publication or deployment permission.",
 		},
+	}
+	if a.Profile != "" {
+		review.Schema = "krino.rebase-review/v2"
+		review.originalInventory, err = projectInventory(app.inventory)
+		if err != nil {
+			return nil, nil, err
+		}
+		review.candidateInventory, err = projectInventory(check.inventory)
+		if err != nil {
+			return nil, nil, err
+		}
+		review.OriginalInventorySHA, review.CandidateInventorySHA = sum(review.originalInventory), sum(review.candidateInventory)
+	}
+	if solution != nil {
+		review.SolverJob = solution.Job
+		review.Advisories = solution.Advisories
+		review.Holds = append(review.Holds, solution.Holds...)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err

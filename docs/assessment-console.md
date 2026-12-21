@@ -1,5 +1,9 @@
 # Assessment workspace
 
+## Read a finding
+
+Open a vulnerability and check the application, component and response. **Executive** separates the likely harm and priority from the immediate protections. Expand **Exposure, delays and verification** for the evidence limits and functional test. **Priority factors and coverage** separates reporting engines from engines with complete checks. A partial engine can report a finding without proving the full image was covered. Use **Administrator** to inspect change and rollback guidance and **Security engineer** for evidence. A scanner proposal needs separate review before a candidate can be approved.
+
 ## Start with an offline dashboard
 
 Build from the private checkout with the Go version in go.mod. Run the
@@ -406,8 +410,9 @@ outside this flow. Test against disposable tenant identities first.
 A managed HTTPS client can require an additional certificate-bound OAuth
 access token on **every** request, including monitoring requests. The
 listener stays on loopback with mutual TLS. Existing SPKI, URI SAN, local
-revocation, role, tenant and request checks still apply. The built-in browser
-has no interactive login flow for this profile.
+revocation, role, tenant and request checks still apply. An optional
+[interactive PKCE sign-in](identity-review.md#browser-sign-in) lets enrolled
+users start a short, certificate-bound session with a compatible broker.
 
 Configure a top-level `federation` object with one exact HTTPS `issuer`,
 `audience`, `client_id` and `ed25519_keys` mapping key IDs to unpadded
@@ -592,3 +597,5 @@ rechecks time, certificate chain validity, retirement, revocation and any
 certificate-bound token after blocking operations and before dispatching a
 write. A cancelled database call can have an uncertain outcome. Verify the
 committed history and revision before retrying.
+
+For temporary risk decisions, see [inherited exception limits and renewed assessments](fleet-export.md#manage-exceptions-and-renewed-evidence) and [single-request delegation](identity-review.md#delegate-one-pending-exception).

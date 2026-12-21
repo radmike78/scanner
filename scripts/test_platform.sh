@@ -60,6 +60,22 @@ CGO_ENABLED=0 go build -trimpath -mod=readonly -o "$tmp/platform" ./cmd/krino-pl
 for user in app_a app_b read_a work_a work_b work_c migration review_a review_b; do
   printf '{"host":"%s","database":"platform","user":"%s","port":%d}\n' "$PGHOST" "$user" "$port" >"$tmp/$user"
 done
+# Tenant managers explicitly approve multi-worker admission. The revision
+# returned by the prior queue test is the only one eligible for this edit.
+"$tmp/platform" scan-capacity --config "$tmp/app_a" >"$tmp/capacity"
+python3 - "$tmp/capacity" >"$tmp/limits" <<'PYTHON'
+import json, sys
+limits = json.load(open(sys.argv[1]))["limits"]
+assert limits["tenant"] == "blue" and limits["workers"] == 1
+limits.update(workers=2, slots=5, trivy=2)
+print(json.dumps(limits))
+PYTHON
+for role in read_a work_a app_b; do
+  if "$tmp/platform" scan-limits --config "$tmp/$role" --input "$tmp/limits" 2>"$tmp/error"; then exit 1; fi
+done
+"$tmp/platform" scan-limits --config "$tmp/app_a" --input "$tmp/limits" >"$tmp/applied"
+if "$tmp/platform" scan-limits --config "$tmp/app_a" --input "$tmp/limits" 2>"$tmp/error"; then exit 1; fi
+"$tmp/platform" scan-capacity --config "$tmp/app_a" | cmp "$tmp/applied" -
 for pair in review_a:blue review_b:green; do
   "$tmp/platform" enroll --config "$tmp/migration" --login "${pair%:*}" --tenant "${pair#*:}" --role console
 done
@@ -86,6 +102,7 @@ esac
 "$tmp/platform" report --config "$tmp/read_a" --job "$id" --format dashboard >"$tmp/dashboard"
 grep -q 'Demo checkout' "$tmp/dashboard"
 export KRINO_TEST_JOB="$id" KRINO_TEST_CONFIG_DIR="$tmp"
+go test -count=1 -race ./cmd/krino-platform -run ^TestRegistryEventPostgres$ -v
 go test -count=1 -race ./internal/console -run '^TestDatabaseConsole$' -v
 "$tmp/platform" audit-backup --config "$tmp/app_a" --output "$tmp/first.audit" --initial >"$tmp/first.anchor"
 go test -count=1 -race ./pkg/operator -run '^TestOperatorDatabaseHandoff$' -v
@@ -136,6 +153,7 @@ pg_restore --exit-on-error --single-transaction -d recovered "$tmp/backup"
 for user in read_a app_a review_a; do
   sed 's/"database":"platform"/"database":"recovered"/' "$tmp/$user" >"$tmp/recovered-$user"
 done
+"$tmp/platform" scan-capacity --config "$tmp/recovered-app_a" | cmp "$tmp/applied" -
 "$tmp/platform" snapshot --config "$tmp/recovered-read_a" --job "$id" | cmp "$tmp/snapshot" -
 "$tmp/platform" audit --config "$tmp/recovered-app_a" | cmp "$tmp/log" -
 go test -count=1 -race ./internal/console -run '^TestRestoredReviews$' -v

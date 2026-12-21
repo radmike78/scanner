@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	_ "embed"
@@ -36,6 +37,10 @@ type page struct {
 }
 
 func dashboard(raw []byte, port, key, reviewer string, workspace *http.Transport) (http.Handler, error) {
+	return dashboardSession(raw, port, key, reviewer, workspace, rand.Text())
+}
+
+func dashboardSession(raw []byte, port, key, reviewer string, workspace *http.Transport, session string) (http.Handler, error) {
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 1024 || n > 65535 || strconv.Itoa(n) != port || len(key) != 64 || len(reviewer) != 64 || key == reviewer {
 		return nil, errors.New("invalid settings")
@@ -65,7 +70,7 @@ func dashboard(raw []byte, port, key, reviewer string, workspace *http.Transport
 		return nil, err
 	}
 	pages["/poam.json"] = page{"application/json", draft}
-	session, approval := rand.Text(), rand.Text()
+	approval := rand.Text()
 	cookie := "krino_eval_" + port
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -196,7 +201,8 @@ func run() error {
 	key := fmt.Sprintf("%x", secret)
 	rand.Read(secret[:])
 	reviewer := fmt.Sprintf("%x", secret)
-	handler, err := dashboard(raw, os.Getenv("LOCAL_PORT"), key, reviewer, processor())
+	session, workspace := rand.Text(), processor()
+	handler, err := dashboardSession(raw, os.Getenv("LOCAL_PORT"), key, reviewer, workspace, session)
 	if err != nil {
 		return err
 	}
@@ -222,6 +228,9 @@ func run() error {
 		handler.ServeHTTP(w, r)
 	})
 	srv := http.Server{Addr: ":8080", Handler: checked, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go scanClock(ctx, workspace, session)
 	return srv.ListenAndServe()
 }
 func main() {

@@ -4,6 +4,23 @@
 2. Expand **Campaign report**. It starts with **all matching tasks across pages**. Choose a **Report focus** such as overdue tasks or expiring grants. To compare capture periods, select an **Assessment month**. The report and all three exports respect both filters. The assignment list below stays unchanged.
 3. Expand **Owners** to see who has overdue work, **History by assessment month** to compare groups, or **Source tasks** to open the exact finding. When the server reports a recurrence, **Earlier closure** links to its prior decision. Changing the outer search, status or sort resets the report.
 
+## Share a filtered count summary
+
+In **Campaign report**, choose **Report detail → Counts only**. Review the exported counts and choose CSV, JSON or **Print counts**. These controls use the same task selection, focus and month. The export contains fixed metric names and nonnegative counts. It excludes owner names, dates, links, identifiers, free text, filter values and totals outside the selection. The printed page adds a coverage reminder. Disable browser headers and footers in the print dialog. The detailed report remains available to the authorized user. Changing the outer campaign filters resets the report, including the detail setting.
+
+A small group can still identify someone. Follow your data-sharing rules and check the saved output before sharing. Keep the full evidence privately for traceability. The count summary cannot establish scanner coverage or vulnerability closure.
+
+For a managed [fleet report](software-assurance.md), use a reader connection and the approved plan. This example exports aggregate JSON for overdue tasks and counts linked notices from one page.
+
+```sh
+umask 077
+bin/krino-platform software-fleet-report --config "$READER" --plan "$PLAN" \
+  --key "$REVIEWER_PUB" --key-sha256 "$REVIEWER_PIN" \
+  --counts overdue --notice-after 0 > overdue-counts.json
+```
+
+Choose one of `all`, `active`, `overdue`, `urgent`, `held` or `historical`. The latter includes tasks missing from the latest inventory or tied to an inventory without current partial results. Active counts exclude human closures. The notice metric is absent unless you supply a cursor. It counts matching notices in the selected window, including multiple changes for one task. Add `--notice-pages 4` to read up to four consecutive pages. Follow the detailed report’s `more_available` and `through` fields. Task counts describe the current inventory and should never be summed across windows. Keep the detailed report for the next private cursor. The aggregate format excludes cursors, tenant names, reviewer details, timestamps and task text. Use it separately from signed trial review and dashboard flags.
+
 ## Interpret the counts
 
 The authenticated campaign snapshot supplies the reference time. Dates include the entire UTC day. A Friday deadline first becomes overdue on Saturday. The server decides whether a task is overdue, whether a grant is active and whether a later observation merits another review. Refresh tasks to see a new snapshot.
@@ -70,3 +87,48 @@ that job's expected revision only after a matching acknowledgement. The server
 rechecks session, workflow and revision. A stale or unconfirmed result stops
 the batch. Earlier writes persist. Check history before a retry. This records
 deadlines only and grants no build, exception or release authorization.
+
+## Manage exceptions and renewed evidence
+
+Exception decisions record temporary risk acceptance for one finding on one assessment. They never suppress a finding, confer a build or release permission, extend an SLA or change a source observation. A named owner must request an exception and supply a reason. A different approver can grant only the date requested or decline. Dates include the last UTC calendar day. The decision history retains requests, responses and reasons. A request or grant that has expired returns to review.
+
+In **Remediation**, choose **Exceptions** and open **Campaign report → Reassess exception**. Review overdue decisions, conflicting evidence, reported exploitation and incomplete or disputed coverage. A fresh capture of the same identified application, asset, advisory, component, installed version, kind, origin and package scope links to **Earlier exception** when it follows the prior grant. The new assessment requires its own decision even if it used the same scanners. No authority transfers. An absent link means the evidence did not meet those matching conditions. Unknown package scope, repeated identical source bytes and different applications cannot establish a new matching assessment.
+
+Select **Review task** to inspect the source decision. Decline a pending request or reopen a grant needing fresh review. Use **Settings → Search decision history** to inspect the reasons under the source assessment. The local report and exports exclude raw decision text and credentials. CSV and JSON provide the server's `exception_review` explanation and, where applicable, `prior_exception_job` and `prior_exception_index`. Printed summaries include the number requiring review.
+
+### Apply an inherited duration limit
+
+For managed tenants, use the following optional field on the tenant in the private console configuration and on its matching fleet plan. Keep both under the same administrator-controlled revision. The managed console enforces requests and grants. The fleet plan checks accepted decisions when the watcher runs. The isolated demo uses its existing local date controls without these private policies.
+
+```json
+"exception_policy": {
+  "maximum_days": 30,
+  "priorities": {"Urgent": 0, "High": 7},
+  "applications": {"billing": 14},
+  "assets": {"billing-api-primary": 3}
+}
+```
+
+Set `maximum_days` to an integer from 0 through 3660. Exact matching priority, application and asset names can reduce the limit. A narrower rule cannot exceed the tenant maximum. The shortest matching limit wins. A zero limit bars requests and grants. Omit the whole field to retain the original date rules. In this example a High finding on billing-api-primary gets three calendar days including the day of the request. A request on January 6 can end no later than January 8, even if the approver waits until January 7. The source task shows the effective limit without identifying other applications.
+
+Restart listeners with the approved configuration after preflight and refresh the watcher plan. A tighter limit leaves the original history intact. A pending request outside the new policy cannot be granted. A historical grant outside the new policy requires review. Reopen it explicitly to record withdrawal. Use a non-sensitive reason, including the relevant policy revision. Check a test tenant before rollout and preserve separate checkpoints per tenant.
+
+**Watcher checks.** Inspect `exception_review` in the fleet report or its private HTML dashboard for changed priority, planning holds, ownership or research, missing current evidence, policy conflicts and renewed assessments. The watcher emits a review notice when a new warning appears. Expiring grants and missed deadlines have distinct notices. An expired request emits `request_expired`, separate from `exception_expired` for a grant. A new job never inherits the old decision. A warning prompts review and cannot itself approve, revoke or close anything. See [fleet notifications](software-assurance.md#advance-reminders-and-a-private-notification-relay).
+
+## Export assessment counts without customer identifiers
+
+In an assessment, open **Reports → Filtered counts only**. Select an
+application and priority, then choose **Counts CSV**, **Counts JSON** or
+**Print counts**. All three use the same projection. Priority narrows
+findings and associated decisions. Application run counts retain all runs
+for the selected application. Missing or expired evidence is flagged.
+Campaigns are counted once per campaign with matching findings. Where
+the decision ledger is available, the report includes overdue items,
+exceptions, approvals and review closures. Decisions do not prove fixes.
+
+The count exports omit customer names, dates, snapshot hashes, free text,
+codes and other identifying data by construction. Small groups may still
+identify teams. Disable browser print headers and footers before saving a
+PDF. Retain the private original snapshot and a record of the selection
+for reconciliation. The ordinary full exports in the same dialog remain
+unfiltered and contain private evidence.

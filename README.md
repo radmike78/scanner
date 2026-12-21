@@ -6,9 +6,9 @@
 
 [Prepare an offline console](docs/offline-console.md) · [Build and compare a held application](docs/project-build.md)
 
-[Evaluation changes and operator guides](docs/evaluation-notes.md)
+[Evaluation changes and operator guides](docs/evaluation-notes.md) · [Verify the package and test your installation](docs/evaluation-distribution.md)
 
-[Review a dependency change](docs/project-review.md) · [Feature status and limitations](docs/feature-completion.md)
+[Review a dependency change](docs/project-review.md) · [Feature status and limitations](docs/feature-completion.md) · [Signed assessment reports](docs/signed-assessments.md)
 
 Krino brings workload findings together, explains what to fix first and
 shows the evidence behind each recommendation. Development focuses on
@@ -242,6 +242,8 @@ The file workflow does not launch external scanners, connect to live
 infrastructure, authenticate feed freshness or certify compliance.
 
 ### Prerequisites and platform coverage
+
+For **Fedora Workstation**, follow the [DNF and rootless Podman setup](docs/evaluation-readiness.md#fedora-workstation). Keep SELinux enabled.
 
 - Tested on Ubuntu 24.04 x86-64 with rootless Podman 4.9.3. Use local
   Podman 4.9 or newer, delegated cgroup v2 CPU, memory and PID controllers,

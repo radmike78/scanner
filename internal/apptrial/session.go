@@ -95,17 +95,18 @@ func Verify(env Envelope, pin string) (Record, bool) {
 
 type Execute func(context.Context, string) ([]byte, error)
 type Worker struct {
-	build     *BuildScope
-	buildPin  string
-	construct Build
-	project   *Project
-	expected  map[string]string
-	mu        sync.Mutex
-	key       ed25519.PrivateKey
-	public    []byte
-	current   Record
-	run       Execute
-	cancel    context.CancelFunc
+	build       *BuildScope
+	buildPin    string
+	construct   Build
+	project     *Project
+	expected    map[string]string
+	nativeCheck func([]byte) bool
+	mu          sync.Mutex
+	key         ed25519.PrivateKey
+	public      []byte
+	current     Record
+	run         Execute
+	cancel      context.CancelFunc
 }
 
 func New(image, rev string, run Execute) (*Worker, error) {
