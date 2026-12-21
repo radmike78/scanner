@@ -17,17 +17,19 @@ var reportTemplate string
 const MaxExpanded = 4000
 
 var tmpl = template.Must(template.New("report").Funcs(template.FuncMap{
-	"join": strings.Join,
-	"more": func(n, shown int) int { return n - shown },
-	"pct":  func(v float64) float64 { return v * 100 },
+	"join":  strings.Join,
+	"more":  func(n, shown int) int { return n - shown },
+	"pct":   func(v float64) float64 { return v * 100 },
+	"title": upperFirst,
+	// mark answers "is this condition for an attack met here".
 	"mark": func(result string) string {
 		switch result {
 		case "met":
-			return "✓"
+			return "Open to attack"
 		case "not_met":
-			return "✗"
+			return "Blocked"
 		}
-		return "?"
+		return "Not known"
 	},
 }).Parse(reportTemplate))
 
@@ -43,59 +45,191 @@ type fixView struct {
 	// Covers: the change installs nothing, so it covers rather than closes.
 	// Review: nothing is urgent, so its date is a review date.
 	Covers, Review bool
+	// Chips are the first vulnerabilities it deals with; More counts the rest.
+	Chips []string
+	More  int
 }
 
 type targetView struct {
 	Target
+	Idx                             int
 	Now, Soon, Routine, Watch, None int
 }
 
 type vulnView struct {
 	Vuln
-	Packages string
+	// N is the position in the report's own order, most urgent first.
+	N int
+	// First marks the first vulnerability of a decision group in the list.
+	First      bool
+	GroupLabel string
+	GroupCount int
+	Packages   string
+	// Images are the indexes of the targets it affects, space separated.
+	Images string
+	// Fixes are the ranks of every change that deals with it.
+	Fixes  string
+	Pkg    string
+	Search string
+	// WildShort, HereShort and FixShort are the at-a-glance answers.
+	WildShort, HereShort, FixShort string
+	IsNone                         bool
+	// QuoteShort is the start of the official description; QuoteRest is
+	// what follows, kept folded so a long record does not bury the rest.
+	QuoteShort, QuoteRest string
 }
 
 type htmlView struct {
 	*Report
-	Tiles     []tile
-	TopFixes  []fixView
-	MoreFixes int
-	Targets   []targetView
-	Vulns     []vulnView
-	Truncated int
+	Tiles      []tile
+	StartFixes []fixView
+	StartVulns []vulnView
+	PlanFixes  []fixView
+	MoreFixes  int
+	Targets    []targetView
+	Vulns      []vulnView
+	Truncated  int
 }
+
+// maxChips is how many vulnerabilities a fix names before "and N more".
+const maxChips = 12
 
 // WriteHTML writes the report as one self-contained page: no scripts, fonts
 // or images are loaded from anywhere, so it opens the same on a disconnected
 // network. Every value is escaped by html/template; published descriptions
 // are shown as quotations.
-func WriteHTML(w io.Writer, r *Report, topFixes int) error {
-	if topFixes <= 0 {
-		topFixes = 10
+//
+// The page shows one vulnerability at a time, chosen from a list that can be
+// searched, filtered and sorted. A long page of explanations one after
+// another is easy to lose your place in; a list beside a single explanation
+// is not. Without scripting the same content is shown in full, in order.
+func WriteHTML(w io.Writer, r *Report, planFixes int) error {
+	if planFixes <= 0 {
+		planFixes = 40
 	}
 	v := htmlView{Report: r}
 	for _, b := range Buckets() {
 		v.Tiles = append(v.Tiles, tile{Bucket: b, Label: b.Label(), Meaning: b.Meaning(), N: r.Counts.ByBucket[b]})
 	}
-	for i, f := range r.Fixes {
-		if i >= topFixes {
-			v.MoreFixes = len(r.Fixes) - topFixes
-			break
-		}
-		v.TopFixes = append(v.TopFixes, fixView{Fix: f, Covers: f.NoFix, Review: f.Bucket == Watch})
-	}
-	for _, t := range r.Targets {
-		v.Targets = append(v.Targets, targetView{Target: t, Now: t.ByBucket[FixNow], Soon: t.ByBucket[FixSoon],
+	shownVuln := map[string]bool{}
+	targetIdx := map[string]int{}
+	for i, t := range r.Targets {
+		targetIdx[t.Name] = i
+		v.Targets = append(v.Targets, targetView{Target: t, Idx: i, Now: t.ByBucket[FixNow], Soon: t.ByBucket[FixSoon],
 			Routine: t.ByBucket[Routine], Watch: t.ByBucket[Watch], None: t.ByBucket[NoAction]})
 	}
+	fixesOf := map[string][]string{}
+	for _, f := range r.Fixes {
+		for _, id := range f.Vulns {
+			fixesOf[id] = append(fixesOf[id], fmt.Sprint(f.Rank))
+		}
+	}
+	var last Bucket
 	for i, x := range r.Vulns {
 		if i >= MaxExpanded {
 			v.Truncated = len(r.Vulns) - MaxExpanded
 			break
 		}
-		v.Vulns = append(v.Vulns, vulnView{Vuln: x, Packages: packagesLine(x.Affected)})
+		shownVuln[x.ID] = true
+		vv := vulnView{Vuln: x, N: i + 1, Packages: packagesLine(x.Affected), IsNone: x.Bucket == NoAction}
+		if x.Bucket != last {
+			vv.First, vv.GroupLabel, vv.GroupCount = true, x.Bucket.Label(), r.Counts.ByBucket[x.Bucket]
+			last = x.Bucket
+		}
+		var imgs []string
+		seen := map[int]bool{}
+		hasFix := false
+		for _, a := range x.Affected {
+			if idx, ok := targetIdx[a.Target]; ok && !seen[idx] {
+				seen[idx] = true
+				imgs = append(imgs, fmt.Sprint(idx))
+			}
+			if vv.Pkg == "" {
+				vv.Pkg = strings.ToLower(a.Package)
+			}
+			hasFix = hasFix || a.Fixed != ""
+		}
+		vv.Images, vv.Fixes = strings.Join(imgs, " "), strings.Join(fixesOf[x.ID], " ")
+		vv.Search = strings.ToLower(x.ID + " " + x.Title + " " + vv.Packages + " " + x.Component)
+		switch x.Exploited {
+		case "active":
+			vv.WildShort = "Yes, in real attacks"
+		case "poc":
+			vv.WildShort = "Not yet, but attack code is public"
+		default:
+			vv.WildShort = "No known attacks"
+		}
+		vv.HereShort = map[string]string{"yes": "Yes", "likely": "Likely", "possible": "Possibly", "unlikely": "Unlikely", "no": "No"}[x.HereVerdict]
+		if vv.HereShort == "" {
+			vv.HereShort = "Not known"
+		}
+		vv.QuoteShort, vv.QuoteRest = splitQuote(x.Published, 380)
+		vv.FixShort = "Yes"
+		if !hasFix {
+			vv.FixShort = "Not yet"
+		}
+		v.Vulns = append(v.Vulns, vv)
+		if len(v.StartVulns) < 5 && x.Bucket != NoAction && x.Bucket != Watch {
+			v.StartVulns = append(v.StartVulns, vv)
+		}
+	}
+	for i, f := range r.Fixes {
+		if i >= planFixes {
+			v.MoreFixes = len(r.Fixes) - planFixes
+			break
+		}
+		fv := fixView{Fix: f, Covers: f.NoFix, Review: f.Bucket == Watch}
+		// Lead first, then the rest in the fix's own order.
+		ids := append([]string{}, f.Vulns...)
+		for j, id := range ids {
+			if id == f.Lead {
+				ids[0], ids[j] = ids[j], ids[0]
+				break
+			}
+		}
+		for _, id := range ids {
+			if !shownVuln[id] {
+				continue
+			}
+			if len(fv.Chips) < maxChips {
+				fv.Chips = append(fv.Chips, id)
+			} else {
+				fv.More++
+			}
+		}
+		v.PlanFixes = append(v.PlanFixes, fv)
+		if len(v.StartFixes) < 3 {
+			v.StartFixes = append(v.StartFixes, fv)
+		}
 	}
 	return tmpl.Execute(w, v)
+}
+
+// splitQuote cuts a long description at the end of a sentence near limit.
+func splitQuote(s string, limit int) (string, string) {
+	r := []rune(s)
+	if len(r) <= limit+120 {
+		return s, ""
+	}
+	cut := -1
+	for i := limit; i > limit/2; i-- {
+		if (r[i] == '.' || r[i] == ';') && i+1 < len(r) && r[i+1] == ' ' {
+			cut = i + 1
+			break
+		}
+	}
+	if cut < 0 {
+		for i := limit; i > limit/2; i-- {
+			if r[i] == ' ' {
+				cut = i
+				break
+			}
+		}
+	}
+	if cut < 0 {
+		cut = limit
+	}
+	return strings.TrimSpace(string(r[:cut])), strings.TrimSpace(string(r[cut:]))
 }
 
 // packagesLine is the one-line "what is affected" under a vulnerability.
@@ -189,10 +323,15 @@ func WriteText(w io.Writer, r *Report, top int) error {
 		}
 		shown++
 		e.printf("\n%s · %s\n", v.ID, v.Title)
+		e.printf("  In plain terms         %s\n", wrap(v.Plain, "                         ", 100))
 		e.printf("  Decision               %s\n", wrap(strings.TrimSpace(v.Label+". "+v.Why), "                         ", 100))
-		e.printf("  What is it?            %s\n", wrap(v.WhatItIs, "                         ", 100))
-		if len(v.HowAttack) > 0 {
-			e.printf("  How an attack works    %s\n", wrap(strings.Join(v.HowAttack, " "), "                         ", 100))
+		e.printf("  The weakness           %s\n", wrap(strings.TrimSpace(v.Component+" "+v.Weakness), "                         ", 100))
+		for i, st := range v.Attack {
+			head := "                      "
+			if i == 0 {
+				head = "  How an attacker uses"
+			}
+			e.printf("%s %d. %s\n", head, i+1, wrap(st.Title+": "+st.Text, "                            ", 100))
 		}
 		e.printf("  Is anyone exploiting?  %s\n", wrap(v.InTheWild, "                         ", 100))
 		e.printf("  Exploitable here?      %s\n", wrap(strings.TrimSpace(v.HereLabel+". "+v.Here), "                         ", 100))
@@ -202,6 +341,13 @@ func WriteText(w io.Writer, r *Report, top int) error {
 		}
 		for _, x := range v.Limited {
 			e.printf("    limited here         %s\n", wrap(x, "                         ", 100))
+		}
+		for i, x := range v.Cost {
+			head := "                        "
+			if i == 0 {
+				head = "  What it could cost    "
+			}
+			e.printf("%s - %s\n", head, wrap(x, "                           ", 100))
 		}
 		e.printf("  What to do             %s\n", wrap(v.WhatToDo, "                         ", 100))
 		if v.Until != "" {

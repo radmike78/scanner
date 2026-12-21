@@ -180,7 +180,7 @@ func TestHTMLEscapesPublishedText(t *testing.T) {
 			t.Errorf("published text reached the page unescaped: %q", bad)
 		}
 	}
-	for _, must := range []string{"&lt;script&gt;alert(1)", "Quoted from the CVE record", "No AI model was used", "https://example.com/poc"} {
+	for _, must := range []string{"&lt;script&gt;alert(1)", "quoted from the CVE record", "No AI model was used", "https://example.com/poc"} {
 		if !strings.Contains(out, must) {
 			t.Errorf("page should contain %q", must)
 		}
@@ -204,9 +204,118 @@ func TestTextSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := buf.String()
-	for _, must := range []string{"1 known vulnerability found", "WHAT TO DO FIRST", "[Fix now]", "What is it?", "Exploitable here?", "What to do"} {
+	for _, must := range []string{"1 known vulnerability found", "WHAT TO DO FIRST", "[Fix now]", "In plain terms", "How an attacker uses", "Exploitable here?", "What it could cost", "What to do"} {
 		if !strings.Contains(out, must) {
 			t.Errorf("summary should contain %q:\n%s", must, out)
+		}
+	}
+}
+
+// The account for a non-specialist: who could do what, the weakness in
+// everyday terms, the attack one stage at a time, and what it could cost.
+func TestTheAttackIsToldInEverydayTerms(t *testing.T) {
+	r := build(t,
+		vuln("CVE-2026-0040", "openssl-libs", "3.0.7-1", "3.0.7-9", func(f *finding.Finding) {
+			f.Weaknesses = []string{"CWE-787"}
+			f.Threat = finding.Threat{CVSSBase: 9.8, CVSSVector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", ExploitRefs: []string{"https://example.com/poc"},
+				CISA: &finding.SSVCAssessment{Exploitation: "poc", Automatable: "yes", TechnicalImpact: "total"}}
+		}),
+		vuln("CVE-2026-0041", "sudo", "1.9.5-1", "1.9.5-9", func(f *finding.Finding) {
+			f.Weaknesses = []string{"CWE-269"}
+			f.Threat = finding.Threat{CVSSBase: 7.8, CVSSVector: "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:H/I:H/A:H"}
+		}),
+		vuln("CVE-2026-0042", "widgetd", "1.0-1", "1.0-2", nil), // nothing published about it
+	)
+
+	v := find(t, r, "CVE-2026-0040")
+	if v.Plain != "Anyone who can reach this software over the network could take over the program, or crash it, without needing a password." {
+		t.Errorf("plain = %q", v.Plain)
+	}
+	if !strings.Contains(v.Component, "encrypt network connections") {
+		t.Errorf("a reader should be told what OpenSSL is: %q", v.Component)
+	}
+	if !strings.Contains(v.Weakness, "paper form") {
+		t.Errorf("the weakness should be explained with something familiar: %q", v.Weakness)
+	}
+	if len(v.Attack) != 4 || v.Attack[0].Title != "Find a way to reach it" || v.Attack[3].Title != "Use what they gained" {
+		t.Fatalf("attack steps = %+v", v.Attack)
+	}
+	if !strings.Contains(v.Attack[0].Text, "scanned on its own") {
+		t.Errorf("with no deployment known, the report should say so: %q", v.Attack[0].Text)
+	}
+	if !strings.Contains(v.Attack[1].Text, "No password") || !strings.Contains(v.Attack[2].Text, "attack code for this flaw is published") {
+		t.Errorf("steps should reflect what the attack needs and that code is public: %q / %q", v.Attack[1].Text, v.Attack[2].Text)
+	}
+	if len(v.Cost) < 3 || !strings.Contains(strings.Join(v.Cost, " "), "Ransomware") || v.Example == "" {
+		t.Errorf("cost %v, example %q", v.Cost, v.Example)
+	}
+	if v.AttackHeading != "How an attacker would use it" || len(v.Urgent) == 0 {
+		t.Errorf("heading %q, urgent %v", v.AttackHeading, v.Urgent)
+	}
+
+	// A flaw that needs someone already inside is told as the second step
+	// of a break-in, not as a way in.
+	local := find(t, r, "CVE-2026-0041")
+	if !strings.HasPrefix(local.Plain, "Someone who is already on the system could turn limited access into full control") {
+		t.Errorf("plain = %q", local.Plain)
+	}
+	if !strings.Contains(local.Attack[0].Text, "second step of a break-in") || !strings.Contains(local.Attack[2].Text, "does not work every time") {
+		t.Errorf("local attack steps = %+v", local.Attack)
+	}
+
+	// With nothing published, the report says what it does not know rather
+	// than inventing an attack.
+	bare := find(t, r, "CVE-2026-0042")
+	if !strings.Contains(bare.Weakness, "does not say what kind of mistake") || len(bare.Attack) != 4 || bare.Example != "" {
+		t.Errorf("an undescribed flaw must not be given a story: %+v", bare)
+	}
+	for _, v := range r.Vulns {
+		for _, word := range []string{"will be", "definitely", "CWE-", "CVSS"} {
+			if strings.Contains(v.Plain+v.Weakness+strings.Join(v.Cost, " "), word) {
+				t.Errorf("%s: %q does not belong in the everyday account", v.ID, word)
+			}
+		}
+	}
+}
+
+func TestComponentNames(t *testing.T) {
+	for pkg, want := range map[string]string{
+		"libcurl-minimal": "curl,", "python3-urllib3": "call other services", "python3-libs": "Python,", "zlib1g": "zlib,",
+		"libssl3t64": "OpenSSL,", "krb5-libs": "Kerberos,", "vim-minimal": "Vim,", "javascript-common": "", "node-exporter": "", "widgetd": "",
+	} {
+		got := componentOf([]string{pkg})
+		if (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("%s: %q, want something containing %q", pkg, got, want)
+		}
+	}
+}
+
+// One vulnerability is read at a time: every one has its own article that a
+// list entry points at, and the sections inside it are numbered so a reader
+// always knows where they are.
+func TestEachVulnerabilityHasItsOwnPlaceOnThePage(t *testing.T) {
+	r := build(t,
+		vuln("CVE-2026-0050", "openssl", "3.0.7-1", "3.0.7-9", nil),
+		vuln("CVE-2026-0051", "zlib", "1.2.11-1", "", nil),
+	)
+	var buf bytes.Buffer
+	if err := WriteHTML(&buf, r, 0); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	for _, id := range []string{"CVE-2026-0050", "CVE-2026-0051"} {
+		if strings.Count(out, `<article class="vuln `) != 2 || strings.Count(out, `" id="`+id+`"`) != 1 || !strings.Contains(out, `href="#`+id+`" data-id="`+id+`"`) {
+			t.Errorf("%s should have one article and one list entry pointing at it", id)
+		}
+	}
+	for _, heading := range []string{"<i>1</i>What is the weakness?", "<i>2</i>How an attacker", "<i>5</i>What could it cost us?", "<i>7</i>What should we do?", "Details for specialists"} {
+		if strings.Count(out, heading) != 2 {
+			t.Errorf("each vulnerability should have the section %q", heading)
+		}
+	}
+	for _, part := range []string{`id="summary"`, `id="plan"`, `id="vulnerabilities"`, `id="images"`, `id="about"`, `id="find"`} {
+		if !strings.Contains(out, part) {
+			t.Errorf("page should contain %s", part)
 		}
 	}
 }

@@ -19,18 +19,38 @@ loads nothing from the network, so it opens the same on a disconnected system.
 It never grants itself access: `krino integrate grant NAME` prints the
 read-only permissions for an administrator to apply.
 
-## What the report answers
+## What the report explains
 
-For each vulnerability, once, however many packages and images carry it:
+The report is written for people who are not security specialists. For each
+vulnerability, once, however many packages and images carry it:
 
-| Question | Where the answer comes from |
+| Section | What it says |
 |---|---|
-| **What is it?** | The kind of flaw, in plain terms, and the CVE record's own description, quoted |
-| **How would an attack work?** | What an attacker needs: network access, an account, a person to click |
-| **Is anyone exploiting it?** | CISA's list of exploited vulnerabilities, CISA's own assessment, and the EPSS prediction |
-| **Can it be exploited here?** | What Krino could and could not confirm about this image and where it runs |
-| **What happens if it is?** | What the attacker gets, and what about this deployment makes that worse or better |
-| **What should we do?** | The change that fixes it, or what to do when no fix exists |
+| **In plain terms** | One sentence: who could do what, and what they would need |
+| **What is the weakness?** | What the affected software is, the kind of mistake in everyday terms, and the official description, quoted |
+| **How an attacker would use it** | The attack one stage at a time: how they find you, how they get in, how they set the flaw off, and what they do next |
+| **Is anyone doing this?** | CISA's list of exploited vulnerabilities, CISA's own assessment, and the EPSS prediction |
+| **Could it happen here?** | Each thing an attack needs, and whether it is in place for this image where it runs |
+| **What could it cost us?** | What the attacker gets, what that means for the organisation, and what about this deployment makes it worse or better |
+| **How urgent is it?** | The decision, with what makes it urgent and what holds it back |
+| **What should we do?** | The change that fixes it, and what reduces the risk until then |
+
+The explanations combine the published record for the CVE with what is known
+about that kind of flaw and how attackers use it. They say "could", never
+"will". Where nothing is published about how a flaw works, the report says so
+and does not invent an attack.
+
+## Finding your way around
+
+The page has five tabs: a summary, what to do first, the vulnerabilities, what
+was scanned, and how the report was made.
+
+The vulnerabilities tab shows a list on one side and a single vulnerability on
+the other, so you read one at a time. The list can be searched, filtered by
+decision or image, and sorted by urgency, newest CVE, CVE number or package.
+The search box at the top of every tab finds a CVE from anywhere. Each
+vulnerability has its own address (`krino-report.html#CVE-2025-15467`), so
+you can send a colleague straight to one.
 
 ## The five decisions
 

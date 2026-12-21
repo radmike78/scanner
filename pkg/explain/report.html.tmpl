@@ -6,155 +6,432 @@
 <meta name="referrer" content="no-referrer">
 <title>Krino assessment: {{.Scope}}</title>
 <style>
-:root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--ink:#16202b;--soft:#55616e;--rule:#dfe3e8;--accent:#0b6b5c;
---now:#b3261e;--soon:#b25b00;--routine:#1d5fa8;--watch:#5b6470;--none:#2e7d4f;--quote:#f0f2f5}
-@media(prefers-color-scheme:dark){:root{--bg:#11161c;--card:#19212a;--ink:#e8edf2;--soft:#9aa7b4;--rule:#2b3642;--accent:#4fc3ae;
---now:#ff8a80;--soon:#ffb866;--routine:#8ab8f0;--watch:#aab4bf;--none:#7fd19c;--quote:#202a34}}
+:root{color-scheme:light dark;
+--bg:#f3f5f8;--card:#fff;--ink:#14202c;--soft:#566473;--rule:#d9dfe6;--band:#0f2b3a;--bandink:#f2f6f9;--accent:#0a6c74;--sel:#e6f2f3;--quote:#f1f3f6;
+--now:#b3261e;--soon:#a85400;--routine:#1c5fa5;--watch:#5a6572;--none:#23764a;
+--up:#fdf0ee;--down:#edf6f0}
+@media(prefers-color-scheme:dark){:root{--bg:#0f151b;--card:#18212a;--ink:#e7edf3;--soft:#9aa8b6;--rule:#2a3643;--band:#0b1c26;--bandink:#e7edf3;--accent:#56c2cb;--sel:#16323a;--quote:#1e2933;
+--now:#ff8f85;--soon:#ffb463;--routine:#8cbcf5;--watch:#a9b4c0;--none:#7bd29b;
+--up:#2b1d1c;--down:#17271e}}
 *{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:120px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.wrap{max-width:1080px;margin:0 auto;padding:24px max(4vw,16px) 64px}
-h1{font-size:clamp(24px,3.4vw,34px);line-height:1.15;margin:6px 0 12px;letter-spacing:-.01em}
-h2{font-size:22px;margin:40px 0 6px}
-h3{font-size:15px;margin:16px 0 2px}
+a{color:var(--accent)}
 p{margin:0 0 10px}
-.meta,.small{color:var(--soft);font-size:14px}
-.lede p{font-size:17px;max-width:75ch}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:18px 0 6px}
-.tile{background:var(--card);border:1px solid var(--rule);border-top:4px solid var(--c);border-radius:8px;padding:10px 12px;text-align:left;font:inherit;color:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start}
-.tile b{display:block;font-size:30px;line-height:1.1}
-.tile strong{font-weight:600;margin:2px 0 4px}
-.tile span{font-size:14px;color:var(--soft)}
-.tile[aria-pressed=true]{outline:2px solid var(--c)}
+h1,h2,h3,h4,h5{margin:0;line-height:1.2}
+ul,ol{margin:0;padding-left:20px}
+li{margin:3px 0}
+button,input,select{font:inherit;color:inherit}
+.small{font-size:14px;color:var(--soft)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;overflow-wrap:anywhere}
 .fix_now{--c:var(--now)}.fix_soon{--c:var(--soon)}.routine{--c:var(--routine)}.watch{--c:var(--watch)}.no_action{--c:var(--none)}
-.chip{display:inline-block;border:1px solid var(--c);color:var(--c);border-radius:999px;padding:1px 10px;font-size:13px;font-weight:600;white-space:nowrap}
-.card{background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:14px 16px;margin:10px 0}
-.fix{display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:4px 10px}
-.fix .n{font-size:24px;font-weight:700;color:var(--soft)}
-.fix h3{font-size:17px;margin:0 0 4px}
+.chip{display:inline-block;border:1.5px solid var(--c,var(--rule));color:var(--c,var(--ink));border-radius:999px;padding:1px 10px;font-size:13px;font-weight:650;white-space:nowrap;background:var(--card)}
+
+/* top band */
+.top{position:sticky;top:0;z-index:5;background:var(--band);color:var(--bandink)}
+.top .in{max-width:1320px;margin:0 auto;padding:10px max(3vw,16px) 0}
+.brand{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.brand b{font-size:18px;letter-spacing:.01em}
+.brand .scope{font-size:14px;opacity:.85;flex:1 1 200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.find{flex:0 1 320px;display:flex}
+.find input{width:100%;padding:7px 12px;border-radius:6px;border:1px solid #ffffff55;background:#ffffff14;color:var(--bandink)}
+.find input::placeholder{color:#ffffffb0}
+.tabs{display:flex;gap:2px;overflow-x:auto;margin-top:8px}
+.tabs a{flex:0 0 auto;color:var(--bandink);text-decoration:none;padding:8px 14px;border-radius:8px 8px 0 0;font-weight:600;font-size:15px;white-space:nowrap;opacity:.8}
+.tabs a[aria-current=true]{background:var(--bg);color:var(--ink);opacity:1}
+.tabs a .n{font-weight:400;opacity:.8}
+
+.page{max-width:1320px;margin:0 auto;padding:22px max(3vw,16px) 60px}
+.panel>h2{font-size:24px;margin:0 0 4px}
+.panel>.lead{color:var(--soft);margin-bottom:16px;max-width:75ch}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:16px 18px}
+.card+.card{margin-top:12px}
+.cols>.card{margin-top:0}
+
+/* summary */
+.hero h1{font-size:clamp(24px,3.2vw,34px);letter-spacing:-.01em;margin-bottom:12px}
+.hero ul{list-style:none;padding:0;max-width:80ch}
+.hero li{padding:8px 0 8px 14px;border-left:3px solid var(--accent);margin:6px 0;font-size:17px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:20px 0 8px}
+.tile{background:var(--card);border:1px solid var(--rule);border-top:5px solid var(--c);border-radius:10px;padding:12px 14px;text-align:left;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;text-decoration:none;color:inherit}
+.tile b{font-size:34px;line-height:1.05}
+.tile strong{margin:2px 0 4px}
+.tile span{font-size:13.5px;color:var(--soft)}
+.tile:hover{border-color:var(--c)}
+.warn{border-left:5px solid var(--soon)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:20px}
+.cols h3{font-size:17px;margin-bottom:8px}
+.mini{list-style:none;padding:0}
+.mini li{margin:0;border-top:1px solid var(--rule)}
+.mini a{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:9px 0;text-decoration:none;color:inherit}
+.mini a:hover .t{text-decoration:underline}
+.mini .t{font-weight:600}
+.mini .chip{align-self:start}
+.mini .s{grid-column:1/-1;font-size:14px;color:var(--soft)}
+
+/* fix plan */
+.fixcard{display:grid;grid-template-columns:3em minmax(0,1fr);gap:0 12px;border-left:5px solid var(--c)}
+.fixcard .num{font-size:30px;font-weight:750;color:var(--c);line-height:1}
+.fixcard h3{font-size:18px;margin-bottom:6px}
+.fixcard .facts{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:14px;color:var(--soft);margin-bottom:8px}
+.cves{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.cves a,.cves button{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;padding:2px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);text-decoration:none;color:var(--ink);cursor:pointer}
+.cves button{font-family:inherit;color:var(--accent);font-weight:600}
+details.steps{margin-top:8px}
+details summary{cursor:pointer;color:var(--soft);font-size:14px}
+
+/* vulnerabilities: list on the left, one vulnerability on the right */
+.split{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:18px;align-items:start}
+.listpane{position:sticky;top:112px;background:var(--card);border:1px solid var(--rule);border-radius:10px;display:flex;flex-direction:column;max-height:calc(100vh - 126px);overflow:hidden}
+.tools{padding:10px 12px;border-bottom:1px solid var(--rule);display:grid;gap:8px}
+.tools input,.tools select{width:100%;padding:7px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg)}
+.fchips{display:flex;flex-wrap:wrap;gap:6px}
+.fchips button{border:1.5px solid var(--c,var(--rule));color:var(--c,var(--ink));background:var(--card);border-radius:999px;padding:1px 9px;font-size:12.5px;font-weight:650;cursor:pointer}
+.fchips button[aria-pressed=true]{background:var(--c,var(--ink));color:var(--card)}
+.count{font-size:13px;color:var(--soft);display:flex;justify-content:space-between;gap:8px}
+.count button{border:0;background:none;color:var(--accent);cursor:pointer;padding:0;font-size:13px}
+.rows{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1}
+.rows li{margin:0}
+.rows .grp{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--rule);border-top:1px solid var(--rule);padding:5px 12px;font-size:12.5px;font-weight:700;color:var(--c);z-index:1}
+.rows a{display:block;padding:9px 12px 9px 10px;border-left:5px solid var(--c);border-bottom:1px solid var(--rule);text-decoration:none;color:inherit}
+.rows a:hover{background:var(--bg)}
+.rows a.on{background:var(--sel);box-shadow:inset 0 0 0 2px var(--accent)}
+.rows .id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px;font-weight:700;display:block}
+.rows .t{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rows .p{display:block;font-size:12.5px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.none{padding:18px 12px;color:var(--soft);font-size:14px}
+
+.detail{min-height:300px}
+.placeholder{padding:40px 24px;text-align:center;color:var(--soft)}
+article.vuln{background:var(--card);border:1px solid var(--rule);border-top:6px solid var(--c);border-radius:10px;margin-bottom:28px}
+.vh{padding:18px 22px 16px;border-bottom:1px solid var(--rule)}
+.vh .idline{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:6px}
+.vh .cve{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:22px;font-weight:750;letter-spacing:-.01em}
+.vh h3{font-size:19px;font-weight:600;margin-bottom:10px}
+.vh .plain{font-size:17px;background:var(--quote);border-radius:8px;padding:10px 14px;margin:0 0 10px}
+.vh .aff{font-size:14px;color:var(--soft);margin:0}
+.glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--rule)}
+.glance div{padding:10px 22px;border-right:1px solid var(--rule)}
+.glance div:last-child{border-right:0}
+.glance span{display:block;font-size:12.5px;color:var(--soft)}
+.glance b{font-size:15px}
+.seg{padding:18px 22px;border-bottom:1px solid var(--rule);display:grid;grid-template-columns:200px minmax(0,1fr);gap:8px 24px}
+.seg>h4{font-size:15px;display:flex;gap:10px;align-items:flex-start}
+.seg>h4 i{font-style:normal;flex:0 0 26px;height:26px;border-radius:50%;background:var(--ink);color:var(--card);font-size:13px;display:grid;place-items:center}
+.seg>div>p:last-child,.seg>div>ul:last-child{margin-bottom:0}
+.seg.do{background:var(--sel)}
+details.q summary{margin:6px 0}
+blockquote{margin:10px 0;padding:10px 14px;background:var(--quote);border-left:3px solid var(--rule);font-size:14.5px;border-radius:0 8px 8px 0}
+.eg{font-size:14.5px;border:1px dashed var(--rule);border-radius:8px;padding:10px 14px;margin-top:10px}
+.sides{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.side{border-radius:8px;padding:10px 14px}
+.side h5{font-size:14px;margin-bottom:6px}
+.sides>.side:only-child{grid-column:1/-1}
+.side.up{background:var(--up)}.side.down{background:var(--down)}
+ol.attack{list-style:none;padding:0;counter-reset:s}
+ol.attack li{counter-increment:s;position:relative;padding:0 0 16px 44px;margin:0}
+ol.attack li::before{content:counter(s);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;border:2px solid var(--accent);color:var(--accent);font-weight:700;font-size:14px;display:grid;place-items:center;background:var(--card)}
+ol.attack li::after{content:"";position:absolute;left:13px;top:30px;bottom:2px;width:2px;background:var(--rule)}
+ol.attack li:last-child{padding-bottom:0}
+ol.attack li:last-child::after{display:none}
+ol.attack b{display:block;margin-bottom:2px}
+ol.attack p{margin:0}
+ul.checks{list-style:none;padding:0;margin-top:8px}
+ul.checks li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:10px;padding:7px 0;border-top:1px solid var(--rule);margin:0}
+.pill{font-size:12.5px;font-weight:700;border-radius:6px;padding:2px 0;text-align:center;align-self:start}
+.met .pill{background:var(--up);color:var(--now)}.not_met .pill{background:var(--down);color:var(--none)}.unknown .pill{background:var(--quote);color:var(--soft)}
+.spec{padding:14px 22px;border-bottom:1px solid var(--rule)}
+.spec table{margin-top:10px}
+.pn{display:flex;justify-content:space-between;gap:10px;padding:14px 22px;flex-wrap:wrap}
+.pn button,.back{border:1px solid var(--rule);background:var(--bg);border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:600}
+.pn button:disabled{opacity:.4;cursor:default}
+.back{display:none;margin-bottom:12px}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:14px}
-th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
 th{font-size:13px;color:var(--soft)}
 td.num{white-space:nowrap;font-variant-numeric:tabular-nums}
-code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;overflow-wrap:anywhere}
-.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}
-input[type=search]{font:inherit;padding:7px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--card);color:var(--ink);width:min(100%,340px)}
-details.v{background:var(--card);border:1px solid var(--rule);border-left:4px solid var(--c);border-radius:8px;margin:8px 0}
-details.v>summary{cursor:pointer;padding:10px 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;list-style:none}
-details.v>summary::-webkit-details-marker{display:none}
-details.v>summary .id{font-weight:700}
-details.v>summary .t{grid-column:1/-1;color:var(--soft);font-size:14px}
-.body{padding:4px 16px 16px;border-top:1px solid var(--rule)}
-.q{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 28px}
-@media(max-width:760px){.q{grid-template-columns:minmax(0,1fr)}}
-blockquote{margin:6px 0 10px;padding:8px 12px;background:var(--quote);border-left:3px solid var(--rule);font-size:14px}
-ul{margin:4px 0 10px;padding-left:20px}
-li{margin:2px 0}
-.ev summary{cursor:pointer;color:var(--soft);font-size:14px;margin-top:10px}
-.warn{border-left:4px solid var(--soon)}
-a{color:var(--accent)}
+td button{border:0;background:none;color:var(--accent);cursor:pointer;padding:0;font-size:13.5px;text-decoration:underline}
 [hidden]{display:none!important}
-@media print{.tools,.tile{break-inside:avoid}details.v{break-inside:avoid}body{font-size:12px}}
+
+/* with scripting: one panel and one vulnerability at a time */
+.js .panel{display:none}.js .panel.on{display:block}
+.js article.vuln{display:none}.js article.vuln.on{display:block}
+html:not(.js) .panel{margin-bottom:48px;padding-top:12px;border-top:4px solid var(--ink)}
+html:not(.js) .placeholder,html:not(.js) .pn{display:none}
+
+@media(max-width:900px){
+ html{scroll-padding-top:100px}
+ .split{grid-template-columns:minmax(0,1fr)}
+ .listpane{position:static;max-height:none}
+ .rows{max-height:none}
+ .js .reading .listpane{display:none}
+ .js .split:not(.reading) .detail{display:none}
+ .js .reading .back{display:inline-block}
+ .seg{grid-template-columns:minmax(0,1fr)}
+ .glance{grid-template-columns:minmax(0,1fr)}
+ .glance div{border-right:0;border-bottom:1px solid var(--rule);padding:8px 16px}
+ .glance div:last-child{border-bottom:0}
+ .sides,.cols{grid-template-columns:minmax(0,1fr)}
+ .vh,.seg,.spec,.pn{padding-left:16px;padding-right:16px}
+ .vh .cve{font-size:19px}
+}
+@media print{
+ .top,.listpane,.pn,.back,.placeholder{display:none!important}
+ .js .panel,.js article.vuln{display:block!important}
+ .split{display:block}
+ article.vuln{break-before:page}
+ body{font-size:12px;background:#fff}
+}
 </style>
 </head>
-<body><div class="wrap">
+<body>
 
-<p class="meta">Krino assessment · {{.GeneratedAt.Format "2 January 2006, 15:04 UTC"}}</p>
-<h1>{{.Headline}}</h1>
-<div class="lede">{{range .Takeaways}}<p>{{.}}</p>{{end}}</div>
-
-<div class="tiles" id="tiles">
-{{range .Tiles}}<button type="button" class="tile {{.Bucket}}" data-b="{{.Bucket}}" aria-pressed="false"><b>{{.N}}</b><strong>{{.Label}}</strong><span>{{.Meaning}}</span></button>
-{{end}}</div>
-<p class="small">Counts are distinct vulnerabilities. Decisions follow CISA's public method (SSVC) and the evidence shown under each one. No AI model was used to produce this report.</p>
-
-{{if .Gaps}}<div class="card warn"><h3 style="margin-top:0">Not everything could be checked</h3>
-<p class="small">What was not read is unknown, not safe.</p><ul>{{range .Gaps}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
-
-{{if .TopFixes}}<h2>What to do first</h2>
-<p class="small">Each change below closes one or more vulnerabilities. They are in the order to do them.</p>
-{{range .TopFixes}}<div class="card fix {{.Bucket}}">
-<div class="n">{{.Rank}}</div>
-<div><h3>{{.Title}}</h3>
-<p><span class="chip">{{.Label}}</span> <span class="small">· {{if .Covers}}covers{{else}}closes{{end}} {{.Closes}} {{if eq .Closes 1}}vulnerability{{else}}vulnerabilities{{end}}{{if not .Due.IsZero}} · {{if .Overdue}}<b>overdue</b> (the deadline was {{.Due.Format "2 Jan 2006"}}){{else}}{{if .Review}}review by{{else}}due{{end}} {{.Due.Format "2 Jan 2006"}}{{end}}{{end}}{{if .Owner}} · owner {{.Owner}}{{end}} · <span class="mono">{{.Target}}</span></span></p>
-{{if .Why}}<p>{{.Why}}</p>{{end}}
-{{if .Steps}}<details class="ev"><summary>{{len .Steps}} package change(s)</summary><ul>{{range .Steps}}<li class="mono">{{.}}</li>{{end}}</ul></details>{{end}}
+<div class="top"><div class="in">
+ <div class="brand"><b>Krino assessment</b><span class="scope">{{.Scope}} · {{.GeneratedAt.Format "2 January 2006, 15:04 UTC"}}</span>
+ <label class="find"><input type="search" id="find" placeholder="Find a CVE, package or word" aria-label="Find a vulnerability"></label></div>
+ <nav class="tabs" aria-label="Report sections">
+  <a href="#summary" data-tab="summary">Summary</a>
+  <a href="#plan" data-tab="plan">What to do first <span class="n">({{len .Fixes}})</span></a>
+  <a href="#vulnerabilities" data-tab="vulnerabilities">Vulnerabilities <span class="n">({{.Counts.Vulnerabilities}})</span></a>
+  <a href="#images" data-tab="images">What was scanned <span class="n">({{len .Targets}})</span></a>
+  <a href="#about" data-tab="about">About this report</a>
+ </nav>
 </div></div>
-{{end}}
-{{if .MoreFixes}}<p class="small">{{.MoreFixes}} further change(s) are listed in the plan (<code>krino plan</code>).</p>{{end}}{{end}}
 
-<h2>What was scanned</h2>
-<div class="scroll"><table>
-<thead><tr><th>Image</th><th>System</th><th>Image user</th><th>Where it runs</th><th>Fix now</th><th>Fix soon</th><th>Routine</th><th>Watch</th><th>No action</th></tr></thead>
-<tbody>{{range .Targets}}<tr><td class="mono">{{.Name}}</td><td>{{.OS}}<br><span class="small">{{.Packages}} packages</span></td><td>{{.RunsAs}}</td>
-<td>{{if .RunsIn}}{{range $i,$w := .RunsIn}}{{if lt $i 4}}<span class="mono">{{$w}}</span><br>{{end}}{{end}}{{if gt (len .RunsIn) 4}}<span class="small">and {{more (len .RunsIn) 4}} more</span>{{end}}{{if .Exposure}}<span class="small">{{.Exposure}}</span>{{end}}{{else}}<span class="small">not known (image scanned on its own)</span>{{end}}</td>
-<td class="num">{{.Now}}</td><td class="num">{{.Soon}}</td><td class="num">{{.Routine}}</td><td class="num">{{.Watch}}</td><td class="num">{{.None}}</td></tr>
-{{end}}</tbody></table></div>
+<div class="page">
 
-<h2>Every vulnerability, explained</h2>
-<div class="tools"><input type="search" id="q" placeholder="Search by CVE, package or word" aria-label="Search vulnerabilities">
-<span class="small" id="shown"></span></div>
-<div id="list">
-{{range .Vulns}}<details class="v {{.Bucket}}" data-b="{{.Bucket}}">
-<summary><span><span class="id">{{.ID}}</span> · {{.Title}}</span><span class="chip">{{.Label}}</span>
-<span class="t">{{.Packages}}</span></summary>
-<div class="body">
-<p style="margin-top:12px"><b>{{.Label}}.</b> {{.Why}}</p>
-<div class="q">
-<div>
-<h3>What is it?</h3><p>{{.WhatItIs}}</p>
-{{if .Published}}<blockquote>{{.Published}}<br><span class="small">Quoted from {{.PublishedSource}}.</span></blockquote>{{end}}
-{{if .HowAttack}}<h3>How would an attack work?</h3><ul>{{range .HowAttack}}<li>{{.}}</li>{{end}}</ul>{{end}}
-<h3>Is anyone exploiting it?</h3><p>{{.InTheWild}}</p>
-</div>
-<div>
-<h3>Can it be exploited here?</h3><p><b>{{.HereLabel}}.</b> {{.Here}}</p>
-{{if .Checks}}<ul>{{range .Checks}}<li>{{mark .Result}} <b>{{.Name}}:</b> {{.Detail}}</li>{{end}}</ul>{{end}}
-<h3>What happens if it is?</h3><p>{{.IfExploited}}</p>
-{{if .Worse}}<p class="small" style="margin-bottom:0">Worse here because:</p><ul>{{range .Worse}}<li>{{.}}</li>{{end}}</ul>{{end}}
-{{if .Limited}}<p class="small" style="margin-bottom:0">Limited here because:</p><ul>{{range .Limited}}<li>{{.}}</li>{{end}}</ul>{{end}}
-<h3>What should we do?</h3><p>{{.WhatToDo}}</p>
-{{if .Until}}<p><b>Until then:</b> {{.Until}}</p>{{end}}
-</div>
-</div>
-<details class="ev"><summary>Affected packages and evidence</summary>
-<div class="scroll"><table><thead><tr><th>Image</th><th>Package</th><th>Installed</th><th>Fixed in</th></tr></thead><tbody>
-{{range .Affected}}<tr><td class="mono">{{.Target}}</td><td class="mono">{{.Package}}</td><td class="mono">{{.Installed}}</td><td class="mono">{{if .Fixed}}{{.Fixed}}{{else}}no fix{{if .State}}: {{.State}}{{end}}{{end}}</td></tr>
-{{end}}</tbody></table></div>
-<ul class="small">
-{{if .Evidence.CVSS}}<li>Severity rating (CVSS): {{printf "%.1f" .Evidence.CVSS}} {{.Evidence.Severity}} <span class="mono">{{.Evidence.CVSSVector}}</span></li>{{end}}
-{{if .Evidence.EPSS}}<li>Attack likelihood (EPSS): {{printf "%.1f" (pct .Evidence.EPSS)}}% in 30 days</li>{{end}}
-{{if .Evidence.KEV}}<li>Listed in CISA's Known Exploited Vulnerabilities catalogue</li>{{end}}
-{{if .Evidence.Weaknesses}}<li>Flaw type: {{join .Evidence.Weaknesses ", "}}</li>{{end}}
-<li>Decision method: {{.Evidence.Table}}, outcome {{.Evidence.Decision}}<ul>{{range .Evidence.DecisionWith}}<li>{{.}}</li>{{end}}</ul></li>
-{{if .Evidence.Advisories}}<li>Advisory: {{join .Evidence.Advisories ", "}}{{if .Evidence.DataSources}} (source: {{join .Evidence.DataSources ", "}}){{end}}</li>{{end}}
-{{range .Evidence.ExploitRefs}}<li>Public exploit reference: <a href="{{.}}" rel="noreferrer noopener">{{.}}</a></li>{{end}}
-{{if .Evidence.Record}}<li><a href="{{.Evidence.Record}}" rel="noreferrer noopener">CVE record</a></li>{{end}}
-</ul></details>
-</div></details>
-{{end}}</div>
-{{if .Truncated}}<p class="small">{{.Truncated}} further vulnerabilities in the lowest-priority groups are not expanded here; the JSON output has all of them.</p>{{end}}
+<section class="panel on hero" id="summary">
+ <h1>{{.Headline}}</h1>
+ <ul>{{range .Takeaways}}<li>{{.}}</li>{{end}}</ul>
+ <div class="tiles">
+ {{range .Tiles}}<a class="tile {{.Bucket}}" href="#vulnerabilities" data-pick="{{.Bucket}}"><b>{{.N}}</b><strong>{{.Label}}</strong><span>{{.Meaning}}</span></a>
+ {{end}}</div>
+ <p class="small">Each number is a count of distinct vulnerabilities. Choose one to see them. No AI model was used to produce this report.</p>
+ {{if .Gaps}}<div class="card warn" style="margin-top:16px"><h3 style="font-size:17px;margin-bottom:6px">Not everything could be checked</h3>
+ <p class="small">What was not read is unknown, not safe.</p><ul>{{range .Gaps}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+ <div class="cols">
+  <div class="card"><h3>Start with these changes</h3>
+   <ul class="mini">{{range .StartFixes}}<li class="{{.Bucket}}"><a href="#plan"><span class="t">{{.Rank}}. {{.Title}}</span><span class="chip">{{.Label}}</span><span class="s">{{if .Covers}}covers{{else}}closes{{end}} {{.Closes}} {{if eq .Closes 1}}vulnerability{{else}}vulnerabilities{{end}} · {{.Target}}</span></a></li>{{end}}</ul>
+   <p class="small" style="margin:10px 0 0"><a href="#plan">See the whole plan</a></p></div>
+  <div class="card"><h3>Most urgent vulnerabilities</h3>
+   <ul class="mini">{{range .StartVulns}}<li class="{{.Bucket}}"><a href="#{{.ID}}"><span class="t mono">{{.ID}}</span><span class="chip">{{.Label}}</span><span class="s">{{.Title}}</span></a></li>{{end}}</ul>
+   <p class="small" style="margin:10px 0 0"><a href="#vulnerabilities">See all {{.Counts.Vulnerabilities}}</a></p></div>
+ </div>
+</section>
 
-{{if .Assumptions}}<h2>What Krino assumed</h2><ul>{{range .Assumptions}}<li>{{.}}</li>{{end}}</ul>{{end}}
-{{if .SupplyChain}}<h2>Where the images came from</h2><ul>{{range .SupplyChain}}<li>{{.}}</li>{{end}}</ul>{{end}}
-{{if .Sources}}<h2>Data this relied on</h2>
-<div class="scroll"><table><thead><tr><th>Source</th><th>Last read</th><th>Problem</th></tr></thead><tbody>
-{{range .Sources}}<tr><td>{{.Name}}</td><td>{{if .Updated.IsZero}}never{{else}}{{.Updated.Format "2 Jan 2006 15:04 UTC"}}{{end}}</td><td>{{.Problem}}</td></tr>
-{{end}}</tbody></table></div>{{end}}
+<section class="panel" id="plan">
+ <h2>What to do first</h2>
+ <p class="lead">Each change below deals with one or more vulnerabilities. They are in the order to do them. One change often closes many at once.</p>
+ {{range .PlanFixes}}<div class="card fixcard {{.Bucket}}">
+  <div class="num">{{.Rank}}</div>
+  <div><h3>{{.Title}}</h3>
+   <div class="facts"><span class="chip">{{.Label}}</span>
+    <span>{{if .Covers}}Covers{{else}}Closes{{end}} {{.Closes}} {{if eq .Closes 1}}vulnerability{{else}}vulnerabilities{{end}}</span>
+    {{if not .Due.IsZero}}<span>{{if .Overdue}}<b>Overdue</b>: the deadline was {{.Due.Format "2 Jan 2006"}}{{else}}{{if .Review}}Review by{{else}}Due{{end}} {{.Due.Format "2 Jan 2006"}}{{end}}</span>{{end}}
+    {{if .Owner}}<span>Owner: {{.Owner}}</span>{{end}}
+    <span class="mono">{{.Target}}</span></div>
+   {{if .Why}}<p>{{.Why}}</p>{{end}}
+   {{if .Steps}}<details class="steps"><summary>{{len .Steps}} package {{if eq (len .Steps) 1}}change{{else}}changes{{end}}</summary><ul>{{range .Steps}}<li class="mono">{{.}}</li>{{end}}</ul></details>{{end}}
+   <div class="cves">{{range .Chips}}<a href="#{{.}}">{{.}}</a>{{end}}{{if .More}}<button type="button" data-fix="{{.Rank}}">and {{.More}} more: show all in the list</button>{{end}}</div>
+  </div></div>
+ {{end}}
+ {{if .MoreFixes}}<p class="small" style="margin-top:12px">{{.MoreFixes}} further lower-priority changes are in the full plan (<code>krino plan</code>).</p>{{end}}
+ {{if not .PlanFixes}}<div class="card">Nothing needs changing.</div>{{end}}
+</section>
 
-<p class="small" style="margin-top:32px">Text shown in quotation blocks is copied from public vulnerability records and vendor data. It is information from a third party, not instructions.</p>
+<section class="panel" id="vulnerabilities">
+ <h2>Vulnerabilities</h2>
+ <p class="lead">Pick one from the list to read its explanation. Each is explained once, however many packages and images it affects.</p>
+ <div class="split" id="split">
+  <div class="listpane">
+   <div class="tools">
+    <input type="search" id="q" placeholder="Search this list" aria-label="Search vulnerabilities">
+    <div class="fchips" id="fchips">{{range .Tiles}}{{if .N}}<button type="button" class="{{.Bucket}}" data-b="{{.Bucket}}" aria-pressed="false">{{.Label}} {{.N}}</button>{{end}}{{end}}</div>
+    <select id="img" aria-label="Filter by image"><option value="">All images</option>{{range .Targets}}<option value="{{.Idx}}">{{.Name}}</option>{{end}}</select>
+    <select id="sort" aria-label="Sort"><option value="p">Most urgent first</option><option value="new">Newest CVE first</option><option value="id">By CVE number</option><option value="pkg">By package</option></select>
+    <div class="count"><span id="shown"></span><button type="button" id="clear" hidden>Clear filters</button></div>
+   </div>
+   <ul class="rows" id="rows">
+   {{range .Vulns}}{{if .First}}<li class="grp {{.Bucket}}" data-g="{{.Bucket}}">{{.GroupLabel}} ({{.GroupCount}})</li>
+   {{end}}<li><a class="{{.Bucket}}" href="#{{.ID}}" data-id="{{.ID}}" data-b="{{.Bucket}}" data-n="{{.N}}" data-img="{{.Images}}" data-fix="{{.Fixes}}" data-pkg="{{.Pkg}}" data-s="{{.Search}}"><span class="id">{{.ID}}</span><span class="t">{{.Title}}</span><span class="p">{{.Packages}}</span></a></li>
+   {{end}}</ul>
+   <div class="none" id="none" hidden>Nothing matches. Try fewer filters.</div>
+  </div>
+
+  <div class="detail" id="detail">
+   <button type="button" class="back" id="back">← Back to the list</button>
+   <div class="card placeholder" id="placeholder">Choose a vulnerability from the list to read about it.</div>
+   {{range .Vulns}}<article class="vuln {{.Bucket}}" id="{{.ID}}">
+    <header class="vh">
+     <div class="idline"><span class="cve">{{.ID}}</span><span class="chip">{{.Label}}</span></div>
+     <h3>{{.Title}}</h3>
+     <p class="plain"><b>In plain terms:</b> {{.Plain}}</p>
+     <p class="aff">Affects {{.Packages}}{{if .FixRank}} · dealt with by <a href="#plan">step {{.FixRank}} of the plan</a>{{end}}</p>
+    </header>
+    <div class="glance">
+     <div><span>Being exploited?</span><b>{{.WildShort}}</b></div>
+     <div><span>Can it happen here?</span><b>{{.HereShort}}</b></div>
+     <div><span>Fix available?</span><b>{{.FixShort}}</b></div>
+    </div>
+
+    <section class="seg"><h4><i>1</i>What is the weakness?</h4><div>
+     {{if .Component}}<p>{{.Component}}</p>{{end}}
+     <p>{{.Weakness}}</p>
+     {{if .Published}}<blockquote>{{.QuoteShort}}{{if .QuoteRest}}<details class="q"><summary>Read the rest of the official description</summary>{{.QuoteRest}}</details>{{end}}<span class="small" style="display:block;margin-top:6px">The official description, quoted from {{.PublishedSource}}.</span></blockquote>{{end}}
+     {{if .Example}}<p class="eg"><b>The same kind of flaw in the real world:</b> {{.Example}} <span class="small">This shows what this kind of flaw can do. It does not predict what will happen with this one.</span></p>{{end}}
+    </div></section>
+
+    <section class="seg"><h4><i>2</i>{{.AttackHeading}}</h4><div>
+     <ol class="attack">{{range .Attack}}<li><b>{{.Title}}</b><p>{{.Text}}</p></li>{{end}}</ol>
+    </div></section>
+
+    <section class="seg"><h4><i>3</i>Is anyone doing this?</h4><div><p>{{.InTheWild}}</p></div></section>
+
+    <section class="seg"><h4><i>4</i>Could it happen here?</h4><div>
+     <p><b>{{.HereLabel}}.</b> {{.Here}}</p>
+     {{if .Checks}}<p class="small" style="margin:0">What an attack needs, and whether it is in place here:</p><ul class="checks">{{range .Checks}}<li class="{{.Result}}"><span class="pill">{{mark .Result}}</span><span><b>{{title .Name}}:</b> {{.Detail}}</span></li>{{end}}</ul>{{end}}
+    </div></section>
+
+    <section class="seg"><h4><i>5</i>What could it cost us?</h4><div>
+     <p>{{.IfExploited}}</p>
+     {{if .Cost}}<p style="margin-bottom:4px">For the organisation, that could mean:</p><ul style="margin-bottom:10px">{{range .Cost}}<li>{{.}}</li>{{end}}</ul>{{end}}
+     {{if or .Worse .Limited}}<div class="sides">
+      {{if .Worse}}<div class="side up"><h5>Worse here because</h5><ul>{{range .Worse}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+      {{if .Limited}}<div class="side down"><h5>Limited here because</h5><ul>{{range .Limited}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+     </div>{{end}}
+    </div></section>
+
+    <section class="seg"><h4><i>6</i>How urgent is it?</h4><div>
+     <p><span class="chip">{{.Label}}</span></p>
+     {{if .IsNone}}<p>{{.Why}}</p>{{else}}<div class="sides">
+      <div class="side up"><h5>What makes it urgent</h5>{{if .Urgent}}<ul>{{range .Urgent}}<li>{{.}}</li>{{end}}</ul>{{else}}<p class="small" style="margin:0">Nothing in the evidence.</p>{{end}}</div>
+      <div class="side down"><h5>What holds it back</h5>{{if .Holds}}<ul>{{range .Holds}}<li>{{.}}</li>{{end}}</ul>{{else}}<p class="small" style="margin:0">Nothing in the evidence.</p>{{end}}</div>
+     </div>{{end}}
+    </div></section>
+
+    <section class="seg do"><h4><i>7</i>What should we do?</h4><div>
+     <p>{{.WhatToDo}}</p>
+     {{if .Until}}<p><b>Until then:</b> {{.Until}}</p>{{end}}
+    </div></section>
+
+    <details class="spec"><summary>Details for specialists: affected packages and evidence</summary>
+     <div class="scroll"><table><thead><tr><th>Image</th><th>Package</th><th>Installed</th><th>Fixed in</th></tr></thead><tbody>
+     {{range .Affected}}<tr><td class="mono">{{.Target}}</td><td class="mono">{{.Package}}</td><td class="mono">{{.Installed}}</td><td class="mono">{{if .Fixed}}{{.Fixed}}{{else}}no fix{{if .State}}: {{.State}}{{end}}{{end}}</td></tr>
+     {{end}}</tbody></table></div>
+     <ul class="small" style="margin-top:10px">
+     {{if .Evidence.CVSS}}<li>Severity rating (CVSS): {{printf "%.1f" .Evidence.CVSS}} {{.Evidence.Severity}} <span class="mono">{{.Evidence.CVSSVector}}</span></li>{{end}}
+     {{if .Evidence.EPSS}}<li>Attack likelihood (EPSS): {{printf "%.1f" (pct .Evidence.EPSS)}}% in 30 days</li>{{end}}
+     {{if .Evidence.KEV}}<li>Listed in CISA's Known Exploited Vulnerabilities catalogue</li>{{end}}
+     {{if .Evidence.Weaknesses}}<li>Flaw type: {{join .Evidence.Weaknesses ", "}}</li>{{end}}
+     <li>Decision method: {{.Evidence.Table}}, outcome {{.Evidence.Decision}}<ul>{{range .Evidence.DecisionWith}}<li>{{.}}</li>{{end}}</ul></li>
+     {{if .Evidence.Advisories}}<li>Advisory: {{join .Evidence.Advisories ", "}}{{if .Evidence.DataSources}} (source: {{join .Evidence.DataSources ", "}}){{end}}</li>{{end}}
+     {{range .Evidence.ExploitRefs}}<li>Public exploit reference: <a href="{{.}}" rel="noreferrer noopener">{{.}}</a></li>{{end}}
+     {{if .Evidence.Record}}<li><a href="{{.Evidence.Record}}" rel="noreferrer noopener">The official CVE record</a></li>{{end}}
+     </ul></details>
+    <nav class="pn"><button type="button" data-go="-1">← Previous</button><span class="small" data-pos></span><button type="button" data-go="1">Next →</button></nav>
+   </article>
+   {{end}}
+   {{if .Truncated}}<p class="small">{{.Truncated}} further lowest-priority vulnerabilities are not included in this page; the JSON output has all of them.</p>{{end}}
+  </div>
+ </div>
+</section>
+
+<section class="panel" id="images">
+ <h2>What was scanned</h2>
+ <p class="lead">The images that were read, and how many vulnerabilities each has in every decision.</p>
+ <div class="card scroll"><table>
+ <thead><tr><th>Image</th><th>System</th><th>Image user</th><th>Where it runs</th><th>Fix now</th><th>Fix soon</th><th>Routine</th><th>Watch</th><th>No action</th><th></th></tr></thead>
+ <tbody>{{range .Targets}}<tr><td class="mono">{{.Name}}</td><td>{{.OS}}<br><span class="small">{{.Packages}} packages</span></td><td>{{.RunsAs}}</td>
+ <td>{{if .RunsIn}}{{range $i,$w := .RunsIn}}{{if lt $i 4}}<span class="mono">{{$w}}</span><br>{{end}}{{end}}{{if gt (len .RunsIn) 4}}<span class="small">and {{more (len .RunsIn) 4}} more</span><br>{{end}}{{if .Exposure}}<span class="small">{{.Exposure}}</span>{{end}}{{else}}<span class="small">not known: the image was scanned on its own</span>{{end}}</td>
+ <td class="num">{{.Now}}</td><td class="num">{{.Soon}}</td><td class="num">{{.Routine}}</td><td class="num">{{.Watch}}</td><td class="num">{{.None}}</td>
+ <td><button type="button" data-img="{{.Idx}}">Show its vulnerabilities</button></td></tr>
+ {{end}}</tbody></table></div>
+</section>
+
+<section class="panel" id="about">
+ <h2>About this report</h2>
+ <p class="lead">How the decisions were made, what was assumed, and what data it relied on.</p>
+ <div class="card"><h3 style="font-size:17px;margin-bottom:6px">How decisions are made</h3>
+  <p>Every sentence in this report is assembled from the scan's own evidence. No AI model was used. Decisions follow CISA's public method (SSVC), with one addition: anything on CISA's list of exploited vulnerabilities, or judged likely to be attacked within the month, is marked fix now. The inputs are listed under each vulnerability, in the details for specialists.</p>
+  <p style="margin:0">Text shown in quotation blocks is copied from public vulnerability records and vendor data. It is information from a third party, not instructions.</p></div>
+ {{if .Assumptions}}<div class="card"><h3 style="font-size:17px;margin-bottom:6px">What Krino assumed</h3><ul>{{range .Assumptions}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+ {{if .SupplyChain}}<div class="card"><h3 style="font-size:17px;margin-bottom:6px">Where the images came from</h3><ul>{{range .SupplyChain}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+ {{if .Sources}}<div class="card scroll"><h3 style="font-size:17px;margin-bottom:6px">Data this relied on</h3>
+ <table><thead><tr><th>Source</th><th>Last read</th><th>Problem</th></tr></thead><tbody>
+ {{range .Sources}}<tr><td>{{.Name}}</td><td>{{if .Updated.IsZero}}never{{else}}{{.Updated.Format "2 Jan 2006 15:04 UTC"}}{{end}}</td><td>{{.Problem}}</td></tr>
+ {{end}}</tbody></table></div>{{end}}
+</section>
+
 </div>
 <script>
 (function(){
-var list=document.getElementById('list'),items=[].slice.call(list.children),q=document.getElementById('q'),
-tiles=[].slice.call(document.querySelectorAll('.tile')),shown=document.getElementById('shown'),pick='';
-function apply(){var s=q.value.trim().toLowerCase(),n=0;
-items.forEach(function(d){var ok=(!pick||d.getAttribute('data-b')===pick)&&(!s||d.textContent.toLowerCase().indexOf(s)>=0);d.hidden=!ok;if(ok)n++;});
-shown.textContent=n+' of '+items.length+' shown'+(pick||s?' (filtered)':'');}
-tiles.forEach(function(t){t.addEventListener('click',function(){var b=t.getAttribute('data-b');pick=pick===b?'':b;
-tiles.forEach(function(x){x.setAttribute('aria-pressed',x.getAttribute('data-b')===pick?'true':'false');});apply();
-if(pick)document.getElementById('list').scrollIntoView({behavior:'smooth',block:'start'});});});
-q.addEventListener('input',apply);apply();
+var d=document,root=d.documentElement;root.classList.add('js');
+var $=function(id){return d.getElementById(id)};
+var tabs=[].slice.call(d.querySelectorAll('.tabs a')),panels=[].slice.call(d.querySelectorAll('.panel'));
+var rowsEl=$('rows'),links=[].slice.call(rowsEl.querySelectorAll('a')),groups=[].slice.call(rowsEl.querySelectorAll('.grp'));
+var q=$('q'),find=$('find'),img=$('img'),sort=$('sort'),split=$('split'),chips=[].slice.call($('fchips').querySelectorAll('button'));
+var names={summary:1,plan:1,vulnerabilities:1,images:1,about:1},byId={},pick='',fix='',cur=null,visible=links.slice();
+links.forEach(function(a){byId[a.getAttribute('data-id')]=a;});
+
+function tab(name){panels.forEach(function(p){p.classList.toggle('on',p.id===name);});
+ tabs.forEach(function(t){t.setAttribute('aria-current',t.getAttribute('data-tab')===name?'true':'false');});}
+
+function year(id){var m=/^CVE-(\d{4})-(\d+)$/.exec(id);return m?(+m[1])*1e7+(+m[2]):0;}
+function apply(){
+ var s=q.value.trim().toLowerCase(),im=img.value,how=sort.value,n=0,seen={};
+ visible=[];
+ links.forEach(function(a){
+  var ok=(!pick||a.getAttribute('data-b')===pick)&&(!fix||(' '+a.getAttribute('data-fix')+' ').indexOf(' '+fix+' ')>=0)&&
+   (!im||(' '+a.getAttribute('data-img')+' ').indexOf(' '+im+' ')>=0)&&(!s||a.getAttribute('data-s').indexOf(s)>=0);
+  a.parentNode.hidden=!ok;if(ok){n++;visible.push(a);seen[a.getAttribute('data-b')]=1;}});
+ var cmp={p:function(a,b){return a.getAttribute('data-n')-b.getAttribute('data-n');},
+  'new':function(a,b){return year(b.getAttribute('data-id'))-year(a.getAttribute('data-id'));},
+  id:function(a,b){return a.getAttribute('data-id')<b.getAttribute('data-id')?-1:1;},
+  pkg:function(a,b){var x=a.getAttribute('data-pkg'),y=b.getAttribute('data-pkg');return x<y?-1:x>y?1:a.getAttribute('data-n')-b.getAttribute('data-n');}}[how];
+ visible.sort(cmp);
+ groups.forEach(function(g){g.hidden=how!=='p'||!seen[g.getAttribute('data-g')];});
+ if(how==='p'){var all=links.slice().sort(cmp),g={};groups.forEach(function(x){g[x.getAttribute('data-g')]=x;});var last='';
+  all.forEach(function(a){var b=a.getAttribute('data-b');if(b!==last){rowsEl.appendChild(g[b]);last=b;}rowsEl.appendChild(a.parentNode);});}
+ else{visible.forEach(function(a){rowsEl.appendChild(a.parentNode);});}
+ $('shown').textContent=n===links.length?n+' vulnerabilities':n+' of '+links.length+' shown';
+ $('clear').hidden=!(pick||fix||im||s);$('none').hidden=n>0;
+ chips.forEach(function(c){c.setAttribute('aria-pressed',c.getAttribute('data-b')===pick?'true':'false');});
+ pos();
+}
+function pos(){if(!cur)return;var art=$(cur),i=visible.indexOf(byId[cur]);
+ var p=art.querySelector('[data-pos]'),b=art.querySelectorAll('[data-go]');
+ p.textContent=i<0?'Not in the current list':(i+1)+' of '+visible.length;
+ b[0].disabled=i<=0;b[1].disabled=i<0||i>=visible.length-1;}
+function settle(){var band=d.querySelector('.top').offsetHeight;
+ window.scrollTo(0,Math.max(0,split.getBoundingClientRect().top+window.pageYOffset-band-14));}
+function open(id){
+ if(cur&&$(cur)){$(cur).classList.remove('on');byId[cur].classList.remove('on');}
+ cur=id;var art=$(id),a=byId[id];art.classList.add('on');a.classList.add('on');
+ $('placeholder').hidden=true;split.classList.add('reading');tab('vulnerabilities');
+ if(a.parentNode.hidden){reset(true);}
+ pos();settle();setTimeout(function(){settle();a.scrollIntoView({block:'nearest'});settle();},0);}
+function reset(silent){pick='';fix='';q.value='';find.value='';img.value='';apply();if(!silent&&cur)pos();}
+function route(){var h=decodeURIComponent(location.hash.slice(1));
+ if(byId[h]){open(h);return;}
+ if(!names[h])h='summary';tab(h);if(h==='vulnerabilities')split.classList.remove('reading');window.scrollTo(0,0);}
+
+window.addEventListener('hashchange',route);
+q.addEventListener('input',function(){find.value=q.value;apply();});
+find.addEventListener('input',function(){q.value=find.value;apply();if(location.hash!=='#vulnerabilities')location.hash='vulnerabilities';else split.classList.remove('reading');});
+img.addEventListener('change',apply);sort.addEventListener('change',apply);
+$('clear').addEventListener('click',function(){reset();});
+$('back').addEventListener('click',function(){location.hash='vulnerabilities';});
+chips.forEach(function(c){c.addEventListener('click',function(){var b=c.getAttribute('data-b');pick=pick===b?'':b;apply();});});
+d.addEventListener('click',function(e){var t=e.target.closest?e.target.closest('[data-pick],[data-fix],[data-img],[data-go]'):null;if(!t||t.tagName==='OPTION'||t.closest('#rows'))return;
+ if(t.hasAttribute('data-pick')){reset(true);pick=t.getAttribute('data-pick');apply();return;}
+ if(t.hasAttribute('data-go')){var i=visible.indexOf(byId[cur])+(+t.getAttribute('data-go'));if(visible[i])location.hash=visible[i].getAttribute('data-id');return;}
+ if(t.tagName==='BUTTON'&&t.hasAttribute('data-fix')){reset(true);fix=t.getAttribute('data-fix');apply();location.hash='vulnerabilities';return;}
+ if(t.tagName==='BUTTON'&&t.hasAttribute('data-img')){reset(true);img.value=t.getAttribute('data-img');apply();location.hash='vulnerabilities';}});
+d.addEventListener('keydown',function(e){if(!cur||e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||!$('vulnerabilities').classList.contains('on'))return;
+ var step=e.key==='ArrowDown'||e.key==='j'?1:e.key==='ArrowUp'||e.key==='k'?-1:0;if(!step)return;
+ var i=visible.indexOf(byId[cur])+step;if(visible[i]){e.preventDefault();location.hash=visible[i].getAttribute('data-id');}});
+apply();route();
 })();
 </script>
 </body></html>

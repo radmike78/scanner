@@ -174,8 +174,27 @@ type Vuln struct {
 	// Label is the bucket's heading adjusted for this case: "Fix now" reads
 	// differently when there is no fix to apply.
 	Label string `json:"decision_label"`
-	// Why is the reason for the decision in one or two sentences.
-	Why string `json:"why"`
+	// Why is the reason for the decision in one or two sentences. Urgent and
+	// Holds are the same reasons as two lists, one for each side.
+	Why    string   `json:"why"`
+	Urgent []string `json:"more_urgent_because,omitempty"`
+	Holds  []string `json:"less_urgent_because,omitempty"`
+
+	// Plain is the risk in one sentence, for a reader who is not a security
+	// specialist: who could do what, and what they would need.
+	Plain string `json:"in_plain_terms"`
+	// Component says what the affected software is, when Krino knows.
+	Component string `json:"affected_software,omitempty"`
+	// Weakness explains the kind of flaw with something familiar.
+	Weakness string `json:"the_weakness"`
+	// Attack is what an attacker would do, one stage at a time.
+	AttackHeading string `json:"attack_heading"`
+	Attack        []Step `json:"attack_steps"`
+	// Cost is what a successful attack could mean for the organisation.
+	Cost []string `json:"what_it_could_cost"`
+	// Example is a well-known case of the same kind of flaw, when there is
+	// one. It illustrates the kind of flaw; it predicts nothing about this one.
+	Example string `json:"same_kind_of_flaw,omitempty"`
 
 	// WhatItIs is Krino's plain description of the kind of flaw.
 	WhatItIs string `json:"what_it_is"`
@@ -405,7 +424,11 @@ func Build(in Input) *Report {
 
 		act := fixOf[f.Key()]
 		v.Label = label(lead.bucket, hasFix)
-		v.Why = why(lead.bucket, f, b, lead.ex, hasFix)
+		v.Why, v.Urgent, v.Holds = why(lead.bucket, f, b, lead.ex, hasFix)
+		story := tell(f, b, pkgNames, exposureOf(in.Graph, f.Asset))
+		v.Plain, v.Weakness, v.Attack, v.Cost, v.Example = story.Plain, story.Weakness, story.Attack, story.Cost, story.Example
+		v.Component = componentSentence(story.Component)
+		v.AttackHeading = attackHeading(v.Exploited)
 		v.WhatToDo, v.Until = whatToDo(lead.bucket, f, b, act, hasFix)
 		if act != nil && lead.bucket != NoAction {
 			v.FixRank, v.Due = act.Rank, act.DueAt
@@ -703,7 +726,7 @@ func hereLabel(v brief.Verdict) string {
 // why gives the reasons for the decision without the method's vocabulary:
 // what pushes it up, what holds it down. A reader told "routine" about a flaw
 // with public exploit code deserves to see both sides.
-func why(bucket Bucket, f finding.Finding, b brief.Brief, ex *plan.Excluded, hasFix bool) string {
+func why(bucket Bucket, f finding.Finding, b brief.Brief, ex *plan.Excluded, hasFix bool) (text string, urgent, holds []string) {
 	if bucket == NoAction {
 		reason := b.Here.Summary
 		if ex != nil && ex.Reason != "" {
@@ -713,7 +736,7 @@ func why(bucket Bucket, f finding.Finding, b brief.Brief, ex *plan.Excluded, has
 		if ex != nil && ex.Source != "" && !strings.Contains(strings.ToLower(ex.Source), "krino") {
 			s += " Source: " + ex.Source + "."
 		}
-		return s
+		return s, nil, []string{s}
 	}
 	d := b.Decision
 	var more, less []string
@@ -766,7 +789,21 @@ func why(bucket Bucket, f finding.Finding, b brief.Brief, ex *plan.Excluded, has
 	if !hasFix && bucket == Watch {
 		s = strings.TrimSpace(s + " There is no fixed version to install yet.")
 	}
-	return s
+	for i := range more {
+		more[i] = sentence(more[i])
+	}
+	for i := range less {
+		less[i] = sentence(less[i])
+	}
+	return s, more, less
+}
+
+// exposureOf is who can reach the asset, unknown when there is no graph.
+func exposureOf(g *asset.Graph, id string) asset.Exposure {
+	if g == nil {
+		return asset.ExposureUnknown
+	}
+	return g.EffectiveExposure(id)
 }
 
 // exposureWords says who can reach a workload, in words.
