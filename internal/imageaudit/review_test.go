@@ -12,11 +12,11 @@ import (
 	"encoding/json/v2"
 	"encoding/pem"
 	"fmt"
-	"github.com/radmike78/scanner/pkg/registry"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/radmike78/scanner/pkg/registry"
 	"github.com/radmike78/scanner/pkg/report"
 )
 
@@ -89,10 +89,13 @@ func testBinding(t *testing.T, link string) {
 		hash := sha256.Sum256(fmt.Appendf(nil, "DSSEv1 %d %s %d %s", len(typ), typ, len(payload), payload))
 		sig, e := ecdsa.SignASN1(rand.Reader, k, hash[:])
 		must(e)
-		g.Publisher, g.SBOM = objectPin(der), objectPin(encode(bom))
+		// A pin covers the exact delivered bytes. Map iteration order can
+		// differ between the separate signed predicate and this file.
+		sbom := encode(bom)
+		g.Publisher, g.SBOM = objectPin(der), objectPin(sbom)
 		objects[g.Publisher+".pem"] = pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
 		objects[g.SBOM+".dsse"] = encode(obj{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json", "verificationMaterial": obj{"publicKey": obj{"hint": hint[:]}}, "dsseEnvelope": obj{"payload": payload, "payloadType": typ, "signatures": []obj{{"sig": sig}}}})
-		objects[g.SBOM+".cdx"] = encode(bom)
+		objects[g.SBOM+".cdx"] = sbom
 		objects[objectPin(manifestBytes)+".manifest"] = manifestBytes
 	}
 	originals := map[string][]byte{objectPin(input): input, objectPin(raw): raw}
