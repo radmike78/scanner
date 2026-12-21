@@ -298,3 +298,55 @@ function registryPolicyForm({$,api}){
     finally{save.disabled=false;}
   };
 }
+
+// Keep proof of an inventory association separate from scanner completeness.
+// The browser can select a saved job but cannot provide trust anchors.
+function engineReview(el,api,job,manifest,link){
+  const wrapper=el('div'),check=el('button','Compare scanner inventories','quiet'),result=el('div');
+  check.type='button';
+  wrapper.append(check,result);
+  result.setAttribute('role','status');
+  let timer;
+  check.onclick=async()=>{
+    clearTimeout(timer);
+    check.disabled=true;
+    result.textContent='Checking encrypted reports and signed inventories…';
+    try{
+      const pin=(await api('briefing-key')).sha256;
+      const envelope=await api('engine-review/'+encodeURIComponent(job));
+      const value=await verifyLocalReceipt(envelope,pin);
+      if(!wrapper.isConnected)return;
+      const expires=Date.parse(value.expires);
+      if(value.schema!=='krino.engine-review/v1'||value.tenant!=='local'||value.job!==job||
+         manifest&&value.subject!==manifest||link&&(value.association?.id!==link.id||value.association?.latest!==link.latest)||
+         !(expires>Date.now())||!Array.isArray(value.engines)||!value.engines.some(e=>e.inventory_sha256))
+        throw Error('Assessment or registry selection changed. Refresh and check again.');
+      const note=text=>el('p',text),details=el('details'),list=el('ul');
+      for(const row of value.engines){
+        const item=el('li'),summary=row.inventory_sha256?
+          row.shared_matches+' exact matches · '+(row.packages-row.shared_matches)+' only in scanner · '+
+          (value.shared_packages-row.shared_matches)+' only in worker':'No matching inventory ('+row.producer_status+')';
+        item.append(el('strong',row.engine+' · '+row.worker_status),note(summary));
+        list.append(item);
+      }
+      details.append(el('summary','Evidence and limits'),el('code',value.subject),
+        note('Matched by package type, name and version. Location, advisory accuracy and vulnerability closure remain unverified.'),
+        note(value.publisher?'Publisher SBOM signature verified with the pinned private trust key. No release authorization.':'No publisher attestation reviewed.'),
+        note('Coverage policy SHA-256'),el('code',value.coverage.policy_sha256),
+        note('Local evaluation signing key SHA-256'),el('code',pin));
+      const save=el('button','Save signed comparison','quiet');
+      save.type='button';
+      save.onclick=()=>{
+        const url=URL.createObjectURL(new Blob([JSON.stringify(envelope)],{type:'application/json'}));
+        const a=el('a');a.href=url;a.download='krino-inventory-comparison.json';a.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+      };
+      details.append(save);
+      result.replaceChildren(el('strong','Saved scanner reports · coverage remains partial'),list,
+        note('Signed comparison valid until '+new Date(expires).toLocaleString()+'. No new scan.'),details);
+      timer=setTimeout(()=>{result.textContent='Comparison expired. Check again.';},Math.max(0,expires-Date.now()));
+    }catch(error){result.textContent=error.message;}
+    finally{check.disabled=false;}
+  };
+  return wrapper;
+}

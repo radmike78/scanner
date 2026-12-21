@@ -60,6 +60,17 @@ def nvd_record(cve):
     return base64.b64encode(data).decode()
 
 
+def ubuntu_record(cve):
+    if not ID.fullmatch(cve):
+        raise SystemExit("Invalid public identifier")
+    name = "UBUNTU-" + cve
+    data = get("api.osv.dev", "/v1/vulns/" + name)
+    doc = json.loads(data)
+    if doc.get("id") != name or doc.get("upstream") != [cve] or doc.get("aliases"):
+        raise SystemExit("Wrong Ubuntu source identity")
+    return base64.b64encode(data).decode()
+
+
 def supplement(entry, cve, debian, github):
     """Only approved public identifiers can leave this staging host."""
     if debian:
@@ -113,7 +124,7 @@ def approved(directory, digest):
         raise ValueError("invalid scope")
     scope = {}
     for entry in entries:
-        if (set(entry) - {"record", "source", "nvd", "github", "github_osv", "debian_osv"}
+        if (set(entry) - {"record", "source", "nvd", "github", "github_osv", "debian_osv", "ubuntu_osv"}
                 or entry["source"] not in ("cveawg.mitre.org", "raw.githubusercontent.com")
                 or ("github" in entry) != ("github_osv" in entry)):
             raise ValueError("unsupported source")
@@ -121,7 +132,7 @@ def approved(directory, digest):
         cve = meta["cveId"]
         if meta["state"] != "PUBLISHED" or not ID.fullmatch(cve) or cve in scope:
             raise ValueError("invalid identifier")
-        scope[cve] = ("nvd" in entry, "debian_osv" in entry, "github" in entry)
+        scope[cve] = ("nvd" in entry, "debian_osv" in entry, "github" in entry, "ubuntu_osv" in entry)
     return doc, scope
 
 
@@ -142,7 +153,9 @@ def renew(directory, digest, *, due_hours=None):
 def scheduled(directory, digest, hours, *, clock=None):
     """One connected staging tick. Keep the signed-review path separate."""
     import fcntl
-    if len(hours) != 4 or any(type(h) is not int or not 1 <= h <= 23 for h in hours):
+    if len(hours) == 4:
+        hours = [*hours, hours[2]]
+    if len(hours) != 5 or any(type(h) is not int or not 1 <= h <= 23 for h in hours):
         raise ValueError("invalid intervals")
     root = private_root(directory)
     _, scope = approved(directory, digest)
@@ -161,7 +174,7 @@ def _tick(root, digest, scope, hours, clock):
     now = clock()
     last = {}
     records = {}
-    sources = ("cve", "nvd", "debian", "github")
+    sources = ("cve", "nvd", "debian", "github", "ubuntu")
     enabled = {s for flags in scope.values() for s, on in zip(sources, (True, *flags)) if on}
     try:
         state = os.open(cursor, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -188,13 +201,15 @@ def _tick(root, digest, scope, hours, clock):
         return None
     size = 0
     entries = []
-    for cve, (nvd, debian, github) in sorted(scope.items()):
+    for cve, (nvd, debian, github, ubuntu) in sorted(scope.items()):
         entry = dict(records.get(cve, {}))
         if "cve" in due:
             entry.update(retrieve(cve, nvd and "nvd" in due))
         elif nvd and "nvd" in due:
             entry["nvd"] = nvd_record(cve)
         supplement(entry, cve, debian and "debian" in due, github and "github" in due)
+        if ubuntu and "ubuntu" in due:
+            entry["ubuntu_osv"] = ubuntu_record(cve)
         size += len(json.dumps(entry))
         if size > 15 << 20:
             raise ValueError("scope too large")
@@ -217,8 +232,8 @@ def _tick(root, digest, scope, hours, clock):
 
 
 
-def prepare(ids, nvd=False, debian=(), github=(), *, scope=None):
-    if not set(debian).union(github).issubset(ids):
+def prepare(ids, nvd=False, debian=(), github=(), *, scope=None, ubuntu=()):
+    if not set(debian).union(github, ubuntu).issubset(ids):
         raise SystemExit("Supplemental records must belong to the approved public list")
     if not 1 <= len(ids) <= 256 or any(not ID.fullmatch(x) for x in ids):
         raise SystemExit("Supply 1 to 256 approved public CVE IDs")
@@ -226,9 +241,11 @@ def prepare(ids, nvd=False, debian=(), github=(), *, scope=None):
     entries = []
     size = 0
     for cve in sorted(set(ids)):
-        include_nvd, osv, gh = scope[cve] if scope else (nvd, cve in debian, cve in github)
+        include_nvd, osv, gh, ub = scope[cve] if scope else (nvd, cve in debian, cve in github, cve in ubuntu)
         record = retrieve(cve, include_nvd)
         supplement(record, cve, osv, gh)
+        if ub:
+            record["ubuntu_osv"] = ubuntu_record(cve)
         size += len(json.dumps(record))
         if size > 15 << 20:
             raise SystemExit("Reduce the approved set")
@@ -263,16 +280,17 @@ if __name__ == "__main__":
     parser.add_argument("--renew-from", metavar="PUBLIC_SCOPE_SHA256")
     parser.add_argument("--if-due-hours", type=int, metavar="1..24",
                         help="renew the approved public scope only within this many hours of expiry")
-    parser.add_argument("--schedule-hours", type=int, nargs=4, metavar=("CVE", "NVD", "DEBIAN", "GITHUB"),
-                        help="stage due sources for an approved public scope at intervals of 1 to 23 hours")
+    parser.add_argument("--schedule-hours", type=int, nargs="+", metavar="HOURS",
+                        help="intervals of 1 to 23 hours for CVE NVD DEBIAN GITHUB [UBUNTU]")
     parser.add_argument("--nvd", action="store_true")
     parser.add_argument("--debian", action="append", default=[], metavar="CVE")
+    parser.add_argument("--ubuntu", action="append", default=[], metavar="CVE")
     parser.add_argument("--github", action="append", default=[], metavar="CVE")
     parser.add_argument("--stage-dir", help="write a private pending file for independent review")
     args = parser.parse_args()
     try:
         if args.renew_from is not None:
-            if args.public_ids or args.nvd or args.debian or args.github:
+            if args.public_ids or args.nvd or args.debian or args.github or args.ubuntu:
                 parser.error("A renewal cannot override the approved sources")
             if args.schedule_hours is not None:
                 if args.if_due_hours is not None:
@@ -286,7 +304,7 @@ if __name__ == "__main__":
         else:
             if args.if_due_hours is not None or args.schedule_hours is not None:
                 parser.error("Use scheduling with a pinned public scope")
-            result = prepare(args.public_ids, args.nvd, args.debian, args.github)
+            result = prepare(args.public_ids, args.nvd, args.debian, args.github, ubuntu=args.ubuntu)
         print(stage(args.stage_dir, result) if args.stage_dir else json.dumps(result))
     except (OSError, ValueError, KeyError, TypeError, RecursionError, http.client.HTTPException):
         raise SystemExit("Staging failed. Check public source availability, formats and staging directory.") from None

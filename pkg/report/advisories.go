@@ -35,6 +35,7 @@ type vendorIndex struct {
 	upstream map[coordinate]PackageAssessment
 }
 type osvDocument struct {
+	Upstream  []string  `json:"upstream"`
 	ID        string    `json:"id"`
 	Modified  time.Time `json:"modified"`
 	Published time.Time `json:"published"`
@@ -151,7 +152,7 @@ func (r *Record) addPackages(id string, deb, github []byte, osv [][]byte, at tim
 		return true
 	}
 	r.vendor = &vendorIndex{map[[2]string]PackageAssessment{}, map[coordinate]PackageAssessment{}}
-	if deb != nil && !r.addOSV(deb, id, nil, at) {
+	if deb != nil && !r.addOSV(deb, id, nil, at, false) {
 		return false
 	}
 	if github == nil && osv == nil {
@@ -171,7 +172,7 @@ func (r *Record) addPackages(id string, deb, github []byte, osv [][]byte, at tim
 			return false
 		}
 		seen[a.ID] = true
-		if !r.addOSV(osv[i], id, &a, at) {
+		if !r.addOSV(osv[i], id, &a, at, false) {
 			return false
 		}
 		revision := publisherRevision(data)
@@ -183,12 +184,19 @@ func (r *Record) addPackages(id string, deb, github []byte, osv [][]byte, at tim
 	return true
 }
 
-func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time) bool {
+func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time, ubuntu bool) bool {
 	var doc osvDocument
 	if len(raw) > 1<<20 || checkComplexity(raw) != nil || json.Unmarshal(raw, &doc) != nil || !doc.Withdrawn.IsZero() || doc.Published.IsZero() || doc.Modified.Before(doc.Published) || doc.Modified.After(at) || len(doc.Affected) == 0 || len(doc.Affected) > 128 {
 		return false
 	}
-	if gh == nil {
+	if ubuntu {
+		if gh != nil || doc.ID != "UBUNTU-"+id || !slices.Equal(doc.Upstream, []string{id}) || len(doc.Aliases) > 0 {
+			return false
+		}
+		if r.vendor == nil {
+			r.vendor = &vendorIndex{map[[2]string]PackageAssessment{}, map[coordinate]PackageAssessment{}}
+		}
+	} else if gh == nil {
 		if doc.ID != "DEBIAN-"+id {
 			return false
 		}
@@ -227,7 +235,7 @@ func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time)
 		}
 		note := PackageAssessment{Source: src.ID, Name: p.Name, Boundary: fix, State: "listed affected"}
 		if gh == nil {
-			if !debSource.MatchString(p.Name) || !sourceRelease.MatchString(fix) || !debRelease.MatchString(p.Ecosystem) {
+			if !debSource.MatchString(p.Name) || !sourceRelease.MatchString(fix) || (!ubuntu && !debRelease.MatchString(p.Ecosystem)) {
 				continue
 			}
 			if lo != "0" {
@@ -236,13 +244,24 @@ func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time)
 				}
 				note.Introduced = lo
 			}
-			if p.PURL != "" {
+			distribution := "debian-" + strings.TrimPrefix(p.Ecosystem, "Debian:")
+			if ubuntu {
+				// Never transfer a boundary between source series or support channels.
+				dist := map[string]string{"Ubuntu:22.04:LTS": "jammy", "Ubuntu:24.04:LTS": "noble"}[p.Ecosystem]
+				if dist == "" {
+					continue
+				}
+				if p.PURL != "pkg:deb/ubuntu/"+p.Name+"?arch=source&distro="+dist {
+					return false
+				}
+				distribution = "ubuntu-" + strings.TrimSuffix(strings.TrimPrefix(p.Ecosystem, "Ubuntu:"), ":LTS")
+			} else if p.PURL != "" {
 				dist := map[string]string{"Debian:11": "bullseye", "Debian:12": "bookworm", "Debian:13": "trixie", "Debian:14": "forky"}[p.Ecosystem]
 				if dist == "" || p.PURL != "pkg:deb/debian/"+p.Name+"?arch=source&distro="+dist {
 					return false
 				}
 			}
-			k := [2]string{"debian-" + strings.TrimPrefix(p.Ecosystem, "Debian:"), p.Name}
+			k := [2]string{distribution, p.Name}
 			if _, ok := r.vendor.deb[k]; ok {
 				return false
 			}
@@ -318,7 +337,7 @@ func (r *Record) addOSV(raw []byte, id string, gh *githubBulletin, at time.Time)
 	return true
 }
 
-// Debian publishes source-package boundaries. Never compare an upstream or
+// Debian and Ubuntu publish source-package boundaries. Never compare an upstream or
 // binary version against one. A boundary match alone cannot close a finding.
 func (r Record) assess(scope *PackageScope, review *FindingReview) *PackageAssessment {
 	if r.vendor == nil || review == nil || scope == nil || *scope != review.Package || review.Source == "" {
@@ -338,6 +357,9 @@ func (r Record) assess(scope *PackageScope, review *FindingReview) *PackageAsses
 		switch match.Compare("deb", v.Version, v.Boundary) {
 		case 0:
 			v.State = "matches Debian fixed boundary"
+			if strings.HasPrefix(scope.Distribution, "ubuntu-") {
+				v.State = "matches Ubuntu fixed boundary"
+			}
 		case 1:
 			v.State = "later build requires verification"
 		}

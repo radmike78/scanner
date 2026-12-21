@@ -14,6 +14,7 @@ import subprocess
 import tarfile
 import tempfile
 
+import delivery_lifecycle as lifecycle
 import kit
 import project_media
 import scanner_media
@@ -110,6 +111,9 @@ class Approved:
     records: dict
     pins: dict
     services: dict
+    recipient: str
+    signer: str
+    pod: object
 
     def validate(self, owned, images, revision, input_volume):
         check(self.revision == revision, "Checkout changed since approval.")
@@ -129,6 +133,11 @@ class Approved:
         check(marker and marker.get("Driver") == "local" and not marker.get("Options")
               and (marker.get("Labels") or {}).get("io.krino.delivery") == self.manifest,
               "Delivery is incomplete. Do not start this generation.")
+        labels = marker["Labels"]
+        check(labels.get("io.krino.recipient") == self.recipient and labels.get("io.krino.signer") == self.signer and
+              labels.get("io.krino.revision") == revision, "Installation differs from approved site or signer.")
+        lifecycle.available(owned, self.pod, self.manifest, revision, labels)
+        fresh(self.records)
         return {name: item["id"] for name, item in expected.items()}
 
     def record_ready(self, pod, label):
@@ -155,7 +164,13 @@ def history(prerequisites, owned, pod, name, label, *unused):
         check(item and (item.get("Labels") or {}).get("io.krino.delivery") == manifest,
               "Inconsistent local delivery records. Review the storage account.")
         events.append((active[1], active[2], manifest) if active else ("Installed", "inputs", manifest))
-    print("Local delivery history · service readiness only · check current approval before reuse")
+        if ready and item["Labels"].get("io.krino.instance"):
+            data = item["Labels"]
+            chain = lifecycle.read_chain(owned, pod, manifest, data["io.krino.revision"],
+                                         data["io.krino.recipient"], data["io.krino.instance"])
+            for pin, when, operation, signer in chain:
+                events.append((when.strftime("%Y%m%dT%H%M%S.%fZ"), operation, manifest, "decision", pin, "signer", signer))
+    print("Local delivery history · readiness and signed decisions · check current approval before reuse")
     for event in sorted(events, reverse=True):
         print(*event)
     if not events:
@@ -196,17 +211,20 @@ def launch_args(args, pins):
     return result
 
 
-def install(records, pins, scratch, hooks, services=None, manifest=None, revision=None, renewal=False):
+def install(records, pins, scratch, hooks, services, manifest, revision, recipient, signer, renewal=None):
     prerequisites, owned, pod, name, label = hooks[:5]
     suffix = "-"+manifest if services else ""
     name += suffix
     project = project_media.PROJECT + suffix
     # A changed delivery must never reset a prior candidate's single-use directory.
-    output = project_media.OUTPUT
+    output = project_media.OUTPUT + ("-"+pins["build"] if services and "build" in pins else "")
     graph = prerequisites()["store"]["graphRoot"]
     lock = os.open(graph, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if renewal:
+            # Recheck after acquiring the same store lock used by retirement.
+            renewal_source(renewal, revision, owned, pod, hooks[3])
         need = sum(x["bytes"] for x in records.values()) + 256 * MIB
         if services:
             need += max(4096*MIB, sum(x["bytes"] for x in services.values()))
@@ -217,6 +235,7 @@ def install(records, pins, scratch, hooks, services=None, manifest=None, revisio
         if "scanner" in records:
             check(owned("volume", name) is None, "Existing scanner volume. No automatic replacement.")
         if "project" in records:
+            project_media.guard_output(owned, pins.get("build"), output)
             check(owned("volume", project) is None and
                   ("build" not in pins or owned("volume", output) is None),
                   "Project or candidate volume already exists. Preserve prior decisions.")
@@ -241,6 +260,8 @@ def install(records, pins, scratch, hooks, services=None, manifest=None, revisio
         if services:
             fresh(records)
             pod("volume", "create", "--label", label, "--label", "io.krino.delivery="+manifest,
+                "--label", "io.krino.instance="+secrets.token_hex(32), "--label", "io.krino.signer="+signer,
+                "--label", "io.krino.recipient="+recipient, "--label", "io.krino.revision="+revision,
                 "krino-ready-"+manifest)
     except (OSError, subprocess.SubprocessError):
         raise RuntimeError("Provisioning interrupted. Quarantine reserved volumes before any startup.") from None
@@ -291,6 +312,17 @@ def renewal_due(prior, candidate, hours, now):
     return deadline <= now + dt.timedelta(hours=hours)
 
 
+def renewal_source(args, revision, owned, pod, name):
+    current = owned("volume", name+"-"+args.prior_manifest)
+    check(current and current.get("Driver") == "local" and not current.get("Options") and
+          current.get("Labels", {}).get("io.krino.policy") == args.prior_pin,
+          "Prior installation does not match the operator pin.")
+    marker = lifecycle.labels(owned, "krino-ready-"+args.prior_manifest, args.prior_manifest)
+    check(marker.get("io.krino.recipient") == args.recipient and marker.get("io.krino.revision") == revision,
+          "Prior generation belongs to a different site or revision.")
+    lifecycle.available(owned, pod, args.prior_manifest, revision, marker)
+
+
 def renew(args, revision, hooks, services, scratch, records, pins):
     # The signed candidate has already been fully staged and verified. The
     # previous pin comes from the operator, never from the incoming media.
@@ -304,22 +336,16 @@ def renew(args, revision, hooks, services, scratch, records, pins):
         print("Renewal not due. No change.")
         return
     prerequisites, owned, pod, name, label = hooks[:5]
-    current = owned("volume", name+"-"+args.prior_manifest)
-    check(current and current.get("Driver") == "local" and not current.get("Options") and
-          current.get("Labels", {}).get("io.krino.policy") == args.prior_pin,
-          "Prior installation does not match the operator pin.")
-    ready = owned("volume", "krino-ready-"+args.prior_manifest)
-    check(ready and ready.get("Labels", {}).get("io.krino.delivery") == args.prior_manifest,
-          "Prior generation is incomplete.")
     for service, item in services.items():
         check(kit.check_id(owned("image", item["tag"]), revision, service) == item["id"],
               "Renewal requires the already installed service set.")
     if owned("volume", "krino-ready-"+args.manifest) is not None:
-        Approved([], revision, args.manifest, records, pins, services).validate(
+        renewal_source(args, revision, owned, pod, name)
+        Approved([], revision, args.manifest, records, pins, services, args.recipient, args.signer, pod).validate(
             owned, {k: v["tag"] for k, v in services.items()}, revision, name)
         print("Renewal already staged. No change.")
         return
-    install(records, pins, scratch, hooks, services, args.manifest, revision, renewal=True)
+    install(records, pins, scratch, hooks, services, args.manifest, revision, args.recipient, args.signer, renewal=args)
 
 
 
@@ -388,20 +414,22 @@ def deliver(args, revision, hooks):
             check(statement == expected, "Media, revision, recipient or requested permissions differ from approval.")
             print("Authenticated input set for", args.recipient, revision)
             if args.action == "install":
-                install(records, pins, scratch, hooks, services, args.manifest, revision)
+                install(records, pins, scratch, hooks, services, args.manifest, revision, args.recipient, args.signer)
             elif args.action == "renew":
                 renew(args, revision, hooks, services, scratch, records, pins)
             elif worker:
                 check(len(hooks) == 6, "Missing launcher.")
-                return Approved(worker, revision, args.manifest, records, pins, services)
+                return Approved(worker, revision, args.manifest, records, pins, services, args.recipient, args.signer, hooks[2])
 
 
 def main(argv, revision, *hooks):
+    if argv and argv[0] in ("request", "apply"):
+        return lifecycle.main(argv, revision, hooks)
     if argv == ["history"]:
         check(os.getuid() != 0, "Use a rootless evaluation account.")
         return history(*hooks)
     parser = argparse.ArgumentParser(description=__doc__,
-                                     epilog="Use delivery history to list installed bundles and successful launches.")
+                                     epilog="Use delivery request and apply for signed retirement and recovery. Use delivery history to list local events.")
     parser.add_argument("action", choices=("export", "verify", "install", "launch", "renew"))
     parser.add_argument("--prior-pin", help="Previously approved audit policy SHA-256")
     parser.add_argument("--prior-policy", type=Path, help="Retained prior scanner directory")

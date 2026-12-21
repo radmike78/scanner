@@ -67,3 +67,71 @@ func linkedHistory(result platform.FleetSummary, after int64, batches []platform
 	}
 	return page, nil
 }
+
+// Build the export from counters only. No map keys or values come from
+// identifiers, analyst input, advisories, timestamps or pagination cursors.
+type fleetCounts struct {
+	Tasks      int  `json:"tasks"`
+	Active     int  `json:"active"`
+	Overdue    int  `json:"overdue"`
+	Urgent     int  `json:"urgent"`
+	Held       int  `json:"held"`
+	Historical int  `json:"historical_only"`
+	Closed     int  `json:"closed_by_review"`
+	Linked     *int `json:"linked_notices_this_page,omitempty"`
+}
+
+func validCountFocus(focus string) bool {
+	switch focus {
+	case "all", "active", "overdue", "urgent", "held", "historical":
+		return true
+	}
+	return false
+}
+
+func filteredCounts(result platform.FleetSummary, page *noticePage, focus string) fleetCounts {
+	var out fleetCounts
+	// Bound auxiliary storage by notice page size even for a large fleet.
+	linked := map[[2]int]int{}
+	if page != nil {
+		out.Linked = new(int)
+		for _, l := range page.Links {
+			linked[[2]int{l.Inventory, l.Task}]++
+		}
+	}
+	for i, entry := range result.Entries {
+		for j, t := range entry.Tasks {
+			active := t.State != "human closure"
+			overdue := active && t.Overdue
+			urgent := active && t.Priority == "Urgent"
+			held := active && t.Held
+			historical := entry.Status != "partial" || t.Missing
+			if !(focus == "all" || focus == "active" && active || focus == "overdue" && overdue ||
+				focus == "urgent" && urgent || focus == "held" && held || focus == "historical" && historical) {
+				continue
+			}
+			out.Tasks++
+			if active {
+				out.Active++
+			} else {
+				out.Closed++
+			}
+			if overdue {
+				out.Overdue++
+			}
+			if urgent {
+				out.Urgent++
+			}
+			if held {
+				out.Held++
+			}
+			if historical {
+				out.Historical++
+			}
+			if out.Linked != nil {
+				*out.Linked += linked[[2]int{i, j}]
+			}
+		}
+	}
+	return out
+}

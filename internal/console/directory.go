@@ -10,6 +10,7 @@ import (
 // The issuer maps an active AD or LDAP account to an immutable group ID.
 // Neither group membership nor an ID token can add a member or assign a role.
 type directoryPolicy struct {
+	poll         *directoryPoll
 	Revocations  jsontext.Value `json:"revocations,omitempty"`
 	restrictions *directoryRestrictions
 	Realm        string            `json:"realm"`
@@ -81,5 +82,6 @@ func (v *verifier) acceptsDirectory(c accessToken, subject string, now int64) bo
 		entry.Checked > 0 && entry.Checked <= c.Issued &&
 		c.Expires-entry.Checked <= v.directory.Age &&
 		c.Expires <= entry.Until && now < entry.Until &&
-		v.directory.restrictions.allows(v.directory, subject, entry.Checked, c.SAML)
+		v.directory.restrictions.allows(v.directory, subject, entry.Checked, c.SAML) &&
+		v.directory.poll.allows(subject, entry.Checked, c.SAML)
 }

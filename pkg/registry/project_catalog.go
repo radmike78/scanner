@@ -5,9 +5,15 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
+
+// Only the exact, public-cloud Azure login server is supported here.
+// A registry may have a generated DNS label suffix. Private Link still
+// uses the login server through administrator-controlled DNS.
+var acrLoginServer = regexp.MustCompile(`^[a-z0-9]{5,50}(-[a-z0-9]+)?[.]azurecr[.]io$`)
 
 // The private listing login and the connection each pin the same authority.
 // A listing may only nominate names. All tag, manifest and blob requests go
@@ -23,6 +29,9 @@ func (c Connection) validProvider() bool {
 	switch c.CatalogAPI {
 	case "harbor", "quay":
 		return c.CatalogHost == "" && c.CatalogProject == ""
+	case "acr":
+		return c.CatalogHost == "" && c.CatalogProject == "" && acrLoginServer.MatchString(c.Host) &&
+			len(c.Host) <= 63+len(".azurecr.io")
 	case "ecr":
 		m := ecrRegistry.FindStringSubmatch(c.Host)
 		return len(m) > 0 && !strings.HasPrefix(m[2], "us-gov-") && c.CatalogHost == "api.ecr."+m[2]+".amazonaws.com" && c.CatalogProject == ""
@@ -44,7 +53,7 @@ func (c Connection) validProvider() bool {
 
 func (c Connection) validNamespace(repo string) bool {
 	switch c.CatalogAPI {
-	case "", "nexus", "artifactory", "ecr":
+	case "", "nexus", "artifactory", "ecr", "acr":
 		return true // exact names or approved subtrees, already validated as repositories
 	case "gar":
 		project, repository, ok := strings.Cut(repo, "/")
@@ -97,6 +106,10 @@ func (r *receiver) projectRepositories(ctx context.Context, c Connection) ([]str
 	names := []string{}
 	seen := map[string]bool{}
 	entries := map[string]bool{}
+	entryLimit := 4096 // A component or image API may return many entries per repository.
+	if c.CatalogAPI == "acr" {
+		entryLimit = 256 // The ACR catalog lists each repository once, including filtered names.
+	}
 	projects := []string{c.CatalogProject}
 	if c.CatalogAPI == "gar" {
 		projects = c.Repositories
@@ -113,7 +126,7 @@ func (r *receiver) projectRepositories(ctx context.Context, c Connection) ([]str
 				return nil, state
 			}
 			for _, item := range items {
-				if !repoValid(c.Host, item.repo) || entries[item.key] || len(entries) >= 4096 {
+				if !repoValid(c.Host, item.repo) || entries[item.key] || len(entries) >= entryLimit {
 					return nil, incomplete
 				}
 				entries[item.key] = true
@@ -155,12 +168,17 @@ func (r *receiver) projectPage(ctx context.Context, c Connection, project, curso
 			q.Set("continuationToken", cursor)
 		}
 		path = "/service/rest/v1/components?" + q.Encode()
-	case "artifactory":
+	case "artifactory", "acr":
 		q := url.Values{"n": {strconv.Itoa(c.Page)}}
 		if cursor != "" {
 			q.Set("last", cursor)
 		}
-		path = "/artifactory/api/docker/" + project + "/v2/_catalog?" + q.Encode()
+		if c.CatalogAPI == "acr" {
+			q.Set("api-version", "2021-07-01")
+			path = "/acr/v1/_catalog?" + q.Encode()
+		} else {
+			path = "/artifactory/api/docker/" + project + "/v2/_catalog?" + q.Encode()
+		}
 	case "gar":
 		owner, id, _ := strings.Cut(project, "/")
 		q := url.Values{"pageSize": {strconv.Itoa(c.Page)}}
@@ -197,14 +215,20 @@ func (r *receiver) projectPage(ctx context.Context, c Connection, project, curso
 			out = append(out, listing{item.Name, item.Name + "@" + item.Version})
 		}
 		return out, d.Next, ""
-	case "artifactory":
+	case "artifactory", "acr":
 		var d struct {
 			Repositories []string `json:"repositories"`
 		}
 		if json.Unmarshal(b, &d) != nil || d.Repositories == nil || len(d.Repositories) > c.Page {
 			return nil, "", incomplete
 		}
+		// Trust only names on registered pages, never a continuation URL.
+		// Azure uses the last repository name as an exclusive ordered cursor.
 		for _, name := range d.Repositories {
+			if c.CatalogAPI == "acr" && name <= cursor {
+				return nil, "", incomplete
+			}
+			cursor = name
 			out = append(out, listing{name, name})
 		}
 		if len(out) == c.Page || h.Get("Link") != "" {

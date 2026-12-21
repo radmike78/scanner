@@ -4,6 +4,23 @@
 2. Expand **Campaign report**. It starts with **all matching tasks across pages**. Choose a **Report focus** such as overdue tasks or expiring grants. To compare capture periods, select an **Assessment month**. The report and all three exports respect both filters. The assignment list below stays unchanged.
 3. Expand **Owners** to see who has overdue work, **History by assessment month** to compare groups, or **Source tasks** to open the exact finding. When the server reports a recurrence, **Earlier closure** links to its prior decision. Changing the outer search, status or sort resets the report.
 
+## Share a filtered count summary
+
+In **Campaign report**, choose **Report detail → Counts only**. Review the exported counts and choose CSV, JSON or **Print counts**. These controls use the same task selection, focus and month. The export contains fixed metric names and nonnegative counts. It excludes owner names, dates, links, identifiers, free text, filter values and totals outside the selection. The printed page adds a coverage reminder. Disable browser headers and footers in the print dialog. The detailed report remains available to the authorized user. Changing the outer campaign filters resets the report, including the detail setting.
+
+A small group can still identify someone. Follow your data-sharing rules and check the saved output before sharing. Keep the full evidence privately for traceability. The count summary cannot establish scanner coverage or vulnerability closure.
+
+For a managed [fleet report](software-assurance.md), use a reader connection and the approved plan. This example exports aggregate JSON for overdue tasks and counts linked notices from one page.
+
+```sh
+umask 077
+bin/krino-platform software-fleet-report --config "$READER" --plan "$PLAN" \
+  --key "$REVIEWER_PUB" --key-sha256 "$REVIEWER_PIN" \
+  --counts overdue --notice-after 0 > overdue-counts.json
+```
+
+Choose one of `all`, `active`, `overdue`, `urgent`, `held` or `historical`. The latter includes tasks missing from the latest inventory or tied to an inventory without current partial results. Active counts exclude human closures. The notice metric is absent unless you supply a cursor. It counts matching notices on that page, including multiple changes for one task. Keep the detailed report for the next private cursor. The aggregate format excludes cursors, tenant names, reviewer details, timestamps and task text. Use it separately from signed trial review and dashboard flags.
+
 ## Interpret the counts
 
 The authenticated campaign snapshot supplies the reference time. Dates include the entire UTC day. A Friday deadline first becomes overdue on Saturday. The server decides whether a task is overdue, whether a grant is active and whether a later observation merits another review. Refresh tasks to see a new snapshot.

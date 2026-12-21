@@ -52,18 +52,19 @@ type tenant struct {
 }
 
 type config struct {
-	Browser     *browserConfig `json:"browser_login,omitempty"`
-	ClientCRL   *crlFile       `json:"client_crl,omitempty"`
-	Federation  *federation    `json:"federation,omitempty"`
-	LogEvents   bool           `json:"log_events,omitempty"`
-	Revoked     []string       `json:"revoked_cert_sha256,omitempty"`
-	Schema      string         `json:"schema"`
-	Port        int            `json:"port"`
-	Certificate string         `json:"certificate"`
-	Key         string         `json:"key"`
-	CA          string         `json:"client_ca"`
-	State       string         `json:"state"`
-	Tenants     []tenant       `json:"tenants"`
+	DirectoryPoll jsontext.Value `json:"directory_poll,omitempty"`
+	Browser       *browserConfig `json:"browser_login,omitempty"`
+	ClientCRL     *crlFile       `json:"client_crl,omitempty"`
+	Federation    *federation    `json:"federation,omitempty"`
+	LogEvents     bool           `json:"log_events,omitempty"`
+	Revoked       []string       `json:"revoked_cert_sha256,omitempty"`
+	Schema        string         `json:"schema"`
+	Port          int            `json:"port"`
+	Certificate   string         `json:"certificate"`
+	Key           string         `json:"key"`
+	CA            string         `json:"client_ca"`
+	State         string         `json:"state"`
+	Tenants       []tenant       `json:"tenants"`
 }
 type principal struct {
 	member
@@ -316,6 +317,9 @@ func configureState(c config, recoveryTarget string) (*http.Server, error) {
 			}
 		}
 	}
+	if c.DirectoryPoll != nil && srv.configurePoll(c.DirectoryPoll, pair.Leaf) != nil {
+		return nil, errConfig
+	}
 	if !srv.verifier.coversSubjects(subjects) {
 		return nil, errConfig
 	}
@@ -355,6 +359,10 @@ func listen(ctx context.Context, server *http.Server) error {
 	ln, err := net.Listen("tcp4", server.Addr)
 	if err != nil {
 		return errors.New("cannot bind private console")
+	}
+	if srv, ok := server.Handler.(*service); ok {
+		stopPoll := srv.startPoll(ctx)
+		defer stopPoll()
 	}
 	stop := make(chan struct{})
 	done := make(chan error, 1)
@@ -589,7 +597,7 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch path {
 	case "/":
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		if err := Render(w, view, Session{BrowserUntil: s.browser.expires(r, now), ExceptionDays: ws.exceptionLimits(), Delegation: user.Delegation, Credential: user.credentialSummary(), Current: ws.current != nil, Originals: len(ws.sources) > 0, Tenant: ws.id, Role: user.Role, Actor: user.ID, History: events, Analysts: ws.analysts, Expires: r.TLS.VerifiedChains[0][0].NotAfter.UTC().Format(time.RFC3339)}); err != nil {
+		if err := Render(w, view, Session{DirectoryUntil: s.directoryUntil(user), BrowserUntil: s.browser.expires(r, now), ExceptionDays: ws.exceptionLimits(), Delegation: user.Delegation, Credential: user.credentialSummary(), Current: ws.current != nil, Originals: len(ws.sources) > 0, Tenant: ws.id, Role: user.Role, Actor: user.ID, History: events, Analysts: ws.analysts, Expires: r.TLS.VerifiedChains[0][0].NotAfter.UTC().Format(time.RFC3339)}); err != nil {
 			panic(http.ErrAbortHandler)
 		}
 	case "/history.json":

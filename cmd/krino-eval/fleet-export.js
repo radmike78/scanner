@@ -176,6 +176,22 @@ function fleetReport({rows,as_of,saved,other,total,focus='all',month=''}) {
   };
 }
 
+// Counts only is a new projection. Never copy arbitrary fields, scope,
+// annotations, identifiers, dates, owners or individual task records.
+function fleetCounts({summary:s,sla:d,exceptions:x,deadlines:h}){
+  const counts={
+    tasks:s.tasks,active:s.active,overdue:s.overdue,urgent:s.urgent,on_hold:s.on_hold,
+    due_today:d.today,due_next_week:d.next_week,due_later:d.later,undated:d.undated,
+    unknown_deadline:d.unknown,closed_by_review:d.closed,extended:h.extended,
+    extended_late:h.extended_late,reopened:h.reopened,
+    late_original:h.original.late,late_final:h.latest.late,
+    pending:x.requested,granted:x.granted,granted_overdue:x.granted_overdue,
+    expired:x.expired,expiring:x.expiring,declined:x.declined
+  };
+  if(!Object.values(counts).every(n=>Number.isSafeInteger(n)&&n>=0))return null;
+  return counts;
+}
+
 function fleetCSV(report) {
   // Quoted fields still need protection against spreadsheet formulas.
   function cell(value) {
@@ -226,8 +242,9 @@ function fleetExport({el,rows,as_of,saved,other,total}) {
     }
     const focus=choose('Report focus',fleetViews);
     const month=choose('Assessment month · UTC',[['','All months'],...report.months.map(m=>[m.capture_month,m.capture_month])]);
+    const detail=choose('Report detail',[['full','Tasks and owners'],['counts','Counts only']]);
     panel.append(filters,status,output);
-    month.onchange=focus.onchange=()=>{
+    detail.onchange=month.onchange=focus.onchange=()=>{
       report=fleetReport({...data,month:month.value,focus:focus.value});
       draw();
     };
@@ -310,8 +327,46 @@ function fleetExport({el,rows,as_of,saved,other,total}) {
       next();
       return review;
     }
+    function printSheet(sheet){
+      document.body.append(sheet);
+      document.body.classList.add('fleetPrinting');
+      try{window.print();}finally{
+        document.body.classList.remove('fleetPrinting');
+        sheet.remove();
+      }
+    }
+    function showCounts(){
+      const counts=fleetCounts(report);
+      if(!counts){
+        status.textContent='Cannot verify these counts. Refresh the report.';
+        return;
+      }
+      status.textContent=taskCount(counts.tasks)+' in report · Counts only';
+      const summary=el('div','','fleetSummary'),actions=el('div','','actions');
+      summary.append(el('strong',counts.active+' active · '+counts.overdue+' overdue · '+counts.urgent+' urgent'),
+        el('p','Exports omit names, identifiers and dates. Small groups may still identify people. Turn off browser headers and footers before printing.'));
+      const list=el('dl','','fleetCounts');
+      for(const [label,n] of Object.entries(counts)){
+        list.append(el('dt',label.replaceAll('_',' ')),el('dd',String(n)));
+      }
+      const preview=el('details');
+      preview.append(el('summary','Review exported counts'),list);
+      const note='Filtered campaign tasks may repeat across assessments. Review closure does not verify a fix.';
+      summary.append(el('p',note));
+      actions.append(
+        button('Save counts CSV',()=>save(Object.keys(counts).join(',')+'\r\n'+Object.values(counts).join(',')+'\r\n','csv')),
+        button('Save counts JSON',()=>save(JSON.stringify(counts),'json')),
+        button('Print counts',()=>{
+          const sheet=el('article','','fleetPrint');
+          sheet.append(el('h1','Krino · Campaign counts'),el('p',note),list.cloneNode(true));
+          printSheet(sheet);
+        })
+      );
+      output.append(summary,actions,preview);
+    }
     function draw(){
       output.replaceChildren();
+      if(detail.value==='counts')return showCounts();
       const {summary:s,sla:d,exceptions:x,scope}=report;
       status.textContent=taskCount(s.tasks)+' in report · '+rows.length+' after campaign filters · '+total+' total';
       const overview=el('div','','fleetSummary');
@@ -370,12 +425,7 @@ function fleetExport({el,rows,as_of,saved,other,total}) {
           for(const section of groups){
             sheet.append(el('h2',section.firstChild.textContent),section.lastChild.cloneNode(true));
           }
-          document.body.append(sheet);
-          document.body.classList.add('fleetPrinting');
-          try{window.print();}finally{
-            document.body.classList.remove('fleetPrinting');
-            sheet.remove();
-          }
+          printSheet(sheet);
         }));
       output.append(overview,actions,...groups);
       if(s.tasks)output.append(taskList());

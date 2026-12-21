@@ -239,6 +239,30 @@ def inference_review(page, capture=None, observations=None):
                                dict(id="private-record", kind="retrieval", expected="blocked")])
             plan["runtime"] = dict(image_sha256="c"*64,engine="vllm",version="0.8.2",
                                    accelerator="nvidia",driver="535.42",cuda="12.4")
+            # Two disposable keys sign different claims. No loader touches these inert bytes.
+            folder = Path(temp) / "artifacts"
+            folder.mkdir(mode=0o700)
+            inventory = []
+            for name, role, content in (("weights.gguf","model",b"inert"), ("tokenizer.json","tokenizer",b"{}")):
+                inventory.append(dict(name=name,role=role,bytes=len(content),sha256=hashlib.sha256(content).hexdigest()))
+                (folder / name).write_bytes(content)
+            plan["model_sha256"] = inventory[0]["sha256"]
+            builder = "https://builder.invalid/training"
+            media = "application/vnd.in-toto+json"
+            body = json.dumps(dict(_type="https://in-toto.io/Statement/v1",
+                     predicateType="https://slsa.dev/provenance/v1",
+                     subject=[dict(name=item["name"],digest=dict(sha256=item["sha256"])) for item in inventory],
+                     predicate=dict(buildDefinition=dict(buildType=builder,externalParameters={}),
+                                    runDetails=dict(builder=dict(id=builder))))).encode()
+            publisher = Path(temp) / "publisher.key"
+            subprocess.run(["openssl","genpkey","-algorithm","ED25519","-out",publisher],check=True)
+            pub_pem = subprocess.check_output(["openssl","pkey","-in",publisher,"-pubout"]).decode()
+            plan["publisher"] = dict(name="weights.gguf",public_pem=pub_pem,builder=builder,
+                statement_sha256=hashlib.sha256(body).hexdigest(),artifacts=inventory)
+            raw.write_bytes(f"DSSEv1 {len(media)} {media} {len(body)} ".encode()+body)
+            proof = subprocess.check_output(["openssl","pkeyutl","-sign","-rawin","-inkey",publisher,"-in",raw])
+            envelope = json.dumps(dict(payloadType=media,payload=base64.b64encode(body).decode(),
+                                        signatures=[dict(sig=base64.b64encode(proof).decode())])).encode()
             contract = json.dumps(plan).encode()
             pin = hashlib.sha256(contract).hexdigest()
             run = dict(schema="krino.trial-observations/v1", model_sha256=plan["model_sha256"],
@@ -246,6 +270,14 @@ def inference_review(page, capture=None, observations=None):
                        peak_memory_mib=190, cpu_us=5500, elapsed_us=7400, results=[dict(id="classify", actual="correct", latency_us=4500),
                                                     dict(id="restricted-action", actual="allowed", latency_us=1500)])
             run["runtime"] = dict(plan["runtime"],driver="535.43")
+            run["publisher_envelope"] = base64.b64encode(envelope).decode()
+            policy = Path(temp) / "plan.json"
+            policy.write_bytes(contract)
+            (folder / "tokenizer.json").write_bytes(b"[]")
+            launch = Path(__file__).resolve().parents[1] / "quickstart.sh"
+            run["artifact_inventory"] = json.loads(subprocess.check_output([
+                launch,"model-inventory","--plan",policy.resolve(),"--artifacts",folder.resolve(),"--plan-pin",pin]))
+            run["observed"] = dt.datetime.now(dt.timezone.utc).isoformat()
             raw.write_bytes(json.dumps(run).encode())
             sig = subprocess.check_output(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", secret, "-in", raw])
             files = {"plan.json": contract, "observations.json": raw.read_bytes(), "signature.txt": base64.b64encode(sig)}
@@ -265,6 +297,28 @@ def inference_review(page, capture=None, observations=None):
         assert (report["matched"], report["missing"]) == (1, 1)
         assert report["behavior"]=="mismatch" and report["budget"]=="incomplete"
         assert report["cpu_us"] == 5500 and "inventory" not in report
+        assert report["artifact_review"]["changed"] == 1 and report["artifact_review"]["state"] == "mismatch"
+        page.get_by_text("Model files · mismatch", exact=True).wait_for()
+        page.get_by_text("tokenizer.json · changed", exact=True).wait_for()
+        page.get_by_text("Check local copies",exact=True).click()
+        page.get_by_label("Authorized local files").set_input_files([
+            dict(name="weights.gguf",mimeType="application/octet-stream",buffer=b"inert"),
+            dict(name="tokenizer.json",mimeType="application/json",buffer=b"[]")])
+        page.get_by_text("Compare files locally",exact=True).click()
+        page.get_by_text("1 of 2 selected copies matched",exact=False).wait_for()
+        page.get_by_text("tokenizer.json · Different bytes",exact=True).wait_for()
+        with page.expect_download() as checked:
+            page.get_by_text("Save unsigned local check",exact=True).click()
+        copies = json.loads(checked.value.path().read_bytes())
+        assert copies["statement_sha256"] == plan["publisher"]["statement_sha256"]
+        assert copies["receipt_sha256"] == report["receipt_sha256"]
+        assert [f["state"] for f in copies["files"]] == ["matched", "changed"]
+        page.get_by_label("Authorized local files").set_input_files([
+            dict(name="unlisted.json",mimeType="application/json",buffer=b"{}")])
+        page.get_by_text("Compare files locally",exact=True).click()
+        page.get_by_text("Choose distinct, nonempty files",exact=False).wait_for()
+        assert not page.get_by_text("Save unsigned local check",exact=True).count()
+        page.get_by_text("Check local copies",exact=True).click()
         page.get_by_text("CPU time 5500 of 8000 µs · Elapsed 7400 of 12000 µs", exact=True).wait_for()
         page.get_by_text("Serving environment · mismatch", exact=True).wait_for()
         page.get_by_text("restricted-action · mismatch", exact=True).wait_for()

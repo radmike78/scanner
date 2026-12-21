@@ -231,3 +231,5 @@ and one per original manifest, with 128 records in total. On admission,
 records over one day past their deadline are removed. The tenant audit keeps
 the rule ID and dispatch associations. Ordinary worker grants, queue quotas,
 source checks, evidence requirements and expiration still apply.
+
+See [Compare retained scanner inventories](scanner-inventory-review.md) for analyst review of signed per-engine inventories and optional publisher evidence.

@@ -142,7 +142,7 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 	config := fs.String("config", "", "private database login")
 	var planPath, inbox, pubPath, pin, researchDir string
 	var after int64
-	var historyCursor string
+	var historyCursor, counts string
 	var relayPath string
 	var interval int
 	var dashboard bool
@@ -162,6 +162,14 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 			fs.StringVar(&profile, "qualification-profile", "", "independent test authority profile for the trial directory")
 			fs.StringVar(&trialDir, "trial-dir", "", "private directory of signed guest receipt")
 			fs.StringVar(&trialPin, "trial-key-sha256", "", "independently pinned lab evidence key")
+			fs.Func("counts", "emit only numeric task counts for all, active, overdue, urgent, held or historical tasks", func(value string) error {
+				// Empty or duplicate options must never fall back to detailed output.
+				if counts != "" || !validCountFocus(value) {
+					return failure("invalid counts focus")
+				}
+				counts = value
+				return nil
+			})
 			fs.StringVar(&historyCursor, "notice-after", "", "include one page of linked fleet notices after this sequence")
 			fs.BoolVar(&dashboard, "dashboard", false, "export a standalone HTML report")
 		}
@@ -172,6 +180,9 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	} else if err != nil || fs.NArg() != 0 || after < 0 || op == "software-fleet" && inbox == "" || interval != 0 && (interval < 30 || interval > 86400) {
 		return failure("invalid fleet options")
+	}
+	if counts != "" && dashboard {
+		return failure("use --counts with a supported task focus and JSON output")
 	}
 	var cursor int64
 	if historyCursor != "" {
@@ -277,6 +288,9 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 				if err != nil {
 					return err
 				}
+				if counts != "" {
+					return write(filteredCounts(result, page, counts))
+				}
 				if dashboard {
 					return renderHistory(out, result, reviewed, validation, page)
 				}
@@ -284,6 +298,9 @@ func fleet(ctx context.Context, args []string, out io.Writer) error {
 					platform.FleetSummary
 					History *noticePage `json:"notice_page"`
 				}{result, page})
+			}
+			if counts != "" {
+				return write(filteredCounts(result, nil, counts))
 			}
 			if dashboard {
 				return renderQualification(out, result, reviewed, validation)

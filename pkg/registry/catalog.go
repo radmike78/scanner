@@ -49,7 +49,7 @@ func (r *receiver) vendorRepositories(ctx context.Context) ([]string, string) {
 	list := &receiver{policy: c, client: r.client, auth: auth, remaining: r.remaining, next: r.next}
 	list.policy.Host = c.catalogOrigin()
 	defer func() { r.remaining, r.next = list.remaining, list.next }()
-	if c.CatalogAPI == "nexus" || c.CatalogAPI == "artifactory" || c.CatalogAPI == "gar" {
+	if c.CatalogAPI == "nexus" || c.CatalogAPI == "artifactory" || c.CatalogAPI == "gar" || c.CatalogAPI == "acr" {
 		return list.projectRepositories(ctx, c)
 	}
 	var names []string

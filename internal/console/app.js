@@ -1529,6 +1529,7 @@
       },'Sign out of Krino');
       options.append(kv('Session expires',s.BrowserUntil),end,message);
     }
+    if(s.DirectoryUntil) options.append(kv('Directory check valid until',s.DirectoryUntil));
     if(s.Credential) options.append(kv('Authentication',s.Credential));
     if(s.Role&&!s.Current) options.append(decisionSearch());
     if(local)options.append(localLink('My assessments','#history'),link('Integrations',integrations));

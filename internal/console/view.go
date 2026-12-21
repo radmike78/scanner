@@ -21,6 +21,7 @@ var script string
 var style string
 
 type Session struct {
+	DirectoryUntil string            `json:",omitempty"`
 	BrowserUntil   string            `json:",omitempty"`
 	ExceptionDays  []int             `json:",omitempty"`
 	Delegation     *exceptionMandate `json:",omitempty"`

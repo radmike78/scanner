@@ -76,7 +76,10 @@ function showManifest({r,el,details,download,output,note,body,api,current}) {
       output.append(canaryRun({change,api,current,el,note,download,returning}));
     output.append(manifestOwner({change,body,api,current,el,note,details,download}));
   }
-  if(body&&current&&original.namespace&&!r.rollout)output.append(policyChange({body,api,current,el,note,details,download}));
+  if(body&&current&&original.namespace&&!r.rollout){
+    const review={body,api,current,el,note,details,download};
+    output.append(accountAccess(review),policyChange(review));
+  }
   const controls=el('div','','actions');
   const stage=el('select'),category=el('select'),search=el('input');
   stage.setAttribute('aria-label','Manifest version');
@@ -452,19 +455,7 @@ function policyChange({body,api,current,el,note,details,download}){
     result.replaceChildren();
     state.textContent='Checking supplied grants and selectors…';
     try{
-      const data={name:file.name};
-      let total=0;
-      for(const [i,f] of [file,...related.files].entries()){
-        total+=f.size;
-        if(!f.size||f.size>262144||total>786432)throw Error('Choose nonempty files up to 256 KiB each and 768 KiB combined.');
-        const name=i?'context-'+i+'.yaml':'policy.json';
-        const bytes=new Uint8Array(await f.arrayBuffer());
-        if(!i)data.bytes=bytes;
-        request.hashes[name]=await materialDigest(bytes);
-        let value='';
-        for(let n=0;n<bytes.length;n+=8192)value+=String.fromCharCode(...bytes.subarray(n,n+8192));
-        request.files[name]=btoa(value);
-      }
+      const data={name:file.name,bytes:await includeAccessFiles(request,[file,...related.files],true)};
       if(!valid())return;
       const r=await api('project',request);
       if(!valid())return;
@@ -492,4 +483,72 @@ function policyChange({body,api,current,el,note,details,download}){
   };
   return details('Review network or service account access',
     note('Select a matching NetworkPolicy or RoleBinding. For access changes include the referenced Role. Include overlapping rules to see what remains.'),fields,state,result);
+}
+
+async function includeAccessFiles(request,files,policy=false){
+  let total=0,first;
+  for(const [i,f] of files.entries()){
+    total+=f.size;
+    if(!f.size||f.size>262144||total>786432)throw Error('Choose nonempty files up to 256 KiB each and 768 KiB combined.');
+    const name=policy&&!i?'policy.json':'context-'+i+'.yaml';
+    const bytes=new Uint8Array(await f.arrayBuffer());
+    if(!i)first=bytes;
+    request.hashes[name]=await materialDigest(bytes);
+    let value='';
+    for(let n=0;n<bytes.length;n+=8192)value+=String.fromCharCode(...bytes.subarray(n,n+8192));
+    request.files[name]=btoa(value);
+  }
+  return first;
+}
+
+function accountAccess({body,api,current,el,note,details,download}){
+  const fields=el('fieldset'),state=note(''),result=el('div');
+  state.setAttribute('role','status');
+  const label=el('label','Account, roles, bindings or access decisions'),files=el('input');
+  files.type='file';
+  files.multiple=true;
+  files.accept='.json,.yaml,.yml';
+  label.append(files);
+  const consent=el('input'),agree=el('label','','agree'),review=el('button','Trace permissions','quiet');
+  consent.type='checkbox';
+  agree.append(consent,'I can share these sanitized access records with the local processor.');
+  review.type='button';
+  fields.append(label,agree,review);
+  let epoch=0;
+  fields.onchange=e=>{
+    epoch++;
+    if(e.target!==consent)consent.checked=false;
+    state.textContent='';
+    result.replaceChildren();
+  };
+  review.onclick=async()=>{
+    const turn=++epoch,valid=()=>current()&&turn===epoch&&consent.checked;
+    result.replaceChildren();
+    if(!valid()||!files.files.length||files.files.length>15){state.textContent='Confirm permission and choose 1 to 15 access records.';return;}
+    const workload=Object.keys(body.files)[0],request={kind:'kube-policy-grants',authorized:true,
+      files:{'workload.yaml':body.files[workload]},hashes:{'workload.yaml':body.hashes[workload]}};
+    fields.disabled=true;
+    state.textContent='Tracing permissions…';
+    try{
+      await includeAccessFiles(request,[...files.files]);
+      if(!valid())return;
+      const r=await api('project',request);
+      if(!valid())return;
+      if(Object.keys(request.hashes).some(k=>r.inputs?.[k]!==request.hashes[k]))throw Error('Input identity changed. Review again.');
+      state.textContent=r.account+' · Matching bindings '+r.matching_bindings+' · Conflicts '+r.permissions.filter(p=>p.disagreement).length;
+      result.append(note(r.scope),note(r.automount));
+      if(r.explicit_projection)result.append(note('The workload explicitly mounts a projected service account token. Automatic mounting settings do not disable this projection.'));
+      if(r.unresolved.length)result.append(details('Missing roles · '+r.unresolved.length,...r.unresolved.map(x=>note(x))));
+      if(!r.permissions.length)result.append(note('No matching grants or decisions in these records. Access remains unknown.'));
+      for(const p of r.permissions){
+        const title=(p.disagreement?'Conflict · ':'')+p.operation+' · '+p.scope;
+        const path=p.paths.length?p.paths.map(x=>note(x)):[note('No matching path supplied.')];
+        result.append(details(title,...path,note('Supplied authorization decision · '+p.observation),note(p.impact),note(p.correction)));
+      }
+      result.append(note(r.verify),note(r.reference),download('Save access review',r,'krino-account.json'));
+    }catch(e){if(turn===epoch&&current())state.textContent=e.message;}
+    finally{fields.disabled=false;}
+  };
+  return details('Trace service account permissions',
+    note('Include roles and their bindings from the same cluster. Add a matching ServiceAccount or historical SubjectAccessReview if available. Use one resource per file. No credentials or Secrets.'),fields,state,result);
 }

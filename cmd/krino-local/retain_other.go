@@ -11,3 +11,5 @@ import (
 func retain(context.Context, *jsontext.Decoder, *audit.Result, []byte, string, string) error {
 	return invalid
 }
+
+func retainedWorker(context.Context, []byte, string) (map[string][]byte, error) { return nil, invalid }

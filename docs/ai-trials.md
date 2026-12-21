@@ -77,7 +77,7 @@ repeated while current. Retain the three originals and trusted pin to verify
 the signed source. The derived JSON export is unsigned. An analyst-supplied
 pin has no authority to grant trust to another tenant or to approve a release.
 
-Run `go test ./pkg/report ./cmd/krino-local -run 'Test(ReviewTrial|TrialAccess)'`
+Run `go test ./pkg/report ./cmd/krino-local -run 'Test(ReviewTrial|TrialAccess|ArtifactSubjects|TrialArtifactBindings)'`
 for scope and rejection checks. The rootless browser test signs synthetic
 observations with a temporary key, exercises a mismatch and an omitted check,
 downloads the report and verifies that an altered plan pin fails.
@@ -111,7 +111,7 @@ its own isolated environment.
 Optionally put a `publisher` object in the approved plan. Supply these fields
 from a separately trusted source.
 
-* `name` matches the single in-toto subject.
+* `name` matches the primary in-toto subject. Single-file plans omit `artifacts` and require exactly one subject.
 * `builder` is its expected HTTPS SLSA builder identifier.
 * `public_pem` is the publisher's Ed25519 public key, distinct from the observer key.
 * `statement_sha256` pins the exact decoded statement bytes.
@@ -121,8 +121,72 @@ original DSSE envelope, at most 128 KiB decoded. Keep the complete observation
 file below 256 KiB. The [model verifier](../pkg/report/model.go) checks the
 signature, SLSA v1 identity and statement subject against the plan and observed
 model digest. An invalid or missing required statement rejects the submission.
-The report retains hashes only. The signed statement does not measure loaded
-model bytes. Continue to verify the artifact separately.
+The report retains identity hashes and omits keys and envelopes. A signature
+alone cannot establish which bytes the model server loaded.
+
+## Compare a signed set of model files
+
+For a multi-file release, the plan owner obtains the complete publisher statement
+and checks the expected file names, roles and lengths before issuing the plan pin.
+Add `artifacts` inside `publisher`. Replace each placeholder with the lowercase
+SHA-256 of the approved file. Use only names approved for disclosure in evidence.
+
+```json
+[
+  {"name":"weights.gguf","role":"model","bytes":16000000,"sha256":"<model_sha256>"},
+  {"name":"vocab.json","role":"tokenizer","bytes":32000,"sha256":"<tokenizer digest>"}
+]
+```
+
+The one `model` entry must match both `publisher.name` and `model_sha256`.
+Optional roles are `index`, `shard`, `adapter`, `tokenizer`, `configuration`
+and `retrieval`. The same SLSA statement must cover exactly those names and
+digests, in any order. Separate statements cannot be combined. Only the plan
+owner assigns roles and expected lengths. Allow 1–64 nonempty files totaling
+at most 64 GiB. Names start with an ASCII letter or digit, may also contain
+a hyphen, period or underscore, and have at most 64 characters. Do not use
+consecutive or trailing periods or names differing only by case.
+
+1. On the authorized Linux observation host, use a private, stable, flat snapshot
+   of the release. Keep the plan outside this directory. Use the observer account
+   without root privileges. It must own the directory (mode 0700), plan and files.
+   Require ordinary single-link files without group or world write permission.
+   Use absolute paths without symlinks. Do not give the server credentials or
+   the observer signing key to the collector.
+2. Verify the plan pin through an independent channel. Measure the snapshot
+   within the plan window, before recording the trial's `observed` timestamp.
+
+```sh
+umask 077
+./quickstart.sh model-inventory --plan "$PLAN" --plan-pin "$OWNER_PIN" \
+    --artifacts "$SNAPSHOT" > "$PRIVATE_DIR/inventory.json"
+```
+
+3. Continue only on success. Check the plan hash and measurement time, then
+   include the resulting JSON object unchanged in `artifact_inventory` before
+   signing the observations described above. Keep the output outside the
+   snapshot. The helper streams bytes without interpreting file contents or
+   following links. It checks the pinned plan and limits before reading files.
+   It neither validates publisher signatures nor signs the observation itself.
+   Unlisted entries count toward a 4,096-entry directory limit. They are counted
+   without exporting their names or opening them.
+4. Open **Project review** and compare the signed AI trial as above. The
+   processor verifies both signatures. Open **Model files** for the approved
+   and measured fingerprints, missing files, potential loader risks and repair
+   instructions. **Save trial review** retains these findings alongside runtime,
+   behavior, budget and any requested running container comparison. A change or
+   unexpected entry warrants holding the candidate and restoring the full
+   approved set. Missing measurements leave the comparison incomplete. Keep
+   model data inert while reviewing format or loader warnings. Collect a fresh
+   signed trial after correction.
+
+**Check local copies** hashes an authorized selection in the browser without
+uploading it. Choose only approved file names, up to 64 MiB each and 256 MiB
+combined. The local download is unsigned and remains separate from the signed
+observations. It cannot establish directory completeness. Neither comparison
+grants release authority, modifies a deployment or certifies model behavior.
+Runtime mounts, remote retrieval services and loader behavior require their
+own observation.
 
 ## Compare a running container
 

@@ -79,7 +79,7 @@ func TestRouteAuthorization(t *testing.T) {
 		t.Fatal(e, calls)
 	}
 	report, e := ReviewRoutes(policy, data, sign(data), pin, time.Now())
-	if e != nil || report.Matched != 1 || report.Missing != 0 || len(report.Untested) != 3 || report.Checks[1].State != "audit-review" || report.Checks[2].State != "mismatch" || report.Checks[3].State != "error" || strings.Contains(string(encode(report)), "private") {
+	if e != nil || report.Matched != 1 || report.Missing != 0 || len(report.Untested) != len(routeRules)-3 || report.Checks[1].State != "audit-review" || report.Checks[2].State != "mismatch" || report.Checks[3].State != "error" || strings.Contains(string(encode(report)), "private") {
 		t.Fatal(e, report)
 	}
 	for _, tc := range []struct {

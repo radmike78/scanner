@@ -264,7 +264,7 @@
 <option value="distribution">Distribution catalog</option>
 <option value="quay">Quay</option><option value="harbor">Harbor</option>
 <option value="nexus">Nexus</option><option value="artifactory">Artifactory</option>
-<option value="dockerhub">Docker Hub</option><option value="ecr">Amazon ECR</option>
+<option value="dockerhub">Docker Hub</option><option value="ecr">Amazon ECR</option><option value="acr">Azure Container Registry</option>
 <option value="gar">Google Artifact Registry</option>
 </select></label>
 <label>Sync interval in minutes<input id="readerInterval" type="number" value="15" min="1" max="1440" step="1" required></label>
@@ -445,6 +445,23 @@
 <section id="system" hidden>
 <h2>System health</h2>
 <p id="metrics" role="status"></p>
+<details id="offlineReview" hidden>
+<summary>Review an offline delivery</summary>
+<div id="kitEntry">
+<p>Use a signed service kit with scanner or project inputs. Only select the six small files below. They stay in this browser. Never select credentials or private keys.</p>
+<form id="offlineKit" autocomplete="off">
+<fieldset><legend>1. Private inputs</legend>
+<label>inputs.json, inputs.sig and signer.der<input id="kitInputs" type="file" multiple required></label>
+<label>Approved inputs SHA-256<input id="kitInputPin" pattern="[a-f0-9]{64}" maxlength="64" spellcheck="false" required></label>
+<label>Trusted input signer SHA-256<input id="kitInputKey" pattern="[a-f0-9]{64}" maxlength="64" spellcheck="false" required></label></fieldset>
+<fieldset><legend>2. Services</legend>
+<label>images.json, images.sig and signer.der<input id="kitImages" type="file" multiple required></label>
+<label>Approved images SHA-256<input id="kitServicePin" pattern="[a-f0-9]{64}" maxlength="64" spellcheck="false" required></label>
+<label>Trusted service signer SHA-256<input id="kitServiceKey" pattern="[a-f0-9]{64}" maxlength="64" spellcheck="false" required></label></fieldset>
+<p>Get the four fingerprints from the independent approval record.</p>
+<div class="actions"><button type="submit">Check signatures</button><button type="reset" class="quiet">Clear delivery</button></div></form></div>
+<p id="kitNote" role="status"></p><div id="kitResult"></div>
+</details>
 <details id="researchPanel">
 <summary>Vulnerability intelligence</summary>
 <p id="researchSummary" role="status"></p>

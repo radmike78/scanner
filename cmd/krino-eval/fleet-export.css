@@ -16,6 +16,9 @@
 .fleetSources li {align-items:flex-start;flex-direction:column}
 .fleetSources span {color:#43596d}
 .fleetSources a {text-decoration:underline;text-underline-offset:.15em;padding:.25rem 0}
+.fleetCounts {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.3rem 1rem;max-width:28rem}
+.fleetCounts dt:first-letter {text-transform:uppercase}
+.fleetCounts dd {margin:0;text-align:right;font-variant-numeric:tabular-nums}
 .fleetPrint {display:none}
 @media (max-width:640px) {
   .fleetFilters {grid-template-columns:minmax(0,1fr)}

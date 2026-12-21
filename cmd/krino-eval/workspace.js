@@ -728,6 +728,8 @@
       actions.append(view);
       if(analyst&&(job.origin==='Native · OCI inventory'||job.kinds?.includes('software_artifact')))
         actions.append(inventoryRecheck(el,api,job.id));
+      if(analyst&&job.origin==='Offline image scan · partial coverage')
+        actions.append(engineReview(el,api,job.id,job.manifest));
       if(analyst&&job.manifest){
         const scan=el('button','Review for a new scan','quiet');
         scan.type='button';
@@ -1383,6 +1385,7 @@
     }
   }
   $('reloadDesk').onclick=loadCampaigns;
+  const showDelivery=deliveryReview({el,$});
   const researchView=researchControls({el,$,api});
   const historyView=historyControls({el,$,render,api});
   let shortcut=null;
@@ -1456,6 +1459,7 @@
     $('shortcuts').hidden=!analyst;
     $('system').hidden=tab!=='health';
     researchView(tab==='health');
+    showDelivery(analyst&&tab==='health');
     $('feedPanel').hidden=!analyst;
     if(analyst&&tab==='health')feedStatus();
     else{feedRequest++;$('feedStatus').replaceChildren();}

@@ -23,7 +23,7 @@ def fixture(binary, cap=None):
     subject = obj["Subjects"][0]
     row = dict(index=0, subject=subject, actor="owner", at="2026-12-20T00:00:00Z")
     obj["Session"] = dict(Role="delegate", Actor="tester", Tenant="isolated",
-                          BrowserUntil="2099-01-01T00:00:00Z", Credential="Client certificate", History=[
+                          DirectoryUntil="2099-01-01T00:00:30Z", BrowserUntil="2099-01-01T00:00:00Z", Credential="Client certificate", History=[
                               dict(row, action="assign", due="2099-01-01",
                                    owner="owner", reason="Review package"),
                               dict(row, action="exception", until="2099-01-01",
@@ -59,6 +59,7 @@ def main():
             if menu.is_visible():
                 menu.click()
             page.locator("nav").get_by_role("button", name="Settings", exact=True).click()
+            assert page.get_by_text("Directory check valid until", exact=True).is_visible()
             assert page.get_by_role("button", name="Sign out of Krino").is_visible()
             page.get_by_text("Search decision history").click()
             field = page.get_by_role("searchbox", name="Search by actor", exact=False)

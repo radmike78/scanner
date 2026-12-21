@@ -70,6 +70,7 @@ func routesWithAudit(manager, reviews *platform.Store, root, socket string) http
 	mux.HandleFunc("GET /local/registries", s.registries)
 	mux.HandleFunc("GET /local/image-history", s.imageHistory)
 	mux.HandleFunc("GET /local/inventory-review/{job}", s.inventoryReview)
+	mux.HandleFunc("GET /local/engine-review/{job}", s.engineReview)
 	mux.HandleFunc("POST /local/image-history", s.bindImage)
 	mux.HandleFunc("GET /local/linked/{link}/{job}/{file}", s.linked(s.show))
 	mux.HandleFunc("POST /local/linked/{link}/{job}/decision", s.linked(s.decision))

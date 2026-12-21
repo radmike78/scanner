@@ -78,6 +78,19 @@ class ProjectMedia(unittest.TestCase):
             media.provision(call, lambda *_: {}, "test", out, pin, grant)
         call.assert_not_called()
 
+    def test_build_identity_owns_destination(self):
+        pin = "a"*64
+        output = media.OUTPUT+"-"+pin
+        for target, alternate in [(output, media.OUTPUT), (media.OUTPUT,output)]:
+            def owned(kind, name):
+                self.assertEqual((kind, name), ("volume", alternate))
+                return {"Labels":{"io.krino.build":pin}}
+            with self.assertRaisesRegex(RuntimeError, "already"):
+                media.guard_output(owned, pin, target)
+        media.guard_output(lambda *_: {"Labels":{"io.krino.build":"b"*64}},pin,output)
+        with self.assertRaises(RuntimeError):
+            media.guard_output(lambda *_: None, pin, media.OUTPUT+"-"+"b"*64)
+
     def test_java_and_npm(self):
         stem = "repository/example/domain/api/1.2.3/api-1.2.3."
         pins = [self.write(stem+kind, kind.encode()) for kind in ("pom", "jar")]

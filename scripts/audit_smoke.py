@@ -180,9 +180,27 @@ if __name__ == "__main__":
         history = subprocess.check_output([*transfer, "history"], text=True)
         assert "scanner " + generation in history
         subprocess.run(["./quickstart.sh", "stop"], check=True)
+        for operation in ("retire", "recover"):
+            decision = root.parent/operation
+            scope = [str(dest), "--recipient", "local-ci", "--manifest-pin", generation,
+                     "--signer-pin", signer, "--operation", operation, "--decision-dir", str(decision)]
+            subprocess.run([*transfer, "request", *scope], check=True)
+            decision_pin, custodian = disposable_sign(decision, "decision")
+            apply = [*transfer, "apply", *scope, "--decision-pin", decision_pin,
+                     "--decision-signer-pin", custodian]
+            subprocess.run(apply, check=True)
+            assert subprocess.run(apply, capture_output=True).returncode != 0
+            history = subprocess.check_output([*transfer, "history"], text=True)
+            assert f"{operation} {generation} decision {decision_pin} signer {custodian}" in history
+            if operation == "retire":
+                denied = subprocess.run([*transfer, "launch", *opts, "--run", "scanner"],
+                                        capture_output=True, text=True)
+                assert denied.returncode != 0 and "Delivery retired" in denied.stderr
+        subprocess.run([*transfer, "launch", *opts, "--run", "scanner"], check=True)
+        subprocess.run(["./quickstart.sh", "stop"], check=True)
         volumes = subprocess.check_output(["podman", "volume", "ls", "--quiet",
                                             "--filter", "label=io.krino.delivery="+generation],
                                           text=True).splitlines()
-        assert len(volumes) == 2 and "krino-ready-"+generation in volumes
+        assert len(volumes) == 5 and "krino-ready-"+generation in volumes
         assert any(v.startswith("krino-launch-") and "-scanner-"+generation+"-" in v for v in volumes)
         subprocess.run(["podman", "volume", "rm", volume+"-"+generation, *volumes], check=True)

@@ -331,6 +331,8 @@ function imageReview({el, api, projects, taskCard, box, redraw, back, combine, s
         if(r.example)entry.prepend(badge('Synthetic evidence',true));
         if(r.inventory_only&&r.origin==='Native · OCI inventory'&&!scope(img).offline)
           entry.append(inventoryRecheck(el,api,r.job,r.manifest));
+        if(r.link&&!r.profile&&r.origin==='Offline image scan · partial coverage')
+          entry.append(engineReview(el,api,r.job,r.manifest,r.link));
         if(r.link)panel.append(entry);
         else claims.append(entry);
       }

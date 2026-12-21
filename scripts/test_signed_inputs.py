@@ -100,7 +100,8 @@ class Inputs(unittest.TestCase):
                       self.revision)
         args = ["renew", *options, *sign(self.root, dest, "inputs"), "--prior-policy", str(prev),
                 "--prior-pin", pin, "--prior-manifest", before, "--within-hours", "1"]
-        volumes = {"krino-ready-"+before: dict(Labels={"io.krino.delivery":before}),
+        volumes = {"krino-ready-"+before: dict(Driver="local", Labels={"io.krino.delivery":before,
+                   "io.krino.instance":"c"*64,"io.krino.recipient":"site","io.krino.revision":self.revision}),
                    "audit-"+before: dict(Driver="local", Labels={"io.krino.policy":pin})}
         def owned(kind, name):
             if kind == "image":
@@ -108,12 +109,21 @@ class Inputs(unittest.TestCase):
             return volumes.get(name)
         calls = []
         def pod(*args, **kwargs):
+            if args[:2] == ("volume", "ls"):
+                return "\n".join(volumes)
             calls.append(args[:2])
             if args[:2] == ("volume", "create"):
                 labels = dict(args[i+1].split("=",1) for i,v in enumerate(args) if v == "--label")
                 volumes[args[-1]] = dict(Driver="local", Labels=labels)
         hooks = (lambda: {"store":{"graphRoot":str(self.root)}}, owned, pod, "audit",
                  "io.krino.local-evaluation=v1", Mock())
+        with patch.dict(volumes["krino-ready-"+before]["Labels"], {"io.krino.recipient":"elsewhere"}), \
+                self.assertRaisesRegex(RuntimeError, "different site"):
+            delivery.main(args, self.revision, *hooks)
+        with patch.dict(volumes, {"krino-decision-"+before+"-02":{}}), \
+                self.assertRaisesRegex(RuntimeError, "Missing"):
+            delivery.main(args, self.revision, *hooks)
+        self.assertEqual(calls, [])
         for _ in range(2):
             delivery.main(args, self.revision, *hooks)
         self.assertEqual(calls, [("volume", "create"), ("volume","import"), ("volume","create")])
@@ -212,6 +222,127 @@ class Inputs(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "archive differs"):
             delivery.main(["install", *options], self.revision, pod)
         pod.assert_not_called()
+
+    @patch("shutil.disk_usage", return_value=Mock(free=10 << 30))
+    def test_decision_console_scope(self, storage):
+        trial = "b"*64
+        options = self.combined(trial)
+        path = Path(options[0])
+        doc = json.loads((path/"inputs.json").read_bytes())
+        request = dict(recipient="site", manifest=options[-3], signer=options[-1], revision=self.revision,
+                       pins=doc["pins"], kit=doc["services"]["manifest"], kit_signer=doc["services"]["signer"],
+                       include="scanner", trial=trial)
+        delivery.lifecycle.verify_request(path, request)
+        for change in [dict(kit_signer="e"*64), dict(trial=None), dict(include="registry"),
+                       dict(pins=dict(doc["pins"], project="f"*64))]:
+            with self.assertRaises(RuntimeError):
+                delivery.lifecycle.verify_request(path, dict(request, **change))
+        (path/"services"/"images.sig").write_bytes(bytes(64))
+        with self.assertRaises(RuntimeError):
+            delivery.lifecycle.verify_request(path, request)
+
+    @patch("shutil.disk_usage", return_value=Mock(free=10 << 30))
+    def test_signed_lifecycle(self, storage):
+        """Real Ed25519 records on an in-memory representation of local volumes."""
+        options = self.combined()
+        site = [options[0], "--recipient", "site", *options[-4:]]
+        generation = options[-3]
+        volumes, containers = {}, {}
+
+        def owned(kind, name):
+            if kind == "image":
+                return self.original[name]
+            return (volumes if kind == "volume" else containers).get(name)
+
+        def pod(*args, **kwargs):
+            if args[:2] == ("volume", "ls"):
+                return "\n".join(volumes)
+            if args[:2] == ("volume", "create"):
+                name = args[-1]
+                self.assertNotIn(name, volumes)
+                labels = dict(args[i+1].split("=",1) for i,v in enumerate(args) if v == "--label")
+                volumes[name] = dict(Driver="local", Labels=labels, Mountpoint=str(self.root/name/"_data"))
+            else:
+                self.assertIn(args[:2], [("volume","import"),("unshare","chown"),("unshare","chmod")])
+
+        launch = Mock()
+        hooks = (lambda: {"store":{"graphRoot":str(self.root)}}, owned, pod, "audit",
+                 "io.krino.local-evaluation=v1", launch)
+
+        def run(*args):
+            return delivery.main(list(args), self.revision, *hooks)
+
+        def prepare(action, name, mutate=None):
+            out = self.root/name
+            args = [*site, "--operation", action, "--decision-dir", str(out)]
+            run("request", *args)
+            file = out/"decision.json"
+            request = json.loads(file.read_bytes())
+            if mutate:
+                mutate(request)
+                file.write_bytes(delivery.canonical(request))
+            sig = sign(self.root, out, "decision")
+            return ["apply", *args, "--decision-pin", sig[1], "--decision-signer-pin", sig[3]]
+
+        run("install", *options)
+        run("launch", *options, "--run", "project", "--trial-image", "c"*64)
+        initial = launch.call_args[0][0]
+        initial.validate(owned, self.images, self.revision, "audit")
+        with self.assertRaisesRegex(RuntimeError, "Invalid transition"):
+            prepare("recover", "early")
+        with self.assertRaises(RuntimeError):
+            run(*prepare("retire", "other", lambda d: d.update(recipient="different")))
+
+        def expire(d):
+            when = dt.datetime.now(dt.timezone.utc)
+            d["issued"] = (when-dt.timedelta(hours=1)).isoformat()
+            d["expires"] = (when-dt.timedelta(minutes=45)).isoformat()
+        with self.assertRaisesRegex(RuntimeError,"expired"):
+            run(*prepare("retire", "expired", expire))
+        decision = prepare("retire", "retire")
+        with self.assertRaisesRegex(RuntimeError,"separate"):
+            run(*decision[:-1], options[-1])
+        containers["krino-eval-trial"] = dict(present=True)
+        with self.assertRaisesRegex(RuntimeError,"Stop"):
+            run(*decision)
+        containers.clear()
+        run(*decision)
+        with self.assertRaisesRegex(RuntimeError, "retired"):
+            initial.validate(owned, self.images, self.revision, "audit")
+        with self.assertRaisesRegex(RuntimeError, "Invalid transition"):
+            run(*decision)
+        class Expired(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return super().now(tz) + dt.timedelta(days=2)
+        with patch.object(dt,"datetime",Expired), self.assertRaisesRegex(RuntimeError, "expired"):
+            prepare("recover", "expired-media")
+        for volume, key in [("audit-", "media"), ("krino-eval-project-", "project")]:
+            with patch.dict(volumes[volume+generation]["Labels"], {"io.krino."+key:"b"*64}), \
+                    self.assertRaisesRegex(RuntimeError, "worker volume"):
+                prepare("recover", "foreign-media")
+        run(*prepare("recover", "recover"))
+        initial.validate(owned, self.images, self.revision, "audit")
+        # Action is again allowed, but the old approval is no longer eligible.
+        with self.assertRaisesRegex(RuntimeError, "out of order"):
+            run(*decision)
+        self.assertEqual(launch.call_count, 1)
+        with patch("builtins.print") as output:
+            run("history")
+        self.assertCountEqual([p.args[1] for p in output.call_args_list if len(p.args) > 3], ["retire", "recover"])
+        with patch.object(dt, "datetime", Expired):
+            prepare("retire", "expired-media")
+        # A signed generation is unique to one installation.
+        root = volumes["krino-ready-"+generation]["Labels"]
+        with patch.dict(root, {"io.krino.instance": "0"*64}), self.assertRaises(RuntimeError):
+            initial.validate(owned, self.images, self.revision, "audit")
+        first = "krino-decision-"+generation+"-01"
+        second = first[:-1]+"2"
+        with patch.dict(volumes[second]["Labels"], {"io.krino.decision.sig":"AA=="}), self.assertRaises(RuntimeError):
+            initial.validate(owned, self.images, self.revision, "audit")
+        del volumes[first]
+        with self.assertRaisesRegex(RuntimeError, "Missing"):
+            initial.validate(owned, self.images, self.revision, "audit")
 
     def test_transfer(self):
         self.assertFalse(list(self.media.rglob("secret")))

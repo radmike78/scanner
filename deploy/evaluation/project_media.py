@@ -120,7 +120,22 @@ def stage(root, job_pin, build_pin, target):
     return review["tool"], expires
 
 
+def guard_output(owned, pin, output):
+    if not pin:
+        return
+    # A new generation may supply new source, never a second empty
+    # destination for a previously authorized build.
+    versioned = OUTPUT+"-"+pin
+    check(output in (OUTPUT, versioned))
+    alternate = owned("volume", OUTPUT if output == versioned else versioned)
+    if alternate is not None:
+        other = (alternate.get("Labels") or {}).get("io.krino.build", "")
+        check(output == versioned and PIN.fullmatch(other) and other != pin,
+              "Build already has a reserved candidate directory. Preserve prior decisions.")
+
+
 def provision(pod, owned, label, archive, job_pin, build_pin, *, project=PROJECT, output=OUTPUT):
+    guard_output(owned, build_pin, output)
     names = [project, output] if build_pin else [project]
     check(all(owned("volume", n) is None for n in names),
           "Existing project or candidate volume. Refusing to overwrite reviewed material.")

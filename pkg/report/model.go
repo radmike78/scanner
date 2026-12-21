@@ -47,6 +47,12 @@ func modelURI(value string) bool {
 }
 
 func (m *ModelEvidence) verifyStatement(raw, key []byte, target ModelTarget) (*ModelMeasurement, string, error) {
+	return m.verifySubjects(raw, key, target, map[string]string{m.Name: m.Digest})
+}
+
+// verifySubjects checks an exact, caller-selected subject set. The single-file
+// verifier above never admits a bundle by ignoring its other subjects.
+func (m *ModelEvidence) verifySubjects(raw, key []byte, target ModelTarget, expected map[string]string) (*ModelMeasurement, string, error) {
 	var envelope dsseEnvelope
 	if checkComplexity(raw) != nil || json.Unmarshal(raw, &envelope, json.RejectUnknownMembers(true)) != nil || envelope.Type != modelType || len(envelope.Signatures) != 1 {
 		return nil, "", invalidModel
@@ -88,10 +94,17 @@ func (m *ModelEvidence) verifyStatement(raw, key []byte, target ModelTarget) (*M
 		} `json:"predicate"`
 	}
 	if checkComplexity(body) != nil || json.Unmarshal(body, &stmt) != nil || stmt.Type != "https://in-toto.io/Statement/v1" ||
-		stmt.PredicateType != "https://slsa.dev/provenance/v1" || len(stmt.Subject) != 1 || stmt.Subject[0].Name != m.Name ||
-		len(stmt.Subject[0].Digest) != 1 || stmt.Subject[0].Digest["sha256"] != m.Digest ||
+		stmt.PredicateType != "https://slsa.dev/provenance/v1" || len(stmt.Subject) != len(expected) || expected[m.Name] != m.Digest ||
 		stmt.Predicate.Details.Builder.ID != target.Builder || !modelURI(stmt.Predicate.Definition.Type) || stmt.Predicate.Definition.External == nil {
 		return nil, "", invalidModel
+	}
+	seen := make(map[string]bool)
+	for _, subject := range stmt.Subject {
+		digest, known := expected[subject.Name]
+		if !known || seen[subject.Name] || len(subject.Digest) != 1 || subject.Digest["sha256"] != digest {
+			return nil, "", invalidModel
+		}
+		seen[subject.Name] = true
 	}
 	provenance := fmt.Sprintf("%x", sha256.Sum256(body))
 	if m.Provenance != "" && m.Provenance != provenance {

@@ -36,10 +36,11 @@ func (s *DeploymentScope) matches(observed *DeploymentScope) bool {
 // identity hashes enter the review. This is a statement check, not an
 // independent measurement of the bytes loaded by the server.
 type trialPublisher struct {
-	Name      string `json:"name"`
-	Public    string `json:"public_pem"`
-	Builder   string `json:"builder"`
-	Statement string `json:"statement_sha256"`
+	Artifacts []trialArtifact `json:"artifacts,omitzero"`
+	Name      string          `json:"name"`
+	Public    string          `json:"public_pem"`
+	Builder   string          `json:"builder"`
+	Statement string          `json:"statement_sha256"`
 }
 
 type TrialStatement struct {
@@ -58,7 +59,11 @@ func (p *trialPublisher) verify(model, observer string, envelope []byte) (*Trial
 		return nil, badTrial
 	}
 	subject := ModelEvidence{Name: p.Name, Digest: model, Provenance: p.Statement}
-	m, statement, err := subject.verifyStatement(envelope, []byte(p.Public), ModelTarget{Builder: p.Builder})
+	expected, err := p.subjects(model)
+	if err != nil {
+		return nil, err
+	}
+	m, statement, err := subject.verifySubjects(envelope, []byte(p.Public), ModelTarget{Builder: p.Builder}, expected)
 	if err != nil || m.SPKI == observer {
 		return nil, badTrial
 	}

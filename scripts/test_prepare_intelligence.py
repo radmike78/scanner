@@ -7,6 +7,30 @@ import prepare_intelligence as research
 
 class PublicResearchTests(unittest.TestCase):
     @patch.object(research, "get")
+    def test_ubuntu_approved_refresh(self, get):
+        import datetime
+        import tempfile
+        import base64
+        cve = "CVE-2024-6387"
+        raw = json.dumps({"cveMetadata": {"state": "PUBLISHED", "cveId": cve}}).encode()
+        data = json.dumps({"id": "UBUNTU-" + cve, "upstream": [cve]}).encode()
+        get.side_effect = [raw, data, raw, data, data, data.replace(b"6387", b"6388")]
+        doc = research.prepare([cve], ubuntu=[cve])
+        self.assertEqual(base64.b64decode(doc["entries"][0]["ubuntu_osv"]), data)
+        with tempfile.TemporaryDirectory() as root:
+            pin = research.stage(root, doc)
+            now = datetime.datetime.now(datetime.timezone.utc)
+            for hour in (0, 2):
+                self.assertTrue(research.scheduled(root, pin, [6, 3, 8, 4, 2],
+                    clock=lambda: now+datetime.timedelta(hours=hour)))
+            self.assertEqual(get.call_count, 5)
+            self.assertEqual(get.call_args.args, ("api.osv.dev", "/v1/vulns/UBUNTU-" + cve))
+            with self.assertRaises(SystemExit):
+                research.ubuntu_record(cve)
+            with self.assertRaises(SystemExit):
+                research.prepare([cve], ubuntu=["CVE-2024-9999"])
+
+    @patch.object(research, "get")
     def test_identity_before_network(self, get):
         for value in ["internal/service", "CVE-2021-44228?token=x", "CVE-2021-44228\n"]:
             with self.assertRaises(SystemExit):

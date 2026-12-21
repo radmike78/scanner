@@ -175,3 +175,39 @@ func TestLinkedNoticePage(t *testing.T) {
 		t.Fatal("accepted ambiguous match")
 	}
 }
+
+func TestFilteredFleetCounts(t *testing.T) {
+	secret := "secret"
+	result := platform.FleetSummary{Tenant: secret, Entries: []platform.FleetEntry{
+		{Status: "partial", Job: secret, Tasks: []platform.FleetTask{
+			{Owner: secret, Priority: "Urgent", Overdue: true, Held: true},
+			{Owner: secret, State: "human closure", Priority: "Urgent", Overdue: true, Held: true},
+		}},
+		{Status: "expired", Tasks: []platform.FleetTask{{Owner: secret, Priority: "High"}}},
+	}}
+	page := &noticePage{Links: []noticeLink{{Inventory: 0, Task: 0, Review: secret}, {Inventory: 0, Task: 0, Review: secret}, {Inventory: 0, Task: 1, Review: secret}}}
+	for focus, want := range map[string][2]int{"all": {3, 3}, "active": {2, 2}, "overdue": {1, 2}, "urgent": {1, 2}, "held": {1, 2}, "historical": {1, 0}} {
+		got := filteredCounts(result, page, focus)
+		if !validCountFocus(focus) || got.Tasks != want[0] || got.Active+got.Closed != got.Tasks || got.Linked == nil || *got.Linked != want[1] {
+			t.Fatalf("%s counts %#v", focus, got)
+		}
+		raw, err := json.Marshal(got)
+		var counts map[string]int
+		if err != nil || json.Unmarshal(raw, &counts) != nil || bytes.Contains(raw, []byte(secret)) || len(counts) != 8 {
+			t.Fatalf("counts only: %s", raw)
+		}
+	}
+	if validCountFocus(secret) || filteredCounts(result, nil, "all").Linked != nil {
+		t.Fatal("unknown focus or invented notice count")
+	}
+}
+
+func TestCountsOptionFailsClosed(t *testing.T) {
+	for _, args := range [][]string{{"--counts", ""}, {"--counts", "other"}, {"--counts", "active", "--counts", "urgent"}, {"--counts", "urgent", "--dashboard"}} {
+		var buf bytes.Buffer
+		err := fleet(t.Context(), append([]string{"software-fleet-report"}, args...), &buf)
+		if err == nil || buf.Len() != 0 || strings.Contains(err.Error(), "database") {
+			t.Fatalf("failed to reject %v before database login", args)
+		}
+	}
+}

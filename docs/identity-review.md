@@ -50,7 +50,7 @@ Back up the protected configuration and stop the private service before prefligh
 bin/krino console-state --config "$CONFIG" preflight
 ```
 
-Confirm a disposable member can access only its assigned scope. Check that a removed group, expired observation or changed realm denies access. Group removal can take effect only after outstanding tokens expire or the server's local authorization changes. For immediate revocation, stop the affected listener, remove compromised keys and the member's mapping or apply the [certificate revocation procedure](assessment-console.md#enterprise-certificate-binding-and-rotation), preflight and restart. Do not relax required federation to recover service. Keep tokens, private configuration and identifiers out of reports.
+Confirm a disposable member can access only its assigned scope. Check that a removed group, expired observation or changed realm denies access. Without ongoing synchronization, group removal takes effect when outstanding tokens expire or the server’s local authorization changes. For immediate revocation, stop the affected listener, remove compromised keys and the member's mapping or apply the [certificate revocation procedure](assessment-console.md#enterprise-certificate-binding-and-rotation), preflight and restart. Do not relax required federation to recover service. Keep tokens, private configuration and identifiers out of reports.
 
 ## Suspend a directory member or require fresh authentication
 
@@ -134,6 +134,34 @@ Use a different key from every access-token signer. Assign each policy its own s
 Sign the exact UTF-8 JSON bytes with Ed25519. Write a JSON object containing `payload` and `signature` as unpadded base64url strings. Use the atomic installation procedure above. The outer object must fit 256 KiB. Pin the exact outer file at startup. Publish a replacement before expiry, with validity at most `max_age_seconds`. The console checks each authorization, including reuse of an existing connection. A bad signature, time reversal, changed audience catalog, stale file, unauthorized subject or revision rollback denies directory access. The console consumes local files without making directory or internet calls.
 
 **Missing members or group mismatches suspend access.** The example excludes reviewer-515 and would suspend that account. Suspensions persist for this server lifetime and cutoffs can only increase. To restore access, use the separately approved restart procedure with a new pin. Keep monotonic revision and restart pin custody outside the listener. Refresh all replicas separately. Revoke sessions at the issuer as well. The broker still owns LDAP or AD lookup and IdP session management.
+
+## Poll a managed broker
+
+A connected managed listener can automatically fetch the signed projection above. Keep the [local emergency file](#suspend-a-directory-member-or-require-fresh-authentication) in its plain `directory-revocations/v1` format with the administrator's startup digest. This option needs that file. Choose either local signed file delivery or remote polling for the signed sync. The local emergency file always takes precedence over remote access. Leave polling absent for disconnected use.
+
+With approval for the broker connection, add this top-level member to the managed service configuration. Use a private path under the exact HTTPS `federation.issuer`, an issuer CA bundle, and a dedicated client-auth certificate and key. Follow the same private file ownership and mode requirements as enrollment. Do not enroll the reader as a person or reuse the listener's key.
+
+```json
+"directory_poll": {
+  "endpoint": "https://id.example.org/krino/membership",
+  "issuer_ca": "/etc/krino/private/broker-ca.pem",
+  "certificate": "/etc/krino/private/reader.pem",
+  "key": "/etc/krino/private/reader-key.pem",
+  "interval_seconds": 15,
+  "minimum_revision": 48,
+  "signed_sync": {
+    "catalog": "evaluation-reviewers",
+    "ed25519": "<separate base64url sync public key>"
+  }
+}
+```
+
+1. Require mutual TLS 1.3 at the broker. Restrict egress to the approved issuer and authorize that reader only for this catalog. Serve the signed envelope over GET as HTTP 200 with `application/json`, uncompressed, at most 256 KiB. The listener sends no access token, browser cookies or subject list. It rejects redirects and times out after four seconds. The refresh period must be 5–60 seconds and at most half the configured membership age.
+2. Before every restart, reconcile current suspensions and cutoffs into the local emergency file, pin its digest and update the minimum revision from the broker's protected revision log. Runtime revision memory resets at restart. Run the preflight above. Only the live managed listener contacts the broker.
+3. Start the listener. When `log_events` is enabled look for `directory_verified` or `directory_unavailable`. Check **Settings → Directory check valid until** after signing in as a disposable federated user. This shows the projection deadline at page load. Each request checks membership again. A missing initial result, failed refresh, bad signature, replayed earlier revision or expired projection denies federated access. A successful result lasts at most two refresh intervals, bounded by its expiry and the client certificate expiry.
+4. Remove the test member from a new signed revision and confirm the next successful refresh denies the existing session. Reinstatement requires a separately approved restart. The poll cannot assign roles, add users or manage the upstream identity-provider session. Existing certificate-only members remain separate.
+
+Run `go test -race ./internal/console -run TestDirectoryPoll` for the controlled broker test. Check the real identity provider’s signing, tenant isolation, member lifecycle and outage behavior separately.
 
 ## Delegate one pending exception
 

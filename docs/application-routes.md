@@ -37,6 +37,9 @@ Use labels like `orders`, never URLs. A route label must be a lowercase DNS labe
 | role | 403, 404 | Operation permission |
 | validation | 400, 415, 422 | Input acceptance policy |
 | budget | 413, 429 | Resource policy using bounded test doubles |
+| properties | 400, 403, 422 | Field access policy for a disposable record · OWASP API3:2023 |
+| workflow | 403, 409, 429 | Allowed business transitions and operation budgets · OWASP API6:2023 |
+| upstream | 502, 503, 504 | Safe handling of an unavailable local dependency double · OWASP API10:2023 |
 
 Choose a single expected status per case. Use `require_audit` to require a corresponding audit event. Missing proof differs from a verified absence. The observation schema `krino.route-results/v1` includes `plan_sha256`, `revision_sha256` and ordered `results`. Each item contains `id`, `started`, `finished`, and either `status` with optional `audited`, or `failure` of `error` or `timeout`. A missing observation, error, timeout or unconfirmed required event cannot count as a matched check.
 
@@ -54,3 +57,32 @@ optionally select the pinned reader for a fresh inventory comparison within
 five minutes of the first callback. Keep the application test results separate
 from this later container identity check. Neither establishes that a particular
 network request reached the application. Offline review never requests inventory.
+
+## Connect an existing application test suite offline
+
+Use [krino-routes](../cmd/krino-routes/main.go) with application-owned CI reporters in any language. One isolated job can report multiple approved test implementations against the same application revision. Krino exchanges only local status messages over private pipes. It does not load application code, run commands, accept URLs or make requests. The owner is responsible for measuring the test binaries, selecting the approved in-process checks, ensuring isolation, honoring cancellation and enforcing a hard resource limit outside Krino. Use disposable records and no production credentials.
+
+With the repository's Go toolchain and dependencies already installed, build and check the recorder offline.
+
+```sh
+GOPROXY=off go build -trimpath -o krino-routes ./cmd/krino-routes
+GOPROXY=off go test -race ./cmd/krino-routes ./pkg/report -run Route
+```
+
+1. Prepare the same plan as above with schema `krino.routes/v2` and an additional top-level `implementations` object mapping **each** case ID to the lowercase SHA-256 of its approved test implementation. Two IDs may use the same artifact. Use a different plan if the application revision, approved harnesses or deployment changes. Record the plan's SHA-256 out of band. The Go callback interface without implementation measurements continues to use v1.
+2. Run `./krino-routes -plan-sha256 "$APPROVED_PLAN_SHA256"` as a separate, unprivileged CI step with private pipes. All messages are one line ending in LF. Flush each message. On stdin send the standard padded base64 of the exact plan file, including any final newline in the original bytes. For the second line send compact UTF-8 JSON like the following. Substitute measured values from CI, never values copied out of the expected plan. Include the independently observed `deployment` object only if the plan requires one.
+
+```json
+{"schema":"krino.route-ci/v1","application":"billing","revision_sha256":"<actual build SHA-256>","implementations":{"own":"<suite A SHA-256>","other":"<suite B SHA-256>"}}
+```
+
+3. For each line like `{"id":"other","nonce":"<fresh value>"}` received on stdout, correlate the exact ID with the pre-registered local reporter. Accept only that reporter’s current observation. Return a single response line within two seconds containing the same ID and nonce, the measured implementation digest, an HTTP status and optional audit-event presence.
+
+```json
+{"id":"other","nonce":"<echo exactly>","implementation_sha256":"<suite B SHA-256>","status":403,"audited":true}
+```
+
+4. If the observation failed, replace both `status` and `audited` with `"failure":"error"`. Omit `audited` when unobserved. Never send logs, headers, request data, customer identifiers or tokens. Each reply may contain at most 1,024 bytes. Bad scope, replayed replies, malformed input, unknown fields, interrupted input and cancellation abort the run. Never sign output from a command with a nonzero exit. The first timeout ends the case sequence and leaves later checks missing. The command exits after a single session and has a 55-second deadline including startup and pipe I/O.
+5. On success save the last line, with schema `krino.route-results/v2`, without reformatting. Sign those exact bytes outside the test job as above and use the same **Application · signed route checks** console. Each case includes the approved implementation digest in its details and JSON export. A successful command means a receipt was produced. The observer must still check the results for errors, unconfirmed audit events, missing cases and mismatches.
+
+The [pipe integration test](../cmd/krino-routes/main_test.go) includes two owner reporters, disposable signing and negative cases. Embedded supervisors can use [ObserveRouteCI](../pkg/report/route_ci.go) with dedicated channels instead of pipes. The nonce limits stale reply reuse within this protocol. Neither the nonce nor an implementation digest proves which application code really ran. The observer must establish that independently.

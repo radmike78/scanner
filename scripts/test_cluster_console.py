@@ -148,3 +148,43 @@ class ClusterConsole(unittest.TestCase):
             page.get_by_role("checkbox").uncheck()
             self.assertEqual(page.get_by_text("Save policy draft", exact=True).count(), 0)
             browser.close()
+
+    def test_account_review(self):
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=shutil.which("chromium"))
+            for width in (390, 1280):
+                page = browser.new_page(offline=True, viewport={"width": width, "height": 860})
+                page.set_default_timeout(5000)
+                page.route("https://krino.test/**", lambda r: r.fulfill(content_type="text/html", body="<main></main>"))
+                page.goto("https://krino.test/")
+                page.add_style_tag(path=str(ASSETS / "workspace.css"))
+                for name in ("manifest", "material"):
+                    page.add_script_tag(path=str(ASSETS / (name + ".js")))
+                page.evaluate("""()=>{
+                  const el=(tag,text='',css='')=>Object.assign(document.createElement(tag),{textContent:text,className:css});
+                  const details=(label,...kids)=>{const d=el('details');d.append(el('summary',label),...kids);return d};
+                  const body={files:{'web.yaml':'e30='},hashes:{'web.yaml':'0'.repeat(64)}};
+                  const api=async(path,q)=>{
+                    if(path!=='project'||!q.authorized||q.kind!=='kube-policy-grants'||q.files['workload.yaml']!=='e30='||
+                      q.files['context-0.yaml']!=='e30='||q.hashes['context-0.yaml'].length!==64)throw Error('wrong scope');
+                    return {account:'test/reader',matching_bindings:1,unresolved:[],inputs:q.hashes,
+                      explicit_projection:true,permissions:[{operation:'get core/secrets',scope:'test',paths:['source'],
+                      observation:'denied',disagreement:true,impact:'Secret values may be exposed.',correction:'Minimize rights.'}]};
+                  };
+                  document.querySelector('main').append(accountAccess({body,api,current:()=>true,el,note:t=>el('p',t),
+                    details,download:()=>el('span')}));
+                }""")
+                page.get_by_text("Trace service account permissions", exact=True).press("Enter")
+                page.get_by_label("Account, roles, bindings").set_input_files(
+                    {"name": "role.json", "mimeType": "application/json", "buffer": b'{}'})
+                page.get_by_role("checkbox").check()
+                page.get_by_text("Trace permissions", exact=True).click()
+                page.get_by_text("Conflict · get core/secrets · test", exact=True).press("Enter")
+                page.get_by_text("Minimize rights.", exact=True).wait_for()
+                self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+                page.get_by_role("checkbox").uncheck()
+                self.assertEqual(page.get_by_text("Minimize rights.", exact=True).count(), 0)
+                page.close()
+            browser.close()

@@ -98,6 +98,7 @@ func run(args []string) error {
 		return researchDiff(os.Stdout, args[1:])
 	case "research-signals":
 		fs := flag.NewFlagSet("research-signals", flag.ContinueOnError)
+		cache := fs.String("acquire-dir", "", "connected Linux staging only, private catalog directory for approved public pins")
 		kev := fs.String("kev", "", "approved local KEV file")
 		epss := fs.String("epss", "", "approved local EPSS file")
 		k := fs.String("kev-sha256", "", "approved KEV digest")
@@ -107,6 +108,16 @@ func run(args []string) error {
 		}
 		if fs.NArg() != 0 {
 			return errors.New("expected research JSON on stdin")
+		}
+		if *cache != "" {
+			if *kev != "" || *epss != "" {
+				return errors.New("choose local files or explicitly pinned acquisition")
+			}
+			var err error
+			*kev, *epss, err = threat.CacheCatalogs(context.Background(), *cache, *k, *e)
+			if err != nil {
+				return err
+			}
 		}
 		return report.StageSignals(context.Background(), os.Stdin, os.Stdout, *kev, *k, *epss, *e)
 	case "import-results":
@@ -202,7 +213,7 @@ func writeUsage(w io.Writer) {
   krino poam --snapshot FILE --plan FILE --output NEW_FILE
   krino attach-evidence --snapshot FILE --input FILE --output NEW_FILE [--packages EXPORT] [--format xccdf|oval|ckl|oscal|poam --asset ID]
   krino research-diff --directory DIR --key PEM --prior HEX --next HEX
-  krino research-signals [--kev FILE --kev-sha256 HEX] [--epss FILE --epss-sha256 HEX] < STAGED_JSON
+  krino research-signals [--acquire-dir DIR] [--kev FILE --kev-sha256 HEX] [--epss FILE --epss-sha256 HEX] < STAGED_JSON
   krino import-results --input FILE [--scanners LIST] [--output NEW_FILE] [--require-complete]
   krino report    (--snapshot FILE | --bundle FILE) [--previous FILE] [--application NAME] [--format json|html|csv|xlsx|sarif|dashboard] [--require-complete]
   krino verify-model --snapshot FILE --asset ID --model NAME --artifact FILE --envelope FILE --key FILE --builder ID --output NEW_FILE

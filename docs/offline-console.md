@@ -136,7 +136,44 @@ Follow [the separate build approval and comparison steps](project-build.md). Kee
 
 Stop services and repeat verification and installation with a new signed scanner generation. Generations are addressed by the private input manifest digest. Installation never overwrites an earlier generation. If interrupted, quarantine partial volumes. A ready marker is created only after all imports succeed. Every launch verifies the signed delivery again, checks current local service identities and mounts the chosen input volumes read-only. Retain the signed delivery for repeat launches.
 
-Use `delivery history` to see installed generations and UTC launch observations in this rootless store. The empty, labeled `krino-ready-*` and `krino-launch-*` volumes are local operator records. They cannot replace independent signed evidence. Retain these and the corresponding `krino-audit-approved-*` and `krino-eval-project-*` volumes under site policy. Never delete a candidate reservation to reset a single-use authorization. Use a fresh authorized workspace for a different held build. For a permitted rollback stop services, confirm the older generation is still approved, compatible and fresh, then launch with its original pins. Restore the database separately if needed. No selection ever falls back to the latest tag or a public download.
+Use `delivery history` to see installations, UTC launches and signed retirement or recovery decisions. A combined kit reserves `krino-eval-candidates-<build SHA-256>` for a held build. Another approved build can use its own reservation in the same store. Repackaging a prior build with a new scanner grant cannot reset a single-use authorization. Keep the original reservation, including any older unversioned reservation. For scanner renewal use a scanner-only kit.
+
+To switch back to an eligible generation, stop the services and verify the old approval, revocation status, checkout, installed service identities and input freshness. Launch with the original pins. If the generation is retired, complete the recovery procedure below first. Restore the database [separately](evaluation-recovery.md) if needed. No selection ever falls back to the latest tag or a public download.
+
+### Retire or recover a combined installation
+
+Retire a generation to prevent new launches of its scanner and project workers. Recovery restores eligibility for a separate launch. Neither operation starts a worker, undoes a build, overwrites data or grants deployment authority. The procedure applies to combined installations with a local installation ID. Retain older kits without this ID in their original account. Use a clean account and new approvals when moving to a new revision.
+
+On the receiving Linux workstation, check the exact installed delivery fingerprint in history. With the `approval` array from verification above, set `REVIEW` to a **new** absolute path under a private directory. A direct request needs the recipient's signed `inputs.json`, `inputs.sig` and `signer.der`. This allows retirement even after expiry. Recovery requires unexpired input grants.
+
+```bash
+./quickstart.sh delivery history
+operation=retire
+decision=("$INBOX" --recipient "$SITE" "${approval[@]}" --operation "$operation" --decision-dir "$REVIEW")
+./quickstart.sh delivery request "${decision[@]}"
+```
+
+An authorized reviewer checks the printed decision SHA-256 through a separate channel. Review the operation, recipient, checkout revision, delivery, random installation ID, sequence, previous event and time window in `decision.json`. Do not reformat it. Approve only a current request under site policy. The Ed25519 decision key must be distinct from both input and image signing keys. Keep it on the signing host. In a private copy of the review directory run
+
+```bash
+umask 077
+openssl pkey -in "$DECISION_KEY" -pubout -outform DER -out signer.der
+openssl pkeyutl -sign -rawin -inkey "$DECISION_KEY" -in decision.json -out decision.sig
+sha256sum decision.json signer.der
+```
+
+Return only the public key and signature to `$REVIEW`. Set `DECISION_SHA256` and `CUSTODIAN_DER_SHA256` from the approved request and trusted site key record, independently of the returned files. On the receiving workstation, apply within 15 minutes of generating the request.
+
+```bash
+./quickstart.sh stop
+./quickstart.sh delivery apply "${decision[@]}" --decision-pin "$DECISION_SHA256" \
+  --decision-signer-pin "$CUSTODIAN_DER_SHA256"
+./quickstart.sh delivery history
+```
+
+For recovery repeat the entire procedure with `operation=recover` and a fresh review directory and signature. Verify the original full delivery and then use the launch instructions above. If any grant expired, prepare fresh media. Missing, damaged or conflicting service images require a clean installation. A generation permits 16 retirement and recovery cycles followed by a final retirement.
+
+Back up the decision files, pins and history independently. Preserve `krino-ready-*`, `krino-launch-*`, `krino-decision-*`, `krino-audit-approved-*`, `krino-eval-project-*` and candidate volumes under site policy. Do not prune unused volumes. The launcher verifies retained signatures and sequence continuity. The rootless account controls the store and supplies approved signer pins. Local records cannot detect removal of the newest events by that account. Reconcile history against the external decision log before reuse.
 
 ### Schedule scanner renewal without interrupting a session
 
@@ -154,3 +191,22 @@ For a scanner-only combined delivery, the connected custodian prepares and signs
 For a registry kit, use the signed `--include registry` selection. Use a window of 1–12 hours. Each run verifies every file before reporting whether renewal is due. Allow the temporary space and hashing time of a full verification, plus a second scanner generation and the normal installation reserve. The previous local volume and completion marker must match the operator's pins. The replacement needs a later minimum expiry and at least one new evaluation database. Changed databases require newer issue times and different digests. Changed assessment permissions, service images, historical refreshes and Grype compatibility changes require separate provisioning. No Clair tokens may travel with a kit.
 
 A due tick stages a new private volume and records completion. Repetition verifies the existing installation markers. It never loads changed service images, stops workers, starts scanners, deletes the previous generation or grants activation. Use `delivery history`, stop the current evaluation and explicitly launch the newly approved generation as above. Only after reviewing that result should the operator advance the timer's prior pins. On failure, retain the original generation and investigate any incomplete volume before retrying. Expired inputs remain unusable.
+
+## Review a delivery in the console
+
+An analyst can open **System health → Review an offline delivery** on localhost or over trusted HTTPS in a browser with Ed25519 support. Select only the three small files `inputs.json`, `inputs.sig`, `signer.der` from the delivery root and `images.json`, `images.sig`, `signer.der` from its services directory. Supply the four separately approved lowercase SHA-256 values for each manifest and public key. Never select private keys, credentials or archives. The browser checks both signatures locally.
+
+Choose **Check signatures** and confirm the receiving site, worker grants, revision and service identities. Choose a supported action and **Save request**. Send its fingerprint separately for operator approval. The request expires within 15 minutes or earlier for an expiring input. Expired inputs support only a retirement request. A downloaded request has no authority on its own.
+
+On the rootless receiving host, use the exact approved revision and absolute paths. Set `REQUEST` to the transferred file and `APPROVAL` to the independently approved request fingerprint. Supply the enrolled site and public key pins from host policy. Start with a verification request.
+
+```sh
+chmod 600 "$REQUEST"
+./quickstart.sh delivery-request verify "$DELIVERY" --request "$REQUEST" \
+  --recipient "$SITE" --approval "$APPROVAL" --signer-pin "$SIGNER" \
+  --kit-signer-pin "$KIT_SIGNER"
+```
+
+For a separately reviewed action change `verify` to `install`, `scanner`, or `project` and use the corresponding new request and approval. The host rechecks media and enforces the same permissions as direct delivery. No browser operation controls Podman, signs a decision or authorizes a build.
+
+For `retire` or `recover`, add `--decision-dir "$REVIEW"` with a new private destination. This prepares the decision for the custodian procedure above. The analyst can check the signed decision against the delivery in the browser before the receiving operator uses `delivery apply`. The host verifies installation identity, history and expiry. Consult `./quickstart.sh delivery history` for the actual outcome.

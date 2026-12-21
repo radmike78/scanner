@@ -152,6 +152,19 @@ func (s *localService) project(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Select one policy and supporting namespace files.", 400)
 			return
 		}
+		if mode == "grants" {
+			if len(p.Files) < 2 {
+				http.Error(w, "Select the workload and sanitized account records.", 400)
+				return
+			}
+			review, e := kube.ReviewAccount(p.Files)
+			if e != nil {
+				http.Error(w, "Check the workload namespace, service account, bound roles and authorization review subjects. Use one supported resource per file.", 422)
+				return
+			}
+			send(w, 200, review)
+			return
+		}
 		edit, e := kube.PreviewPolicy(p.Files, mode)
 		if e != nil {
 			http.Error(w, "No narrow change identified. Check the policy type, namespace, selector, role inputs and workload identity.", 422)

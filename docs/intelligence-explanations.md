@@ -175,3 +175,27 @@ Use the same command in the receiving site's scheduler after each authorized del
 - A decrease in coverage emits the affected sources under `missing_sources` and exits unsuccessfully. Hold the update for review. Do not interpret omissions as fixes. Invalid pins, stale incoming data, mismatched signatures, non-advancing retrieval times, publisher rollback, conflicting same-date revisions or inconsistent projections of an identical signal file fail the check. Never consume an unsuccessful result as approval.
 
 The check compares one pair under the same signer. A key rotation requires a separate trust review. It does not edit the pin, enqueue jobs or close findings. Follow **Approve, transfer and replay** and the fleet procedure above. Standalone in-memory readers keep publisher revision limits for up to 100,000 source identifiers across omissions during the process lifetime. The existing PostgreSQL ledger provides durable tenant-specific rollback checks. Neither the standalone check nor the pairwise comparison replaces that ledger.
+
+## Ubuntu and public ranking feeds on the staging host
+
+Authorize only public identifiers. For example, stage the Ubuntu OSV record for OpenSSH alongside its CVE Program record.
+
+```sh
+python3 -IB scripts/prepare_intelligence.py --stage-dir "$PRIVATE_STAGE" \
+  --ubuntu CVE-2024-6387 CVE-2024-6387
+```
+
+The output is a pending digest. After reviewing the public scope, use the renewal timer above. An optional fifth interval in `--schedule-hours 4 12 8 6 8` controls Ubuntu separately. Four values keep the Debian interval for any Ubuntu sources. Renewal cannot add new sources to the approved scope.
+
+Use exact reviewed `deb` source identities with distribution `ubuntu-22.04` (jammy) or `ubuntu-24.04` (noble). The importer checks the upstream CVE link, source package URL, series and a simple closed source interval. A binary version, another series, an unsupported interval or an ESM-only entry gives no matching boundary. An equal boundary is vendor evidence for the reviewed source. Verify the actual installed binaries independently before considering closure.
+
+A connected Linux timer can also retain the exact public catalog bytes while reducing the staged scope. Use a custodian-controlled private directory (0700), a separate independently approved SHA-256 per catalog and a fresh private output for each run. Use the digest printed by the successful staging tick for `PENDING`. Never interpret the no-renewal message as a digest.
+
+```sh
+umask 077
+krino research-signals --acquire-dir "$CATALOGS" \
+  --kev-sha256 "$KEV_PIN" --epss-sha256 "$EPSS_PIN" \
+  < "$PRIVATE_STAGE/$PENDING.pending" > "$REVIEW_OUTPUT"
+```
+
+Only this explicit acquisition option enables the fixed HTTPS locations in the ranking stage. Omit a pin to omit that feed. No application data or identifiers are sent. A verified cached copy avoids another request. Each original is limited to 128 MiB, stored as `kev-<pin>` or `epss-<pin>`, and rechecked by the offline feed parser. Preserve the catalog bytes and pins for review. Reject failed or empty outputs. Investigate an inconsistent cache entry or abandoned `.part` under the custodian account before retrying. Retention and space limits belong to the staging host. A cached file grants no activation authority. Continue with independent review and signing. Use the local file flags on disconnected hosts.

@@ -16,6 +16,9 @@ func TestRegistryPolicy(t *testing.T) {
 		want       int
 	}{
 		{"analyst", exact, 200},
+		{"analyst", `{"id":"east","mode":"acr","scope":["team/release"],"interval":600,"host":"releases.azurecr.io"}`, 200},
+		{"analyst", `{"id":"east","mode":"acr","scope":["team"],"interval":600,"host":"releases.azurecr.io","listing_host":"other.azurecr.io"}`, 422},
+		{"analyst", `{"id":"east","mode":"acr","scope":["team"],"interval":600,"host":"other.example"}`, 422},
 		{"analyst", `{"id":"east","mode":"dockerhub","scope":["team"],"interval":600,"host":"registry-1.docker.io","listing_host":"hub.docker.com"}`, 200},
 		{"approver", exact, 403},
 		{"analyst", strings.Replace(exact, "east", "../tenant", 1), 422},
@@ -37,6 +40,9 @@ func TestRegistryPolicy(t *testing.T) {
 			var out []registry.Connection
 			if json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out) != 1 || !out[0].Valid() || out[0].Tenant != "local" || out[0].Credential != "/run/private/east.json" {
 				t.Fatal(w.Body.String())
+			}
+			if strings.Contains(tc.body, `"mode":"acr"`) && (!out[0].Catalog || out[0].CatalogAPI != "acr" || out[0].CatalogCredential != "/run/private/east-list.json" || out[0].CatalogHost != "") {
+				t.Fatal("unexpected Azure listing policy")
 			}
 		}
 	}

@@ -41,18 +41,19 @@ type trialObservation struct {
 	Latency uint32 `json:"latency_us"`
 }
 type trialReceipt struct {
-	Deployment *DeploymentScope   `json:"deployment,omitempty"`
-	Envelope   []byte             `json:"publisher_envelope,omitempty"`
-	CPU        int64              `json:"cpu_us,omitzero"`
-	Elapsed    int64              `json:"elapsed_us,omitzero"`
-	Runtime    *trialRuntime      `json:"runtime,omitempty"`
-	Schema     string             `json:"schema"`
-	Plan       string             `json:"plan_sha256"`
-	Model      string             `json:"model_sha256"`
-	Suite      string             `json:"suite_sha256"`
-	Observed   time.Time          `json:"observed"`
-	Memory     uint32             `json:"peak_memory_mib"`
-	Results    []trialObservation `json:"results"`
+	Inventory  *artifactObservation `json:"artifact_inventory,omitempty"`
+	Deployment *DeploymentScope     `json:"deployment,omitempty"`
+	Envelope   []byte               `json:"publisher_envelope,omitempty"`
+	CPU        int64                `json:"cpu_us,omitzero"`
+	Elapsed    int64                `json:"elapsed_us,omitzero"`
+	Runtime    *trialRuntime        `json:"runtime,omitempty"`
+	Schema     string               `json:"schema"`
+	Plan       string               `json:"plan_sha256"`
+	Model      string               `json:"model_sha256"`
+	Suite      string               `json:"suite_sha256"`
+	Observed   time.Time            `json:"observed"`
+	Memory     uint32               `json:"peak_memory_mib"`
+	Results    []trialObservation   `json:"results"`
 }
 type TrialCheck struct {
 	Reference string `json:"reference"`
@@ -63,30 +64,31 @@ type TrialCheck struct {
 	Guidance string `json:"guidance,omitempty"`
 }
 type TrialReview struct {
-	Deployment *DeploymentScope   `json:"deployment,omitempty"`
-	Publisher  *TrialStatement    `json:"publisher,omitempty"`
-	MaxCPU     int64              `json:"max_cpu_us,omitzero"`
-	MaxElapsed int64              `json:"max_elapsed_us,omitzero"`
-	CPU        int64              `json:"cpu_us,omitzero"`
-	Elapsed    int64              `json:"elapsed_us,omitzero"`
-	Runtime    *RuntimeComparison `json:"runtime,omitempty"`
-	Behavior   string             `json:"behavior"`
-	Budget     string             `json:"budget"`
-	Basis      string             `json:"basis"`
-	Workload   string             `json:"workload"`
-	Model      string             `json:"model_sha256"`
-	Suite      string             `json:"suite_sha256"`
-	Plan       string             `json:"plan_sha256"`
-	Receipt    string             `json:"receipt_sha256"`
-	Observer   string             `json:"observer_spki_sha256"`
-	Observed   time.Time          `json:"observed"`
-	Expires    time.Time          `json:"expires"`
-	MaxMemory  uint32             `json:"max_memory_mib"`
-	Memory     uint32             `json:"peak_memory_mib"`
-	MaxLatency uint32             `json:"max_latency_us"`
-	Matched    int                `json:"matched"`
-	Missing    int                `json:"missing"`
-	Checks     []TrialCheck       `json:"checks"`
+	Artifacts  *TrialArtifactReview `json:"artifact_review,omitempty"`
+	Deployment *DeploymentScope     `json:"deployment,omitempty"`
+	Publisher  *TrialStatement      `json:"publisher,omitempty"`
+	MaxCPU     int64                `json:"max_cpu_us,omitzero"`
+	MaxElapsed int64                `json:"max_elapsed_us,omitzero"`
+	CPU        int64                `json:"cpu_us,omitzero"`
+	Elapsed    int64                `json:"elapsed_us,omitzero"`
+	Runtime    *RuntimeComparison   `json:"runtime,omitempty"`
+	Behavior   string               `json:"behavior"`
+	Budget     string               `json:"budget"`
+	Basis      string               `json:"basis"`
+	Workload   string               `json:"workload"`
+	Model      string               `json:"model_sha256"`
+	Suite      string               `json:"suite_sha256"`
+	Plan       string               `json:"plan_sha256"`
+	Receipt    string               `json:"receipt_sha256"`
+	Observer   string               `json:"observer_spki_sha256"`
+	Observed   time.Time            `json:"observed"`
+	Expires    time.Time            `json:"expires"`
+	MaxMemory  uint32               `json:"max_memory_mib"`
+	Memory     uint32               `json:"peak_memory_mib"`
+	MaxLatency uint32               `json:"max_latency_us"`
+	Matched    int                  `json:"matched"`
+	Missing    int                  `json:"missing"`
+	Checks     []TrialCheck         `json:"checks"`
 }
 
 var trialID = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
@@ -151,6 +153,12 @@ func ReviewTrial(policy, receipt, signature []byte, pin string, now time.Time) (
 		Plan: pin, Receipt: contextHash(receipt), Observer: observer,
 		Observed: run.Observed, Expires: plan.Expires,
 		Memory: run.Memory, MaxMemory: plan.MaxMemory, MaxLatency: plan.MaxLatency,
+	}
+	if inventory := run.Inventory; inventory != nil && (inventory.Plan != pin || inventory.Measured.Before(plan.Issued) || inventory.Measured.After(run.Observed)) {
+		return nil, badTrial
+	}
+	if review.Artifacts, err = compareTrialArtifacts(plan.Publisher, run.Inventory); err != nil {
+		return nil, err
 	}
 	if err := review.resources(plan, run); err != nil {
 		return nil, err

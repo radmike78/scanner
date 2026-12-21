@@ -183,13 +183,14 @@ function projectReview({el,api,$}) {
     output.append(panel);
   }
   function routeReview(r){
-    const areas={normal:'Normal operation',ownership:'Record ownership',role:'Role permissions',authentication:'Authentication',validation:'Input validation',budget:'Resource budget'};
+    const areas={normal:'Normal operation',ownership:'Record ownership',role:'Role permissions',authentication:'Authentication',validation:'Input validation',budget:'Resource budget',properties:'Property access',workflow:'Business workflow',upstream:'Upstream dependency'};
     const other=r.checks.filter(c=>c.state!=='matched');
     const item=c=>{
       const observed=c.sample?.status||'No valid response';
       const audit=c.sample?.audited;
       return details(c.route+' · '+areas[c.control]+' · '+c.state,
         note(c.id+' · Expected HTTP '+c.expected_status+' · '+observed),
+        ...(c.implementation_sha256?[note('Owner test SHA-256 · '+c.implementation_sha256)]:[]),
         ...(c.require_audit?[note(audit===true?'Audit event observed':audit===false?'Audit event absent':'Audit event unverified')]:[]),
         ...(c.guidance?[note(c.guidance)]:[]),note(c.reference));
     };
@@ -206,21 +207,98 @@ function projectReview({el,api,$}) {
       ...['revision','plan','receipt','observer_spki'].map(k=>note(k.replace('_spki',' key')+' · '+r[k+'_sha256']))),
       download('Save route review',r,'krino-routes.json'));
   }
+  function artifactReview(r){
+    const a=r.artifact_review;
+    if(!a)return;
+    const panel=details('Model files · '+a.state,
+      note(a.matched+' of '+a.files.length+' matched · '+a.changed+' changed · '+a.missing+' missing'),
+      note((a.complete?'Observer reported a complete directory check.':'Directory coverage is incomplete.')+
+        (a.unlisted==null?'':' Unlisted entries · '+a.unlisted)),
+      note(a.next));
+    if(a.measured)panel.append(note('Measured '+a.measured));
+    panel.open=a.state!=='matched';
+    const flagged=[],ordinary=[];
+    for(const f of a.files){
+      const label=f.state==='matched'&&f.risk?'Review loader':f.state;
+      const row=details(f.name+' · '+label,
+        note(f.role+' · Approved '+f.bytes+' bytes · SHA-256 '+f.sha256),
+        note(f.observed?'Observed '+f.observed.bytes+' bytes · SHA-256 '+f.observed.sha256:'No signed file measurement.'));
+      if(f.risk)row.append(note(f.risk),el('strong','Recommended action'),note(f.action));
+      (f.risk?flagged:ordinary).push(row);
+    }
+    panel.append(...flagged);
+    if(ordinary.length)panel.append(details('Matching file details',...ordinary));
+    panel.append(note(a.reference+' · The publisher signed the file names and hashes. The plan owner supplied roles and sizes. File names alone cannot establish file format.'));
+    const selector=el('input'),picker=el('label','Authorized local files'),run=el('button','Compare files locally','quiet');
+    selector.type='file';
+    selector.multiple=true;
+    picker.append(selector);
+    run.type='button';
+    run.disabled=true;
+    const status=note(''),evidence=el('div'),turn=epoch;
+    status.setAttribute('role','status');
+    const approved=new Map(a.files.map(f=>[f.name,f]));
+    let generation=0;
+    selector.onchange=()=>{
+      generation++;
+      status.textContent='';
+      evidence.replaceChildren();
+      run.disabled=!selector.files.length;
+    };
+    run.onclick=async()=>{
+      const attempt=++generation;
+      const current=()=>turn===epoch&&generation===attempt&&consent.checked&&panel.isConnected;
+      run.disabled=true;
+      evidence.replaceChildren();
+      try{
+        const selected=Array.from(selector.files);
+        if(selected.length<1||selected.length>approved.size||new Set(selected.map(f=>f.name)).size!==selected.length||
+          selected.some(f=>!approved.has(f.name)||f.size<1||f.size>64*1024*1024)||
+          selected.reduce((sum,f)=>sum+f.size,0)>256*1024*1024){
+          status.textContent='Choose distinct, nonempty files from the approved names within the size limits.';
+          return;
+        }
+        const items=[];
+        for(const file of selected){
+          if(!current())return;
+          status.textContent='Checking file '+(items.length+1)+' of '+selected.length+'…';
+          const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()));
+          const hash=Array.from(digest,v=>v.toString(16).padStart(2,'0')).join('');
+          const expected=approved.get(file.name);
+          items.push({name:file.name,sha256:hash,bytes:file.size,
+            state:expected.sha256===hash&&expected.bytes===file.size?'matched':'changed'});
+        }
+        if(!current())return;
+        const changed=items.filter(f=>f.state==='changed');
+        status.textContent=(items.length-changed.length)+' of '+items.length+' selected copies matched · '+
+          (approved.size-items.length)+' not checked locally.'+(changed.length?' Hold these copies and restore the approved files.':'');
+        const local={schema:'krino.local-artifact-check/v1',scope:'Unsigned local selection only',plan_sha256:r.plan_sha256,
+          receipt_sha256:r.receipt_sha256,statement_sha256:r.publisher.statement_sha256,files:items};
+        evidence.append(...changed.map(f=>note(f.name+' · Different bytes')),download('Save unsigned local check',local,'krino-local-files.json'));
+      }catch{if(current())status.textContent='Could not read the selected files. Select authorized local copies and try again.';}
+      finally{if(current())run.disabled=false;}
+    };
+    panel.append(details('Check local copies',
+      note('Compare up to 64 MiB per file and 256 MiB total with the approved plan. Files stay in this browser. This unsigned check cannot replace the signed observations or authorize use.'),
+      picker,run,status,evidence));
+    output.append(panel);
+  }
   function trialReview(r){
     const attention=r.checks.filter(c=>c.state!=='matched');
     const over=r.peak_memory_mib>r.max_memory_mib;
     const runtime=r.runtime;
     const heading=el('div','','trialHeading');
     heading.append(el('h2',r.workload),el('strong','Signed observations'));
-    output.append(heading,el('span',r.basis==='lab'?'Lab evaluation':'Synthetic exercise','badge warn'),el('h3',attention.length||r.budget!=='within'||needsComparison(r)||(runtime&&runtime.state!=='matched')?'Review required':'Within submitted limits'),
+    output.append(heading,el('span',r.basis==='lab'?'Lab evaluation':'Synthetic exercise','badge warn'),el('h3',attention.length||r.budget!=='within'||(r.artifact_review&&r.artifact_review.state!=='matched')||needsComparison(r)||(runtime&&runtime.state!=='matched')?'Review required':'Within submitted limits'),
       note(r.matched+' of '+r.checks.length+' checks matched · '+r.missing+' missing'),
       note('Behavior · '+r.behavior+' · Budget · '+r.budget),
       note('Peak memory '+r.peak_memory_mib+' MiB of '+r.max_memory_mib+' MiB'+(over?' · Over budget':'')),
       note('The signature matches the supplied plan. These observations alone cannot establish model safety.'));
     if(r.max_cpu_us)output.append(note('CPU time '+r.cpu_us+' of '+r.max_cpu_us+' µs · Elapsed '+r.elapsed_us+' of '+r.max_elapsed_us+' µs'));
     workloadReview(r);
+    artifactReview(r);
     if(r.publisher)output.append(details('Publisher statement matched',
-      note('The publisher signed a statement for the reported model digest. Loaded model bytes were not measured here.'),
+      note('The publisher signed a statement for the reported model digest. This does not establish which files the server loaded.'),
       note('Publisher key · '+r.publisher.signer_spki_sha256),note('Builder · '+r.publisher.builder_id_sha256),
       note('Statement · '+r.publisher.statement_sha256),note('Envelope · '+r.publisher.envelope_sha256)));
     if(runtime){

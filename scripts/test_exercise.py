@@ -40,6 +40,8 @@ class TrialLauncher(unittest.TestCase):
         output=dict(volume,Labels={"io.krino.build":pin})
         with patch.object(launch,"owned",return_value=output):
             self.assertIn("KRINO_BUILD_PIN="+pin,launch.candidate_mount(pin))
+            self.assertIn("krino-eval-candidates-"+pin+":/opt/krino/candidates:rw,Z,nocopy,nodev,nosuid,noexec",
+                          launch.candidate_mount(pin,combined=True))
         for rejected in [volume,dict(output,Options={"device":"/"}),dict(output,Driver="remote")]:
             with patch.object(launch,"owned",return_value=rejected),self.assertRaises(RuntimeError):
                 launch.candidate_mount(pin)

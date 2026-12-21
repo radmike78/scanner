@@ -103,11 +103,43 @@ Use the same private reader policy with `catalog:true` and a **separate** `catal
 | dockerhub | Use registry-1.docker.io as host, hub.docker.com as catalog_host and namespace names as repositories. | Short-lived bearer token for the Hub namespace API. The reader regenerates numbered pages and checks the count. |
 | gar | Use LOCATION-docker.pkg.dev as host, artifactregistry.googleapis.com as catalog_host and project/repository pairs as repositories. | Short-lived Google OAuth bearer token for dockerImages.list. Every returned URI must match the approved authority and repository and include a digest. |
 | ecr | Use ACCOUNT.dkr.ecr.REGION.amazonaws.com as host and api.ecr.REGION.amazonaws.com as catalog_host. This path supports the standard commercial partition. | Temporary credentials for the read-only DescribeRepositories operation. Use the special format below. |
-| Azure Container Registry | Omit catalog_api, catalog_host and catalog_credential_file. Use catalog:true with a Distribution reader authorized for listing, or catalog:false and explicit names. | Use a host-scoped token for the permitted reads. A repository-scoped issuer without catalog permission requires explicit names. |
+| acr | Use the exact Azure public cloud login server ending in .azurecr.io, including any generated DNS suffix. Omit catalog_host and catalog_project. | A separate short-lived ACR data-plane bearer token for read-only repository listing. The metadata reader uses the same login server with its own credential. |
 
-Nexus, Artifactory, ECR and Distribution readers filter to the exact names or subtrees in `repositories`. Enable listing only when enumeration across the whole backing project or registry is permitted. A dedicated ECR catalog file contains `host` (the API host), `registry` (the exact registry authority), `catalog_api` set to `ecr`, `access_key_id`, `secret_access_key`, `session_token` and `expires` (UTC RFC 3339, no more than 12 hours ahead). The temporary identity must be limited to approved listing. No ECR API key is sent to the registry. Use a separate staged Docker read credential there. Renew credentials with an authorized identity agent by atomic file replacement before each expires. These readers do not mint credentials or extend grants.
+Nexus, Artifactory, ECR, ACR and Distribution readers filter to the exact names or subtrees in `repositories`. Enable listing only when enumeration across the whole backing project or registry is permitted. A dedicated ECR catalog file contains `host` (the API host), `registry` (the exact registry authority), `catalog_api` set to `ecr`, `access_key_id`, `secret_access_key`, `session_token` and `expires` (UTC RFC 3339, no more than 12 hours ahead). The temporary identity must be limited to approved listing. No ECR API key is sent to the registry. Use a separate staged Docker read credential there. Renew credentials with an authorized identity agent by atomic file replacement before each expires. These readers do not mint credentials or extend grants.
 
 Each scan still requires the separate image approval and transfer grant. Only successfully enumerated names can receive follow-up tag or manifest requests. Catalog errors discard the listing. A throttled signed ECR POST ends this poll without replay. Run `go test -race ./pkg/registry` to exercise controlled transport responses, credential boundaries, malformed pages and revocation. These tests do not establish vendor interoperability.
+
+### Azure Container Registry
+
+Choose **Azure Container Registry** under **Discovery scope** for a reader
+authorized to enumerate the whole catalog. Enter the registry login host,
+without a scheme or port, and one approved repository path or prefix per
+line. For example, `team/app` also includes `team/app/api` but excludes
+`team/application`. Filtering occurs after listing. With repository-only
+permissions choose **Exact repositories** instead. Existing Distribution
+catalog policies continue to work unchanged.
+
+For a reader named `east`, the administrator stages the manifest credential
+in `east.json` and the separate listing credential in `east-list.json`.
+The latter contains only `host` matching the login server, `catalog_api`
+set to `acr` and `token`. Obtain a short-lived registry access token through
+approved identity tooling. An Azure management token, refresh token or client
+secret is unsuitable. Restrict the listing identity to catalog read access
+and rotate the files as described above. Keep credentials out of the console.
+
+The reader uses `GET /acr/v1/_catalog` with API version `2021-07-01`, the
+configured page size in `n` and the last validated name in `last` for later
+pages. A full page or Link header triggers another request to that same path.
+The reader ignores returned URLs. An invalid, duplicate or out-of-order
+entry, an authorization error on a later page, or more than 32 pages or 256
+names including filtered entries discards the whole listing. Split large
+registries into explicit repository lists to avoid broad catalog access.
+
+Check the downloaded connection for `catalog: true`, `catalog_api: acr` and
+separate file references. After administration, run the normal sync and
+inspect the retained names and platform digests. Validate against an
+authorized Azure test registry before relying on these results. The
+controlled tests cover protocol behavior without contacting Azure.
 
 ## Select and review
 

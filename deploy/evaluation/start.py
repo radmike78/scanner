@@ -114,10 +114,10 @@ def cluster_mount(pin):
             "-e", "KRINO_CLUSTER_PIN=" + pin]
 
 
-def candidate_mount(pin):
+def candidate_mount(pin, combined=False):
     if pin is None:
         return []
-    name = "krino-eval-candidates"
+    name = "krino-eval-candidates" + ("-"+pin if combined else "")
     volume = owned("volume", name)
     if (not volume or volume.get("Driver") != "local" or volume.get("Options")
             or (volume.get("Labels") or {}).get("io.krino.build") != pin):
@@ -244,6 +244,10 @@ def access(port):
 
 
 def main(approved=None):
+    if approved is None and sys.argv[1:2] == ["model-inventory"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import model_inventory
+        return model_inventory.main(sys.argv[2:])
     if sys.argv[1:2] == ["sample"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import sample
@@ -253,6 +257,11 @@ def main(approved=None):
         import maintenance
         return maintenance.main(sys.argv[2:], run("git", "rev-parse", "HEAD").stdout.strip(),
                                 prerequisites, owned, DB, DATA)
+    if approved is None and sys.argv[1:2] == ["delivery-request"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import operator_request
+        return operator_request.main(sys.argv[2:], run("git", "rev-parse", "HEAD").stdout.strip(),
+                                     prerequisites, owned, pod, INPUT, RESOURCE, main)
     if approved is None and sys.argv[1:2] == ["delivery"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import delivery
@@ -280,7 +289,7 @@ def main(approved=None):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import clair_service
         return clair_service.main(sys.argv[2:], prerequisites, owned, run, pod, stop, wait, RESOURCE)
-    parser = argparse.ArgumentParser(description="Krino local evaluation", epilog="Use sample --help for the disposable registry. Use delivery --help, project-media --help or scanner-media --help to inspect or install approved offline media. See maintenance --help for backup and isolated recovery.")
+    parser = argparse.ArgumentParser(description="Krino local evaluation", epilog="Use sample --help for the disposable registry. Use model-inventory --help to measure an authorized model directory. Use delivery-request --help, delivery --help, project-media --help or scanner-media --help to inspect or install approved offline media. See maintenance --help for backup and isolated recovery.")
     parser.add_argument("action", nargs="?", default="start",
                         choices=["export-images","start","doctor","demo","live","stop","logs","status","reviewer","reset","uninstall"])
     parser.add_argument("--port", type=int, help="localhost port (default 8080 or KRINO_PORT)")
@@ -460,7 +469,7 @@ def main(approved=None):
     revision = run("git", "rev-parse", "HEAD").stdout.strip()
     if args.trial_image:
         trial_image(args.trial_image, revision)
-        project = project_mount(args.project_pin, suffix) + candidate_mount(args.build_pin)
+        project = project_mount(args.project_pin, suffix) + candidate_mount(args.build_pin, combined=approved is not None)
     if (approved or args.offline_kit) and any(containers.values()):
         parser.error("Stop existing evaluation services before importing offline media.")
     if running and not trial and not args.trial_image and not transfer and not args.audit_pin and all(c["Config"]["Labels"].get("io.krino.revision")==revision for c in containers.values()):
