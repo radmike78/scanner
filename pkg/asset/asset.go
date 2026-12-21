@@ -360,7 +360,7 @@ type Package struct {
 	// (nodejs:18:8090020231019152822:a75119d5). A modular package is fixed by
 	// advisories for its stream, never by the non-modular build's.
 	Module string `json:"module,omitempty"`
-	// Arch is the rpm architecture (x86_64, noarch, i686).
+	// Arch preserves the native package architecture (amd64, x86_64, all, noarch).
 	Arch string `json:"arch,omitempty"`
 	// ManagedBy names the OS package that installed this one, for a
 	// language package or program shipped by the distribution

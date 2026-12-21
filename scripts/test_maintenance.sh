@@ -118,3 +118,22 @@ test -z "$(ls -A "$tmp/wrong")"
 chmod 1777 "$tmp/copy"
 PGDATA="$tmp/copy" sh "$script" rehearse "$pin" rotate <"$tmp/dual.tar"
 test "$(stat -c %a "$tmp"/copy/restore.????????)" = 700
+# A failed candidate must never initialize or modify the fallback volume.
+mkdir "$tmp"/{candidate,fallback}
+if PGDATA="$tmp/candidate" sh "$script" restore "$pin" rotate <"$tmp/wrong.tar"; then exit 1; fi
+test -z "$(ls -A "$tmp/candidate")"
+PGDATA="$tmp/candidate" sh "$script" restore "$pin" rotate <"$tmp/dual.tar"
+if PGDATA="$tmp/candidate" sh "$script" restore "$pin" <"$tmp/input.tar"; then exit 1; fi
+if [[ $# == 2 ]]; then export PATH="$tmp/source-tools:$PATH"; fi
+PGDATA="$tmp/fallback" sh "$script" restore "$pin" <"$tmp/input.tar"
+for volume in candidate fallback; do
+    export PATH="$target_path"
+    if [[ $volume == fallback && $# == 2 ]]; then export PATH="$tmp/source-tools:$PATH"; fi
+    test -f "$tmp/$volume/enrolled"
+    test -f "$tmp/$volume/local-enrolled"
+    test ! -e "$tmp/$volume/cluster/postmaster.pid"
+    grep -Fx "listen_addresses = ''" "$tmp/$volume/cluster/postgresql.conf"
+    PGDATA="$tmp/$volume" sh "$script" backup >"$tmp/$volume.tar"
+    tar -xOf "$tmp/$volume.tar" audit.log | cmp - "$tmp/media/audit.log"
+done
+echo 'Persistent candidate and fallback copies restarted with matching audit bytes.'

@@ -133,3 +133,33 @@ bash scripts/test_maintenance.sh --from-revision "$APPROVED_SOURCE_COMMIT"
 ```
 
 The test creates disposable tenant data with the older platform binary, verifies fallback restoration with that binary, then restores the same signed dump using the target binary and both signing keys. Compare the printed original and restored schemas. Require successful scoped login checks and audit replay. The deliberate wrong-pin and wrong-signature cases must fail before PostgreSQL initialization.
+
+## Cut over a stopped evaluation and verify fallback
+
+Use this Linux procedure only for a drained PostgreSQL 17 evaluation with the three **demo** services. Use a separate, clean rootless recovery account. Stop recurring scan schedules, drain assessment and scanner queues, then stop the source and keep it offline. Permit no other writers, browser sessions or timers until the command has finished. Verify external checkpoints for **both** tenants and confirm that no writes followed the signed backup. Reconcile any newer events before attempting recovery. Approval for this procedure must cover both database copies and starting either exact service version. Use the new launcher for the whole operation, including restarts.
+
+Prepare two [signed service kits](offline-console.md#connected-operator) from the approved source and target commits. Independently preinstall both sets of images by immutable ID in the recovery account, for example by retaining separately tagged builds while preparing the workstation. Preserve each set under separate site-controlled tags. Verify the exact IDs against both signed manifests. The launcher checks each archive and both sets of installed images. It never loads, retags, builds or pulls during cutover. Reserve space for both expanded databases, their WAL, indexes and retained images, with at least 4 GiB free after image installation. Provide protected scratch for the largest kit plus 320 MiB. Use the signed backup, trusted public key and approvals from the rehearsal above. Rehearse each approved combination first.
+
+```sh
+./quickstart.sh cutover upgrade --backup "$BACKUP" --key "$APPROVED_PUBLIC_KEY" \
+  --approved-sha256 "$APPROVED_MANIFEST_SHA256" --authorize-all-tenants \
+  --kit "$TARGET_KIT" --kit-pin "$TARGET_MANIFEST" --kit-signer-pin "$TARGET_SIGNER" \
+  --prior-revision "$SOURCE_COMMIT" --prior-kit "$SOURCE_KIT" \
+  --prior-kit-pin "$SOURCE_MANIFEST" --prior-kit-signer-pin "$SOURCE_SIGNER" \
+  --authorize-fallback
+```
+
+The launcher reserves the account and restores the signed backup with the original image into an empty named volume. Only after verifying migrations, six role logins, tenant set, drained queue and evaluation audit replay does it restore a second copy with the candidate image. The candidate starts on loopback. A failed candidate restore or startup triggers a shutdown check before the prior services can start on their own verified copy. An uncertain shutdown blocks fallback. An invalid initial signature, corrupt kit or failed original restore stops the procedure before service startup.
+
+**Exit zero** means the requested generation passed service readiness. **Nonzero** can mean the approved fallback is running. Require the printed fallback result, selected service manifest and revision, then check `./quickstart.sh status` and sign in. Verify tenant isolation, both histories and expected reports before reopening intake. Readiness checks do not prove external state recovery. There is no automatic rollback after users begin writing. Keep the original stopped and preserve backups and all volumes until a separate retention decision.
+
+After `./quickstart.sh stop`, relaunch from the target launcher using the **selected** kit and its independent pins.
+
+```sh
+./quickstart.sh cutover resume --kit "$SELECTED_KIT" --kit-pin "$SELECTED_MANIFEST" \
+  --kit-signer-pin "$SELECTED_SIGNER"
+```
+
+Use a private terminal to receive the new login key. Normal startup, reset and uninstall are disabled in this reserved account. The maintenance backup operation checks the selected database image and exports the active copy. Preserve `krino-eval-cutover`, `krino-eval-selected` and `krino-eval-restored-*`. These local records rely on exclusive store custody. Record selection and approvals independently. On interruption, missing selection, or failed fallback, check status, stop remaining services and quarantine the account. Investigate before retrying with fresh storage. Never prune one marker to switch databases.
+
+`scripts/test_maintenance.sh --from-revision` exercises independent persistent PostgreSQL copies, wrong signatures, refusal to overwrite, restart and audit comparison. `python3 -B -m unittest discover -s scripts -p test_cutover.py` exercises signed service archives, simulated Podman failures and selection. A rootless workstation drill with the exact service builds remains necessary.

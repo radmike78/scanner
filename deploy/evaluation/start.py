@@ -224,12 +224,12 @@ def stop(containers):
             pod("rm", name)
 
 
-def launch(name, memory, *args):
+def launch(name, memory, *args, images=IMAGES):
     pod("run", "-d", "--pull=never", "--name", name, "--label", RESOURCE,
         "--user", "70:70", "--read-only", "--cap-drop=all", "--security-opt=no-new-privileges",
         "--pids-limit=128", "--memory", memory, "--cpus=2" if name == AUDIT else "--cpus=1",
         "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=" + ("512m" if name == AUDIT else "208m" if name == TRANSFER else "32m") + ",mode=1777",
-        *args, IMAGES[name])
+        *args, images[name])
 
 
 def access(port):
@@ -239,11 +239,15 @@ def access(port):
     if sys.stdout.isatty():
         print("Local access key (keep private):", pod("exec", WEB, "/krino-eval", "key"))
     else:
-        print("Run ./quickstart.sh in a private terminal to see your key.")
+        print("In a private terminal, run podman exec krino-eval-web /krino-eval key to see your key.")
     print("Stop with ./quickstart.sh stop  ·  Help with ./quickstart.sh --help")
 
 
 def main(approved=None):
+    if approved is None and sys.argv[1:2] == ["cutover"]:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import cutover
+        return cutover.main(sys.argv[2:], run("git", "rev-parse", "HEAD").stdout.strip(), sys.modules[__name__])
     if approved is None and sys.argv[1:2] == ["model-inventory"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import model_inventory
@@ -289,7 +293,7 @@ def main(approved=None):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import clair_service
         return clair_service.main(sys.argv[2:], prerequisites, owned, run, pod, stop, wait, RESOURCE)
-    parser = argparse.ArgumentParser(description="Krino local evaluation", epilog="Use sample --help for the disposable registry. Use model-inventory --help to measure an authorized model directory. Use delivery-request --help, delivery --help, project-media --help or scanner-media --help to inspect or install approved offline media. See maintenance --help for backup and isolated recovery.")
+    parser = argparse.ArgumentParser(description="Krino local evaluation", epilog="Use sample --help for the disposable registry. Use model-inventory --help to measure an authorized model directory. Use delivery-request --help, delivery --help, project-media --help or scanner-media --help to inspect or install approved offline media. See maintenance --help for backup and isolated recovery or cutover --help for signed upgrade and fallback.")
     parser.add_argument("action", nargs="?", default="start",
                         choices=["export-images","start","doctor","demo","live","stop","logs","status","reviewer","reset","uninstall"])
     parser.add_argument("--port", type=int, help="localhost port (default 8080 or KRINO_PORT)")
@@ -388,6 +392,7 @@ def main(approved=None):
         parser.error("A scanner or transfer service exists. Stop that evaluation before starting demo.")
     if transfer:
         containers[TRANSFER] = transfer
+    transfer_net = None
     if args.transfer_pin:
         if not owned("volume", GRANT):
             parser.error("Provision the approved transfer policy first.")
@@ -448,6 +453,8 @@ def main(approved=None):
     port = args.port if args.port is not None else int(os.getenv("KRINO_PORT", actual or 8080))
     if not 1024 <= port <= 65535:
         parser.error("Use a port from 1024 through 65535.")
+    if owned("volume", "krino-eval-cutover"):
+        raise RuntimeError("Reserved recovery account. Use cutover resume with the selected signed service kit.")
     volumes = {name: owned("volume", name) for name in (DATA, EXCHANGE, PEER, CHANNEL, SOCKET)}
     if args.transfer_pin or args.action in ("reset", "uninstall"):
         volumes[RELAY] = owned("volume", RELAY)
@@ -467,6 +474,7 @@ def main(approved=None):
             return
         volumes = dict.fromkeys(volumes)
     revision = run("git", "rev-parse", "HEAD").stdout.strip()
+    project = []
     if args.trial_image:
         trial_image(args.trial_image, revision)
         project = project_mount(args.project_pin, suffix) + candidate_mount(args.build_pin, combined=approved is not None)
@@ -496,19 +504,31 @@ def main(approved=None):
     for name, obj in volumes.items():
         if not obj:
             pod("volume", "create", "--label", RESOURCE, name)
-    launch(DB, "512m", "--network=none", "-v", DATA+":/var/lib/postgresql/data:U",
-           "-v", EXCHANGE+":/exchange:z,U", "-v", PEER+":/peer:z,U")
+    run_stack(args, port, revision, DATA, IMAGES, audit_input, retention, network, transfer_net, project)
+    if approved:
+        try:
+            approved.record_ready(pod, RESOURCE)
+        except (OSError, subprocess.SubprocessError):
+            raise RuntimeError("Services started but activation history failed. Run ./quickstart.sh stop.") from None
+    access(port)
+
+
+def run_stack(args, port, revision, data, images, audit_input, retention, network, transfer_net, project, probe=None):
+    launch(DB, "512m", "--network=none", "-v", data+":/var/lib/postgresql/data:U",
+           "-v", EXCHANGE+":/exchange:z,U", "-v", PEER+":/peer:z,U", images=images)
     wait(DB, db_ready)
     link = []
     if args.transfer_pin:
         launch(TRANSFER, "512m", "--network=" + transfer_net, "-e", "KRINO_TRANSFER_PIN=" + args.transfer_pin,
                "-e", "GOMAXPROCS=1", "-e", "GOMEMLIMIT=320MiB",
-               "-v", RELAY+":/relay:z,U", "-v", GRANT+":/grant:ro,z")
+               "-v", RELAY+":/relay:z,U", "-v", GRANT+":/grant:ro,z", images=images)
         link = ["-v", RELAY+":/relay:ro,z"]
     if args.audit_pin:
         launch(AUDIT, "4g", "--network=" + network, "-e", "KRINO_AUDIT_PIN=" + args.audit_pin,
                "-e", "GOMAXPROCS=2", "-e", "GOMEMLIMIT=1GiB",
-               "-v", SOCKET+":/audit:z,U", "-v", audit_input+":/approved:ro,z", *link)
+               "-v", SOCKET+":/audit:z,U", "-v", audit_input+":/approved:ro,z", *link, images=images)
+        if probe:
+            probe()
     if args.trial_image:
         # The worker has no manager, database, scanner, registry or Podman socket.
         pod("run", "-d", "--pull=never", "--name", TRIAL, "--label", RESOURCE,
@@ -520,9 +540,9 @@ def main(approved=None):
             *project, args.trial_image)
         retention.extend(["-v", TRIAL_CHANNEL + ":/trials:ro,z,nocopy,nodev,nosuid,noexec"])
     launch(PROCESSOR, "512m", "--network=none", "-v", SOCKET+":/audit:ro,z", "-e", "GOMEMLIMIT=384MiB",
-           "-v", PEER+":/peer:ro,z", "-v", CHANNEL+":/channel:z,U", *retention)
+           "-v", PEER+":/peer:ro,z", "-v", CHANNEL+":/channel:z,U", *retention, images=images)
     launch(WEB, "128m", "--tmpfs", "/run/evaluation:rw,nosuid,nodev,noexec,size=1m,mode=1777", "-v", CHANNEL+":/channel:ro,z", "-v", EXCHANGE+":/exchange:ro,z", "-e", f"LOCAL_PORT={port}",
-           "-p", f"127.0.0.1:{port}:8080")
+           "-p", f"127.0.0.1:{port}:8080", images=images)
     def stack_ready():
         if args.trial_image and not owned("container", TRIAL)["State"]["Running"]:
             raise RuntimeError("Trial worker stopped. Inspect the approved worker and runtime.")
@@ -535,12 +555,6 @@ def main(approved=None):
         return ready(port)
 
     wait(WEB, stack_ready)
-    if approved:
-        try:
-            approved.record_ready(pod, RESOURCE)
-        except (OSError, subprocess.SubprocessError):
-            raise RuntimeError("Services started but activation history failed. Run ./quickstart.sh stop.") from None
-    access(port)
 
 
 if __name__ == "__main__":

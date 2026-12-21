@@ -210,3 +210,21 @@ chmod 600 "$REQUEST"
 For a separately reviewed action change `verify` to `install`, `scanner`, or `project` and use the corresponding new request and approval. The host rechecks media and enforces the same permissions as direct delivery. No browser operation controls Podman, signs a decision or authorizes a build.
 
 For `retire` or `recover`, add `--decision-dir "$REVIEW"` with a new private destination. This prepares the decision for the custodian procedure above. The analyst can check the signed decision against the delivery in the browser before the receiving operator uses `delivery apply`. The host verifies installation identity, history and expiry. Consult `./quickstart.sh delivery history` for the actual outcome.
+
+## Switch scanner generations with an approved fallback
+
+Use `cutover scanner` after staging a renewal when **both** generations remain authorized and unexpired. This operation starts services. It requires an existing, drained evaluation database, the same signed scanner-only service kit, revision, recipient and input signer, and two installed scanner-only deliveries. It does not attach registry, project, private review or retention volumes. Keep the previous signed delivery. Check revocation records and obtain explicit permission for fallback. Complete all work and stop the evaluation first.
+
+```sh
+./quickstart.sh stop
+./quickstart.sh cutover scanner --recipient "$SITE" --signer-pin "$SIGNER" \
+  --kit-pin "$KIT" --kit-signer-pin "$KIT_SIGNER" \
+  --prior-delivery "$PREVIOUS" --prior-manifest-pin "$PREVIOUS_MANIFEST" \
+  --prior-audit-pin "$PREVIOUS_POLICY" --prior-media-pin "$PREVIOUS_MEDIA" \
+  --delivery "$NEXT" --manifest-pin "$NEXT_MANIFEST" \
+  --audit-pin "$NEXT_POLICY" --media-pin "$NEXT_MEDIA" --authorize-fallback
+```
+
+The launcher rechecks signatures, all media, installed service identities, retirement decisions and renewal scope. Before starting the processor it queries the new worker over its private Unix socket, checks the policy and feed identities and refuses reported media issues. A startup failure requires a confirmed shutdown and revalidation of the prior generation before fallback. Both use the same evaluation database. Neither operation reverts database changes. Loss of expiry or eligibility prevents activation. A failed target returns nonzero even when the authorized fallback passes. Inspect `./quickstart.sh status` and `./quickstart.sh delivery history`. Confirm the actual feed basis and run an approved sample before advancing the timer. A catalog check alone cannot establish engine accuracy.
+
+For a service revision change use the separate [database and service cutover](evaluation-recovery.md#cut-over-a-stopped-evaluation-and-verify-fallback) procedure. That dedicated recovery account runs demo services only.

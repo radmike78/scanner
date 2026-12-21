@@ -104,6 +104,8 @@ def environment(mode, image, data, pin):
             "--tmpfs=/tmp:rw,noexec,nodev,nosuid,size=256m,mode=1777"]
     if mode == "backup":
         args.extend(["-v", data+":/var/lib/postgresql/data:nocopy,nodev,nosuid,noexec"])
+    elif mode == "restore":
+        args.extend(["-i", "-v", data+":/var/lib/postgresql/data:U,nocopy,nodev,nosuid,noexec"])
     else:
         args.extend(["-i", "--tmpfs=/var/lib/postgresql/data:rw,noexec,nodev,nosuid,size=768m,mode=1777"])
     script = Path(__file__).with_name("maintenance.sh").read_text(encoding="utf8")
@@ -149,6 +151,13 @@ def main(argv, revision, prerequisites, owned, database, data):
         for service in (database, "krino-eval-web", "krino-eval-processor", "krino-eval-trial",
                         "krino-eval-audit", "krino-eval-transfer"):
             check(owned("container", service) is None, "Stop evaluation services before maintenance.")
+        if args.action == "backup" and owned("volume", "krino-eval-cutover"):
+            import cutover
+            active = cutover.volume(owned, cutover.ACTIVE)
+            check(active["Labels"].get("io.krino.launcher") == revision, "Use the approved target launcher.")
+            revision = active["Labels"]["io.krino.revision"]
+            check(re.fullmatch("[a-f0-9]{40}", revision))
+            data = cutover.selected(owned, revision, args.image)
         image = owned("image", args.image)
         check(image and image.get("Id", "").removeprefix("sha256:") == args.image and
               image.get("Labels", {}).get("io.krino.revision") == revision and

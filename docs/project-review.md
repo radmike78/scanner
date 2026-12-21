@@ -12,7 +12,7 @@ In the [local evaluation](evaluation-readiness.md), sign in as an analyst. Open 
 | Maven or Gradle | Coordinate reviewed module, managed and direct edits. Compare offline resolution inventories and verify supported Gradle lock imports. | [Java](java-projects.md) |
 | Node.js | Check npm workspaces or supported single-manifest pnpm and Yarn Classic projects. Generate the native lock offline after approval. | [Node.js](node-projects.md) |
 | Linux | Preview a pinned base or exact distribution updates. Compare supplied transactions. | [Container recipes](linux-projects.md) |
-| Python | Coordinate exact three-part direct pins across requirements.in and requirements.txt. Each input must participate. | [Python build and recovery](image-qualification.md) |
+| Python | Review exact pins or [bounded ranges](pep621.md#raise-a-minimum-within-a-compatibility-range) against a full hash lock, including direct and transitive constraints. Plain exact pins support preview. | [Python build and recovery](image-qualification.md) |
 
 ## Try a local example
 

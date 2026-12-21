@@ -371,3 +371,74 @@ class Inputs(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "signature"):
             delivery.main(["verify", *self.opts], self.revision)
         hooks.assert_not_called()
+
+    @patch("shutil.disk_usage", return_value=Mock(free=10 << 30))
+    def test_scanner_cutover(self, storage):
+        """Fresh signed fixture generations. No real service or assessment."""
+        import cutover
+        import start
+        combined = self.combined()
+        services = combined[combined.index("--include"):-4]
+        source = self.root/"source"
+        now = dt.datetime.now(dt.timezone.utc)
+        volumes = {start.DATA:dict(Driver="local")}
+        api = Mock(spec=start)
+        for name in ("DATA", "IMAGES", "AUDIT", "INPUT", "RESOURCE", "PROCESSOR", "DB", "TRIAL", "TRANSFER", "WEB"):
+            setattr(api, name, getattr(start, name))
+
+        def owned(kind, name):
+            if kind == "image":
+                return self.original[name]
+            if kind == "volume":
+                return volumes.get(name)
+
+        def pod(*args, **kwargs):
+            if args[:2] == ("volume", "ls"):
+                return "\n".join(volumes)
+            if args[:2] == ("volume", "create"):
+                labels = dict(args[i+1].split("=",1) for i,v in enumerate(args) if v == "--label")
+                volumes[args[-1]] = dict(Driver="local", Labels=labels)
+            else:
+                self.assertEqual(args[:2], ("volume","import"))
+
+        api.owned, api.pod = owned, pod
+        api.prerequisites.return_value = {"store":{"graphRoot":str(self.root)}}
+        hooks = (api.prerequisites, owned, pod, api.INPUT, api.RESOURCE, Mock())
+        # Use the same disposable signer for the two synthetic approvals.
+        signer = combined[-1]
+        argv = ["scanner","--recipient","site","--signer-pin",signer,"--authorize-fallback",*services[2:]]
+        manifests = []
+        for idx, prefix in enumerate(("prior-","")):
+            path = self.root/("generation-"+str(idx))
+            policy = json.loads((source/"policy.json").read_bytes())
+            data = ("synthetic database "+str(idx)).encode()
+            (source/"npm.zip").write_bytes(data)
+            policy["expires"] = (now+dt.timedelta(minutes=15+idx)).isoformat()
+            policy["feeds"]["krino"].update(basis="evaluation", sha256=sha(data), expires=policy["expires"],
+                                             issued=(now-dt.timedelta(minutes=5-idx)).isoformat())
+            raw = json.dumps(policy).encode()
+            (source/"policy.json").write_bytes(raw)
+            media = delivery.scanner_media.stage(source, sha(raw), self.root/("media-"+str(idx)))[0]
+            opts = [str(path), "--recipient","site","--audit-pin",sha(raw),"--media-pin",media,*services]
+            delivery.main(["export",*opts,"--scanner-dir",str(source),"--services",str(self.root/"services")],
+                          self.revision)
+            (path/"signer.der").write_bytes((Path(combined[0])/"signer.der").read_bytes())
+            subprocess.run(["openssl","pkeyutl","-sign","-rawin","-inkey",self.root/"test-key",
+                            "-in",path/"inputs.json","-out",path/"inputs.sig"],check=True)
+            manifest = sha((path/"inputs.json").read_bytes())
+            manifests.append(manifest)
+            delivery.main(["install",*opts,"--manifest-pin",manifest,"--signer-pin",signer],self.revision,*hooks)
+            argv.extend(["--"+prefix+"delivery",str(path),"--"+prefix+"manifest-pin",manifest,
+                         "--"+prefix+"audit-pin",sha(raw),"--"+prefix+"media-pin",media])
+
+        args = cutover.parse(argv)
+        with patch.object(cutover, "launch", side_effect=[RuntimeError("readiness failure"),None]) as launch:
+            self.assertTrue(cutover.scanners(api,args,self.revision))
+            self.assertEqual([call.args[5].manifest for call in launch.call_args_list],list(reversed(manifests)))
+        events = [name for name in volumes if name.startswith("krino-launch-")]
+        self.assertEqual(len(events),1)
+        self.assertIn(manifests[0],events[0])
+        (args.prior_delivery/"inputs.sig").write_bytes(bytes(64))
+        with patch.object(cutover,"launch") as launch, self.assertRaisesRegex(RuntimeError,"signature"):
+            cutover.scanners(api,args,self.revision)
+        launch.assert_not_called()

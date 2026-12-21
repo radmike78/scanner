@@ -30,7 +30,7 @@ case "$mode" in
         test -f "$base/local-enrolled"
         test ! -e "$PGDATA/postmaster.pid"
         ;;
-    rehearse)
+    rehearse|restore)
         # Input is always a bounded tar created in trusted host scratch.
         tar xf -
         cat >/dev/null
@@ -50,7 +50,12 @@ case "$mode" in
         # Rootless runtimes differ in support for explicit uid/gid tmpfs
         # options. Create an owner-only directory inside the empty mount.
         test ! -e "$base/cluster"
-        private=$(mktemp -d "$base/restore.XXXXXXXX")
+        if test "$mode" = restore; then
+            test -z "$(ls -A "$base")"
+            private=$base
+        else
+            private=$(mktemp -d "$base/restore.XXXXXXXX")
+        fi
         export PGDATA="$private/cluster"
         test ! -e "$PGDATA"
         initdb --no-locale -E UTF8 --auth-local=peer --auth-host=reject --username=bootstrap >/dev/null
@@ -102,5 +107,35 @@ SQL
         --prior "$scratch/checkpoint.json" >replayed.json
     cmp audit.log replayed.log
     cmp checkpoint.json replayed.json
+    if test "$mode" = restore; then
+        stage=41
+        tenants=$(psql -XAtq -v ON_ERROR_STOP=1 -c 'SELECT DISTINCT tenant FROM krino.members ORDER BY 1')
+        test "$tenants" = "$(printf 'evaluation\nlocal')"
+        pending=$(psql -XAtq -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM krino.jobs WHERE state IN ('queued','running')")
+        test "$pending" = 0
+        scans=$(psql -XAtq -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM krino.scan_work WHERE state IN ('queued','running')")
+        test "$scans" = 0
+        if test "$schema" -ge 12; then
+            rules=$(psql -XAtq -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM krino.scan_rules WHERE state='scheduled' AND deadline>clock_timestamp()")
+            test "$rules" = 0
+        fi
+        cleanup
+        started=no
+        # Match database.sh bootstrap. Runtime uses its own scoped map.
+        printf 'local all all peer map=evaluation\n' >"$PGDATA/pg_hba.conf"
+        : >"$PGDATA/pg_ident.conf"
+        for role in bootstrap migration manager worker reader; do
+            printf 'evaluation %s %s\n' "$(id -un)" "$role" >>"$PGDATA/pg_ident.conf"
+        done
+        cat >>"$PGDATA/postgresql.conf" <<'CONF'
+listen_addresses = ''
+unix_socket_directories = '/tmp/peer'
+unix_socket_permissions = 0700
+shared_buffers = '16MB'
+max_connections = 20
+log_min_error_statement = 'panic'
+CONF
+        touch "$base/enrolled" "$base/local-enrolled"
+    fi
     echo 'Migration, six scoped logins and evaluation audit replay passed in the isolated copy.'
 fi
