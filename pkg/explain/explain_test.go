@@ -299,6 +299,9 @@ func TestTwoFlawsOfTheSameKindAreExplainedDifferently(t *testing.T) {
 	if a.Weakness == b.Weakness || b.Weakness == c.Weakness || a.Plain == b.Plain || a.Attack[1].Text == b.Attack[1].Text || a.Attack[2].Text == c.Attack[2].Text {
 		t.Fatalf("flaws of the same kind were given the same explanation")
 	}
+	if a.Official != "" {
+		t.Errorf("a flaw with a full record needs no notice: %q", a.Official)
+	}
 	if a.Mistake != "a number growing too big and wrapping around" || !strings.Contains(a.Weakness, "mileage counter") {
 		t.Errorf("an integer overflow should be explained as one: %q / %q", a.Mistake, a.Weakness)
 	}
@@ -379,6 +382,13 @@ func TestAThinRecordStillGetsAnExplanation(t *testing.T) {
 			t.Errorf("a flaw with nothing published should still say %q", must)
 		}
 	}
+	// It says plainly that nothing official exists, and then carries on.
+	if !strings.HasPrefix(bare.Official, "Nothing has been published officially about how this flaw works") || !strings.Contains(bare.Official, "Krino's own") {
+		t.Errorf("official = %q", bare.Official)
+	}
+	if len(bare.Attack) != 4 || len(bare.Cost) == 0 || bare.Weakness == "" {
+		t.Errorf("the explanation must continue after saying nothing is published: %+v", bare)
+	}
 	for _, useless := range []string{"does not describe in enough detail", "cannot be described", "judges it by its severity ratings alone"} {
 		if strings.Contains(all+bare.IfExploited, useless) {
 			t.Errorf("%q tells the reader nothing", useless)
@@ -391,6 +401,9 @@ func TestAThinRecordStillGetsAnExplanation(t *testing.T) {
 	rated := find(t, r, "CVE-2026-0071")
 	if !strings.Contains(rated.Plain, "see a limited amount of information") || !strings.Contains(rated.Weakness, "exposes information, and does not change it") {
 		t.Errorf("an unnamed but rated flaw is explained from its rating: %q / %q", rated.Plain, rated.Weakness)
+	}
+	if !strings.HasPrefix(rated.Official, "The official record rates this flaw but gives no description") {
+		t.Errorf("official = %q", rated.Official)
 	}
 	if !strings.Contains(rated.About, "removing it from the image removes the flaw") {
 		t.Errorf("unknown software is still placed by how it is packaged: %q", rated.About)

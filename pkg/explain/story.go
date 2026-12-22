@@ -431,7 +431,11 @@ func stakesOf(c *brief.Conditions, class brief.Class, s classStory, classified b
 
 // told is the non-specialist account of one vulnerability.
 type told struct {
-	Plain     string
+	Plain string
+	// Official says, when the official record is thin, exactly what it does
+	// and does not contain, so the reader knows which parts of what follows
+	// are published fact and which are Krino's own explanation.
+	Official  string
 	Component string
 	About     string
 	Mistake   string
@@ -460,6 +464,7 @@ func tell(f finding.Finding, b brief.Brief, pkgs []string, exposure asset.Exposu
 	described := exact || classified
 
 	t := told{About: comp.Role.Care, Rated: st.Rated}
+	t.Official = official(recordText(f) != "", c != nil, described)
 	switch {
 	case comp.What != "":
 		t.Component = "This flaw is in " + comp.What + "."
@@ -563,14 +568,14 @@ func tell(f finding.Finding, b brief.Brief, pkgs []string, exposure asset.Exposu
 // is. There is still a good deal to say: what the software is for, what an
 // attack needs, and what the rating says is at stake.
 func unnamed(c *brief.Conditions, f finding.Finding, st stakes) string {
-	s := "The record does not name the exact mistake in the code. That is not unusual, and it does not leave us with nothing: what the software does, what an attack needs and what is at stake are all known."
 	if c == nil {
-		s = "The publisher has not yet described this flaw or rated it. What follows is based on what this software does and how flaws in software like it are normally used."
+		s := "Going by what this software does and how flaws in software like it are normally used, here is what there is to understand."
 		if f.Severity != "" && f.Severity != finding.SeverityUnknown {
 			s += " The vendor rates it " + string(f.Severity) + "."
 		}
 		return s
 	}
+	s := "What is known is what an attack needs and what is at stake."
 	switch st.Kind {
 	case "takeover":
 		s += " Its rating says a successful attack could read and change everything this software handles, which usually means control of the program."
@@ -584,6 +589,27 @@ func unnamed(c *brief.Conditions, f finding.Finding, st stakes) string {
 		s += " Its rating says a successful attack gives limited access to what this software handles."
 	}
 	return s
+}
+
+// official states plainly what the official record lacks, when it lacks
+// something a reader would expect. Saying so is not the end of the
+// explanation; it is the line between what was published and what Krino
+// adds from what it knows about the software and about flaws of this sort.
+func official(hasText, rated, named bool) string {
+	ours := " The explanation that follows is Krino's own, based on what this software does and how flaws in software like it are normally used."
+	switch {
+	case !hasText && !rated && !named:
+		return "Nothing has been published officially about how this flaw works: no description, no rating and no flaw type." + ours
+	case !named && hasText && rated:
+		return "The official record describes and rates this flaw but does not say what kind of mistake it is." + ours
+	case !named && rated:
+		return "The official record rates this flaw but gives no description and does not say what kind of mistake it is." + ours
+	case !named:
+		return "The official record describes this flaw but gives no rating and does not say what kind of mistake it is." + ours
+	case !hasText:
+		return "The official record names the type of flaw but gives no description of this one. How it works is explained below from that type and from what this software does."
+	}
+	return ""
 }
 
 // specifics lists what is particular to this flaw: what its record says,

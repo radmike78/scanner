@@ -183,6 +183,9 @@ type Vuln struct {
 	// Plain is the risk in one sentence, for a reader who is not a security
 	// specialist: who could do what, and what they would need.
 	Plain string `json:"in_plain_terms"`
+	// Official states what the official record does not contain, when it is
+	// thin, and that the explanation from there on is Krino's own.
+	Official string `json:"officially_published,omitempty"`
 	// Component says what the affected software is, when Krino knows.
 	Component string `json:"affected_software,omitempty"`
 	// About says why flaws in software that does this job matter.
@@ -441,6 +444,7 @@ func Build(in Input) *Report {
 		story := tell(f, b, pkgNames, exposureOf(in.Graph, f.Asset), in.Now)
 		v.Plain, v.Weakness, v.Attack, v.Cost, v.Example = story.Plain, story.Weakness, story.Attack, story.Cost, story.Example
 		v.Component, v.About, v.Mistake, v.Specifics, v.Rated = story.Component, story.About, story.Mistake, story.Specifics, story.Rated
+		v.Official = story.Official
 		v.AttackHeading = attackHeading(v.Exploited)
 		v.WhatToDo, v.Until = whatToDo(lead.bucket, f, b, act, hasFix)
 		if act != nil && lead.bucket != NoAction {

@@ -122,6 +122,7 @@ article.vuln{background:var(--card);border:1px solid var(--rule);border-top:6px 
 .seg.do{background:var(--sel)}
 details.q summary{margin:6px 0}
 blockquote{margin:10px 0;padding:10px 14px;background:var(--quote);border-left:3px solid var(--rule);font-size:14.5px;border-radius:0 8px 8px 0}
+.official{border:1px solid var(--soon);border-left:4px solid var(--soon);border-radius:8px;padding:10px 14px;font-size:15px}
 .facts2{border:1px solid var(--rule);border-left:4px solid var(--accent);border-radius:8px;padding:12px 16px;margin:12px 0}
 .facts2 h5,.rated h5{font-size:14px;margin-bottom:8px}
 .facts2 dl{margin:0;display:grid;grid-template-columns:minmax(120px,190px) minmax(0,1fr);gap:6px 16px;font-size:14.5px}
@@ -287,6 +288,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
     </div>
 
     <section class="seg"><h4><i>1</i>What is the weakness?</h4><div>
+     {{if .Official}}<p class="official"><b>What is officially published:</b> {{.Official}}</p>{{end}}
      {{if .Component}}<p>{{.Component}} {{.About}}</p>{{end}}
      {{if .Mistake}}<p><b>The mistake: {{.Mistake}}.</b></p>{{end}}
      <p>{{.Weakness}}</p>

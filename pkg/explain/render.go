@@ -330,6 +330,9 @@ func WriteText(w io.Writer, r *Report, top int) error {
 		e.printf("\n%s · %s\n", v.ID, v.Title)
 		e.printf("  In plain terms         %s\n", wrap(v.Plain, "                         ", 100))
 		e.printf("  Decision               %s\n", wrap(strings.TrimSpace(v.Label+". "+v.Why), "                         ", 100))
+		if v.Official != "" {
+			e.printf("  Officially published   %s\n", wrap(v.Official, "                         ", 100))
+		}
 		e.printf("  The software           %s\n", wrap(strings.TrimSpace(v.Component+" "+v.About), "                         ", 100))
 		weak := v.Weakness
 		if v.Mistake != "" {
