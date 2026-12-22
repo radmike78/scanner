@@ -434,7 +434,7 @@ func Build(in Input) *Report {
 		}
 		v.IfExploited = baseStory(b.Impact.Story)
 		if strings.Contains(v.IfExploited, "does not describe in enough detail") {
-			v.IfExploited = "What an attacker gains from this flaw has not been published yet."
+			v.IfExploited = ""
 		}
 		v.Worse, v.Limited = b.Impact.Amplifiers, b.Impact.Limits
 

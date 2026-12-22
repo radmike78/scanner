@@ -331,7 +331,7 @@ func WriteText(w io.Writer, r *Report, top int) error {
 		e.printf("  In plain terms         %s\n", wrap(v.Plain, "                         ", 100))
 		e.printf("  Decision               %s\n", wrap(strings.TrimSpace(v.Label+". "+v.Why), "                         ", 100))
 		if v.Official != "" {
-			e.printf("  Officially published   %s\n", wrap(v.Official, "                         ", 100))
+			e.printf("  Note                   %s\n", wrap(v.Official, "                         ", 100))
 		}
 		e.printf("  The software           %s\n", wrap(strings.TrimSpace(v.Component+" "+v.About), "                         ", 100))
 		weak := v.Weakness
@@ -359,7 +359,9 @@ func WriteText(w io.Writer, r *Report, top int) error {
 		}
 		e.printf("  Is anyone exploiting?  %s\n", wrap(v.InTheWild, "                         ", 100))
 		e.printf("  Exploitable here?      %s\n", wrap(strings.TrimSpace(v.HereLabel+". "+v.Here), "                         ", 100))
-		e.printf("  If it is exploited     %s\n", wrap(v.IfExploited, "                         ", 100))
+		if v.IfExploited != "" {
+			e.printf("  If it is exploited     %s\n", wrap(v.IfExploited, "                         ", 100))
+		}
 		for _, x := range v.Worse {
 			e.printf("    worse here           %s\n", wrap(x, "                         ", 100))
 		}

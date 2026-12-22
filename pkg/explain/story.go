@@ -492,7 +492,7 @@ func tell(f finding.Finding, b brief.Brief, pkgs []string, exposure asset.Exposu
 	if st.Short != "" {
 		t.Plain = who(c) + " could " + st.Short + needsWhat(c) + "."
 	} else {
-		t.Plain = "There is a known flaw in this software, but what an attacker could do with it has not been published yet. " + comp.Role.Typical
+		t.Plain = comp.Role.Typical
 	}
 
 	// What is particular to this flaw.
@@ -517,7 +517,7 @@ func tell(f finding.Finding, b brief.Brief, pkgs []string, exposure asset.Exposu
 	case classified:
 		trigger = class.Trigger
 	default:
-		trigger = "Exactly how this flaw is set off has not been published. That is common early on, and it does not last: once a fix is released, attackers compare the old and new versions to find the mistake for themselves."
+		trigger = "Once a fix is released, attackers compare the old and new versions to find the mistake for themselves, then build an attack from it."
 	}
 	if facts.Trigger != "" {
 		trigger += " The record says this one happens “" + facts.Trigger + "”."
@@ -537,7 +537,7 @@ func tell(f finding.Finding, b brief.Brief, pkgs []string, exposure asset.Exposu
 
 	after := st.After
 	if after == "" {
-		after = "What an attacker gains from this one has not been published yet. The section on cost, below, says what flaws in software like this usually lead to."
+		after = "What they gain depends on the flaw. The cost section below says what flaws in software like this usually lead to."
 	}
 	if facts.Leads != "" {
 		after += " The record puts it this way: “" + facts.Leads + "”."
@@ -551,7 +551,7 @@ func tell(f finding.Finding, b brief.Brief, pkgs []string, exposure asset.Exposu
 	t.Cost = append(t.Cost, st.Cost...)
 	if len(t.Cost) == 0 {
 		t.Cost = []string{
-			"The publisher has not yet said what an attack achieves, so the likely cost is judged from what this software does. " + comp.Role.Typical,
+			comp.Role.Typical,
 			"Unrated does not mean harmless. Early records are often incomplete, and are filled in later, sometimes with worse news.",
 		}
 	}
@@ -569,11 +569,10 @@ func tell(f finding.Finding, b brief.Brief, pkgs []string, exposure asset.Exposu
 // attack needs, and what the rating says is at stake.
 func unnamed(c *brief.Conditions, f finding.Finding, st stakes) string {
 	if c == nil {
-		s := "Going by what this software does and how flaws in software like it are normally used, here is what there is to understand."
 		if f.Severity != "" && f.Severity != finding.SeverityUnknown {
-			s += " The vendor rates it " + string(f.Severity) + "."
+			return "The vendor rates it " + string(f.Severity) + "."
 		}
-		return s
+		return ""
 	}
 	s := "What is known is what an attack needs and what is at stake."
 	switch st.Kind {
@@ -591,23 +590,12 @@ func unnamed(c *brief.Conditions, f finding.Finding, st stakes) string {
 	return s
 }
 
-// official states plainly what the official record lacks, when it lacks
-// something a reader would expect. Saying so is not the end of the
-// explanation; it is the line between what was published and what Krino
-// adds from what it knows about the software and about flaws of this sort.
+// official is the one line shown when nothing official exists about a flaw.
+// It says so and no more; the explanation carries on from what Krino knows
+// about the software.
 func official(hasText, rated, named bool) string {
-	ours := " The explanation that follows is Krino's own, based on what this software does and how flaws in software like it are normally used."
-	switch {
-	case !hasText && !rated && !named:
-		return "Nothing has been published officially about how this flaw works: no description, no rating and no flaw type." + ours
-	case !named && hasText && rated:
-		return "The official record describes and rates this flaw but does not say what kind of mistake it is." + ours
-	case !named && rated:
-		return "The official record rates this flaw but gives no description and does not say what kind of mistake it is." + ours
-	case !named:
-		return "The official record describes this flaw but gives no rating and does not say what kind of mistake it is." + ours
-	case !hasText:
-		return "The official record names the type of flaw but gives no description of this one. How it works is explained below from that type and from what this software does."
+	if !hasText && !rated && !named {
+		return "Nothing official has been published about this flaw. This explanation is our own."
 	}
 	return ""
 }
@@ -739,7 +727,7 @@ func reach(c *brief.Conditions, exposure asset.Exposure) string {
 		return " Krino does not know whether this software is reachable from outside, because the image was scanned on its own."
 	}
 	if c == nil {
-		return "How an attacker would reach this flaw has not been published. Until it is, assume the usual way: attackers scan the internet for systems running affected software and try whatever is known against them." + where()
+		return "Assume the usual way: attackers scan the internet for systems running affected software and try whatever is known against them." + where()
 	}
 	switch c.AttackVector {
 	case "network":

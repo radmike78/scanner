@@ -122,7 +122,7 @@ article.vuln{background:var(--card);border:1px solid var(--rule);border-top:6px 
 .seg.do{background:var(--sel)}
 details.q summary{margin:6px 0}
 blockquote{margin:10px 0;padding:10px 14px;background:var(--quote);border-left:3px solid var(--rule);font-size:14.5px;border-radius:0 8px 8px 0}
-.official{border:1px solid var(--soon);border-left:4px solid var(--soon);border-radius:8px;padding:10px 14px;font-size:15px}
+.official{border-left:4px solid var(--soon);padding:2px 0 2px 12px;font-size:15px;color:var(--soft);margin:0 0 10px}
 .facts2{border:1px solid var(--rule);border-left:4px solid var(--accent);border-radius:8px;padding:12px 16px;margin:12px 0}
 .facts2 h5,.rated h5{font-size:14px;margin-bottom:8px}
 .facts2 dl{margin:0;display:grid;grid-template-columns:minmax(120px,190px) minmax(0,1fr);gap:6px 16px;font-size:14.5px}
@@ -278,6 +278,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
     <header class="vh">
      <div class="idline"><span class="cve">{{.ID}}</span><span class="chip">{{.Label}}</span></div>
      <h3>{{.Title}}</h3>
+     {{if .Official}}<p class="official">{{.Official}}</p>{{end}}
      <p class="plain"><b>In plain terms:</b> {{.Plain}}</p>
      <p class="aff">Affects {{.Packages}}{{if .FixRank}} · dealt with by <a href="#plan">step {{.FixRank}} of the plan</a>{{end}}</p>
     </header>
@@ -288,10 +289,9 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
     </div>
 
     <section class="seg"><h4><i>1</i>What is the weakness?</h4><div>
-     {{if .Official}}<p class="official"><b>What is officially published:</b> {{.Official}}</p>{{end}}
      {{if .Component}}<p>{{.Component}} {{.About}}</p>{{end}}
      {{if .Mistake}}<p><b>The mistake: {{.Mistake}}.</b></p>{{end}}
-     <p>{{.Weakness}}</p>
+     {{if .Weakness}}<p>{{.Weakness}}</p>{{end}}
      {{if .Specifics}}<div class="facts2"><h5>About this particular flaw</h5><dl>{{range .Specifics}}<dt>{{.Label}}</dt><dd>{{if .Quoted}}“{{.Text}}”{{else}}{{.Text}}{{end}}</dd>{{end}}</dl>{{if .HasQuoted}}<p class="small" style="margin:8px 0 0">Text in quotation marks is taken from the official record.</p>{{end}}</div>{{end}}
      {{if .Published}}<blockquote>{{.QuoteShort}}{{if .QuoteRest}}<details class="q"><summary>Read the rest of the official description</summary>{{.QuoteRest}}</details>{{end}}<span class="small" style="display:block;margin-top:6px">The official description, quoted from {{.PublishedSource}}.</span></blockquote>{{end}}
      {{if .Example}}<p class="eg"><b>The same kind of flaw in the real world:</b> {{.Example}} <span class="small">This shows what this kind of flaw can do. It does not predict what will happen with this one.</span></p>{{end}}
@@ -309,7 +309,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
     </div></section>
 
     <section class="seg"><h4><i>5</i>What could it cost us?</h4><div>
-     <p>{{.IfExploited}}</p>
+     {{if .IfExploited}}<p>{{.IfExploited}}</p>{{end}}
      {{if .Rated}}<div class="rated"><h5>What its rating says an attack could do</h5><ul>{{range .Rated}}<li><span>{{.What}}</span><b>{{.Level}}</b></li>{{end}}</ul></div>{{end}}
      {{if .Cost}}<p style="margin-bottom:4px">For the organisation, that could mean:</p><ul style="margin-bottom:10px">{{range .Cost}}<li>{{.}}</li>{{end}}</ul>{{end}}
      {{if or .Worse .Limited}}<div class="sides">

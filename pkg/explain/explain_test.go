@@ -383,10 +383,14 @@ func TestAThinRecordStillGetsAnExplanation(t *testing.T) {
 		}
 	}
 	// It says plainly that nothing official exists, and then carries on.
-	if !strings.HasPrefix(bare.Official, "Nothing has been published officially about how this flaw works") || !strings.Contains(bare.Official, "Krino's own") {
+	if bare.Official != "Nothing official has been published about this flaw. This explanation is our own." {
 		t.Errorf("official = %q", bare.Official)
 	}
-	if len(bare.Attack) != 4 || len(bare.Cost) == 0 || bare.Weakness == "" {
+	// Said once, briefly: the rest explains and does not keep apologising.
+	if n := strings.Count(strings.ToLower(all+bare.Plain), "published"); n != 0 {
+		t.Errorf("the explanation mentions what is not published %d more time(s): %s", n, all)
+	}
+	if len(bare.Attack) != 4 || len(bare.Cost) == 0 || bare.Plain == "" {
 		t.Errorf("the explanation must continue after saying nothing is published: %+v", bare)
 	}
 	for _, useless := range []string{"does not describe in enough detail", "cannot be described", "judges it by its severity ratings alone"} {
@@ -402,8 +406,8 @@ func TestAThinRecordStillGetsAnExplanation(t *testing.T) {
 	if !strings.Contains(rated.Plain, "see a limited amount of information") || !strings.Contains(rated.Weakness, "exposes information, and does not change it") {
 		t.Errorf("an unnamed but rated flaw is explained from its rating: %q / %q", rated.Plain, rated.Weakness)
 	}
-	if !strings.HasPrefix(rated.Official, "The official record rates this flaw but gives no description") {
-		t.Errorf("official = %q", rated.Official)
+	if rated.Official != "" {
+		t.Errorf("a flaw with something published needs no note: %q", rated.Official)
 	}
 	if !strings.Contains(rated.About, "removing it from the image removes the flaw") {
 		t.Errorf("unknown software is still placed by how it is packaged: %q", rated.About)
