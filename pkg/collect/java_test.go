@@ -3,6 +3,9 @@ package collect
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -10,6 +13,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
 	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/modelfile"
 )
 
 // jar builds a Java archive in memory from entry name to content.
@@ -287,5 +291,133 @@ func TestAnImpossibleEntrySizeIsRefused(t *testing.T) {
 	f.UncompressedSize64 = 1<<64 - 1
 	if _, ok := s.read(f, 1<<20); ok {
 		t.Error("an entry declaring the largest possible size was read")
+	}
+}
+
+// Model files are recorded as the walk passes them: the ones that can carry
+// code are read to see what they would run, the rest by name and size.
+func TestModelFilesAreRecordedAndTheRiskyOnesRead(t *testing.T) {
+	// A pickle that would call os.system, written by hand: GLOBAL, a
+	// string argument, a call, and stop.
+	bad := "cposix\nsystem\n(S'echo x'\ntR."
+	good := "ccollections\nOrderedDict\n)R."
+	a := scan(t,
+		layer(t, map[string]string{
+			"etc/os-release":                                             "ID=debian\nVERSION_ID=\"12\"\n",
+			"var/lib/dpkg/status":                                        "Package: base-files\nStatus: install ok installed\nVersion: 12\n\n",
+			"opt/models/from-a-hub.pkl":                                  bad,
+			"opt/models/classifier.pkl":                                  good,
+			"opt/models/llm.Q4.gguf":                                     "GGUF" + strings.Repeat("\x00", 64),
+			"opt/models/embed.safetensors":                               strings.Repeat("\x00", 128),
+			"opt/models/removed-later.pkl":                               bad,
+			"usr/lib/systemd/system/system-systemd\\x2dcryptsetup.slice": "[Unit]\n",
+			"usr/lib/python3/site-packages/distutils-precedence.pth":     "import os; ...\n",
+			"usr/lib/python3/site-packages/numpy/core/tests/data/x.npy":  "\x93NUMPY",
+		}),
+		layer(t, map[string]string{"opt/models/.wh.removed-later.pkl": ""}),
+	)
+	if a.Facts == nil {
+		t.Fatal("no facts")
+	}
+	got := map[string]string{}
+	for _, m := range a.Facts.Models {
+		got[m.Path] = string(m.Risk) + "|" + strings.Join(m.Suspicious, ",")
+		if m.Path == "opt/models/from-a-hub.pkl" && (!m.Inspected || m.Size != int64(len(bad))) {
+			t.Errorf("the pickle was not read: %+v", m)
+		}
+	}
+	want := map[string]string{
+		"opt/models/from-a-hub.pkl":    "runs_commands|posix.system",
+		"opt/models/classifier.pkl":    "can_run_code|",
+		"opt/models/llm.Q4.gguf":       "data_only|",
+		"opt/models/embed.safetensors": "data_only|",
+	}
+	if len(got) != len(want) {
+		t.Errorf("model files = %v", got)
+	}
+	for p, w := range want {
+		if got[p] != w {
+			t.Errorf("%s = %q, want %q", p, got[p], w)
+		}
+	}
+	// A file name with a backslash in it, which systemd ships, does not
+	// stop the scan: the package database was still read.
+	if len(a.Packages) != 1 || a.Packages[0].Name != "base-files" {
+		t.Errorf("packages = %+v", a.Packages)
+	}
+}
+
+// Every model file is fingerprinted, and a model signature shipped in the
+// image is read, so the two can be compared. The signature here was
+// written by the OpenSSF model_signing tool.
+func TestModelFilesAreFingerprintedAndTheirSignaturesRead(t *testing.T) {
+	sig, err := os.ReadFile("../modelfile/testdata/openssf-key.sig")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"etc/os-release":                       "ID=debian\nVERSION_ID=\"12\"\n",
+		"var/lib/dpkg/status":                  "Package: base-files\nStatus: install ok installed\nVersion: 12\n\n",
+		"opt/models/signed/model.safetensors":  "weights-of-a-demo-model",
+		"opt/models/signed/config.json":        `{"architectures":["Demo"]}`,
+		"opt/models/signed/model.sig":          string(sig),
+		"opt/models/changed/model.safetensors": "weights-somebody-swapped",
+		"opt/models/changed/model.sig":         string(sig),
+		"opt/models/unsigned.gguf":             "GGUF" + strings.Repeat("\x00", 64),
+		"usr/share/keyrings/archive.sig":       "-----BEGIN PGP SIGNATURE-----\n",
+		"opt/models/removed/model.sig":         string(sig),
+	}
+	a := scan(t, layer(t, files), layer(t, map[string]string{"opt/models/removed/.wh.model.sig": ""}))
+	if a.Facts == nil || len(a.Facts.Models) != 3 {
+		t.Fatalf("facts = %+v", a.Facts)
+	}
+	for _, m := range a.Facts.Models {
+		want := sha256.Sum256([]byte(files[m.Path]))
+		if m.SHA256 != hex.EncodeToString(want[:]) {
+			t.Errorf("%s has digest %q", m.Path, m.SHA256)
+		}
+	}
+	var paths []string
+	for _, s := range a.Facts.ModelSignatures {
+		paths = append(paths, s.Path)
+		if len(s.Resources) != 2 || s.Method != "files" {
+			t.Errorf("signature = %+v", s)
+		}
+	}
+	// The keyring file is not a model signature, and the one a later
+	// layer deleted is gone.
+	if strings.Join(paths, ",") != "opt/models/changed/model.sig,opt/models/signed/model.sig" {
+		t.Errorf("signatures = %v", paths)
+	}
+	cover := modelfile.Cover(a.Facts.ModelSignatures, a.Facts.Models)
+	if cover["opt/models/signed/model.safetensors"].State != modelfile.Matches || cover["opt/models/changed/model.safetensors"].State != modelfile.Differs {
+		t.Errorf("coverage = %+v", cover)
+	}
+	if _, listed := cover["opt/models/unsigned.gguf"]; listed {
+		t.Errorf("an unsigned file is covered: %+v", cover)
+	}
+}
+
+// A model file too large to inspect is still fingerprinted from the stream.
+func TestALargeModelFileIsFingerprintedWithoutBeingHeld(t *testing.T) {
+	big := strings.Repeat("x", 3<<20)
+	a := scan(t, layer(t, map[string]string{
+		"etc/os-release":       "ID=debian\nVERSION_ID=\"12\"\n",
+		"var/lib/dpkg/status":  "Package: base-files\nStatus: install ok installed\nVersion: 12\n\n",
+		"opt/models/big.gguf":  big,
+		"opt/models/array.npy": "\x93NUMPY" + strings.Repeat("\x01", 2000),
+	}))
+	if a.Facts == nil || len(a.Facts.Models) != 2 {
+		t.Fatalf("facts = %+v", a.Facts)
+	}
+	for _, m := range a.Facts.Models {
+		src := big
+		if strings.HasSuffix(m.Path, ".npy") {
+			src = "\x93NUMPY" + strings.Repeat("\x01", 2000)
+		}
+		want := sha256.Sum256([]byte(src))
+		if m.SHA256 != hex.EncodeToString(want[:]) {
+			t.Errorf("%s has digest %q", m.Path, m.SHA256)
+		}
 	}
 }

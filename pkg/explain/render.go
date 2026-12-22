@@ -18,6 +18,10 @@ var reportTemplate string
 // JSON output always carries every one.
 const MaxExpanded = 4000
 
+// MaxNoAction bounds how many vulnerabilities that need no action the HTML
+// report spells out.
+const MaxNoAction = 300
+
 var tmpl = template.Must(template.New("report").Funcs(template.FuncMap{
 	"join":  strings.Join,
 	"more":  func(n, shown int) int { return n - shown },
@@ -147,9 +151,16 @@ func WriteChatHTML(w io.Writer, r *Report, planFixes int, chat *Chat) error {
 		}
 	}
 	var last Bucket
+	noAction := 0
 	for i, x := range r.Vulns {
-		if i >= MaxExpanded {
-			v.Truncated = len(r.Vulns) - MaxExpanded
+		// Vulnerabilities that need no action come last and can run to
+		// thousands for one package. A page of them helps nobody: the first
+		// few hundred are spelled out and the rest are counted.
+		if x.Bucket == NoAction {
+			noAction++
+		}
+		if i >= MaxExpanded || noAction > MaxNoAction {
+			v.Truncated = len(r.Vulns) - i
 			break
 		}
 		shownVuln[x.ID] = true
@@ -349,6 +360,23 @@ func WriteText(w io.Writer, r *Report, top int) error {
 				e.printf("    Smallest change that fixes it: %s\n", wrap(how, "    ", 96))
 			}
 		}
+	}
+
+	if len(r.AI) > 0 {
+		e.printf("\nAI WORKLOADS\n")
+		for _, w := range r.AI {
+			e.printf("  %s\n    %s\n", w.Target, wrap(w.What, "    ", 96))
+			if w.Tally != "" {
+				e.printf("    Security review: %s\n", w.Tally)
+			}
+			for _, c := range w.Review {
+				e.printf("    [%s] %s\n      %s\n", c.Label, c.Title, wrap(strings.TrimSpace(c.Finding+" "+c.Do), "      ", 96))
+			}
+			if n := len(w.Ask); n > 0 {
+				e.printf("    A scan cannot see everything: the report lists %d questions for whoever runs it.\n", n)
+			}
+		}
+		e.printf("  Krino checks AI software, model files and how an AI workload is set up. It does not test how a model behaves.\n")
 	}
 
 	shown := 0

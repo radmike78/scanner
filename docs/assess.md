@@ -111,6 +111,16 @@ you run is out of support. See [Fix options and Ansible playbooks](fix-options.m
 To scan an image that is not in a registry, save it to a file and scan the
 file: `podman save -o app.tar IMAGE`, then `bin/krino assess docker-archive:app.tar`.
 
+## Java applications and AI workloads
+
+Java libraries are found inside an application's own archive, which is where
+Log4Shell was. An image that runs, serves or calls AI models gets an
+**AI workloads** tab saying what makes it one, whether each of its model
+files can run code when loaded, and a security review: guardrails, model
+signatures, what a model could do through it, and how it is contained. See
+[Java libraries and AI workloads](java-and-ai.md) and
+[AI security and guardrails](ai-security.md).
+
 ## What it will not tell you
 
 - **Unknown is not safe.** Anything the scan could not read is listed at the
@@ -133,7 +143,8 @@ file: `podman save -o app.tar IMAGE`, then `bin/krino assess docker-archive:app.
 | `--output FILE` | Also write the scan bundle, for `krino plan`, `brief` and `verify` |
 | `--mission low\|medium\|high` | How much these workloads matter when nothing says |
 | `--top N` | How many fixes and vulnerabilities the printed summary explains |
-| `--fail-on fix_now\|fix_soon` | Exit non-zero for CI when anything is that urgent, or when the scan has gaps |
+| `--fail-on fix_now\|fix_soon` | Exit non-zero for CI when anything is that urgent, or when the scan has gaps. An AI model file that would run commands, or that differs from its signature, counts as fix now |
+| `--include-network-policies` | With `--cluster`, also read which network policies select each workload. The credential needs permission to list them, which the standard reader role does not include |
 | `--max-images N` | Limit how many images are assessed (a registry defaults to 20) |
 | `--offline` | Use only advisory data already downloaded |
 | `--ansible DIR` | Also write [Ansible playbooks](fix-options.md) for the fixes Krino can automate. Krino writes them; it does not run them |

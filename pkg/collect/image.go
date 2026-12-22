@@ -3,8 +3,10 @@ package collect
 import (
 	"archive/tar"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +27,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/modelfile"
 	"github.com/radmike78/scanner/pkg/rpmdb"
 )
 
@@ -49,8 +52,19 @@ type Options struct {
 	MaxLayerBytes int64
 }
 
-// DefaultMaxLayerBytes is generous for real images and still bounded.
-const DefaultMaxLayerBytes = 2 << 30
+// DefaultMaxLayerBytes bounds how much of one layer is streamed. Images that
+// carry AI frameworks and model weights have layers of tens of gigabytes; at
+// the earlier bound of 2 GiB such an image could not be scanned at all. A
+// layer is streamed, not stored, so this bounds time. What is kept in memory
+// is bounded separately, by maxKeptBytes and the limits on each kind of file.
+const DefaultMaxLayerBytes = 64 << 30
+
+// maxKeptBytes is the largest single file the walk holds in memory to parse:
+// a package database, a lock file. Real ones are far smaller.
+const maxKeptBytes = 1 << 30
+
+// maxModelFiles bounds how many model files are recorded for one image.
+const maxModelFiles = 2000
 
 // ArchivePrefix marks a reference to an image saved to a file, as written by
 // "podman save" or "docker save", instead of one in a registry.
@@ -221,6 +235,7 @@ func inventoryView(a *asset.Asset, v *view) (*asset.Asset, error) {
 	goPkgs, bins := v.goInventory()
 	a.Packages = append(a.Packages, goPkgs...)
 	javaInventory(a, v.files, owners)
+	modelInventory(a, v.files)
 	markManaged(a, owners)
 	a.Binaries = bins
 	for _, b := range bins {
@@ -234,6 +249,42 @@ func inventoryView(a *asset.Asset, v *view) (*asset.Asset, error) {
 			"or built by a package manager this collector does not read yet")
 	}
 	return a, nil
+}
+
+// modelInventory lists the model files the walk recorded.
+func modelInventory(a *asset.Asset, files map[string][]byte) {
+	var paths, sigs []string
+	for p := range files {
+		switch ok, _ := modelfile.Candidate(p); {
+		case ok && !javaArchive(p):
+			paths = append(paths, p)
+		case modelfile.SignatureCandidate(p):
+			sigs = append(sigs, p)
+		}
+	}
+	if len(paths) == 0 {
+		return
+	}
+	sort.Strings(paths)
+	sort.Strings(sigs)
+	if a.Facts == nil {
+		a.Facts = &asset.Facts{}
+	}
+	for _, p := range sigs {
+		var s modelfile.Signature
+		if json.Unmarshal(files[p], &s) == nil && s.Path == p && len(s.Resources) > 0 {
+			a.Facts.ModelSignatures = append(a.Facts.ModelSignatures, s)
+		}
+	}
+	for _, p := range paths {
+		var f modelfile.File
+		if json.Unmarshal(files[p], &f) == nil && f.Path == p {
+			a.Facts.Models = append(a.Facts.Models, f)
+		}
+	}
+	if len(paths) >= maxModelFiles {
+		a.Gaps = append(a.Gaps, fmt.Sprintf("this image holds more than %d model files; only the first %d found were recorded", maxModelFiles, maxModelFiles))
+	}
 }
 
 // imageConfig keeps the parts of the image configuration that bear on how it
@@ -368,6 +419,7 @@ func walkSource(count int, open func(int) (io.ReadCloser, error), maxBytes int64
 		return nil, fmt.Errorf("layer budget must be positive")
 	}
 	lower := newView()
+	models := 0
 
 	for i := range count {
 		v := newView()
@@ -413,7 +465,13 @@ func walkSource(count int, open func(int) (io.ReadCloser, error), maxBytes int64
 				if names < 0 || len(hidden) >= 262144 || len(hdr.Name) > 4096 || strings.Count(hdr.Name, "/") > 128 {
 					return fmt.Errorf("layer metadata budget exceeded")
 				}
-				if hdr.Name == "" || path.IsAbs(hdr.Name) || strings.Contains(hdr.Name, "\\") || strings.Contains("/"+hdr.Name+"/", "/../") {
+				// A backslash is an ordinary character in a Linux file name,
+				// and systemd ships unit files that contain one
+				// (system-systemd\x2dcryptsetup.slice), so refusing it
+				// refused every image with systemd installed. Nothing is
+				// written to disk here, so only names that climb out of the
+				// image or are not relative are unsafe.
+				if hdr.Name == "" || path.IsAbs(hdr.Name) || strings.Contains("/"+hdr.Name+"/", "/../") {
 					return fmt.Errorf("unsafe layer entry path")
 				}
 				clean := path.Clean(hdr.Name)
@@ -468,6 +526,67 @@ func walkSource(count int, open func(int) (io.ReadCloser, error), maxBytes int64
 					}
 					continue
 				}
+				if ok, read := modelfile.Candidate(clean); ok {
+					// A model file is recorded by name and size, and read
+					// only when its format is one that can carry code.
+					if models >= maxModelFiles {
+						continue
+					}
+					models++
+					var data []byte
+					whole := false
+					switch {
+					case !read:
+					case strings.HasSuffix(strings.ToLower(clean), ".npy"):
+						// The header says whether it holds Python objects.
+						if data, err = io.ReadAll(io.LimitReader(tr, 512)); err != nil {
+							return err
+						}
+					case hdr.Size <= modelfile.MaxInspect:
+						if data, err = io.ReadAll(io.LimitReader(tr, modelfile.MaxInspect)); err != nil {
+							return err
+						}
+						whole = true
+					}
+					// Every model file is fingerprinted, whatever its size:
+					// the stream is passing anyway, and the digest is what
+					// lets a signature be checked and a model be pinned.
+					sum := sha256.New()
+					sum.Write(data)
+					if rest := hdr.Size - int64(len(data)); !whole && rest > 0 {
+						// The entry's size was checked against the
+						// layer's budget above; read exactly that much.
+						if _, err := io.CopyN(sum, tr, rest); err != nil {
+							return err
+						}
+					}
+					f := modelfile.Describe(clean, hdr.Size, data, whole)
+					f.SHA256 = hex.EncodeToString(sum.Sum(nil))
+					raw, err := json.Marshal(f)
+					if err != nil {
+						return err
+					}
+					v.files[clean] = raw
+					continue
+				}
+				if modelfile.SignatureCandidate(clean) && !interesting(clean) {
+					// Most files called something.sig are not model
+					// signatures; one is kept only when it reads as one.
+					if hdr.Size > 0 && hdr.Size <= modelfile.MaxSignature {
+						buf, err := io.ReadAll(io.LimitReader(tr, modelfile.MaxSignature))
+						if err != nil {
+							return err
+						}
+						if sig, ok := modelfile.ReadSignature(clean, buf); ok {
+							raw, err := json.Marshal(sig)
+							if err != nil {
+								return err
+							}
+							v.files[clean] = raw
+						}
+					}
+					continue
+				}
 				if javaArchive(clean) {
 					// Read, inventoried and dropped: only what it holds
 					// is kept. One too large to read is said, not skipped.
@@ -486,7 +605,10 @@ func walkSource(count int, open func(int) (io.ReadCloser, error), maxBytes int64
 					continue
 				}
 				if interesting(clean) {
-					buf, err := io.ReadAll(io.LimitReader(tr, maxBytes))
+					if hdr.Size > maxKeptBytes {
+						return fmt.Errorf("%s is larger than Krino will read into memory", clean)
+					}
+					buf, err := io.ReadAll(io.LimitReader(tr, min(maxBytes, maxKeptBytes)))
 					if err != nil {
 						return err
 					}

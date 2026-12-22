@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/radmike78/scanner/pkg/modelfile"
 )
 
 // Kind is what an asset physically is. It says nothing about how it was
@@ -142,6 +144,12 @@ type Facts struct {
 	// Checked is the set of directories looked in, so "no shell" means "no
 	// shell in these places" rather than an overclaim.
 	Checked []string `json:"checked,omitempty"`
+	// Models are the AI model files in the image, with whether loading
+	// each one can run code.
+	Models []modelfile.File `json:"models,omitempty"`
+	// ModelSignatures are the model signature files in the image: what
+	// each says its model's files contained when it was signed.
+	ModelSignatures []modelfile.Signature `json:"model_signatures,omitempty"`
 }
 
 // Binary is one compiled program with readable build information.

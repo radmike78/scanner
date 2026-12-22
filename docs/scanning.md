@@ -342,10 +342,12 @@ as plain "affected", where Krino keeps the distinction.
 - **One matcher of Krino's own.** Only OSV is wired up as a matcher. Trivy,
   Grype and SARIF reports can be reconciled with it through
   `krino plan --import`; see [plan-of-attack.md](plan-of-attack.md).
-- **Go programs are inventoried; Java archives are not** yet. A distroless
-  image built from Go programs scans fully, including whether each vulnerable
-  function is compiled in. One built from Java archives scans as empty, and
-  says so.
+- **Go programs and Java archives are inventoried.** A distroless image
+  built from Go programs scans fully, including whether each vulnerable
+  function is compiled in. Java libraries are read from inside jar, war and
+  ear files, including the ones nested in a Spring Boot application; see
+  [java-and-ai.md](java-and-ai.md). A Java archive that cannot be identified
+  is reported as a gap.
 - **Distro advisory feeds** come through OSV. For Red Hat that is Red Hat's
   own data (Red Hat publishes its CSAF advisories as OSV), so backported
   fixes are judged by Red Hat's fixed builds, not upstream versions. Red Hat's

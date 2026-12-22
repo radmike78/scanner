@@ -104,8 +104,9 @@ Wrapped as libraries, not rebuilt:
    advisories (see [scanning.md](scanning.md#rpm-images)). Amazon Linux,
    Oracle Linux and Fedora are done too, and so is Red Hat VEX for unfixed
    flaws
-2. Java archive coordinates, so JVM images are not scanned as empty (Go
-   programs are done)
+2. Java archive coordinates are done (see [java-and-ai.md](java-and-ai.md));
+   the Java runtime itself, when it is not an operating system package, is
+   not matched yet
 3. Local store backends: `containers/storage` (Podman, CRI-O) and containerd's
    content store. No Docker socket: Podman is the only engine this tool drives
 4. `syft` for SBOM; Clair (`claircore`) as a further matching engine. Trivy and

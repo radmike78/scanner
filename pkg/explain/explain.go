@@ -113,6 +113,9 @@ type Report struct {
 	Assumptions []string `json:"assumptions,omitempty"`
 	SupplyChain []string `json:"supply_chain,omitempty"`
 	Sources     []Source `json:"sources,omitempty"`
+	// AI describes the targets that are AI workloads: what makes each one
+	// so, and what is in its model files.
+	AI []AIWorkload `json:"ai_workloads,omitempty"`
 	// Model says which AI model was used and how it went. Nil when none
 	// was connected, which is the default.
 	Model *ModelUse `json:"ai_model,omitempty"`
@@ -134,6 +137,11 @@ type Counts struct {
 	ByBucket        map[Bucket]int `json:"by_decision"`
 	// ExploitedNow counts vulnerabilities attackers are known to be using.
 	ExploitedNow int `json:"exploited_now"`
+	// UnsafeModels counts AI model files that would run commands when loaded.
+	UnsafeModels int `json:"model_files_that_run_commands,omitempty"`
+	// ChangedModels counts AI model files that differ from what their
+	// signature says they contained when signed.
+	ChangedModels int `json:"model_files_changed_since_signing,omitempty"`
 }
 
 // Target is one thing that was scanned.
@@ -147,6 +155,8 @@ type Target struct {
 	Exposure string         `json:"exposure,omitempty"`
 	ByBucket map[Bucket]int `json:"by_decision"`
 	Gaps     []string       `json:"gaps,omitempty"`
+	// AI is set when the image runs, serves or calls AI models.
+	AI bool `json:"ai_workload,omitempty"`
 }
 
 // Fix is one change, and everything it closes.
@@ -321,7 +331,10 @@ type Input struct {
 	// not pull, a registry page that was refused), beyond the gaps recorded
 	// on each asset.
 	Gaps []string
-	Now  time.Time
+	// PoliciesRead is set when the cluster's network policies were read
+	// in full, so a workload that none selects is known to have none.
+	PoliciesRead bool
+	Now          time.Time
 }
 
 // Build writes the report.
@@ -571,9 +584,11 @@ func Build(in Input) *Report {
 			default:
 				t.RunsAs = "user " + a.User
 			}
+			at := placed{exposure: in.Graph.EffectiveExposure(a.ID), policiesRead: in.PoliciesRead}
 			for _, d := range in.Graph.Descendants(a.ID) {
 				if d.Workload != nil && d.Workload.Name != "" {
 					t.RunsIn = appendUnique(t.RunsIn, strings.Trim(d.Workload.Namespace+"/"+d.Workload.Name, "/"))
+					at.runs = append(at.runs, d.Workload)
 				}
 			}
 			sort.Strings(t.RunsIn)
@@ -584,8 +599,16 @@ func Build(in Input) *Report {
 			for _, g := range a.Gaps {
 				r.Gaps = append(r.Gaps, t.Name+": "+g)
 			}
+			at.fixNow = t.ByBucket[FixNow]
+			if w := aiWorkload(a, t, at); w != nil {
+				t.AI = true
+				r.AI = append(r.AI, *w)
+				r.Counts.UnsafeModels += w.RunsCommands
+				r.Counts.ChangedModels += w.Changed
+			}
 			r.Targets = append(r.Targets, t)
 		}
+		finishAI(r.AI)
 	}
 	r.Counts.Images = len(r.Targets)
 
@@ -603,6 +626,15 @@ func Build(in Input) *Report {
 	sort.SliceStable(r.Sources, func(i, j int) bool { return r.Sources[i].Name < r.Sources[j].Name })
 
 	r.Headline, r.Takeaways = summarize(r)
+	if n := r.Counts.UnsafeModels; n > 0 {
+		// Not a CVE, and more urgent than most: say it first.
+		r.Takeaways = append([]string{fmt.Sprintf("%s would run commands the moment an application loads %s. See the AI workloads tab.",
+			plural(n, "AI model file", "AI model files"), map[bool]string{true: "it", false: "them"}[n == 1])}, r.Takeaways...)
+	}
+	if n := r.Counts.ChangedModels; n > 0 {
+		r.Takeaways = append([]string{fmt.Sprintf("%s different from what the signature shipped with %s says was signed. See the AI workloads tab.",
+			plural(n, "AI model file is", "AI model files are"), map[bool]string{true: "it", false: "them"}[n == 1])}, r.Takeaways...)
+	}
 	return r
 }
 
@@ -1055,7 +1087,19 @@ func summarize(r *Report) (string, []string) {
 		}
 		return head, []string{"Nothing in the vulnerability data Krino has matches what is installed."}
 	}
-	head := fmt.Sprintf("%s: %s found", r.Scope, plural(c.Vulnerabilities, "known vulnerability", "known vulnerabilities"))
+	// Kernel headers in an image match every kernel advisory there is, and
+	// none of them is the image's to fix. Thousands of those in the
+	// headline would bury the ones that matter, so they are said separately.
+	kernel := 0
+	for _, v := range r.Vulns {
+		if v.Bucket == NoAction && strings.Contains(v.Why, "host's kernel") {
+			kernel++
+		}
+	}
+	if kernel < 50 {
+		kernel = 0
+	}
+	head := fmt.Sprintf("%s: %s found", r.Scope, plural(c.Vulnerabilities-kernel, "known vulnerability", "known vulnerabilities"))
 
 	var t []string
 	var rest []string
@@ -1065,8 +1109,8 @@ func summarize(r *Report) (string, []string) {
 	if n(Watch) > 0 {
 		rest = append(rest, fmt.Sprintf("%d have no fix yet and only need watching", n(Watch)))
 	}
-	if n(NoAction) > 0 {
-		rest = append(rest, fmt.Sprintf("%d need no action here", n(NoAction)))
+	if n(NoAction)-kernel > 0 {
+		rest = append(rest, fmt.Sprintf("%d need no action here", n(NoAction)-kernel))
 	}
 	switch urgent := n(FixNow) + n(FixSoon); {
 	case urgent == 0 && len(rest) > 0:
@@ -1089,6 +1133,9 @@ func summarize(r *Report) (string, []string) {
 	}
 	if c.ExploitedNow > 0 {
 		t = append(t, fmt.Sprintf("Attackers are known to be using %s right now.", plural(c.ExploitedNow, "of these", "of these")))
+	}
+	if kernel > 0 {
+		t = append(t, fmt.Sprintf("A further %d are in Linux kernel headers installed in the image. A container runs on its host's kernel, so those are the host's to fix, and they are listed as needing no action here.", kernel))
 	}
 	for _, f := range r.Fixes {
 		if f.NoFix || f.Closes == 0 {

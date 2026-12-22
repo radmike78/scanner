@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -44,6 +45,7 @@ func assessCmd(args []string) error {
 	fs := flag.NewFlagSet("assess", flag.ContinueOnError)
 	clusterName := fs.String("cluster", "", "assess every image running in this cluster integration (krino integrate list)")
 	registryName := fs.String("registry", "", "assess the images in this registry integration")
+	includePolicies := fs.Bool("include-network-policies", false, "with --cluster, also read which network policies select each workload; the credential needs permission to list them, which the standard reader grant does not include")
 	path := fs.String("file", "", "integrations file")
 	reportPath := fs.String("report", "krino-report.html", "write the full explained report here as one HTML page (empty to skip)")
 	format := fs.String("format", "text", "what to print: text (a summary) or json (the whole report)")
@@ -132,12 +134,14 @@ func assessCmd(args []string) error {
 		chain authn.Keychain // nil: use the shared keychain
 	}
 	var (
-		targets  []target
-		scope    string
-		shared   authn.Keychain
-		objects  *kube.Objects
-		preGaps  []string
-		integErr error
+		targets []target
+		scope   string
+		shared  authn.Keychain
+		objects *kube.Objects
+		preGaps []string
+		// policiesRead is whether the network policies were read in full.
+		policiesRead bool
+		integErr     error
 	)
 	st := integrationStore(*path)
 
@@ -200,11 +204,18 @@ func assessCmd(args []string) error {
 		if !rep.Ready() {
 			return fmt.Errorf("not assessing %s: required read permissions are missing (krino integrate check %s shows which; krino integrate grant %s prints what an administrator can apply)", in.Name, in.Name, in.Name)
 		}
-		inv, err := integrate.Collect(ctx, conn.Client)
+		collect := integrate.Collect
+		if *includePolicies {
+			collect = integrate.CollectWithPolicies
+		}
+		inv, err := collect(ctx, conn.Client)
 		if err != nil {
 			return err
 		}
 		preGaps = append(preGaps, inv.Gaps...)
+		// A list that was refused or cut short is not evidence that no
+		// policy applies, so it does not count as read.
+		policiesRead = *includePolicies && !slices.ContainsFunc(inv.Gaps, func(g string) bool { return strings.Contains(g, "network policy coverage") })
 		objects = inv.Objects
 		running := filterImages(inv.Images, skipNS)
 		for _, img := range running {
@@ -342,7 +353,7 @@ func assessCmd(args []string) error {
 	if *clusterName != "" || *registryName != "" {
 		scope = fmt.Sprintf("%s (%s)", scope, pluralImages(countImages(&b.Graph)))
 	}
-	rep := plain.Build(plain.Input{Scope: scope, Findings: scored, Graph: &b.Graph, Plan: p, Feeds: b.Feeds, Gaps: preGaps, Now: now})
+	rep := plain.Build(plain.Input{Scope: scope, Findings: scored, Graph: &b.Graph, Plan: p, Feeds: b.Feeds, Gaps: preGaps, PoliciesRead: policiesRead, Now: now})
 
 	// Krino's decisions are already made by this point; the model adds an
 	// explanation beside them.
@@ -454,9 +465,21 @@ func assessCmd(args []string) error {
 	}
 
 	if threshold != "" {
-		n := rep.Counts.ByBucket[plain.FixNow]
+		// A model file that would run commands is as urgent as anything
+		// with a CVE number.
+		n := rep.Counts.ByBucket[plain.FixNow] + rep.Counts.UnsafeModels + rep.Counts.ChangedModels
 		if threshold == plain.FixSoon {
 			n += rep.Counts.ByBucket[plain.FixSoon]
+		}
+		var models []string
+		if m := rep.Counts.UnsafeModels; m > 0 {
+			models = append(models, fmt.Sprintf("%d AI model file(s) that would run commands when loaded", m))
+		}
+		if m := rep.Counts.ChangedModels; m > 0 {
+			models = append(models, fmt.Sprintf("%d AI model file(s) that differ from what their signature says was signed", m))
+		}
+		if len(models) > 0 {
+			return fmt.Errorf("%d item(s) at or above %q, including %s", n, threshold.Label(), strings.Join(models, " and "))
 		}
 		if n > 0 {
 			return fmt.Errorf("%d vulnerabilit(ies) at or above %q", n, threshold.Label())

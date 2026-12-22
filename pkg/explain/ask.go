@@ -84,6 +84,9 @@ type shown struct {
 	Fix         *shownFix      `json:"fix_that_deals_with_it,omitempty"`
 	ModelBefore *AIExplanation `json:"your_earlier_explanation,omitempty"`
 
+	// AI is what the report says about AI workloads among what was scanned.
+	AI []shownAI `json:"ai_workloads,omitempty"`
+
 	// The whole report, when they are not.
 	Fixes      []shownFix  `json:"what_to_do_first,omitempty"`
 	MostUrgent []shownItem `json:"most_urgent_vulnerabilities,omitempty"`
@@ -132,6 +135,24 @@ type shownItem struct {
 	Plain    string     `json:"in_plain_terms"`
 }
 
+// shownAI is an AI workload as the page describes it. File paths are left
+// out unless names are being sent: a model's file name can say a good deal.
+type shownAI struct {
+	What     string       `json:"what_it_is"`
+	Software []string     `json:"ai_software,omitempty"`
+	Review   []shownCheck `json:"security_review,omitempty"`
+	Ask      []string     `json:"questions_a_scan_cannot_answer,omitempty"`
+	Models   []string     `json:"model_files,omitempty"`
+}
+
+// shownCheck is one row of an AI workload's security review.
+type shownCheck struct {
+	Control string `json:"control"`
+	Status  string `json:"status"`
+	Found   string `json:"what_krino_found"`
+	Do      string `json:"what_to_do,omitempty"`
+}
+
 // asked is the whole message for one question.
 type asked struct {
 	Shown   shown      `json:"what_the_report_shows"`
@@ -176,6 +197,31 @@ func assemble(r *Report, q Question, hide hider) (asked, error) {
 		s.Report.Counts[b.Label()] = r.Counts.ByBucket[b]
 	}
 	s.Report.Gaps = hide.all(firstN(r.Gaps, 8))
+	for _, w := range r.AI {
+		a := shownAI{What: w.What, Software: w.Software}
+		for _, c := range w.Review {
+			// A finding can name a model file; the name goes only with names.
+			found := c.Finding
+			if !hide.off() && c.unnamed != "" {
+				found = c.unnamed
+			}
+			a.Review = append(a.Review, shownCheck{Control: c.Title, Status: c.Label, Found: hide.text(found), Do: hide.text(c.Do)})
+		}
+		for _, q := range w.Ask {
+			a.Ask = append(a.Ask, q.Question)
+		}
+		for i, m := range w.Models {
+			if i >= 20 {
+				break
+			}
+			line := m.Format + ", " + m.Size + ". Can loading it run code? " + m.Verdict + ". Signed? " + m.Signed + "."
+			if hide.off() {
+				line = m.Path + ": " + line
+			}
+			a.Models = append(a.Models, line)
+		}
+		s.AI = append(s.AI, a)
+	}
 
 	fix := func(f Fix) shownFix {
 		out := shownFix{Step: f.Rank, Change: hide.text(f.Title), Decision: f.Label, Closes: f.Closes, Why: hide.text(f.Why)}

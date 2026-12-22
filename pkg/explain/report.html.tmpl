@@ -196,6 +196,21 @@ ul.checks li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:10px;pad
 .ask form button{border:0;border-radius:8px;background:var(--ai);color:var(--card);font-weight:650;padding:10px 18px;cursor:pointer}
 .askjump{border:1px solid var(--ai);color:var(--ai);background:var(--card);border-radius:8px;padding:5px 12px;font-size:14px;font-weight:600;cursor:pointer;margin-top:10px}
 .panel>.ask{border:1px solid var(--rule);border-left:5px solid var(--ai);border-radius:10px;margin-top:20px}
+.aiw{font-family:system-ui,sans-serif;font-size:12px;font-weight:650;border-radius:5px;padding:1px 7px;border:1px solid var(--ai);color:var(--ai);text-decoration:none;white-space:nowrap}
+.aicard{border-left:5px solid var(--ai)}
+.aicard.bad{border-left-color:var(--now)}
+.aicard h3{font-size:16px;margin-bottom:6px;overflow-wrap:anywhere}
+.aicard h4{font-size:14.5px;margin:14px 0 6px}
+.aicheck li{margin:6px 0}
+.rev{list-style:none;margin:0;padding:0}
+.rev li{border:1px solid var(--rule);border-left:5px solid var(--c);border-radius:8px;padding:10px 14px;margin:8px 0}
+.rev p{margin:6px 0 0}
+.rh{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.r-act_now{--c:var(--now)}.r-needs_attention{--c:var(--soon)}.r-not_visible{--c:var(--watch)}.r-present{--c:var(--routine)}.r-in_place{--c:var(--none)}
+.r-act_now{background:var(--up)}
+.fp{overflow-wrap:anywhere;word-break:break-all}
+.aicard td:first-child{min-width:min(330px,70vw)}
+tr.m-runs_commands td{background:var(--up)}
 .spec{padding:14px 22px;border-bottom:1px solid var(--rule)}
 .spec table{margin-top:10px}
 .pn{display:flex;justify-content:space-between;gap:10px;padding:14px 22px;flex-wrap:wrap}
@@ -255,6 +270,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
   <a href="#plan" data-tab="plan">What to do first <span class="n">({{len .Fixes}})</span></a>
   <a href="#vulnerabilities" data-tab="vulnerabilities">Vulnerabilities <span class="n">({{.Counts.Vulnerabilities}})</span></a>
   <a href="#images" data-tab="images">What was scanned <span class="n">({{len .Targets}})</span></a>
+  {{if .AI}}<a href="#ai" data-tab="ai">AI workloads <span class="n">({{len .AI}})</span></a>{{end}}
   <a href="#about" data-tab="about">About this report</a>
  </nav>
 </div></div>
@@ -417,7 +433,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
     <nav class="pn"><button type="button" data-go="-1">← Previous</button><span class="small" data-pos></span><button type="button" data-go="1">Next →</button></nav>
    </article>
    {{end}}
-   {{if .Truncated}}<p class="small">{{.Truncated}} further lowest-priority vulnerabilities are not included in this page; the JSON output has all of them.</p>{{end}}
+   {{if .Truncated}}<p class="small">{{.Truncated}} further vulnerabilities, the lowest priority and those needing no action, are not spelled out in this page. The JSON output has all of them.</p>{{end}}
   </div>
  </div>
 </section>
@@ -427,13 +443,39 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
  <p class="lead">The images that were read, and how many vulnerabilities each has in every decision.</p>
  <div class="card scroll"><table>
  <thead><tr><th>Image</th><th>System</th><th>Image user</th><th>Where it runs</th><th>Fix now</th><th>Fix soon</th><th>Routine</th><th>Watch</th><th>No action</th><th></th></tr></thead>
- <tbody>{{range .Targets}}<tr><td class="mono">{{.Name}}</td><td>{{.OS}}<br><span class="small">{{.Packages}} packages</span></td><td>{{.RunsAs}}</td>
+ <tbody>{{range .Targets}}<tr><td class="mono">{{.Name}}{{if .AI}}<br><a class="aiw" href="#ai">AI workload</a>{{end}}</td><td>{{.OS}}<br><span class="small">{{.Packages}} packages</span></td><td>{{.RunsAs}}</td>
  <td>{{if .RunsIn}}{{range $i,$w := .RunsIn}}{{if lt $i 4}}<span class="mono">{{$w}}</span><br>{{end}}{{end}}{{if gt (len .RunsIn) 4}}<span class="small">and {{more (len .RunsIn) 4}} more</span><br>{{end}}{{if .Exposure}}<span class="small">{{.Exposure}}</span>{{end}}{{else}}<span class="small">not known: the image was scanned on its own</span>{{end}}</td>
  <td class="num">{{.Now}}</td><td class="num">{{.Soon}}</td><td class="num">{{.Routine}}</td><td class="num">{{.Watch}}</td><td class="num">{{.None}}</td>
  <td><button type="button" data-img="{{.Idx}}">Show its vulnerabilities</button></td></tr>
  {{end}}</tbody></table></div>
 </section>
 
+{{if .AI}}<section class="panel" id="ai">
+ <h2>AI workloads</h2>
+ <p class="lead">Images that run, serve or call AI models: what makes each one so, a security review of how it is set up, and what is in its model files. Vulnerabilities in the AI software itself are in the Vulnerabilities tab with all the others.</p>
+ {{range .AI}}<div class="card aicard{{if or .RunsCommands .Changed}} bad{{end}}">
+  <h3 class="mono">{{.Target}}</h3>
+  <p>{{.What}}</p>
+  {{if .Review}}<h4>Security review</h4>
+  {{if .Tally}}<p class="small" style="margin:0 0 4px">{{.Tally}}</p>{{end}}
+  <ul class="rev">{{range .Review}}<li class="r-{{.Status}}">
+   <div class="rh"><span class="chip">{{.Label}}</span><b>{{.Title}}</b><span class="small">{{.Layer}}</span></div>
+   <p>{{.Finding}}</p>{{if .Do}}<p><b>What to do.</b> {{.Do}}</p>{{end}}
+   {{if .Guidance}}<p class="small">Where this comes from: {{.Guidance}}.</p>{{end}}</li>{{end}}</ul>{{end}}
+  {{if .Ask}}<h4>What a scan cannot see: ask whoever runs it</h4><ul class="aicheck">{{range .Ask}}<li>{{.Question}} <span class="small">({{.Layer}})</span></li>{{end}}</ul>{{end}}
+  {{if .Software}}<h4>AI software found</h4><ul>{{range .Software}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if .Models}}<h4>Model files</h4>
+  <div class="scroll"><table><thead><tr><th>File</th><th>Size</th><th>Format</th><th>Can loading it run code?</th><th>Signed?</th></tr></thead><tbody>
+  {{range .Models}}<tr class="m-{{.Risk}}"><td class="mono">{{.Path}}{{if .SHA256}}<br><span class="small fp">sha256:{{.SHA256}}</span>{{end}}</td><td class="num">{{.Size}}</td><td>{{.Format}}</td><td><b>{{.Verdict}}</b>{{if .Detail}}<br><span class="small">{{.Detail}}</span>{{end}}</td><td>{{.Signed}}</td></tr>
+  {{end}}</tbody></table></div>
+  <p class="small" style="margin:10px 0 0">Some model formats are not just data. A Python pickle is a small program the loader runs to rebuild the model, so a file in that format can run anything when an application loads it. Krino reads what such a file would import, without loading or running it. Seeing nothing dangerous is not proof a pickle is safe, because there are ways to hide what one does: the only safe pickle is one from a source you trust.</p>{{end}}
+ </div>{{end}}
+ <div class="card"><h3 style="font-size:17px;margin-bottom:6px">What Krino does and does not check here</h3>
+  <p>Krino checks the software in an AI image for known vulnerabilities, like any other image. It checks whether model files can run code, whether they are signed and unchanged, whether guardrail software is present, what a model could do through the workload, and, when it has scanned the cluster, how the workload is contained and what it can reach.</p>
+  <p>The review is laid out by the control layers the Open Secure AI Alliance uses to examine AI incidents, and draws on the Coalition for Secure AI's published guidance. A control is marked in place only when Krino has evidence for it. “Present, not proven” means the control exists but a scan cannot show that it is used or that it works.</p>
+  <p style="margin:0">Krino does not test how a model behaves: whether it can be talked into something it should not do, what it was trained on, or whether its answers are right. Those need tests against the running model, and the questions under each workload are the ones to put to whoever runs it.</p></div>
+</section>
+{{end}}
 <section class="panel" id="about">
  <h2>About this report</h2>
  <p class="lead">How the decisions were made, what was assumed, and what data it relied on.</p>
@@ -481,7 +523,7 @@ var $=function(id){return d.getElementById(id)};
 var tabs=[].slice.call(d.querySelectorAll('.tabs a')),panels=[].slice.call(d.querySelectorAll('.panel'));
 var rowsEl=$('rows'),links=[].slice.call(rowsEl.querySelectorAll('a')),groups=[].slice.call(rowsEl.querySelectorAll('.grp'));
 var q=$('q'),find=$('find'),img=$('img'),sort=$('sort'),split=$('split'),chips=[].slice.call($('fchips').querySelectorAll('button'));
-var names={summary:1,plan:1,vulnerabilities:1,images:1,about:1},byId={},pick='',fix='',cur=null,visible=links.slice();
+var names={summary:1,plan:1,vulnerabilities:1,images:1,ai:1,about:1},byId={},pick='',fix='',cur=null,visible=links.slice();
 links.forEach(function(a){byId[a.getAttribute('data-id')]=a;});
 
 function tab(name){panels.forEach(function(p){p.classList.toggle('on',p.id===name);});

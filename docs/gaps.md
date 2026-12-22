@@ -74,6 +74,9 @@ bypasses (a 2026 preprint reports a 63% evasion rate across ten scanners), so
 the defensible product is *inventory and format risk* (pickle is unsafe by
 design; SafeTensors and GGUF are not) rather than a claim of detection.
 
+Done on those terms: see [java-and-ai.md](java-and-ai.md) and
+[ai-security.md](ai-security.md).
+
 ### 6. Malware, and better secret detection
 
 Grype does no secret scanning at all; Trivy's is regex and keyword rules rather
