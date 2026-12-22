@@ -45,6 +45,12 @@ Every vulnerability lands in one of five decisions: fix now, fix soon, fix in
 a routine update, watch, or no action needed here. Nothing runs as root. See
 [Assess](docs/assess.md).
 
+Each fix lists the ways to do it, smallest change first, and
+`--ansible DIR` writes Ansible playbooks for the ones Krino can automate:
+update only the affected packages, prove it by scanning the result, and
+publish nothing unless told to. See
+[Fix options and Ansible playbooks](docs/fix-options.md).
+
 No AI model is built in, and Krino's explanations are written without one. If
 your organisation has a model, a service you pay for or one you run
 privately, connect it and the report gains a box for asking it questions
@@ -481,6 +487,7 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [data-sources.md](docs/data-sources.md) | Vulnerability feeds, matching engines, VEX, and the backport problem |
 | [feeds.md](docs/feeds.md) | Keeping the data current: per-source cadence, staleness as a first-class state |
 | [admission.md](docs/admission.md) | **Registry scanning and admission control:** scan registries before images run, and have Kubernetes refuse or warn about the ones that fail |
+| [fix-options.md](docs/fix-options.md) | **Fix options and Ansible playbooks:** the ways to fix each thing, smallest change first, and playbooks that do the smallest one and prove it |
 | [ai-model.md](docs/ai-model.md) | **Connecting your own AI model:** ask Claude, OpenAI, Azure OpenAI or a private model about what a report shows, what is sent, and how answers are checked |
 | [integrations.md](docs/integrations.md) | **Connecting clusters and registries:** OpenShift, Rancher, EKS, AKS, GKE, Nutanix, vSphere and any Kubernetes, with read-only grants an administrator applies |
 | [running.md](docs/running.md) | Running it: Podman hosts, any Kubernetes distribution, CI, air-gapped |

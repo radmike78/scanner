@@ -210,8 +210,10 @@ func writeUsage(w io.Writer) {
 
 Start here:
   krino assess    IMAGE [IMAGE...] | --registry NAME | --cluster NAME
+                  (IMAGE can be docker-archive:FILE, an image saved with "podman save")
                   scans, decides what needs fixing, and explains every vulnerability
                   in plain language (summary on screen, full report in krino-report.html)
+                  add --ansible DIR to write Ansible playbooks for the fixes Krino can automate
                   add --model NAME --chat to open the report with a box for asking your own
                   AI model about what it shows (krino integrate add model NAME ...)
 

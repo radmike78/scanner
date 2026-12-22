@@ -12,6 +12,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/authn"
 
 	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/collect"
 	"github.com/radmike78/scanner/pkg/cverecord"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
@@ -81,7 +82,10 @@ func (an *analyser) analyse(ctx context.Context, ref string, a *asset.Asset) ([]
 		matched = an.intel.Apply(matched)
 	}
 
-	if an.provenance && !an.offline {
+	// An image read from a file is in no registry, so there are no registry
+	// signatures to look for. That is a fact about where it is, not a gap.
+	_, local := collect.ArchivePath(ref)
+	if an.provenance && !an.offline && !local {
 		prov, err := provenance.Check(ctx, ref, a.Source.Digest, provenance.Options{
 			Registry: provenance.Remote{Ctx: ctx, Keychain: an.keychain},
 			Policy:   an.policy,

@@ -173,6 +173,11 @@ type Fix struct {
 	Lead  string   `json:"lead"`
 	Vulns []string `json:"vulnerabilities"`
 	Owner string   `json:"owner,omitempty"`
+	// Options are the ways to deal with it, smallest change first.
+	Options []FixOption `json:"options,omitempty"`
+	// Patch is the package update a playbook can carry out, when the
+	// smallest option is one Krino can automate.
+	Patch *Patch `json:"package_update,omitempty"`
 }
 
 // Vuln is one vulnerability, explained once however many packages and
@@ -504,6 +509,10 @@ func Build(in Input) *Report {
 		byID[r.Vulns[i].ID] = &r.Vulns[i]
 		order2[r.Vulns[i].ID] = i
 	}
+	byKey := map[string]finding.Finding{}
+	for _, f := range in.Findings {
+		byKey[f.Key()] = f
+	}
 	for _, act := range p.Actions {
 		fx := Fix{
 			Rank: act.Rank, Title: sentence(act.Title), Target: targetName(idx[act.Asset], act.Asset),
@@ -532,6 +541,13 @@ func Build(in Input) *Report {
 		}
 		fx.Label, fx.NoFix = label(fx.Bucket, applies), !applies
 		fx.Overdue = !fx.Due.IsZero() && fx.Due.Before(in.Now) && fx.Bucket != Watch
+		var members []finding.Finding
+		for _, k := range act.Findings {
+			if f, ok := byKey[k]; ok {
+				members = append(members, f)
+			}
+		}
+		fx.Options, fx.Patch = optionsFor(&act, idx[act.Asset], members, lead)
 		r.Fixes = append(r.Fixes, fx)
 	}
 

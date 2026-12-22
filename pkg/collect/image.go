@@ -22,6 +22,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/rpmdb"
@@ -51,6 +52,59 @@ type Options struct {
 // DefaultMaxLayerBytes is generous for real images and still bounded.
 const DefaultMaxLayerBytes = 2 << 30
 
+// ArchivePrefix marks a reference to an image saved to a file, as written by
+// "podman save" or "docker save", instead of one in a registry.
+const ArchivePrefix = "docker-archive:"
+
+// ArchivePath returns the file a reference names, when it names one.
+func ArchivePath(ref string) (string, bool) {
+	if !strings.HasPrefix(ref, ArchivePrefix) {
+		return "", false
+	}
+	return strings.TrimPrefix(ref, ArchivePrefix), true
+}
+
+// archiveImage reads an image from a file on this machine. It is how an
+// image that was just built, and is in no registry yet, gets scanned before
+// anyone decides to publish it. The file must hold exactly one image.
+func archiveImage(ref, path string, maxBytes int64) (*asset.Asset, error) {
+	if path == "" {
+		return nil, fmt.Errorf("reference %q names no file", ref)
+	}
+	img, err := tarball.ImageFromPath(path, nil)
+	if err != nil {
+		return nil, fmt.Errorf("read image archive %s: %w (save one image per file, for example: podman save -o FILE IMAGE)", path, err)
+	}
+	digest, err := img.Digest()
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := img.ConfigFile()
+	if err != nil {
+		return nil, err
+	}
+	layers, err := img.Layers()
+	if err != nil {
+		return nil, err
+	}
+	a := &asset.Asset{
+		ID:   asset.NewID(asset.KindContainerImage, digest.String()),
+		Kind: asset.KindContainerImage,
+		Name: ref,
+		Source: asset.Source{
+			Collector: asset.CollectorLocalStore,
+			Reference: ref,
+			Digest:    digest.String(),
+		},
+		Platform:    asset.Platform{OS: cfg.OS, Architecture: cfg.Architecture},
+		User:        cfg.Config.User,
+		CollectedAt: time.Now().UTC(),
+		Config:      imageConfig(cfg),
+		Labels:      cfg.Config.Labels,
+	}
+	return inventoryLayers(a, layers, maxBytes)
+}
+
 // Image pulls an image and returns it as an asset with its inventory.
 func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 	if opt.MaxLayerBytes == 0 {
@@ -63,6 +117,10 @@ func Image(ctx context.Context, ref string, opt Options) (*asset.Asset, error) {
 	plat, err := v1.ParsePlatform(platform)
 	if err != nil {
 		return nil, fmt.Errorf("platform %q: %w", platform, err)
+	}
+
+	if path, ok := ArchivePath(ref); ok {
+		return archiveImage(ref, path, opt.MaxLayerBytes)
 	}
 
 	var nameOpts []name.Option

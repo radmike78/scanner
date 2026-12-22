@@ -110,6 +110,19 @@ type shownFix struct {
 	Closes   int    `json:"vulnerabilities_it_deals_with"`
 	Due      string `json:"due,omitempty"`
 	Why      string `json:"why,omitempty"`
+	// Options are the ways to do it that the page lists, smallest first.
+	Options []shownOption `json:"ways_to_do_it_smallest_change_first,omitempty"`
+}
+
+type shownOption struct {
+	Title       string `json:"title"`
+	Change      string `json:"how_big_a_change"`
+	What        string `json:"what_it_changes"`
+	Fixes       bool   `json:"removes_the_vulnerability"`
+	Risk        string `json:"risk_of_breaking,omitempty"`
+	Lasts       string `json:"how_long_it_lasts,omitempty"`
+	Recommended bool   `json:"recommended,omitempty"`
+	Unconfirmed bool   `json:"availability_not_confirmed,omitempty"`
 }
 
 type shownItem struct {
@@ -168,6 +181,10 @@ func assemble(r *Report, q Question, hide hider) (asked, error) {
 		out := shownFix{Step: f.Rank, Change: hide.text(f.Title), Decision: f.Label, Closes: f.Closes, Why: hide.text(f.Why)}
 		if !f.Due.IsZero() {
 			out.Due = f.Due.Format("2 January 2006")
+		}
+		for _, o := range f.Options {
+			out.Options = append(out.Options, shownOption{Title: hide.text(o.Title), Change: o.DisruptionLabel, What: hide.text(o.What),
+				Fixes: o.Fixes, Risk: hide.text(o.Risk), Lasts: hide.text(o.Lasts), Recommended: o.Recommended, Unconfirmed: o.Unconfirmed})
 		}
 		return out
 	}

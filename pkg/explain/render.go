@@ -335,6 +335,19 @@ func WriteText(w io.Writer, r *Report, top int) error {
 			if f.Why != "" {
 				e.printf("    Why: %s\n", wrap(f.Why, "    ", 96))
 			}
+			for _, o := range f.Options {
+				if !o.Recommended {
+					continue
+				}
+				how := o.Title + " (" + strings.ToLower(o.DisruptionLabel) + ")."
+				if o.Playbook {
+					how += " Krino can write an Ansible playbook for this: --ansible DIR."
+				}
+				if n := len(f.Options) - 1; n > 0 {
+					how += fmt.Sprintf(" %s in the report.", plural(n, "other option", "other options"))
+				}
+				e.printf("    Smallest change that fixes it: %s\n", wrap(how, "    ", 96))
+			}
 		}
 	}
 

@@ -1,0 +1,547 @@
+// Package playbook writes Ansible playbooks that carry out the fixes Krino
+// recommends.
+//
+// Krino writes them; it never runs them. A person reads a playbook, decides,
+// and runs it as themselves. Each one does the smallest thing that closes
+// the vulnerabilities: it adds a single layer to the exact image that was
+// scanned, updating only the affected packages to the vendor's fixed builds,
+// then proves the result by scanning it again before the fixed image is
+// given its name. Nothing is published or deployed unless the person
+// running it asks for that.
+//
+// The playbooks need no root, no "become", no extra Ansible collections and
+// no inventory: they run on the machine in front of you with Podman.
+package playbook
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/go-containerregistry/pkg/name"
+
+	"github.com/radmike78/scanner/pkg/explain"
+	"github.com/radmike78/scanner/pkg/verify"
+)
+
+// File is one file to write.
+type File struct {
+	Name string
+	Data []byte
+}
+
+// Skipped is a fix there is no playbook for, and why.
+type Skipped struct {
+	Rank  int
+	Title string
+	Why   string
+}
+
+// Result is everything Render produced.
+type Result struct {
+	Files []File
+	// Playbooks are the playbook file names, in the order to run them.
+	Playbooks []string
+	Skipped   []Skipped
+}
+
+// Render writes one playbook for every fix that has a package update Krino
+// can automate, and a README that explains them and lists the fixes that
+// need a person.
+func Render(r *explain.Report, now time.Time) Result {
+	var res Result
+	type entry struct {
+		fix  explain.Fix
+		file string
+	}
+	var done []entry
+	used := map[string]bool{}
+	for _, f := range r.Fixes {
+		if f.Patch == nil {
+			if f.NoFix {
+				continue // nothing to install: not a job for a playbook
+			}
+			res.Skipped = append(res.Skipped, Skipped{f.Rank, f.Title, whyNot(f)})
+			continue
+		}
+		text, err := one(f, r, now)
+		if err != nil {
+			// The value that was refused is not repeated: it is the last
+			// thing that should be copied into another file.
+			res.Skipped = append(res.Skipped, Skipped{f.Rank, f.Title, "A package name, image reference or user in this fix is not a plain one, so Krino would not write it into a playbook."})
+			continue
+		}
+		file := fmt.Sprintf("fix-%02d-%s.yml", f.Rank, slug(f.Patch.Image))
+		for n := 2; used[file]; n++ {
+			file = fmt.Sprintf("fix-%02d-%s-%d.yml", f.Rank, slug(f.Patch.Image), n)
+		}
+		used[file] = true
+		res.Files = append(res.Files, File{file, []byte(text)})
+		res.Playbooks = append(res.Playbooks, file)
+		done = append(done, entry{f, file})
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Fixes for %s\n\n", plainText(r.Scope))
+	fmt.Fprintf(&b, "Written by Krino on %s. Krino wrote these files. It has not run them.\n\n", now.UTC().Format("2 January 2006"))
+	if len(done) == 0 {
+		b.WriteString("There is no fix here that a playbook can carry out. The fixes below need a person.\n\n")
+	} else {
+		b.WriteString("## What these playbooks do\n\n")
+		b.WriteString("Each playbook fixes one image in the smallest way there is:\n\n")
+		b.WriteString("1. It takes the exact image that was scanned, pinned by its digest.\n")
+		b.WriteString("2. It adds one layer that updates only the affected packages to the vendor's fixed builds.\n   The application, its files and its settings are not touched.\n")
+		b.WriteString("3. It scans the result with Krino and stops if any updated package still has a vulnerability with a fix,\n   or if the update brought in a new urgent vulnerability.\n")
+		b.WriteString("4. It runs your own check of the application, if you give it one.\n")
+		b.WriteString("5. Only then does it give the fixed image its name.\n\n")
+		b.WriteString("## What they will not do\n\n")
+		b.WriteString("- They do not run as root and do not use `become`. They stop if started as root.\n")
+		b.WriteString("- They do not publish the fixed image unless you set `krino_push_to`.\n")
+		b.WriteString("- They do not deploy anything. Rolling the fixed image out is your decision and your process.\n")
+		b.WriteString("- They do not change the original image.\n\n")
+		b.WriteString("## How to run one\n\n")
+		b.WriteString("You need Ansible (`ansible-core` is enough), Podman, and `krino` on your PATH. Run as your normal user.\n\n")
+		b.WriteString("Read the playbook first. Then:\n\n```\n")
+		fmt.Fprintf(&b, "ansible-playbook %s\n", done[0].file)
+		b.WriteString("```\n\n")
+		b.WriteString("Useful settings, each given with `-e`:\n\n")
+		b.WriteString("| Setting | What it does |\n|---|---|\n")
+		b.WriteString("| `krino_fixed_image=NAME` | The name to give the fixed image. The default is a local name ending in `-fixed` |\n")
+		b.WriteString("| `krino_smoke_test='[\"/app/bin/server\",\"--version\"]'` | A command to run inside the fixed image. If it fails, the playbook stops |\n")
+		b.WriteString("| `krino_push_to=REGISTRY/REPO:TAG` | Publish the fixed image there once it has passed. Nothing is published without this |\n")
+		b.WriteString("| `krino_build_options='[\"--build-arg\",\"HTTPS_PROXY=http://proxy.example:3128\"]'` | Extra options for `podman build`, for example a company proxy |\n")
+		b.WriteString("| `krino_bin=/path/to/krino` | Where Krino is, if it is not on your PATH |\n\n")
+		b.WriteString("## The playbooks, in the order to run them\n\n")
+		for _, e := range done {
+			p := e.fix.Patch
+			fmt.Fprintf(&b, "### `%s`\n\n", e.file)
+			fmt.Fprintf(&b, "- **Image:** `%s`\n", p.Image)
+			fmt.Fprintf(&b, "- **Decision:** %s\n", e.fix.Label)
+			fmt.Fprintf(&b, "- **Updates:** %d installed package(s) with `%s`\n", len(p.Packages), p.Manager)
+			fmt.Fprintf(&b, "- **Expected to close:** %d vulnerabilit(ies)\n", len(p.Closes))
+			if !e.fix.Due.IsZero() {
+				fmt.Fprintf(&b, "- **Due:** %s\n", e.fix.Due.Format("2 January 2006"))
+			}
+			b.WriteString("\n")
+		}
+		b.WriteString("## After it has run\n\n")
+		b.WriteString("The fixed image lasts until the application is next built from its old base image, which would bring the\nold packages back. At your next build, rebuild the application on the current base image so the fix stays.\n`krino autofix IMAGE --candidate NEW_IMAGE --containerfile PATH` compares the two and proposes that change.\n\n")
+	}
+	if len(res.Skipped) > 0 {
+		b.WriteString("## Fixes that need a person\n\n")
+		for _, s := range res.Skipped {
+			fmt.Fprintf(&b, "- **%d. %s** %s\n", s.Rank, plainText(s.Title), s.Why)
+		}
+		b.WriteString("\nThe report lists the options for each of these, smallest change first.\n")
+	}
+	res.Files = append(res.Files, File{"README.md", []byte(b.String())})
+	return res
+}
+
+func whyNot(f explain.Fix) string {
+	for _, o := range f.Options {
+		if o.Kind == "update_library" || o.Kind == "backport" {
+			return "It is a library the application's own build brings in, so the change belongs in the application's source and dependency file."
+		}
+		if o.Kind == "rebuild" && strings.Contains(o.What, "no package manager") {
+			return "The image has no package manager, so its packages cannot be updated in place. Rebuild it on the current base image."
+		}
+	}
+	return "It needs the application's own build, which Krino does not have."
+}
+
+// plainText keeps a value from breaking out of the Markdown or YAML comment
+// it is written into.
+func plainText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == '`' || r == '|' || r == '<' || r == '>' {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+var (
+	slugRE = regexp.MustCompile(`[^a-z0-9._-]+`)
+	tagRE  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,100}$`)
+)
+
+// slug is a short file-safe name for an image.
+func slug(ref string) string {
+	s := ref
+	if i := strings.Index(s, "@"); i >= 0 {
+		s = s[:i]
+	}
+	if i := strings.LastIndex(s, "/"); i >= 0 {
+		s = s[i+1:]
+	}
+	s = strings.Trim(slugRE.ReplaceAllString(strings.ToLower(strings.ReplaceAll(s, ":", "-")), "-"), "-.")
+	if len(s) > 48 {
+		s = s[:48]
+	}
+	if s == "" {
+		s = "image"
+	}
+	return s
+}
+
+// q writes a value as a double-quoted YAML string. Every value has already
+// been checked to be a plain reference, package name or identifier; this
+// refuses the characters that would let one be read as a template.
+func q(s string) (string, error) {
+	if strings.Contains(s, "{{") || strings.Contains(s, "{%") || strings.Contains(s, "{#") || strings.ContainsAny(s, "\r\n\x00") {
+		return "", fmt.Errorf("a value contains characters that are not allowed in a playbook")
+	}
+	raw, err := json.Marshal(s)
+	return string(raw), err
+}
+
+func list(in []string, indent string) (string, error) {
+	var b strings.Builder
+	for _, s := range in {
+		v, err := q(s)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(indent + "- " + v + "\n")
+	}
+	return b.String(), nil
+}
+
+// upgrade is the command that updates the named packages and nothing else.
+// The vendor's repository decides the version: the newest build in the
+// release the image already uses, which is where its security fixes are.
+func upgrade(manager string, pkgs []string) (string, error) {
+	// One package to a line, so the file reads easily and a change to the
+	// list shows up as one line in a review.
+	names := " \\\n      " + strings.Join(pkgs, " \\\n      ") + " \\\n   "
+	switch verify.Manager(manager) {
+	case verify.ManagerDNF, verify.ManagerYUM, verify.ManagerMicroDNF:
+		return fmt.Sprintf("%s -y upgrade%s&& %s clean all", manager, names, manager), nil
+	case verify.ManagerAPT:
+		return "apt-get update \\\n && apt-get install -y --only-upgrade --no-install-recommends" + names + "&& rm -rf /var/lib/apt/lists/*", nil
+	case verify.ManagerAPK:
+		return "apk upgrade --no-cache" + strings.TrimSuffix(names, " \\\n   "), nil
+	}
+	return "", fmt.Errorf("package manager %q is not one Krino writes playbooks for", manager)
+}
+
+// one renders the playbook for one fix.
+func one(f explain.Fix, r *explain.Report, now time.Time) (string, error) {
+	p := f.Patch
+	// Checked again here, so this function is safe on its own.
+	if err := verify.ValidateImageRef(p.Image); err != nil {
+		return "", err
+	}
+	if !regexp.MustCompile(`^sha256:[0-9a-f]{64}$`).MatchString(p.Digest) {
+		return "", fmt.Errorf("the image has no usable digest")
+	}
+	for _, pkg := range p.Packages {
+		if err := verify.ValidatePackage(verify.Manager(p.Manager), pkg, "1"); err != nil {
+			return "", err
+		}
+	}
+	if p.User != "" {
+		if err := verify.ValidateUser(p.User); err != nil {
+			return "", err
+		}
+	}
+	var closes []string
+	for _, id := range p.Closes {
+		if verify.ValidateFindingID(id) == nil {
+			closes = append(closes, id)
+		}
+	}
+	sort.Strings(closes)
+	ref, err := name.ParseReference(p.Image)
+	if err != nil {
+		return "", err
+	}
+	repo := ref.Context().Name()
+	pinned := repo + "@" + p.Digest
+	tag := "latest"
+	if t, ok := ref.(name.Tag); ok && tagRE.MatchString(t.TagStr()) {
+		tag = t.TagStr()
+	}
+	short := slug(p.Image)
+	fixed := "localhost/krino-fixed/" + short + ":" + tag + "-fixed"
+	if len(tag)+6 > 120 {
+		fixed = "localhost/krino-fixed/" + short + ":fixed"
+	}
+	candidate := "localhost/krino-candidate/" + short + ":" + p.Digest[7:19]
+
+	run, err := upgrade(p.Manager, p.Packages)
+	if err != nil {
+		return "", err
+	}
+	// Urgent vulnerabilities the image had before. A new one after the
+	// update means the update made something worse.
+	var before []string
+	for _, v := range r.Vulns {
+		if (v.Bucket == explain.FixNow || v.Bucket == explain.FixSoon) && verify.ValidateFindingID(v.ID) == nil {
+			before = append(before, v.ID)
+		}
+	}
+	sort.Strings(before)
+
+	var cf strings.Builder
+	cf.WriteString("# Written by Krino. Updates only the packages that have a published fix.\n")
+	cf.WriteString("FROM " + pinned + "\n")
+	if p.User != "" {
+		cf.WriteString("# The update needs root inside the build. The image's own user is restored below.\n")
+		cf.WriteString("USER root\n")
+	}
+	cf.WriteString("RUN " + run + "\n")
+	if p.User != "" {
+		cf.WriteString("USER " + p.User + "\n")
+	}
+	cf.WriteString("LABEL dev.krino.fixed-from=\"" + p.Digest + "\"\n")
+	if strings.Contains(cf.String(), "{{") || strings.Contains(cf.String(), "{%") {
+		return "", fmt.Errorf("a value contains characters that are not allowed in a playbook")
+	}
+	var cfBlock strings.Builder
+	for _, line := range strings.Split(strings.TrimRight(cf.String(), "\n"), "\n") {
+		cfBlock.WriteString("          " + line + "\n")
+	}
+
+	vals := map[string]string{}
+	for k, v := range map[string]string{"source": pinned, "fixed": fixed, "candidate": candidate, "short": short, "shown": p.Image} {
+		if vals[k], err = q(v); err != nil {
+			return "", err
+		}
+	}
+	pkgList, err := list(p.Packages, "      ")
+	if err != nil {
+		return "", err
+	}
+	closeList, err := list(closes, "      ")
+	if err != nil {
+		return "", err
+	}
+	beforeList, err := list(before, "      ")
+	if err != nil {
+		return "", err
+	}
+	if beforeList == "" {
+		beforeList = ""
+	}
+	empty := func(s string) string {
+		if s == "" {
+			return " []\n"
+		}
+		return "\n" + s
+	}
+
+	due := ""
+	if !f.Due.IsZero() {
+		due = ", due " + f.Due.Format("2 January 2006")
+	}
+	var b strings.Builder
+	b.WriteString("---\n")
+	fmt.Fprintf(&b, "# Written by Krino on %s. Krino wrote this file. It has not run it.\n", now.UTC().Format("2 January 2006"))
+	b.WriteString("#\n")
+	fmt.Fprintf(&b, "# Image:     %s\n", plainText(p.Image))
+	fmt.Fprintf(&b, "# Decision:  %s%s\n", plainText(f.Label), due)
+	fmt.Fprintf(&b, "# Fix:       update %d installed package(s) to the vendor's fixed builds, in place.\n", len(p.Packages))
+	fmt.Fprintf(&b, "#            Expected to close %d vulnerabilit(ies).\n", len(closes))
+	b.WriteString("#\n")
+	b.WriteString("# What it does: adds one layer to the exact image that was scanned, scans the result,\n")
+	b.WriteString("# and only if that passes gives the fixed image its name.\n")
+	b.WriteString("# What it does not do: run as root, publish anything (unless krino_push_to is set),\n")
+	b.WriteString("# deploy anything, or change the original image.\n")
+	b.WriteString("#\n")
+	b.WriteString("# Run it as your normal user:  ansible-playbook THIS_FILE\n")
+	b.WriteString("# Needs: ansible-core, podman, and krino on your PATH.\n")
+	b.WriteString("\n")
+	fmt.Fprintf(&b, "- name: Fix %s by updating only the affected packages\n", yamlName(short))
+	b.WriteString(`  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: false
+
+  vars:
+    # The exact image that was scanned, pinned by digest.
+    krino_source_image: ` + vals["source"] + `
+    # The name the fixed image is given once it has passed every check.
+    krino_fixed_image: ` + vals["fixed"] + `
+    # A temporary name used while the fix is being checked.
+    krino_candidate_image: ` + vals["candidate"] + `
+    krino_work_dir: "{{ playbook_dir }}/krino-work/` + short + `"
+    krino_bin: krino
+    # An optional command to run inside the fixed image, as a list. If it
+    # fails, the playbook stops. Example: ["/app/bin/server", "--version"]
+    krino_smoke_test: []
+    # Where to publish the fixed image. Empty means do not publish.
+    krino_push_to: ""
+    # Extra options for podman build, as a list. For example a company
+    # proxy: ["--build-arg", "HTTPS_PROXY=http://proxy.example:3128"]
+    krino_build_options: []
+    # Set to true only if an administrator has decided this may run as root.
+    krino_allow_root: false
+    # The installed packages this updates.
+    krino_packages:` + empty(pkgList) + `    # The vulnerabilities this is expected to close.
+    krino_closes:` + empty(closeList) + `    # The urgent vulnerabilities the image had before the fix.
+    krino_urgent_before:` + empty(beforeList) + `
+  tasks:
+    - name: Find out who is running this
+      ansible.builtin.command:
+        argv: [id, -u]
+      register: krino_uid
+      changed_when: false
+
+    - name: Stop if this was started as root
+      ansible.builtin.assert:
+        that: krino_uid.stdout != "0" or (krino_allow_root | bool)
+        fail_msg: >-
+          This playbook does not need root and will not run as root. Run it as
+          your normal user. An administrator can allow root with
+          -e krino_allow_root=true.
+        quiet: true
+
+    - name: Make a private working directory
+      ansible.builtin.file:
+        path: "{{ krino_work_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Write the build file for the fix
+      ansible.builtin.copy:
+        dest: "{{ krino_work_dir }}/Containerfile"
+        mode: "0600"
+        content: |
+` + cfBlock.String() + `
+    - name: Build, check and name the fixed image
+      block:
+        - name: Build the candidate image
+          ansible.builtin.command:
+            argv: >-
+              {{ ['podman', 'build', '--pull=missing'] + krino_build_options
+                 + ['--tag', krino_candidate_image,
+                    '--file', krino_work_dir + '/Containerfile', krino_work_dir] }}
+          changed_when: true
+
+        - name: Remove any earlier copy of the candidate file
+          ansible.builtin.file:
+            path: "{{ krino_work_dir }}/candidate.tar"
+            state: absent
+
+        - name: Save the candidate to a file so it can be checked before it is used
+          ansible.builtin.command:
+            argv:
+              - podman
+              - save
+              - --output
+              - "{{ krino_work_dir }}/candidate.tar"
+              - "{{ krino_candidate_image }}"
+          changed_when: true
+
+        - name: Scan the candidate with Krino
+          ansible.builtin.command:
+            argv:
+              - "{{ krino_bin }}"
+              - assess
+              - "docker-archive:{{ krino_work_dir }}/candidate.tar"
+              - --format=json
+              - --report=
+              - --provenance=false
+          register: krino_scan
+          changed_when: false
+
+        - name: Read what the candidate still has
+          ansible.builtin.set_fact:
+            krino_after: "{{ (krino_scan.stdout | from_json).vulnerabilities }}"
+
+        - name: Work out what the fix did
+          ansible.builtin.set_fact:
+            # Updated packages that still have a vulnerability with a fix.
+            krino_unfixed: >-
+              {{ krino_after | map(attribute='affected') | flatten
+                 | selectattr('fixed', 'defined') | selectattr('fixed')
+                 | selectattr('package', 'in', krino_packages)
+                 | map(attribute='package') | unique | sort }}
+            krino_closed: >-
+              {{ krino_closes | difference(krino_after | rejectattr('decision', 'equalto', 'no_action')
+                                           | map(attribute='id') | list) }}
+            krino_new_urgent: >-
+              {{ krino_after | selectattr('decision', 'in', ['fix_now', 'fix_soon'])
+                 | map(attribute='id') | difference(krino_urgent_before) | sort }}
+
+        - name: Stop if an updated package still has a vulnerability with a fix
+          ansible.builtin.assert:
+            that: krino_unfixed | length == 0
+            fail_msg: >-
+              The update did not fix everything it should have. These packages
+              still have a vulnerability with a published fix:
+              {{ krino_unfixed | join(', ') }}. The package repositories the
+              build used may be out of date. The fixed image was not named.
+            quiet: true
+
+        - name: Stop if the update brought in a new urgent vulnerability
+          ansible.builtin.assert:
+            that: krino_new_urgent | length == 0
+            fail_msg: >-
+              The update brought in urgent vulnerabilities the image did not
+              have before: {{ krino_new_urgent | join(', ') }}.
+              The fixed image was not named.
+            quiet: true
+
+        - name: Run your own check of the application
+          ansible.builtin.command:
+            argv: "{{ ['podman', 'run', '--rm', '--network=none', krino_candidate_image] + krino_smoke_test }}"
+          when: krino_smoke_test | length > 0
+          changed_when: false
+
+        - name: Give the fixed image its name
+          ansible.builtin.command:
+            argv: [podman, tag, "{{ krino_candidate_image }}", "{{ krino_fixed_image }}"]
+          changed_when: true
+
+        - name: Publish the fixed image
+          ansible.builtin.command:
+            argv: [podman, push, "{{ krino_fixed_image }}", "{{ krino_push_to }}"]
+          when: krino_push_to | length > 0
+          changed_when: true
+
+        - name: Say what happened
+          ansible.builtin.debug:
+            msg:
+              - "Fixed image: {{ krino_fixed_image }}"
+              - "Closed {{ krino_closed | length }} of the {{ krino_closes | length }} vulnerabilities this fix was for."
+              - >-
+                {{ 'Any that remain are also in a package that has no fix yet.'
+                   if (krino_closed | length) < (krino_closes | length) else 'None of them remain.' }}
+              - >-
+                {{ ('Published to ' + krino_push_to + '.') if (krino_push_to | length > 0)
+                   else 'Not published. Set krino_push_to to publish it.' }}
+              - "Not deployed. Rolling it out is your decision."
+              - "At the next build, rebuild the application on the current base image so the fix stays."
+
+      always:
+        - name: Remove the candidate file
+          ansible.builtin.file:
+            path: "{{ krino_work_dir }}/candidate.tar"
+            state: absent
+
+        # Removing an image by one of its names removes only that name while
+        # it has another. So this leaves the fixed image alone when the fix
+        # passed, and removes the candidate altogether when it did not.
+        - name: Remove the temporary candidate name
+          ansible.builtin.command:
+            argv: [podman, rmi, "{{ krino_candidate_image }}"]
+          changed_when: false
+          failed_when: false
+`)
+	return b.String(), nil
+}
+
+// yamlName makes a value safe inside an unquoted play name.
+func yamlName(s string) string {
+	return strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_' {
+			return r
+		}
+		return '-'
+	}, s)
+}

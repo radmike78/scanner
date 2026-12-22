@@ -101,6 +101,12 @@ Where there is no runtime coverage, the plan says so — "behavioural regression
 will not be caught here, deploy behind a canary" — instead of quietly dropping
 the step.
 
+## In the assess report
+
+`krino assess` lists these options for every fix, smallest change first, and
+`--ansible DIR` writes playbooks for the ones it can carry out. See
+[fix-options.md](fix-options.md).
+
 ## What is not built yet
 
 The planner consumes candidate metadata; the collectors that produce it (soname

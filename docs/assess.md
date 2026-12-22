@@ -100,6 +100,17 @@ most of them at once. Operating-system fixes come from the vendor for the
 release line the image already uses, so taking them is an update within that
 line and not a move to a new major release.
 
+## More than one way to fix it
+
+Each change in the report lists the ways to do it, smallest change first:
+update only the affected packages, rebuild on the patched base image, and
+so on, with what each one needs, how long it lasts and how likely it is to
+break something. A move to a new major release is offered only when the one
+you run is out of support. See [Fix options and Ansible playbooks](fix-options.md).
+
+To scan an image that is not in a registry, save it to a file and scan the
+file: `podman save -o app.tar IMAGE`, then `bin/krino assess docker-archive:app.tar`.
+
 ## What it will not tell you
 
 - **Unknown is not safe.** Anything the scan could not read is listed at the
@@ -125,6 +136,7 @@ line and not a move to a new major release.
 | `--fail-on fix_now\|fix_soon` | Exit non-zero for CI when anything is that urgent, or when the scan has gaps |
 | `--max-images N` | Limit how many images are assessed (a registry defaults to 20) |
 | `--offline` | Use only advisory data already downloaded |
+| `--ansible DIR` | Also write [Ansible playbooks](fix-options.md) for the fixes Krino can automate. Krino writes them; it does not run them |
 | `--model NAME --chat` | Open the report with a box for asking [your own AI model](ai-model.md) about what it shows. Nothing is sent until you ask |
 | `--model NAME --model-explain` | Save the model's explanation of the most urgent vulnerabilities in the report, below Krino's own |
 | `--model-preview` | With `--model`: print exactly what would be sent, and send nothing |

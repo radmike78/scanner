@@ -78,6 +78,21 @@ button,input,select{font:inherit;color:inherit}
 .cves a,.cves button{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;padding:2px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);text-decoration:none;color:var(--ink);cursor:pointer}
 .cves button{font-family:inherit;color:var(--accent);font-weight:600}
 details.steps{margin-top:8px}
+.opts{margin:12px 0 4px;border-top:1px solid var(--rule);padding-top:10px}
+.opts h4{font-size:14.5px;margin-bottom:6px}
+.opts ol{list-style:none;padding:0;counter-reset:o}
+.opts li{counter-increment:o;border:1px solid var(--rule);border-radius:8px;margin:6px 0;background:var(--bg)}
+.opts li.notfix{border-style:dashed}
+.opts summary{padding:8px 12px;color:var(--ink);font-size:15px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.opts summary::before{content:counter(o) ".";font-weight:700;color:var(--soft)}
+.opts .tags{display:inline-flex;flex-wrap:wrap;gap:5px}
+.opts .tg{font-size:12px;font-weight:650;border-radius:5px;padding:1px 7px;border:1px solid var(--rule);background:var(--card);color:var(--soft);white-space:nowrap}
+.opts .tg.r{border-color:var(--none);color:var(--none)}
+.opts .tg.p{border-color:var(--accent);color:var(--accent)}
+.opts details>p{margin:0 12px 8px;font-size:14.5px}
+.opts dl{margin:0 12px 10px;display:grid;grid-template-columns:minmax(120px,190px) minmax(0,1fr);gap:4px 14px;font-size:14px}
+.opts dt{color:var(--soft)}
+.opts dd{margin:0}
 details summary{cursor:pointer;color:var(--soft);font-size:14px}
 
 /* vulnerabilities: list on the left, one vulnerability on the right */
@@ -214,7 +229,8 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
  .glance div{border-right:0;border-bottom:1px solid var(--rule);padding:8px 16px}
  .glance div:last-child{border-bottom:0}
  .sides,.cols{grid-template-columns:minmax(0,1fr)}
- .facts2 dl{grid-template-columns:minmax(0,1fr);gap:2px}
+ .facts2 dl,.opts dl{grid-template-columns:minmax(0,1fr);gap:2px}
+ .opts dd{margin-bottom:6px}
  .facts2 dd{margin-bottom:8px}
  .vh,.seg,.spec,.pn,.ai,.ask{padding-left:16px;padding-right:16px}
  .ask form{flex-direction:column;align-items:stretch}
@@ -278,6 +294,13 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
     <span class="mono">{{.Target}}</span></div>
    {{if .Why}}<p>{{.Why}}</p>{{end}}
    {{if .Steps}}<details class="steps"><summary>{{len .Steps}} package {{if eq (len .Steps) 1}}change{{else}}changes{{end}}</summary><ul>{{range .Steps}}<li class="mono">{{.}}</li>{{end}}</ul></details>{{end}}
+   {{if .Options}}<div class="opts"><h4>Ways to do this, smallest change first</h4>
+    <ol>{{range .Options}}<li{{if not .Fixes}} class="notfix"{{end}}><details{{if .Recommended}} open{{end}}><summary><b>{{.Title}}</b>
+      <span class="tags"><span class="tg d">{{.DisruptionLabel}}</span>{{if .Recommended}}<span class="tg r">Recommended</span>{{end}}{{if .Playbook}}<span class="tg p">Ansible playbook</span>{{end}}{{if not .Fixes}}<span class="tg n">Lowers the risk, does not fix it</span>{{end}}{{if .Unconfirmed}}<span class="tg n">Not confirmed available</span>{{end}}</span></summary>
+      <p>{{.What}}</p>
+      <dl>{{if .Risk}}<dt>Risk of breaking something</dt><dd>{{.Risk}}</dd>{{end}}{{if .Lasts}}<dt>How long it lasts</dt><dd>{{.Lasts}}</dd>{{end}}{{if .Needs}}<dt>What you need</dt><dd>{{range $i,$n := .Needs}}{{if $i}}<br>{{end}}{{$n}}{{end}}</dd>{{end}}</dl>
+      {{if .Playbook}}<p class="small">Krino can write an Ansible playbook that does this, proves it by scanning the result, and publishes nothing unless you tell it to: add <code>--ansible DIR</code> to the command.</p>{{end}}
+     </details></li>{{end}}</ol></div>{{end}}
    <div class="cves">{{range .Chips}}<a href="#{{.}}">{{.}}</a>{{end}}{{if .More}}<button type="button" data-fix="{{.Rank}}">and {{.More}} more: show all in the list</button>{{end}}</div>
   </div></div>
  {{end}}

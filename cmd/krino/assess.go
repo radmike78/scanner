@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/bundle"
+	"github.com/radmike78/scanner/pkg/collect"
 	"github.com/radmike78/scanner/pkg/correlate"
 	plain "github.com/radmike78/scanner/pkg/explain"
 	"github.com/radmike78/scanner/pkg/finding"
@@ -24,6 +26,7 @@ import (
 	"github.com/radmike78/scanner/pkg/kube"
 	"github.com/radmike78/scanner/pkg/model"
 	"github.com/radmike78/scanner/pkg/plan"
+	"github.com/radmike78/scanner/pkg/playbook"
 	"github.com/radmike78/scanner/pkg/prioritize"
 	"github.com/radmike78/scanner/pkg/registry"
 	"github.com/radmike78/scanner/pkg/threat"
@@ -59,6 +62,7 @@ func assessCmd(args []string) error {
 	authFile := fs.String("auth-file", "", "Docker config.json or Podman auth.json to read credentials from")
 	pullSecret := fs.String("pull-secret", "", "Kubernetes image pull secret to read credentials from")
 	anonymous := fs.Bool("anonymous", false, "ignore stored credentials and pull anonymously")
+	ansibleDir := fs.String("ansible", "", "also write Ansible playbooks here for the fixes Krino can automate: each updates only the affected packages in an image, proves it, and publishes nothing unless told to")
 	modelName := fs.String("model", "", "your own AI model connection to use with --chat or --model-explain (krino integrate add model ...); no model is used unless named")
 	chat := fs.Bool("chat", false, "with --model, open the report on this machine with a box for asking the model about what it shows; nothing is sent until you ask")
 	modelExplain := fs.Bool("model-explain", false, "with --model, also have the model explain the most urgent vulnerabilities and save that in the report, below Krino's own explanation")
@@ -251,6 +255,11 @@ func assessCmd(args []string) error {
 			auth.Integrations = integrate.Keychain(ctx, all)
 		}
 		for _, ref := range images {
+			// An image saved to a file needs no registry credentials.
+			if _, local := collect.ArchivePath(ref); local {
+				targets = append(targets, target{ref: ref, name: ref})
+				continue
+			}
 			kc, _, err := auth.KeychainFor(ref, false)
 			if err != nil {
 				return err
@@ -390,6 +399,21 @@ func assessCmd(args []string) error {
 			return err
 		}
 	}
+	var wrote playbook.Result
+	if *ansibleDir != "" {
+		wrote = playbook.Render(rep, now)
+		// Private to the person who ran the scan: the files name their
+		// images and what is wrong with them.
+		if err := os.MkdirAll(*ansibleDir, 0o700); err != nil {
+			return err
+		}
+		for _, f := range wrote.Files {
+			data := f.Data
+			if err := fileguard.Replace(filepath.Join(*ansibleDir, f.Name), func(w io.Writer) error { _, err := w.Write(data); return err }); err != nil {
+				return err
+			}
+		}
+	}
 	fmt.Fprintln(log)
 
 	switch *format {
@@ -403,6 +427,20 @@ func assessCmd(args []string) error {
 		}
 		if *reportPath != "" {
 			fmt.Printf("\nFull report, every vulnerability explained: %s\n", *reportPath)
+		}
+		if *ansibleDir != "" {
+			switch n := len(wrote.Playbooks); {
+			case n == 0:
+				fmt.Printf("\nNo fix here can be carried out by a playbook. %s says why.\n", filepath.Join(*ansibleDir, "README.md"))
+			default:
+				fmt.Printf("\nAnsible: %d playbook(s) written to %s. Krino has not run them. Read %s first.\n", n, *ansibleDir, filepath.Join(*ansibleDir, "README.md"))
+				for _, name := range wrote.Playbooks {
+					fmt.Printf("  ansible-playbook %s\n", filepath.Join(*ansibleDir, name))
+				}
+			}
+			if n := len(wrote.Skipped); n > 0 {
+				fmt.Printf("%d other fix(es) need a person: the README lists them.\n", n)
+			}
 		}
 	}
 
