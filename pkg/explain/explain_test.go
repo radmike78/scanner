@@ -445,8 +445,8 @@ func TestComponentNames(t *testing.T) {
 }
 
 // One vulnerability is read at a time: every one has its own article that a
-// list entry points at, and the sections inside it are numbered so a reader
-// always knows where they are.
+// list entry points at. What to do is shown at once; the explanation is in
+// sections a reader opens, so the page is not a wall of text.
 func TestEachVulnerabilityHasItsOwnPlaceOnThePage(t *testing.T) {
 	r := build(t,
 		vuln("CVE-2026-0050", "openssl", "3.0.7-1", "3.0.7-9", nil),
@@ -462,10 +462,24 @@ func TestEachVulnerabilityHasItsOwnPlaceOnThePage(t *testing.T) {
 			t.Errorf("%s should have one article and one list entry pointing at it", id)
 		}
 	}
-	for _, heading := range []string{"<i>1</i>What is the weakness?", "<i>2</i>How an attacker", "<i>5</i>What could it cost us?", "<i>7</i>What should we do?", "Details for specialists"} {
+	for _, heading := range []string{`<details class="seg"><summary>What is the weakness?</summary>`, `<details class="seg"><summary>How an attacker`,
+		`<details class="seg"><summary>What could it cost us?</summary>`, `<section class="do"><h4>What to do</h4>`, "Details for specialists"} {
 		if strings.Count(out, heading) != 2 {
 			t.Errorf("each vulnerability should have the section %q", heading)
 		}
+	}
+	// Nothing in the explanation starts open, and nothing is listed by its
+	// CVE number alone: the title comes first and the kind of flaw is said.
+	if strings.Contains(out, `<details class="seg" open`) {
+		t.Error("an explanation section starts open")
+	}
+	for _, must := range []string{`data-k="`, `<span class="kind">`, `<option value="k">Group by kind of flaw</option>`, `<option value="pkg">Group by software</option>`} {
+		if !strings.Contains(out, must) {
+			t.Errorf("page should contain %s", must)
+		}
+	}
+	if i, j := strings.Index(out, `<span class="t">`), strings.Index(out, `<span class="id">CVE-2026-0050</span>`); i < 0 || j < i {
+		t.Error("a list entry should give the title before the CVE number")
 	}
 	for _, part := range []string{`id="summary"`, `id="plan"`, `id="vulnerabilities"`, `id="images"`, `id="about"`, `id="find"`} {
 		if !strings.Contains(out, part) {

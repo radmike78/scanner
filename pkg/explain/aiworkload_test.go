@@ -78,18 +78,18 @@ func TestAnAIWorkloadIsDescribedAndItsModelFilesJudged(t *testing.T) {
 		t.Errorf("first row of the review = %+v", c)
 	}
 	for title, want := range map[string]AIStatus{
-		"Models are signed, and unchanged since":        AIAttention,
-		"Prompts and answers are checked (guardrails)":  AIUnknown,
-		"What a model can make it do is limited":        AIUnknown,
-		"It is contained":                               AIAttention,
-		"Only the right callers can reach it":           AIUnknown,
-		"No known vulnerabilities that need fixing now": AIInPlace,
+		"Model signatures":                  AIAttention,
+		"Guardrails on prompts and answers": AIUnknown,
+		"Tools a model can use":             AIUnknown,
+		"Containment":                       AIAttention,
+		"Who can reach it":                  AIUnknown,
+		"Known vulnerabilities":             AIInPlace,
 	} {
 		if got := row(w, title); got.Status != want {
 			t.Errorf("%q is %q, want %q: %s", title, got.Status, want, got.Finding)
 		}
 	}
-	if row(w, "It holds no more access than it needs").Title != "" || row(w, "Where it can connect is limited").Title != "" {
+	if row(w, "Access it holds").Title != "" || row(w, "Outgoing connections").Title != "" {
 		t.Error("an image scanned on its own is judged on cluster settings nobody read")
 	}
 	asks := ""
@@ -115,7 +115,7 @@ func TestAnAIWorkloadIsDescribedAndItsModelFilesJudged(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, must := range []string{`data-tab="ai"`, `id="ai"`, "AI workloads", "models/backdoored.pkl", "Can loading it run code?", "Krino does not test how a model behaves", "Security review", `class="r-act_now"`, "Krino cannot see this",
-		"What a scan cannot see: ask whoever runs it", "Open Secure AI Alliance", "Coalition for Secure AI", "Signed?", `href="#ai">AI workload</a>`} {
+		"questions a scan cannot answer", "Open Secure AI Alliance", "Coalition for Secure AI", "Signed?", `href="#ai">AI workload</a>`} {
 		if !strings.Contains(page.String(), must) {
 			t.Errorf("the page is missing %q", must)
 		}
@@ -200,12 +200,12 @@ func TestAnAIWorkloadIsReviewedWhereItRuns(t *testing.T) {
 		status AIStatus
 		says   string
 	}{
-		"It is contained":                              {AIAttention, "runs privileged (that is control of the node) and runs as root"},
-		"It holds no more access than it needs":        {AIAttention, "It is given 2 secrets. Its service account (llm-runner) can read every Secret in namespace assistants."},
-		"Where it can connect is limited":              {AIAttention, "No network policy limits where it can connect."},
-		"Only the right callers can reach it":          {AIAttention, "reachable from the internet"},
-		"Prompts and answers are checked (guardrails)": {AIAttention, "or in any other image running in its namespace"},
-		"What a model can make it do is limited":       {AIAttention, "Model Context Protocol"},
+		"Containment":                       {AIAttention, "runs privileged (that is control of the node) and runs as root"},
+		"Access it holds":                   {AIAttention, "It is given 2 secrets. Its service account (llm-runner) can read every Secret in namespace assistants."},
+		"Outgoing connections":              {AIAttention, "No network policy limits where it can connect."},
+		"Who can reach it":                  {AIAttention, "reachable from the internet"},
+		"Guardrails on prompts and answers": {AIAttention, "or in any other image running in its namespace"},
+		"Tools a model can use":             {AIAttention, "Model Context Protocol"},
 	} {
 		got := row(w, title)
 		if got.Status != want.status || !strings.Contains(got.Finding, want.says) {
@@ -235,17 +235,17 @@ func TestAnAIWorkloadIsReviewedWhereItRuns(t *testing.T) {
 	}, "assistants")
 	w = workload(t, tight, "llm")
 	for title, want := range map[string]AIStatus{
-		"It is contained":                              AIInPlace,
-		"It holds no more access than it needs":        AIInPlace,
-		"Where it can connect is limited":              AIPresent,
-		"Only the right callers can reach it":          AIPresent,
-		"Prompts and answers are checked (guardrails)": AIPresent,
+		"Containment":                       AIInPlace,
+		"Access it holds":                   AIInPlace,
+		"Outgoing connections":              AIPresent,
+		"Who can reach it":                  AIPresent,
+		"Guardrails on prompts and answers": AIPresent,
 	} {
 		if got := row(w, title); got.Status != want {
 			t.Errorf("%q = %q, want %q: %s", title, got.Status, want, got.Finding)
 		}
 	}
-	if g := row(w, "Prompts and answers are checked (guardrails)"); !strings.Contains(g.Finding, "a guardrail runs in the same namespace: registry.example/ai/guard:1") || !strings.Contains(g.Do, "cannot see whether this workload's requests are sent through it") {
+	if g := row(w, "Guardrails on prompts and answers"); !strings.Contains(g.Finding, "a guardrail runs in the same namespace: registry.example/ai/guard:1") || !strings.Contains(g.Do, "cannot see whether this workload's requests are sent through it") {
 		t.Errorf("guardrail beside it = %+v", g)
 	}
 	// The guardrail image is itself described, and a guardrail in another
@@ -254,11 +254,11 @@ func TestAnAIWorkloadIsReviewedWhereItRuns(t *testing.T) {
 	if len(tight.AI) != 2 || !strings.Contains(tight.AI[0].Target, "llm") {
 		t.Errorf("order = %s, %s", tight.AI[0].Target, tight.AI[1].Target)
 	}
-	if g := workload(t, tight, "guard"); !strings.Contains(g.What, "This image is a guardrail") || row(g, "Prompts and answers are checked (guardrails)").Status != AIPresent {
+	if g := workload(t, tight, "guard"); !strings.Contains(g.What, "This image is a guardrail") || row(g, "Guardrails on prompts and answers").Status != AIPresent {
 		t.Errorf("guardrail image = %+v", g)
 	}
 	elsewhere := aiCluster(t, nil, "other-team")
-	if g := row(workload(t, elsewhere, "llm"), "Prompts and answers are checked (guardrails)"); g.Status != AIAttention {
+	if g := row(workload(t, elsewhere, "llm"), "Guardrails on prompts and answers"); g.Status != AIAttention {
 		t.Errorf("a guardrail in another namespace was counted: %+v", g)
 	}
 	// Policies read in full, and none selects it: that is known, not unknown.
@@ -268,7 +268,7 @@ func TestAnAIWorkloadIsReviewedWhereItRuns(t *testing.T) {
 	}}
 	for read, want := range map[bool]AIStatus{true: AIAttention, false: AIUnknown} {
 		rep := Build(Input{Scope: "cluster", Graph: g, Plan: plan.Build(plan.Input{Graph: g, Policy: plan.DefaultPolicy(), Now: now}), PoliciesRead: read, Now: now})
-		if got := row(rep.AI[0], "Where it can connect is limited"); got.Status != want {
+		if got := row(rep.AI[0], "Outgoing connections"); got.Status != want {
 			t.Errorf("policies read %v: %q %s", read, got.Status, got.Finding)
 		}
 	}
@@ -277,7 +277,7 @@ func TestAnAIWorkloadIsReviewedWhereItRuns(t *testing.T) {
 		w.Identity, w.NetworkSelection = &asset.Identity{ServiceAccount: "default"}, nil
 	}, "")
 	w = workload(t, blind, "llm")
-	if row(w, "It holds no more access than it needs").Status != AIUnknown || row(w, "Where it can connect is limited").Status != AIUnknown {
+	if row(w, "Access it holds").Status != AIUnknown || row(w, "Outgoing connections").Status != AIUnknown {
 		t.Errorf("unread cluster settings were judged: %+v", w.Review)
 	}
 }
@@ -295,7 +295,7 @@ func TestModelSignaturesAreComparedWithTheFiles(t *testing.T) {
 				{Path: "models/sentiment/model.safetensors", Size: 1 << 20, Format: "safetensors", Risk: modelfile.DataOnly, SHA256: digest}}, extra...)}
 		}
 	}
-	const title = "Models are signed, and unchanged since"
+	const title = "Model signatures"
 	clean := vuln("CVE-2026-0001", "openssl-libs", "3.0.7-1.el9", "3.0.7-9.el9", nil)
 
 	r := buildOn(t, with(sum("1")), clean)

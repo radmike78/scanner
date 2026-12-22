@@ -57,15 +57,40 @@ invents particulars a record does not give.
 
 ## Finding your way around
 
-The page has five tabs: a summary, what to do first, the vulnerabilities, what
-was scanned, and how the report was made.
+The page has a tab for a summary, what to do first, the vulnerabilities, what
+was scanned and how the report was made, plus one for AI workloads when
+there are any. Every tab shows the short answer first. The detail is one
+click away: a step of the plan, a section of an explanation or a row of a
+review opens when you choose it.
 
-The vulnerabilities tab shows a list on one side and a single vulnerability on
-the other, so you read one at a time. The list can be searched, filtered by
-decision or image, and sorted by urgency, newest CVE, CVE number or package.
-The search box at the top of every tab finds a CVE from anywhere. Each
-vulnerability has its own address (`krino-report.html#CVE-2025-15467`), so
-you can send a colleague straight to one.
+**Vulnerabilities are listed by what goes wrong, not by number.** Nobody
+recognises a CVE number, so the list is grouped into kinds of flaw:
+
+| Kind of flaw | What it means |
+|---|---|
+| Runs an attacker's code or commands | The attacker gets the program to run something of their choosing |
+| Gains more privileges | Someone with a little access ends up with a lot |
+| Memory errors | The program reads or writes memory it should not |
+| Injection | Instructions are smuggled in as data |
+| Gets past a login or permission check | The attacker gets in, or does something their account should not allow |
+| Reaches files or systems it should not | The program is made to read files or call other systems for the attacker |
+| Leaks information | Data the attacker should not see is shown to them |
+| Weak encryption or certificate checks | Encrypted data can be read or forged, or a server impersonated |
+| Attacks the application's users | The flaw is used against people using the application |
+| Crashes or stalls the service | The attacker can take the service down, but does not get in |
+| Kind of flaw not stated | The public record does not say |
+
+Open a kind to see its vulnerabilities, each by its title, with how urgent
+it is, the software it is in and its CVE number. A kind that holds something
+to fix now says so. The list can also be grouped by software or by urgency,
+searched, and filtered by decision or image.
+
+Choosing a vulnerability shows what it is in plain terms, three answers
+(being exploited? can it happen here? is there a fix?) and what to do. The
+full explanation is underneath in sections you open. Each vulnerability has
+its own address (`krino-report.html#CVE-2025-15467`), so you can send a
+colleague straight to one. The JSON output carries the kind of each as
+`kind` and `kind_label`.
 
 ## The five decisions
 

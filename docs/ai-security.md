@@ -44,15 +44,15 @@ a build: they need a person's judgement.
 
 | Layer | Control | What Krino looks at | Needs |
 |---|---|---|---|
-| Supply chain | Model files cannot run code | The format of every model file, and for Python pickles, what the file would import when loaded | An image |
-| Supply chain | Models are signed, and unchanged since | Model signatures shipped in the image, compared with a SHA-256 of each model file | An image |
-| Supply chain | No known vulnerabilities that need fixing now | The rest of the report | An image |
-| Safeguards | Prompts and answers are checked (guardrails) | Guardrail software in the image, and, in a cluster, guardrail software in any other image running in the same namespace | An image; better with a cluster |
-| Tools | What a model can make it do is limited | Model Context Protocol libraries, and software that runs code a model writes or lets one drive a browser | An image |
-| Tools | It holds no more access than it needs | Secrets given to the workload, whether its service account token is mounted, and what that account can do | A cluster, and the permission rules (`krino integrate grant NAME --include-rbac`) |
-| Environment | It is contained | Root, privileged mode, host access, added capabilities | A cluster. From an image alone, only its default user |
-| Environment | Where it can connect is limited | Whether a network policy that restricts outgoing connections selects the workload | A cluster, `--include-network-policies`, and permission to list network policies |
-| Environment | Only the right callers can reach it | Whether it is reachable from the internet, the cluster, or nothing | A cluster |
+| Supply chain | Code inside model files | The format of every model file, and for Python pickles, what the file would import when loaded | An image |
+| Supply chain | Model signatures | Model signatures shipped in the image, compared with a SHA-256 of each model file | An image |
+| Supply chain | Known vulnerabilities | The rest of the report | An image |
+| Safeguards | Guardrails on prompts and answers | Guardrail software in the image, and, in a cluster, guardrail software in any other image running in the same namespace | An image; better with a cluster |
+| Tools | Tools a model can use | Model Context Protocol libraries, and software that runs code a model writes or lets one drive a browser | An image |
+| Tools | Access it holds | Secrets given to the workload, whether its service account token is mounted, and what that account can do | A cluster, and the permission rules (`krino integrate grant NAME --include-rbac`) |
+| Environment | Containment | Root, privileged mode, host access, added capabilities | A cluster. From an image alone, only its default user |
+| Environment | Outgoing connections | Whether a network policy that restricts outgoing connections selects the workload | A cluster, `--include-network-policies`, and permission to list network policies |
+| Environment | Who can reach it | Whether it is reachable from the internet, the cluster, or nothing | A cluster |
 
 Reading permission rules and network policies are separate grants that an
 administrator chooses to give. Krino's standard reader role includes

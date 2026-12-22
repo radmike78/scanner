@@ -195,6 +195,15 @@ type Fix struct {
 type Vuln struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
+	// Kind is the family of flaw, which is what the report lists
+	// vulnerabilities under: a reader recognises "runs an attacker's
+	// commands", not a CVE number.
+	Kind      Kind   `json:"kind"`
+	KindLabel string `json:"kind_label"`
+	// Software is the first affected package, and SoftwareKind what sort
+	// of thing it is ("Python library", "operating system package").
+	Software     string `json:"software,omitempty"`
+	SoftwareKind string `json:"software_kind,omitempty"`
 
 	Bucket Bucket `json:"decision"`
 	// Label is the bucket's heading adjusted for this case: "Fix now" reads
@@ -419,6 +428,11 @@ func Build(in Input) *Report {
 		f, b := lead.f, lead.b
 
 		v := Vuln{ID: id, Bucket: lead.bucket, score: f.Score.Value, out: b.Decision.Outcome, here: b.Here.Verdict}
+		ki := kindOf(b.Weakness.Class)
+		v.Kind, v.KindLabel = ki.Kind, ki.Label
+		if f.Package != nil {
+			v.Software, v.SoftwareKind = f.Package.Name, softwareKind(f.Package.Type)
+		}
 		names := map[string]bool{}
 		var pkgNames []string
 		hasFix := false

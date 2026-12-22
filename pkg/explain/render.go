@@ -88,6 +88,17 @@ type vulnView struct {
 }
 
 type htmlView struct {
+	// Finding is the headline without the name of what was scanned,
+	// which the page shows on a line of its own.
+	Finding string
+	// Many is set when more than one image was scanned, which is when
+	// saying which image a line is about is worth the space.
+	Many bool
+	// TopPoints are the takeaways shown at once; MorePoints are folded.
+	TopPoints, MorePoints []string
+	GapsTop, GapsMore     []string
+	// Kinds are the kinds of flaw, in the order the list shows them.
+	Kinds []kindInfo
 	*Report
 	Tiles      []tile
 	StartFixes []fixView
@@ -133,7 +144,10 @@ func WriteChatHTML(w io.Writer, r *Report, planFixes int, chat *Chat) error {
 	if planFixes <= 0 {
 		planFixes = 40
 	}
-	v := htmlView{Report: r, Chat: chat}
+	v := htmlView{Report: r, Chat: chat, Kinds: flawKinds, Many: len(r.Targets) > 1}
+	v.Finding = upperFirst(strings.TrimPrefix(r.Headline, r.Scope+": "))
+	v.TopPoints, v.MorePoints = splitAt(r.Takeaways, 3)
+	v.GapsTop, v.GapsMore = splitAt(r.Gaps, 3)
 	for _, b := range Buckets() {
 		v.Tiles = append(v.Tiles, tile{Bucket: b, Label: b.Label(), Meaning: b.Meaning(), N: r.Counts.ByBucket[b]})
 	}
@@ -183,7 +197,7 @@ func WriteChatHTML(w io.Writer, r *Report, planFixes int, chat *Chat) error {
 			hasFix = hasFix || a.Fixed != ""
 		}
 		vv.Images, vv.Fixes = strings.Join(imgs, " "), strings.Join(fixesOf[x.ID], " ")
-		vv.Search = strings.ToLower(x.ID + " " + x.Title + " " + vv.Packages + " " + x.Component)
+		vv.Search = strings.ToLower(x.ID + " " + x.Title + " " + vv.Packages + " " + x.Component + " " + x.KindLabel)
 		switch x.Exploited {
 		case "active":
 			vv.WildShort = "Yes, in real attacks"
@@ -287,6 +301,15 @@ func packagesLine(in []Affected) string {
 	return s
 }
 
+// splitAt divides a list into what is shown at once and what is folded.
+// One left-over line is not worth a fold, so it stays with the rest.
+func splitAt(in []string, n int) (top, more []string) {
+	if len(in) <= n+1 {
+		return in, nil
+	}
+	return in[:n], in[n:]
+}
+
 func firstN(in []string, n int) []string {
 	if len(in) > n {
 		return in[:n]
@@ -388,7 +411,7 @@ func WriteText(w io.Writer, r *Report, top int) error {
 			e.printf("\nTHE MOST URGENT, EXPLAINED\n")
 		}
 		shown++
-		e.printf("\n%s · %s\n", v.ID, v.Title)
+		e.printf("\n%s\n  %s · %s\n", v.Title, v.KindLabel, v.ID)
 		e.printf("  In plain terms         %s\n", wrap(v.Plain, "                         ", 100))
 		e.printf("  Decision               %s\n", wrap(strings.TrimSpace(v.Label+". "+v.Why), "                         ", 100))
 		if v.Official != "" {

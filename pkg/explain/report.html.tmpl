@@ -49,14 +49,15 @@ button,input,select{font:inherit;color:inherit}
 .cols>.card{margin-top:0}
 
 /* summary */
-.hero h1{font-size:clamp(24px,3.2vw,34px);letter-spacing:-.01em;margin-bottom:12px}
+.hero h1{font-size:clamp(26px,3.4vw,36px);letter-spacing:-.01em;margin-bottom:14px}
+.where{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;color:var(--soft);overflow-wrap:anywhere;margin:0 0 6px}
 .hero ul{list-style:none;padding:0;max-width:80ch}
-.hero li{padding:8px 0 8px 14px;border-left:3px solid var(--accent);margin:6px 0;font-size:17px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:20px 0 8px}
-.tile{background:var(--card);border:1px solid var(--rule);border-top:5px solid var(--c);border-radius:10px;padding:12px 14px;text-align:left;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;text-decoration:none;color:inherit}
-.tile b{font-size:34px;line-height:1.05}
-.tile strong{margin:2px 0 4px}
-.tile span{font-size:13.5px;color:var(--soft)}
+.hero li{padding:1px 0 1px 14px;border-left:3px solid var(--accent);margin:9px 0;font-size:16.5px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:22px 0 8px}
+.tile{background:var(--card);border:1px solid var(--rule);border-top:5px solid var(--c);border-radius:10px;padding:10px 14px 12px;text-align:left;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start;text-decoration:none;color:inherit}
+.tile b{font-size:32px;line-height:1.1}
+.tile strong{font-size:14.5px;font-weight:600}
+.tile.zero{opacity:.55}
 .tile:hover{border-color:var(--c)}
 .warn{border-left:5px solid var(--soon)}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:20px}
@@ -70,13 +71,17 @@ button,input,select{font:inherit;color:inherit}
 .mini .s{grid-column:1/-1;font-size:14px;color:var(--soft)}
 
 /* fix plan */
-.fixcard{display:grid;grid-template-columns:3em minmax(0,1fr);gap:0 12px;border-left:5px solid var(--c)}
-.fixcard .num{font-size:30px;font-weight:750;color:var(--c);line-height:1}
-.fixcard h3{font-size:18px;margin-bottom:6px}
-.fixcard .facts{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:14px;color:var(--soft);margin-bottom:8px}
+.fixcard{border-left:5px solid var(--c);padding:0}
+.fixcard>summary{display:grid;grid-template-columns:2em minmax(0,1fr) 1em;gap:0 12px;padding:13px 18px;list-style:none;color:var(--ink);font-size:16px;align-items:start}
+.fixcard>summary::-webkit-details-marker,.seg>summary::-webkit-details-marker,.rev summary::-webkit-details-marker{display:none}
+.fixcard>summary::after,.seg>summary::after,.rev summary::after{content:"+";color:var(--soft);font-size:20px;line-height:1;font-weight:400;margin-left:auto}
+.fixcard[open]>summary::after,.seg[open]>summary::after,.rev details[open]>summary::after{content:"\2212"}
+.fixcard .ft>b{display:block;font-size:17px;line-height:1.3;margin-bottom:5px}
+.fixcard .fb{padding:0 18px 16px calc(2em + 30px)}
+.fixcard .num{font-size:24px;font-weight:750;color:var(--c);line-height:1.15}
+.fixcard .facts{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:14px;color:var(--soft)}
 .cves{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.cves a,.cves button{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;padding:2px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);text-decoration:none;color:var(--ink);cursor:pointer}
-.cves button{font-family:inherit;color:var(--accent);font-weight:600}
+.cves button{font-size:14px;padding:5px 12px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);cursor:pointer;color:var(--accent);font-weight:600}
 details.steps{margin-top:8px}
 .opts{margin:12px 0 4px;border-top:1px solid var(--rule);padding-top:10px}
 .opts h4{font-size:14.5px;margin-bottom:6px}
@@ -107,22 +112,40 @@ details summary{cursor:pointer;color:var(--soft);font-size:14px}
 .count button{border:0;background:none;color:var(--accent);cursor:pointer;padding:0;font-size:13px}
 .rows{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1}
 .rows li{margin:0}
-.rows .grp{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--rule);border-top:1px solid var(--rule);padding:5px 12px;font-size:12.5px;font-weight:700;color:var(--c);z-index:1}
-.rows a{display:block;padding:9px 12px 9px 10px;border-left:5px solid var(--c);border-bottom:1px solid var(--rule);text-decoration:none;color:inherit}
+.rows .grp{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--rule);z-index:1}
+.js .rows .grp{position:static;background:var(--card)}
+.rows .grp:not(:has(button)){padding:5px 12px;font-size:12.5px;font-weight:700;color:var(--c)}
+.grp button{width:100%;display:flex;gap:8px;align-items:baseline;padding:11px 12px;border:0;background:none;text-align:left;cursor:pointer;font-size:15px;font-weight:650;color:var(--ink)}
+.grp button:hover{background:var(--bg)}
+.grp button::before{content:"+";color:var(--soft);font-weight:400;flex:0 0 .8em}
+.grp button[aria-expanded=true]::before{content:"\2212"}
+.grp .gl{flex:1;min-width:0}
+.grp .gn{font-weight:400;color:var(--soft);font-size:13.5px;white-space:nowrap}
+.grp .gu{color:var(--now);font-size:12.5px;font-weight:700;white-space:nowrap}
+.rows a{display:block;padding:8px 12px 8px 18px;border-left:5px solid var(--c);border-bottom:1px solid var(--rule);text-decoration:none;color:inherit}
 .rows a:hover{background:var(--bg)}
 .rows a.on{background:var(--sel);box-shadow:inset 0 0 0 2px var(--accent)}
-.rows .id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px;font-weight:700;display:block}
-.rows .t{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rows .p{display:block;font-size:12.5px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rows .id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.rows .t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:14.5px;line-height:1.35}
+.rows .p{display:block;font-size:12.5px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.rows .u{color:var(--c);font-weight:650}
 .none{padding:18px 12px;color:var(--soft);font-size:14px}
+.grp .gm{display:none}
+.js .split:not(.reading){grid-template-columns:minmax(0,1fr)}
+.js .split:not(.reading) .detail{display:none}
+.js .split:not(.reading) .listpane{position:static;max-height:none;max-width:900px}
+.js .split:not(.reading) .rows{max-height:none}
+.js .split:not(.reading) .grp .gm{display:block;font-weight:400;font-size:13.5px;color:var(--soft);margin-top:1px}
+.js .split:not(.reading) .tools{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center}
+.js .split:not(.reading) .tools .count{grid-column:1/-1}
 
 .detail{min-height:300px}
-.placeholder{padding:40px 24px;text-align:center;color:var(--soft)}
+.placeholder{display:none}
 article.vuln{background:var(--card);border:1px solid var(--rule);border-top:6px solid var(--c);border-radius:10px;margin-bottom:28px}
 .vh{padding:18px 22px 16px;border-bottom:1px solid var(--rule)}
 .vh .idline{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:6px}
-.vh .cve{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:22px;font-weight:750;letter-spacing:-.01em}
-.vh h3{font-size:19px;font-weight:600;margin-bottom:10px}
+.vh .kind{font-size:14px;color:var(--soft)}
+.vh h3{font-size:22px;font-weight:700;line-height:1.25;margin-bottom:12px}
 .vh .plain{font-size:17px;background:var(--quote);border-radius:8px;padding:10px 14px;margin:0 0 10px}
 .vh .aff{font-size:14px;color:var(--soft);margin:0}
 .glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--rule)}
@@ -130,11 +153,16 @@ article.vuln{background:var(--card);border:1px solid var(--rule);border-top:6px 
 .glance div:last-child{border-right:0}
 .glance span{display:block;font-size:12.5px;color:var(--soft)}
 .glance b{font-size:15px}
-.seg{padding:18px 22px;border-bottom:1px solid var(--rule);display:grid;grid-template-columns:200px minmax(0,1fr);gap:8px 24px}
-.seg>h4{font-size:15px;display:flex;gap:10px;align-items:flex-start}
-.seg>h4 i{font-style:normal;flex:0 0 26px;height:26px;border-radius:50%;background:var(--ink);color:var(--card);font-size:13px;display:grid;place-items:center}
+.do{padding:16px 22px;background:var(--sel);border-bottom:1px solid var(--rule)}
+.do h4{font-size:15px;margin-bottom:6px}
+.do p:last-child{margin-bottom:0}
+.segbar{display:flex;justify-content:space-between;align-items:center;padding:9px 22px;border-bottom:1px solid var(--rule);font-size:13px;color:var(--soft)}
+.segbar button{border:0;background:none;color:var(--accent);cursor:pointer;font-size:13px;padding:0}
+details.seg{border-bottom:1px solid var(--rule)}
+.seg>summary{display:flex;gap:12px;padding:13px 22px;list-style:none;font-size:15.5px;font-weight:650;color:var(--ink)}
+.seg>summary:hover{background:var(--bg)}
+.seg>div{padding:2px 22px 18px}
 .seg>div>p:last-child,.seg>div>ul:last-child{margin-bottom:0}
-.seg.do{background:var(--sel)}
 details.q summary{margin:6px 0}
 blockquote{margin:10px 0;padding:10px 14px;background:var(--quote);border-left:3px solid var(--rule);font-size:14.5px;border-radius:0 8px 8px 0}
 .official{border-left:4px solid var(--soon);padding:2px 0 2px 12px;font-size:15px;color:var(--soft);margin:0 0 10px}
@@ -201,13 +229,22 @@ ul.checks li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:10px;pad
 .aicard.bad{border-left-color:var(--now)}
 .aicard h3{font-size:16px;margin-bottom:6px;overflow-wrap:anywhere}
 .aicard h4{font-size:14.5px;margin:14px 0 6px}
+.aicard h4 .small{font-weight:400;margin-left:8px}
 .aicheck li{margin:6px 0}
-.rev{list-style:none;margin:0;padding:0}
-.rev li{border:1px solid var(--rule);border-left:5px solid var(--c);border-radius:8px;padding:10px 14px;margin:8px 0}
+.rev details{border:1px solid var(--rule);border-left:5px solid var(--c);border-radius:8px;margin:6px 0}
+.rev summary{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:8px 12px;list-style:none;color:var(--ink);font-size:15px}
+.rev details>div{padding:0 12px 10px}
 .rev p{margin:6px 0 0}
-.rh{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
 .r-act_now{--c:var(--now)}.r-needs_attention{--c:var(--soon)}.r-not_visible{--c:var(--watch)}.r-present{--c:var(--routine)}.r-in_place{--c:var(--none)}
-.r-act_now{background:var(--up)}
+details.r-act_now{background:var(--up)}
+details.fold{border-top:1px solid var(--rule);margin-top:12px;padding-top:10px}
+details.card.fold{border-top:1px solid var(--rule);margin-top:12px;padding-top:14px}
+details.fold>summary{font-weight:650;color:var(--ink);font-size:14.5px}
+details.fold[open]>summary{margin-bottom:8px}
+.hero details.more{border:0;margin:0;padding:0;max-width:80ch}
+.hero details.more>summary{font-weight:400;color:var(--accent);font-size:14px}
+.means{display:grid;grid-template-columns:minmax(120px,220px) minmax(0,1fr);gap:6px 16px;margin:0}
+.means dt{font-weight:650;color:var(--c)}.means dd{margin:0}
 .fp{overflow-wrap:anywhere;word-break:break-all}
 .aicard td:first-child{min-width:min(330px,70vw)}
 tr.m-runs_commands td{background:var(--up)}
@@ -232,14 +269,19 @@ html:not(.js) .panel{margin-bottom:48px;padding-top:12px;border-top:4px solid va
 html:not(.js) .placeholder,html:not(.js) .pn{display:none}
 
 @media(max-width:900px){
- html{scroll-padding-top:100px}
  .split{grid-template-columns:minmax(0,1fr)}
  .listpane{position:static;max-height:none}
  .rows{max-height:none}
  .js .reading .listpane{display:none}
- .js .split:not(.reading) .detail{display:none}
- .js .reading .back{display:inline-block}
- .seg{grid-template-columns:minmax(0,1fr)}
+ .js .split:not(.reading) .tools{grid-template-columns:minmax(0,1fr)}
+  .js .reading .back{display:inline-block}
+ .brand .scope,.find{display:none}
+ .mini a{grid-template-columns:minmax(0,1fr)}
+ .mini .chip{justify-self:start}
+ #vulnerabilities:has(.reading)>h2,#vulnerabilities:has(.reading)>.lead{display:none}
+ html{scroll-padding-top:90px}
+ .fixcard .fb{padding-left:18px}
+ .means{grid-template-columns:minmax(0,1fr);gap:0}.means dd{margin-bottom:8px}
  .glance{grid-template-columns:minmax(0,1fr)}
  .glance div{border-right:0;border-bottom:1px solid var(--rule);padding:8px 16px}
  .glance div:last-child{border-bottom:0}
@@ -247,9 +289,9 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
  .facts2 dl,.opts dl{grid-template-columns:minmax(0,1fr);gap:2px}
  .opts dd{margin-bottom:6px}
  .facts2 dd{margin-bottom:8px}
- .vh,.seg,.spec,.pn,.ai,.ask{padding-left:16px;padding-right:16px}
+ .vh,.do,.segbar,.seg>summary,.seg>div,.spec,.pn,.ai,.ask{padding-left:16px;padding-right:16px}
  .ask form{flex-direction:column;align-items:stretch}
- .vh .cve{font-size:19px}
+ .vh h3{font-size:19px}
 }
 @media print{
  .top,.listpane,.pn,.back,.placeholder,.ask,.askjump{display:none!important}
@@ -264,7 +306,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
 
 <div class="top"><div class="in">
  <div class="brand"><b>Krino assessment</b><span class="scope">{{.Scope}} · {{.GeneratedAt.Format "2 January 2006, 15:04 UTC"}}</span>
- <label class="find"><input type="search" id="find" placeholder="Find a CVE, package or word" aria-label="Find a vulnerability"></label></div>
+ <label class="find"><input type="search" id="find" placeholder="Search vulnerabilities" aria-label="Find a vulnerability"></label></div>
  <nav class="tabs" aria-label="Report sections">
   <a href="#summary" data-tab="summary">Summary</a>
   <a href="#plan" data-tab="plan">What to do first <span class="n">({{len .Fixes}})</span></a>
@@ -278,20 +320,23 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
 <div class="page">
 
 <section class="panel on hero" id="summary">
- <h1>{{.Headline}}</h1>
- <ul>{{range .Takeaways}}<li>{{.}}</li>{{end}}</ul>
+ <p class="where">{{.Scope}}</p>
+ <h1>{{.Finding}}</h1>
+ <ul>{{range .TopPoints}}<li>{{.}}</li>{{end}}</ul>
+ {{if .MorePoints}}<details class="fold more"><summary>{{len .MorePoints}} more</summary><ul>{{range .MorePoints}}<li>{{.}}</li>{{end}}</ul></details>{{end}}
  <div class="tiles">
- {{range .Tiles}}<a class="tile {{.Bucket}}" href="#vulnerabilities" data-pick="{{.Bucket}}"><b>{{.N}}</b><strong>{{.Label}}</strong><span>{{.Meaning}}</span></a>
+ {{range .Tiles}}<a class="tile {{.Bucket}}{{if not .N}} zero{{end}}" href="#vulnerabilities" data-pick="{{.Bucket}}" title="{{.Meaning}}"><b>{{.N}}</b><strong>{{.Label}}</strong></a>
  {{end}}</div>
- <p class="small">Each number is a count of distinct vulnerabilities. Choose one to see them. {{if .Model}}Every decision and count is Krino's own. Your AI model ({{.Model.Model}}) added a second explanation to {{.Model.Answered}} of the most urgent; they are marked AI in the list.{{else}}No AI model was used to produce this report.{{end}}</p>
+ {{if .Model}}<p class="small">Every decision and count is Krino's own. Your AI model ({{.Model.Model}}) added a second explanation to {{.Model.Answered}} of the most urgent; they are marked AI in the list.</p>{{end}}
  {{if .Gaps}}<div class="card warn" style="margin-top:16px"><h3 style="font-size:17px;margin-bottom:6px">Not everything could be checked</h3>
- <p class="small">What was not read is unknown, not safe.</p><ul>{{range .Gaps}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+ <p class="small">What was not read is unknown, not safe.</p><ul>{{range .GapsTop}}<li>{{.}}</li>{{end}}</ul>
+ {{if .GapsMore}}<details class="fold"><summary>{{len .GapsMore}} more</summary><ul>{{range .GapsMore}}<li>{{.}}</li>{{end}}</ul></details>{{end}}</div>{{end}}
  <div class="cols">
   <div class="card"><h3>Start with these changes</h3>
-   <ul class="mini">{{range .StartFixes}}<li class="{{.Bucket}}"><a href="#plan"><span class="t">{{.Rank}}. {{.Title}}</span><span class="chip">{{.Label}}</span><span class="s">{{if .Covers}}covers{{else}}closes{{end}} {{.Closes}} {{if eq .Closes 1}}vulnerability{{else}}vulnerabilities{{end}} · {{.Target}}</span></a></li>{{end}}</ul>
+   <ul class="mini">{{range .StartFixes}}<li class="{{.Bucket}}"><a href="#plan" data-step="{{.Rank}}"><span class="t">{{.Rank}}. {{.Title}}</span><span class="chip">{{.Label}}</span><span class="s">{{if .Covers}}covers{{else}}closes{{end}} {{.Closes}} {{if eq .Closes 1}}vulnerability{{else}}vulnerabilities{{end}}{{if $.Many}} · {{.Target}}{{end}}</span></a></li>{{end}}</ul>
    <p class="small" style="margin:10px 0 0"><a href="#plan">See the whole plan</a></p></div>
   <div class="card"><h3>Most urgent vulnerabilities</h3>
-   <ul class="mini">{{range .StartVulns}}<li class="{{.Bucket}}"><a href="#{{.ID}}"><span class="t mono">{{.ID}}</span><span class="chip">{{.Label}}</span><span class="s">{{.Title}}</span></a></li>{{end}}</ul>
+   <ul class="mini">{{range .StartVulns}}<li class="{{.Bucket}}"><a href="#{{.ID}}"><span class="t">{{.Title}}</span><span class="chip">{{.Label}}</span><span class="s">{{.KindLabel}}</span></a></li>{{end}}</ul>
    <p class="small" style="margin:10px 0 0"><a href="#vulnerabilities">See all {{.Counts.Vulnerabilities}}</a></p></div>
  </div>
 {{if .Chat}} <div class="askslot" data-ask=""></div>
@@ -299,15 +344,14 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
 
 <section class="panel" id="plan">
  <h2>What to do first</h2>
- <p class="lead">Each change below deals with one or more vulnerabilities. They are in the order to do them. One change often closes many at once.</p>
- {{range .PlanFixes}}<div class="card fixcard {{.Bucket}}">
-  <div class="num">{{.Rank}}</div>
-  <div><h3>{{.Title}}</h3>
-   <div class="facts"><span class="chip">{{.Label}}</span>
+ <p class="lead">In the order to do them. Open one to see how.</p>
+ {{range .PlanFixes}}<details class="card fixcard {{.Bucket}}" id="fix-{{.Rank}}">
+  <summary><span class="num">{{.Rank}}</span><span class="ft"><b>{{.Title}}</b>
+   <span class="facts"><span class="chip">{{.Label}}</span>
     <span>{{if .Covers}}Covers{{else}}Closes{{end}} {{.Closes}} {{if eq .Closes 1}}vulnerability{{else}}vulnerabilities{{end}}</span>
-    {{if not .Due.IsZero}}<span>{{if .Overdue}}<b>Overdue</b>: the deadline was {{.Due.Format "2 Jan 2006"}}{{else}}{{if .Review}}Review by{{else}}Due{{end}} {{.Due.Format "2 Jan 2006"}}{{end}}</span>{{end}}
-    {{if .Owner}}<span>Owner: {{.Owner}}</span>{{end}}
-    <span class="mono">{{.Target}}</span></div>
+    {{if not .Due.IsZero}}<span>{{if .Overdue}}<b>Overdue</b> since {{.Due.Format "2 Jan 2006"}}{{else}}{{if .Review}}Review by{{else}}Due{{end}} {{.Due.Format "2 Jan 2006"}}{{end}}</span>{{end}}</span></span></summary>
+  <div class="fb">
+   {{if or $.Many .Owner}}<p class="small">{{if .Owner}}Owner: {{.Owner}}{{if $.Many}} · {{end}}{{end}}{{if $.Many}}<span class="mono">{{.Target}}</span>{{end}}</p>{{end}}
    {{if .Why}}<p>{{.Why}}</p>{{end}}
    {{if .Steps}}<details class="steps"><summary>{{len .Steps}} package {{if eq (len .Steps) 1}}change{{else}}changes{{end}}</summary><ul>{{range .Steps}}<li class="mono">{{.}}</li>{{end}}</ul></details>{{end}}
    {{if .Options}}<div class="opts"><h4>Ways to do this, smallest change first</h4>
@@ -317,8 +361,8 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
       <dl>{{if .Risk}}<dt>Risk of breaking something</dt><dd>{{.Risk}}</dd>{{end}}{{if .Lasts}}<dt>How long it lasts</dt><dd>{{.Lasts}}</dd>{{end}}{{if .Needs}}<dt>What you need</dt><dd>{{range $i,$n := .Needs}}{{if $i}}<br>{{end}}{{$n}}{{end}}</dd>{{end}}</dl>
       {{if .Playbook}}<p class="small">Krino can write an Ansible playbook that does this as your normal user, proves it by scanning the result, and publishes nothing unless you tell it to: add <code>--ansible DIR</code> to the command.</p>{{end}}
      </details></li>{{end}}</ol></div>{{end}}
-   <div class="cves">{{range .Chips}}<a href="#{{.}}">{{.}}</a>{{end}}{{if .More}}<button type="button" data-fix="{{.Rank}}">and {{.More}} more: show all in the list</button>{{end}}</div>
-  </div></div>
+   <div class="cves"><button type="button" data-fix="{{.Rank}}">Show the {{if eq .Closes 1}}vulnerability{{else}}{{.Closes}} vulnerabilities{{end}} this deals with</button></div>
+  </div></details>
  {{end}}
  {{if .MoreFixes}}<p class="small" style="margin-top:12px">{{.MoreFixes}} further lower-priority changes are in the full plan (<code>krino plan</code>).</p>{{end}}
  {{if not .PlanFixes}}<div class="card">Nothing needs changing.</div>{{end}}
@@ -326,19 +370,19 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
 
 <section class="panel" id="vulnerabilities">
  <h2>Vulnerabilities</h2>
- <p class="lead">Pick one from the list to read its explanation. Each is explained once, however many packages and images it affects.</p>
+ <p class="lead">Grouped by what goes wrong. Open a group, then pick one to read about it.</p>
  <div class="split" id="split">
   <div class="listpane">
    <div class="tools">
     <input type="search" id="q" placeholder="Search this list" aria-label="Search vulnerabilities">
     <div class="fchips" id="fchips">{{range .Tiles}}{{if .N}}<button type="button" class="{{.Bucket}}" data-b="{{.Bucket}}" aria-pressed="false">{{.Label}} {{.N}}</button>{{end}}{{end}}</div>
-    <select id="img" aria-label="Filter by image"><option value="">All images</option>{{range .Targets}}<option value="{{.Idx}}">{{.Name}}</option>{{end}}</select>
-    <select id="sort" aria-label="Sort"><option value="p">Most urgent first</option><option value="new">Newest CVE first</option><option value="id">By CVE number</option><option value="pkg">By package</option></select>
+    <select id="img" aria-label="Show one image"{{if not .Many}} hidden{{end}}><option value="">All images</option>{{range .Targets}}<option value="{{.Idx}}">{{.Name}}</option>{{end}}</select>
+    <select id="group" aria-label="Group the list"><option value="k">Group by kind of flaw</option><option value="pkg">Group by software</option><option value="b">Group by urgency</option></select>
     <div class="count"><span id="shown"></span><button type="button" id="clear" hidden>Clear filters</button></div>
    </div>
    <ul class="rows" id="rows">
    {{range .Vulns}}{{if .First}}<li class="grp {{.Bucket}}" data-g="{{.Bucket}}">{{.GroupLabel}} ({{.GroupCount}})</li>
-   {{end}}<li><a class="{{.Bucket}}" href="#{{.ID}}" data-id="{{.ID}}" data-b="{{.Bucket}}" data-n="{{.N}}" data-img="{{.Images}}" data-fix="{{.Fixes}}" data-pkg="{{.Pkg}}" data-s="{{.Search}}">{{if .AI}}<span class="aitag" title="Also explained by your AI model">AI</span>{{end}}<span class="id">{{.ID}}</span><span class="t">{{.Title}}</span><span class="p">{{.Packages}}</span></a></li>
+   {{end}}<li><a class="{{.Bucket}}" href="#{{.ID}}" data-id="{{.ID}}" data-b="{{.Bucket}}" data-k="{{.Kind}}" data-n="{{.N}}" data-img="{{.Images}}" data-fix="{{.Fixes}}" data-pkg="{{.Pkg}}" data-sw="{{.SoftwareKind}}" data-s="{{.Search}}">{{if .AI}}<span class="aitag" title="Also explained by your AI model">AI</span>{{end}}<span class="t">{{.Title}}</span><span class="p"><b class="u">{{.Label}}</b> · {{.Packages}} · <span class="id">{{.ID}}</span></span></a></li>
    {{end}}</ul>
    <div class="none" id="none" hidden>Nothing matches. Try fewer filters.</div>
   </div>
@@ -348,11 +392,11 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
    <div class="card placeholder" id="placeholder">Choose a vulnerability from the list to read about it.</div>
    {{range .Vulns}}<article class="vuln {{.Bucket}}" id="{{.ID}}">
     <header class="vh">
-     <div class="idline"><span class="cve">{{.ID}}</span><span class="chip">{{.Label}}</span></div>
+     <div class="idline"><span class="chip">{{.Label}}</span><span class="kind">{{.KindLabel}}</span></div>
      <h3>{{.Title}}</h3>
      {{if .Official}}<p class="official">{{.Official}}</p>{{end}}
-     <p class="plain"><b>In plain terms:</b> {{.Plain}}</p>
-     <p class="aff">Affects {{.Packages}}{{if .FixRank}} · dealt with by <a href="#plan">step {{.FixRank}} of the plan</a>{{end}}</p>
+     <p class="plain">{{.Plain}}</p>
+     <p class="aff"><span class="mono">{{.ID}}</span> · in {{.Packages}}{{if .FixRank}} · <a href="#plan" data-step="{{.FixRank}}">step {{.FixRank}} of the plan</a>{{end}}</p>
      {{if $.Chat}}<button type="button" class="askjump" data-askjump>Ask your AI model about this</button>{{end}}
     </header>
     <div class="glance">
@@ -361,27 +405,28 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
      <div><span>Fix available?</span><b>{{.FixShort}}</b></div>
     </div>
 
-    <section class="seg"><h4><i>1</i>What is the weakness?</h4><div>
+    <section class="do"><h4>What to do</h4>
+     <p>{{.WhatToDo}}</p>
+     {{if .Until}}<p><b>Until then:</b> {{.Until}}</p>{{end}}
+    </section>
+    <div class="segbar"><span>The full explanation</span><button type="button" data-openall>Open all</button></div>
+    <details class="seg"><summary>What is the weakness?</summary><div>
      {{if .Component}}<p>{{.Component}} {{.About}}</p>{{end}}
      {{if .Mistake}}<p><b>The mistake: {{.Mistake}}.</b></p>{{end}}
      {{if .Weakness}}<p>{{.Weakness}}</p>{{end}}
      {{if .Specifics}}<div class="facts2"><h5>About this particular flaw</h5><dl>{{range .Specifics}}<dt>{{.Label}}</dt><dd>{{if .Quoted}}“{{.Text}}”{{else}}{{.Text}}{{end}}</dd>{{end}}</dl>{{if .HasQuoted}}<p class="small" style="margin:8px 0 0">Text in quotation marks is taken from the official record.</p>{{end}}</div>{{end}}
      {{if .Published}}<blockquote>{{.QuoteShort}}{{if .QuoteRest}}<details class="q"><summary>Read the rest of the official description</summary>{{.QuoteRest}}</details>{{end}}<span class="small" style="display:block;margin-top:6px">The official description, quoted from {{.PublishedSource}}.</span></blockquote>{{end}}
      {{if .Example}}<p class="eg"><b>The same kind of flaw in the real world:</b> {{.Example}} <span class="small">This shows what this kind of flaw can do. It does not predict what will happen with this one.</span></p>{{end}}
-    </div></section>
-
-    <section class="seg"><h4><i>2</i>{{.AttackHeading}}</h4><div>
+    </div></details>
+    <details class="seg"><summary>{{.AttackHeading}}</summary><div>
      <ol class="attack">{{range .Attack}}<li><b>{{.Title}}</b><p>{{.Text}}</p></li>{{end}}</ol>
-    </div></section>
-
-    <section class="seg"><h4><i>3</i>Is anyone doing this?</h4><div><p>{{.InTheWild}}</p></div></section>
-
-    <section class="seg"><h4><i>4</i>Could it happen here?</h4><div>
+    </div></details>
+    <details class="seg"><summary>Is anyone doing this?</summary><div><p>{{.InTheWild}}</p></div></details>
+    <details class="seg"><summary>Could it happen here?</summary><div>
      <p><b>{{.HereLabel}}.</b> {{.Here}}</p>
      {{if .Checks}}<p class="small" style="margin:0">What an attack needs, and whether it is in place here:</p><ul class="checks">{{range .Checks}}<li class="{{.Result}}"><span class="pill">{{mark .Result}}</span><span><b>{{title .Name}}:</b> {{.Detail}}</span></li>{{end}}</ul>{{end}}
-    </div></section>
-
-    <section class="seg"><h4><i>5</i>What could it cost us?</h4><div>
+    </div></details>
+    <details class="seg"><summary>What could it cost us?</summary><div>
      {{if .IfExploited}}<p>{{.IfExploited}}</p>{{end}}
      {{if .Rated}}<div class="rated"><h5>What its rating says an attack could do</h5><ul>{{range .Rated}}<li><span>{{.What}}</span><b>{{.Level}}</b></li>{{end}}</ul></div>{{end}}
      {{if .Cost}}<p style="margin-bottom:4px">For the organisation, that could mean:</p><ul style="margin-bottom:10px">{{range .Cost}}<li>{{.}}</li>{{end}}</ul>{{end}}
@@ -389,20 +434,14 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
       {{if .Worse}}<div class="side up"><h5>Worse here because</h5><ul>{{range .Worse}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
       {{if .Limited}}<div class="side down"><h5>Limited here because</h5><ul>{{range .Limited}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
      </div>{{end}}
-    </div></section>
-
-    <section class="seg"><h4><i>6</i>How urgent is it?</h4><div>
+    </div></details>
+    <details class="seg"><summary>How urgent is it?</summary><div>
      <p><span class="chip">{{.Label}}</span></p>
      {{if .IsNone}}<p>{{.Why}}</p>{{else}}<div class="sides">
       <div class="side up"><h5>What makes it urgent</h5>{{if .Urgent}}<ul>{{range .Urgent}}<li>{{.}}</li>{{end}}</ul>{{else}}<p class="small" style="margin:0">Nothing in the evidence.</p>{{end}}</div>
       <div class="side down"><h5>What holds it back</h5>{{if .Holds}}<ul>{{range .Holds}}<li>{{.}}</li>{{end}}</ul>{{else}}<p class="small" style="margin:0">Nothing in the evidence.</p>{{end}}</div>
      </div>{{end}}
-    </div></section>
-
-    <section class="seg do"><h4><i>7</i>What should we do?</h4><div>
-     <p>{{.WhatToDo}}</p>
-     {{if .Until}}<p><b>Until then:</b> {{.Until}}</p>{{end}}
-    </div></section>
+    </div></details>
 
     {{with .AI}}<aside class="ai" aria-label="Explanation from your AI model">
      <div class="who"><span class="tag">AI</span><b>A second explanation, from your AI model</b><span class="small">{{.Model}}</span></div>
@@ -452,33 +491,34 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
 
 {{if .AI}}<section class="panel" id="ai">
  <h2>AI workloads</h2>
- <p class="lead">Images that run, serve or call AI models: what makes each one so, a security review of how it is set up, and what is in its model files. Vulnerabilities in the AI software itself are in the Vulnerabilities tab with all the others.</p>
+ <p class="lead">Images that run, serve or call AI models, and how safely each one is set up.</p>
  {{range .AI}}<div class="card aicard{{if or .RunsCommands .Changed}} bad{{end}}">
   <h3 class="mono">{{.Target}}</h3>
   <p>{{.What}}</p>
-  {{if .Review}}<h4>Security review</h4>
-  {{if .Tally}}<p class="small" style="margin:0 0 4px">{{.Tally}}</p>{{end}}
-  <ul class="rev">{{range .Review}}<li class="r-{{.Status}}">
-   <div class="rh"><span class="chip">{{.Label}}</span><b>{{.Title}}</b><span class="small">{{.Layer}}</span></div>
-   <p>{{.Finding}}</p>{{if .Do}}<p><b>What to do.</b> {{.Do}}</p>{{end}}
-   {{if .Guidance}}<p class="small">Where this comes from: {{.Guidance}}.</p>{{end}}</li>{{end}}</ul>{{end}}
-  {{if .Ask}}<h4>What a scan cannot see: ask whoever runs it</h4><ul class="aicheck">{{range .Ask}}<li>{{.Question}} <span class="small">({{.Layer}})</span></li>{{end}}</ul>{{end}}
-  {{if .Software}}<h4>AI software found</h4><ul>{{range .Software}}<li>{{.}}</li>{{end}}</ul>{{end}}
-  {{if .Models}}<h4>Model files</h4>
+  {{if .Review}}<h4>Security review{{if .Tally}} <span class="small">{{.Tally}}</span>{{end}}</h4>
+  <div class="rev">{{range .Review}}<details class="r-{{.Status}}"{{if eq .Status "act_now"}} open{{end}}>
+   <summary><span class="chip">{{.Label}}</span><b>{{.Title}}</b></summary>
+   <div><p>{{.Finding}}</p>{{if .Do}}<p><b>What to do.</b> {{.Do}}</p>{{end}}
+   {{if .Guidance}}<p class="small">{{.Layer}} · {{.Guidance}}.</p>{{end}}</div></details>{{end}}</div>{{end}}
+  {{if .Ask}}<details class="fold"><summary>{{len .Ask}} questions a scan cannot answer</summary><p class="small">Put these to whoever runs it.</p><ul class="aicheck">{{range .Ask}}<li>{{.Question}} <span class="small">({{.Layer}})</span></li>{{end}}</ul></details>{{end}}
+  {{if .Software}}<details class="fold"><summary>AI software found ({{len .Software}})</summary><ul>{{range .Software}}<li>{{.}}</li>{{end}}</ul></details>{{end}}
+  {{if .Models}}<details class="fold"{{if or .RunsCommands .Changed}} open{{end}}><summary>Model files ({{len .Models}})</summary>
   <div class="scroll"><table><thead><tr><th>File</th><th>Size</th><th>Format</th><th>Can loading it run code?</th><th>Signed?</th></tr></thead><tbody>
-  {{range .Models}}<tr class="m-{{.Risk}}"><td class="mono">{{.Path}}{{if .SHA256}}<br><span class="small fp">sha256:{{.SHA256}}</span>{{end}}</td><td class="num">{{.Size}}</td><td>{{.Format}}</td><td><b>{{.Verdict}}</b>{{if .Detail}}<br><span class="small">{{.Detail}}</span>{{end}}</td><td>{{.Signed}}</td></tr>
+  {{range .Models}}<tr class="m-{{.Risk}}"><td class="mono">{{.Path}}{{if .SHA256}}<br><span class="small fp" title="sha256:{{.SHA256}}">sha256:{{printf "%.16s" .SHA256}}…</span>{{end}}</td><td class="num">{{.Size}}</td><td>{{.Format}}</td><td><b>{{.Verdict}}</b>{{if .Detail}}<br><span class="small">{{.Detail}}</span>{{end}}</td><td>{{.Signed}}</td></tr>
   {{end}}</tbody></table></div>
-  <p class="small" style="margin:10px 0 0">Some model formats are not just data. A Python pickle is a small program the loader runs to rebuild the model, so a file in that format can run anything when an application loads it. Krino reads what such a file would import, without loading or running it. Seeing nothing dangerous is not proof a pickle is safe, because there are ways to hide what one does: the only safe pickle is one from a source you trust.</p>{{end}}
+  <p class="small" style="margin:10px 0 0">A Python pickle is a small program the loader runs, so a model in that format can run anything when it is loaded. Krino reads what it would import, without loading it. Seeing nothing dangerous is not proof a pickle is safe. The full fingerprints are in the JSON output.</p></details>{{end}}
  </div>{{end}}
- <div class="card"><h3 style="font-size:17px;margin-bottom:6px">What Krino does and does not check here</h3>
+ <details class="card fold"><summary>What Krino checks here, and what it does not</summary>
   <p>Krino checks the software in an AI image for known vulnerabilities, like any other image. It checks whether model files can run code, whether they are signed and unchanged, whether guardrail software is present, what a model could do through the workload, and, when it has scanned the cluster, how the workload is contained and what it can reach.</p>
   <p>The review is laid out by the control layers the Open Secure AI Alliance uses to examine AI incidents, and draws on the Coalition for Secure AI's published guidance. A control is marked in place only when Krino has evidence for it. “Present, not proven” means the control exists but a scan cannot show that it is used or that it works.</p>
-  <p style="margin:0">Krino does not test how a model behaves: whether it can be talked into something it should not do, what it was trained on, or whether its answers are right. Those need tests against the running model, and the questions under each workload are the ones to put to whoever runs it.</p></div>
+  <p style="margin:0">Krino does not test how a model behaves: whether it can be talked into something it should not do, what it was trained on, or whether its answers are right. Those need tests against the running model.</p></details>
 </section>
 {{end}}
 <section class="panel" id="about">
  <h2>About this report</h2>
  <p class="lead">How the decisions were made, what was assumed, and what data it relied on.</p>
+ <div class="card"><h3 style="font-size:17px;margin-bottom:6px">What each decision means</h3>
+  <dl class="means">{{range .Tiles}}<dt class="{{.Bucket}}">{{.Label}}</dt><dd>{{.Meaning}}</dd>{{end}}</dl></div>
  <div class="card"><h3 style="font-size:17px;margin-bottom:6px">How decisions are made</h3>
   <p>{{if .Model}}Every decision, count and deadline in this report is Krino's own, assembled from the scan's evidence. An AI model was used only to add a second explanation, and only where it is labelled AI.{{else}}Every sentence in this report is assembled from the scan's own evidence. No AI model was used.{{end}} Decisions follow CISA's public method (SSVC), with one addition: anything on CISA's list of exploited vulnerabilities, or judged likely to be attacked within the month, is marked fix now. The inputs are listed under each vulnerability, in the details for specialists.</p>
   <p style="margin:0">Text shown in quotation blocks is copied from public vulnerability records and vendor data. It is information from a third party, not instructions.</p></div>
@@ -521,33 +561,50 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
 var d=document,root=d.documentElement;root.classList.add('js');
 var $=function(id){return d.getElementById(id)};
 var tabs=[].slice.call(d.querySelectorAll('.tabs a')),panels=[].slice.call(d.querySelectorAll('.panel'));
-var rowsEl=$('rows'),links=[].slice.call(rowsEl.querySelectorAll('a')),groups=[].slice.call(rowsEl.querySelectorAll('.grp'));
-var q=$('q'),find=$('find'),img=$('img'),sort=$('sort'),split=$('split'),chips=[].slice.call($('fchips').querySelectorAll('button'));
-var names={summary:1,plan:1,vulnerabilities:1,images:1,ai:1,about:1},byId={},pick='',fix='',cur=null,visible=links.slice();
+var rowsEl=$('rows'),links=[].slice.call(rowsEl.querySelectorAll('a'));
+var q=$('q'),find=$('find'),img=$('img'),group=$('group'),split=$('split'),chips=[].slice.call($('fchips').querySelectorAll('button'));
+var names={summary:1,plan:1,vulnerabilities:1,images:1,ai:1,about:1},byId={},pick='',fix='',cur=null,visible=links.slice(),openG={};
+var kinds={{.Kinds}},tiles={{.Tiles}},label={k:{},b:{}},meaning={};
+kinds.forEach(function(x){label.k[x.Kind]=x.Label;meaning[x.Kind]=x.Meaning;});tiles.forEach(function(x){label.b[x.Bucket]=x.Label;});
 links.forEach(function(a){byId[a.getAttribute('data-id')]=a;});
+// The list is rebuilt under headings the reader chose, so the headings
+// written into the page, which are for reading it without scripts, go.
+[].slice.call(rowsEl.querySelectorAll('.grp')).forEach(function(g){rowsEl.removeChild(g);});
 
 function tab(name){panels.forEach(function(p){p.classList.toggle('on',p.id===name);});
  tabs.forEach(function(t){t.setAttribute('aria-current',t.getAttribute('data-tab')===name?'true':'false');});}
 
-function year(id){var m=/^CVE-(\d{4})-(\d+)$/.exec(id);return m?(+m[1])*1e7+(+m[2]):0;}
+function gkey(a){var how=group.value;return a.getAttribute(how==='b'?'data-b':how==='pkg'?'data-pkg':'data-k');}
+function heading(how,k,members){
+ var li=d.createElement('li'),b=d.createElement('button'),name=d.createElement('span'),n=d.createElement('span'),now=0;
+ li.className='grp';b.type='button';b.setAttribute('data-group',k);
+ var text=how==='pkg'?k:(label[how][k]||k),sw=how==='pkg'?members[0].getAttribute('data-sw'):'';
+ name.className='gl';name.textContent=text+(sw?' · '+sw:'');
+ if(how==='k'&&meaning[k]){var m=d.createElement('span');m.className='gm';m.textContent=meaning[k];name.appendChild(m);}
+ members.forEach(function(a){if(a.getAttribute('data-b')==='fix_now')now++;});
+ b.appendChild(name);
+ if(now&&how!=='b'){var u=d.createElement('span');u.className='gu';u.textContent=now+' to fix now';b.appendChild(u);}
+ n.className='gn';n.textContent=members.length;b.appendChild(n);li.appendChild(b);return li;}
 function apply(){
- var s=q.value.trim().toLowerCase(),im=img.value,how=sort.value,n=0,seen={};
- visible=[];
+ var s=q.value.trim().toLowerCase(),im=img.value,how=group.value,by={},order=[],filtering=!!(s||pick||fix||im),shown=[];
+ [].slice.call(rowsEl.querySelectorAll('.grp')).forEach(function(g){rowsEl.removeChild(g);});
  links.forEach(function(a){
   var ok=(!pick||a.getAttribute('data-b')===pick)&&(!fix||(' '+a.getAttribute('data-fix')+' ').indexOf(' '+fix+' ')>=0)&&
    (!im||(' '+a.getAttribute('data-img')+' ').indexOf(' '+im+' ')>=0)&&(!s||a.getAttribute('data-s').indexOf(s)>=0);
-  a.parentNode.hidden=!ok;if(ok){n++;visible.push(a);seen[a.getAttribute('data-b')]=1;}});
- var cmp={p:function(a,b){return a.getAttribute('data-n')-b.getAttribute('data-n');},
-  'new':function(a,b){return year(b.getAttribute('data-id'))-year(a.getAttribute('data-id'));},
-  id:function(a,b){return a.getAttribute('data-id')<b.getAttribute('data-id')?-1:1;},
-  pkg:function(a,b){var x=a.getAttribute('data-pkg'),y=b.getAttribute('data-pkg');return x<y?-1:x>y?1:a.getAttribute('data-n')-b.getAttribute('data-n');}}[how];
- visible.sort(cmp);
- groups.forEach(function(g){g.hidden=how!=='p'||!seen[g.getAttribute('data-g')];});
- if(how==='p'){var all=links.slice().sort(cmp),g={};groups.forEach(function(x){g[x.getAttribute('data-g')]=x;});var last='';
-  all.forEach(function(a){var b=a.getAttribute('data-b');if(b!==last){rowsEl.appendChild(g[b]);last=b;}rowsEl.appendChild(a.parentNode);});}
- else{visible.forEach(function(a){rowsEl.appendChild(a.parentNode);});}
- $('shown').textContent=n===links.length?n+' vulnerabilities':n+' of '+links.length+' shown';
- $('clear').hidden=!(pick||fix||im||s);$('none').hidden=n>0;
+  a.parentNode.hidden=true;if(ok)shown.push(a);});
+ shown.sort(function(a,b){return a.getAttribute('data-n')-b.getAttribute('data-n');});
+ shown.forEach(function(a){var k=gkey(a);if(!by[k]){by[k]=[];order.push(k);}by[k].push(a);});
+ // Kinds and decisions have an order of their own; software is listed
+ // by how urgent its worst vulnerability is.
+ if(how!=='pkg'){order=(how==='b'?tiles.map(function(x){return x.Bucket;}):kinds.map(function(x){return x.Kind;})).filter(function(k){return by[k];});}
+ visible=[];
+ order.forEach(function(k){
+  var h=heading(how,k,by[k]),isOpen=filtering||order.length===1||!!openG[how+':'+k];
+  h.firstChild.setAttribute('aria-expanded',isOpen?'true':'false');rowsEl.appendChild(h);
+  by[k].forEach(function(a){a.parentNode.hidden=!isOpen;rowsEl.appendChild(a.parentNode);visible.push(a);});});
+ var what=how==='pkg'?' packages':how==='b'?' decisions':' kinds of flaw';
+ $('shown').textContent=(shown.length===links.length?shown.length+' vulnerabilities':shown.length+' of '+links.length+' shown')+(order.length>1?' in '+order.length+what:'');
+ $('clear').hidden=!filtering;$('none').hidden=shown.length>0;
  chips.forEach(function(c){c.setAttribute('aria-pressed',c.getAttribute('data-b')===pick?'true':'false');});
  pos();
 }
@@ -561,9 +618,10 @@ function open(id){
  if(cur&&$(cur)){$(cur).classList.remove('on');byId[cur].classList.remove('on');}
  cur=id;var art=$(id),a=byId[id];art.classList.add('on');a.classList.add('on');
  $('placeholder').hidden=true;split.classList.add('reading');tab('vulnerabilities');
- if(a.parentNode.hidden){reset(true);}
+ if(visible.indexOf(a)<0){reset(true);}
+ if(a.parentNode.hidden){openG[group.value+':'+gkey(a)]=true;apply();}
  pos();settle();setTimeout(function(){settle();a.scrollIntoView({block:'nearest'});settle();},0);}
-function reset(silent){pick='';fix='';q.value='';find.value='';img.value='';apply();if(!silent&&cur)pos();}
+function reset(silent){pick='';fix='';q.value='';if(find)find.value='';img.value='';apply();if(!silent&&cur)pos();}
 function route(){var h=decodeURIComponent(location.hash.slice(1));
  if(byId[h]){open(h);return;}
  if(!names[h])h='summary';tab(h);if(h==='vulnerabilities')split.classList.remove('reading');window.scrollTo(0,0);}
@@ -571,18 +629,25 @@ function route(){var h=decodeURIComponent(location.hash.slice(1));
 window.addEventListener('hashchange',route);
 q.addEventListener('input',function(){find.value=q.value;apply();});
 find.addEventListener('input',function(){q.value=find.value;apply();if(location.hash!=='#vulnerabilities')location.hash='vulnerabilities';else split.classList.remove('reading');});
-img.addEventListener('change',apply);sort.addEventListener('change',apply);
+img.addEventListener('change',apply);group.addEventListener('change',apply);
 $('clear').addEventListener('click',function(){reset();});
 $('back').addEventListener('click',function(){location.hash='vulnerabilities';});
 chips.forEach(function(c){c.addEventListener('click',function(){var b=c.getAttribute('data-b');pick=pick===b?'':b;apply();});});
-d.addEventListener('click',function(e){var t=e.target.closest?e.target.closest('[data-pick],[data-fix],[data-img],[data-go]'):null;if(!t||t.tagName==='OPTION'||t.closest('#rows'))return;
+d.addEventListener('click',function(e){var t=e.target.closest?e.target.closest('[data-group],[data-pick],[data-fix],[data-img],[data-go],[data-step],[data-openall]'):null;if(!t||t.tagName==='OPTION')return;
+ if(t.hasAttribute('data-group')){var k=group.value+':'+t.getAttribute('data-group');openG[k]=t.getAttribute('aria-expanded')!=='true';apply();return;}
+ if(t.closest('#rows'))return;
  if(t.hasAttribute('data-pick')){reset(true);pick=t.getAttribute('data-pick');apply();return;}
  if(t.hasAttribute('data-go')){var i=visible.indexOf(byId[cur])+(+t.getAttribute('data-go'));if(visible[i])location.hash=visible[i].getAttribute('data-id');return;}
+ if(t.hasAttribute('data-step')){var f=$('fix-'+t.getAttribute('data-step'));if(f){e.preventDefault();location.hash='plan';setTimeout(function(){f.open=true;f.scrollIntoView({block:'start'});},0);}return;}
+ if(t.hasAttribute('data-openall')){var segs=[].slice.call(t.closest('article').querySelectorAll('details.seg')),all=segs.every(function(x){return x.open;});
+  segs.forEach(function(x){x.open=!all;});t.textContent=all?'Open all':'Close all';return;}
  if(t.tagName==='BUTTON'&&t.hasAttribute('data-fix')){reset(true);fix=t.getAttribute('data-fix');apply();location.hash='vulnerabilities';return;}
  if(t.tagName==='BUTTON'&&t.hasAttribute('data-img')){reset(true);img.value=t.getAttribute('data-img');apply();location.hash='vulnerabilities';}});
 d.addEventListener('keydown',function(e){if(!cur||e.target.tagName==='INPUT'||e.target.tagName==='SELECT'||e.target.tagName==='TEXTAREA'||!$('vulnerabilities').classList.contains('on'))return;
  var step=e.key==='ArrowDown'||e.key==='j'?1:e.key==='ArrowUp'||e.key==='k'?-1:0;if(!step)return;
  var i=visible.indexOf(byId[cur])+step;if(visible[i]){e.preventDefault();location.hash=visible[i].getAttribute('data-id');}});
+// Paper has no way to open a folded section.
+window.addEventListener('beforeprint',function(){[].slice.call(d.querySelectorAll('details')).forEach(function(x){x.open=true;});});
 apply();route();
 })();
 </script>

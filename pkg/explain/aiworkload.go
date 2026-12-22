@@ -415,16 +415,16 @@ func aiWorkload(a *asset.Asset, t Target, at placed) *AIWorkload {
 		if pickles != "" {
 			also, do = " A further "+pickles, do+" "+trusted
 		}
-		add(layerSupply, "Model files cannot run code", AIActNow,
+		add(layerSupply, "Code inside model files", AIActNow,
 			fmt.Sprintf("%s would run commands when loaded: %s.", plural(w.RunsCommands, "model file", "model files"), sample(runs, 3))+also, do, pickleGuide)
 		w.Review[len(w.Review)-1].unnamed = plural(w.RunsCommands, "model file", "model files") + " would run commands when loaded." + also
 	case w.CanRunCode > 0:
-		add(layerSupply, "Model files cannot run code", AIAttention, pickles, trusted, pickleGuide)
+		add(layerSupply, "Code inside model files", AIAttention, pickles, trusted, pickleGuide)
 	case len(w.Models) > 0:
-		add(layerSupply, "Model files cannot run code", AIInPlace,
+		add(layerSupply, "Code inside model files", AIInPlace,
 			"All "+plural(len(w.Models), "model file is", "model files are")+" in formats that hold numbers and settings, not code.", "", pickleGuide)
 	case serves || len(have[aiFramework]) > 0:
-		add(layerSupply, "Model files cannot run code", AIUnknown,
+		add(layerSupply, "Code inside model files", AIUnknown,
 			"There are no model files in this image, so its models are downloaded or mounted when it starts. Krino has not seen them.",
 			"Find out where they come from. Fetch each by its digest, not by a name that can be pointed somewhere else, and prefer a format that cannot carry code: "+safer+".", pickleGuide)
 	}
@@ -440,19 +440,19 @@ func aiWorkload(a *asset.Asset, t Target, at placed) *AIWorkload {
 			if unsigned > 0 {
 				rest = " " + upperFirst(plural(unsigned, "other model file has", "other model files have")) + " no signature at all."
 			}
-			add(layerSupply, "Models are signed, and unchanged since", AIActNow,
+			add(layerSupply, "Model signatures", AIActNow,
 				fmt.Sprintf("%s different from what the signature in the image says was signed: %s. Either the file was changed after signing, or the signature belongs to another version.", plural(w.Changed, "model file is", "model files are"), sample(changed, 3))+rest,
 				"Find out which. Until then, do not treat the model as the one that was approved.", signGuide)
 			w.Review[len(w.Review)-1].unnamed = plural(w.Changed, "model file is", "model files are") + " different from what the signature in the image says was signed." + rest
 		case signedOK == n:
-			add(layerSupply, "Models are signed, and unchanged since", AIPresent,
+			add(layerSupply, "Model signatures", AIPresent,
 				"Every model file is listed in a signature and matches it.", verify, signGuide)
 		case signedOK > 0:
-			add(layerSupply, "Models are signed, and unchanged since", AIAttention,
+			add(layerSupply, "Model signatures", AIAttention,
 				fmt.Sprintf("%d of the %d model files %s a signature that matches. %s no signature.", signedOK, n, hasHave(signedOK), upperFirst(plural(n-signedOK, "has", "have"))),
 				"Sign the rest when they are built. "+verify, signGuide)
 		default:
-			add(layerSupply, "Models are signed, and unchanged since", AIAttention,
+			add(layerSupply, "Model signatures", AIAttention,
 				"No signature was found for "+allOf(n, "the model file", "model files")+". Nothing in the image proves who made "+itThem(n)+" or that "+itThey(n)+" unchanged.",
 				"Sign models when they are built and check the signature before deploying. In the meantime, Krino recorded the SHA-256 of each file below: pin to those.", signGuide)
 		}
@@ -460,11 +460,11 @@ func aiWorkload(a *asset.Asset, t Target, at placed) *AIWorkload {
 
 	// Supply chain: known vulnerabilities, which the rest of the report covers.
 	if at.fixNow > 0 {
-		add(layerSupply, "No known vulnerabilities that need fixing now", AIAttention,
+		add(layerSupply, "Known vulnerabilities", AIAttention,
 			plural(at.fixNow, "vulnerability in this image needs", "vulnerabilities in this image need")+" dealing with now.",
 			"They are listed under “What to do first”.", "Coalition for Secure AI risk map: Vulnerability Management, Insecure Integrated Component")
 	} else {
-		add(layerSupply, "No known vulnerabilities that need fixing now", AIInPlace,
+		add(layerSupply, "Known vulnerabilities", AIInPlace,
 			"None of the known vulnerabilities in this image needs dealing with now.", "", "Coalition for Secure AI risk map: Vulnerability Management")
 	}
 
@@ -473,12 +473,12 @@ func aiWorkload(a *asset.Asset, t Target, at placed) *AIWorkload {
 	if serves || agent || len(have[aiGuard]) > 0 {
 		const guardGuide = "Open Secure AI Alliance: Safeguards. Coalition for Secure AI risk map: Input and Output Validation and Sanitization, against Prompt Injection and Sensitive Data Disclosure"
 		if len(have[aiGuard]) > 0 {
-			add(layerGuards, "Prompts and answers are checked (guardrails)", AIPresent,
+			add(layerGuards, "Guardrails on prompts and answers", AIPresent,
 				"Guardrail software is in this image: "+sample(names(have[aiGuard]), 4)+".",
 				"An image does not show whether every request passes through it, or what it is set to stop. Ask to see its rules, and a test that shows it blocking something.", guardGuide)
 		} else {
 			w.wantsGuard = true
-			add(layerGuards, "Prompts and answers are checked (guardrails)", AIUnknown,
+			add(layerGuards, "Guardrails on prompts and answers", AIUnknown,
 				"No guardrail software was found in this image. That does not mean there is none: a guardrail is often a separate service in front of the model.",
 				"Find out what checks this workload's prompts and answers for injected instructions, leaked secrets or personal data, and output that must not reach a user or another system. If nothing does, add it.", guardGuide)
 		}
@@ -496,10 +496,10 @@ func aiWorkload(a *asset.Asset, t Target, at placed) *AIWorkload {
 			parts = append(parts, "it contains software that runs code a model writes, or lets one drive a browser ("+sample(names(have[aiExec]), 3)+")")
 		}
 		if len(parts) > 0 {
-			add(layerTools, "What a model can make it do is limited", AIAttention,
+			add(layerTools, "Tools a model can use", AIAttention,
 				"A model can act through this image: "+strings.Join(parts, ", and ")+". Krino cannot see which tools are switched on or what each is allowed to do.", do, toolGuide)
 		} else {
-			add(layerTools, "What a model can make it do is limited", AIUnknown,
+			add(layerTools, "Tools a model can use", AIUnknown,
 				"It is built on a framework that can give a model tools. An image does not show which, if any, are switched on.", do, toolGuide)
 		}
 	}
@@ -533,19 +533,19 @@ func aiWorkload(a *asset.Asset, t Target, at placed) *AIWorkload {
 		switch {
 		case len(risks) > 0:
 			s = append(s, "Its service account ("+sample(accounts, 2)+") "+sample(risks, 3)+".")
-			add(layerTools, "It holds no more access than it needs", AIAttention, strings.Join(s, " "),
+			add(layerTools, "Access it holds", AIAttention, strings.Join(s, " "),
 				"Whatever steers the model, or breaks into the container, gets this access. A model server or agent rarely needs to talk to the cluster: turn its token off (automountServiceAccountToken: false) unless it does, and remove what it does not use.", idGuide)
 		case unknown:
 			s = append(s, "Krino was not given the cluster's permission rules, so what its service account can do is not known.")
-			add(layerTools, "It holds no more access than it needs", AIUnknown, strings.Join(s, " "),
+			add(layerTools, "Access it holds", AIUnknown, strings.Join(s, " "),
 				"Scan with the permission rules included to check it.", idGuide)
 		case token:
 			s = append(s, "Its service account token is mounted, and Krino found nothing risky it can do with it.")
-			add(layerTools, "It holds no more access than it needs", AIInPlace, strings.Join(s, " "),
+			add(layerTools, "Access it holds", AIInPlace, strings.Join(s, " "),
 				"If it never talks to the cluster, turn the token off as well (automountServiceAccountToken: false).", idGuide)
 		default:
 			s = append(s, "It has no service account token to use against the cluster.")
-			add(layerTools, "It holds no more access than it needs", AIInPlace, strings.Join(s, " "), "", idGuide)
+			add(layerTools, "Access it holds", AIInPlace, strings.Join(s, " "), "", idGuide)
 		}
 	}
 
@@ -574,16 +574,16 @@ func aiWorkload(a *asset.Asset, t Target, at placed) *AIWorkload {
 			}
 		}
 		if len(loose) > 0 {
-			add(layerEnv, "It is contained", AIAttention, "Where it runs, it "+join(loose)+".",
+			add(layerEnv, "Containment", AIAttention, "Where it runs, it "+join(loose)+".",
 				"A flaw in the model software, a model file that runs code, or a model steered into misusing a tool all start from here. GPU access does not need root or a privileged container: run it as another user and remove what it does not need.", boxGuide)
 		} else {
-			add(layerEnv, "It is contained", AIInPlace, "Where it runs, it is not root, not privileged, and has no access to its node.", "", boxGuide)
+			add(layerEnv, "Containment", AIInPlace, "Where it runs, it is not root, not privileged, and has no access to its node.", "", boxGuide)
 		}
 	} else if t.RunsAs == "root" {
-		add(layerEnv, "It is contained", AIAttention, "The image's default user is root. Krino scanned the image, not where it runs, so the rest of its containment was not checked.",
+		add(layerEnv, "Containment", AIAttention, "The image's default user is root. Krino scanned the image, not where it runs, so the rest of its containment was not checked.",
 			"AI images are often built to run as root, and GPU libraries do not need it. Run it as another user, and scan the cluster it runs in to check the rest.", boxGuide)
 	} else {
-		add(layerEnv, "It is contained", AIUnknown, "The image's default user is not root. Krino scanned the image, not where it runs, so the rest of its containment was not checked.",
+		add(layerEnv, "Containment", AIUnknown, "The image's default user is not root. Krino scanned the image, not where it runs, so the rest of its containment was not checked.",
 			"Scan the cluster it runs in to check it.", boxGuide)
 	}
 
@@ -604,13 +604,13 @@ func aiWorkload(a *asset.Asset, t Target, at placed) *AIWorkload {
 		const why = "If the model is steered by text someone planted, an open network is how data leaves and how it reaches systems it was never meant to."
 		switch {
 		case none > 0:
-			add(layerEnv, "Where it can connect is limited", AIAttention, "No network policy limits where it can connect.",
+			add(layerEnv, "Outgoing connections", AIAttention, "No network policy limits where it can connect.",
 				why+" Add a policy that denies outgoing connections by default and allows only the addresses it needs.", netGuide)
 		case some > 0:
-			add(layerEnv, "Where it can connect is limited", AIPresent, "A network policy that restricts outgoing connections selects it. Krino counts such policies; it does not work out what they allow.",
+			add(layerEnv, "Outgoing connections", AIPresent, "A network policy that restricts outgoing connections selects it. Krino counts such policies; it does not work out what they allow.",
 				"Check that the policy allows only the addresses it needs.", netGuide)
 		default:
-			add(layerEnv, "Where it can connect is limited", AIUnknown, "Krino did not read this cluster's network policies, so it cannot say.",
+			add(layerEnv, "Outgoing connections", AIUnknown, "Krino did not read this cluster's network policies, so it cannot say.",
 				why+" Scan again with --include-network-policies, which needs permission to list them, or check by hand for a policy that denies outgoing connections by default.", netGuide)
 		}
 	}
@@ -621,13 +621,13 @@ func aiWorkload(a *asset.Asset, t Target, at placed) *AIWorkload {
 		const login = "Model servers often start with no login. Check that this one asks for one, and limits how much one caller can ask of it."
 		switch at.exposure {
 		case asset.ExposureInternet:
-			add(layerEnv, "Only the right callers can reach it", AIAttention, "It is reachable from the internet.", login, reachGuide)
+			add(layerEnv, "Who can reach it", AIAttention, "It is reachable from the internet.", login, reachGuide)
 		case asset.ExposureCluster:
-			add(layerEnv, "Only the right callers can reach it", AIPresent, "It is reachable from inside the cluster only. Anything else running there can call it.", login, reachGuide)
+			add(layerEnv, "Who can reach it", AIPresent, "It is reachable from inside the cluster only. Anything else running there can call it.", login, reachGuide)
 		case asset.ExposureNone, asset.ExposureLocal:
-			add(layerEnv, "Only the right callers can reach it", AIInPlace, upperFirst(exposureWords(at.exposure))+".", "", reachGuide)
+			add(layerEnv, "Who can reach it", AIInPlace, upperFirst(exposureWords(at.exposure))+".", "", reachGuide)
 		default:
-			add(layerEnv, "Only the right callers can reach it", AIUnknown, "Krino scanned the image, not where it runs, so who can reach it is not known.", login, reachGuide)
+			add(layerEnv, "Who can reach it", AIUnknown, "Krino scanned the image, not where it runs, so who can reach it is not known.", login, reachGuide)
 		}
 	}
 
