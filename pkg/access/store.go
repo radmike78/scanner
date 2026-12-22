@@ -1,11 +1,6 @@
 package access
 
 import (
-	"crypto/pbkdf2"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,10 +9,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/radmike78/scanner/internal/fileguard"
 )
@@ -26,6 +21,8 @@ import (
 type Account struct {
 	Name string `json:"name"`
 	Role Role   `json:"role"`
+	// Extra are permissions this one person holds on top of their role.
+	Extra []Permission `json:"also_allowed,omitempty"`
 	// Password is a salted, stretched hash. The password is never stored.
 	Password string `json:"password"`
 	// MustChange is set while the password is one somebody else chose:
@@ -36,136 +33,34 @@ type Account struct {
 	Changed    time.Time `json:"password_changed,omitzero"`
 }
 
-// Provider is the organisation's identity provider, reached with OpenID
-// Connect. People who sign in through it get the role their group maps to.
-type Provider struct {
-	// Label is what the sign-in button says, such as "Company sign-in".
-	Label    string `json:"label,omitempty"`
-	Issuer   string `json:"issuer"`
-	ClientID string `json:"client_id"`
-	// ClientSecret is a reference, env:NAME or file:/path, never the value.
-	// It is empty for a client that has no secret and relies on PKCE.
-	ClientSecret string `json:"client_secret,omitempty"`
-	// GroupsClaim names the claim that lists a person's groups. A dot
-	// reaches into a nested claim, such as realm_access.roles.
-	GroupsClaim string `json:"groups_claim,omitempty"`
-	// Groups maps a group at the provider to a role here.
-	Groups map[string]Role `json:"groups,omitempty"`
-	// People maps one person's verified email address to a role, for a
-	// provider that does not send groups.
-	People map[string]Role `json:"people,omitempty"`
-	Scopes []string        `json:"scopes,omitempty"`
-	// CAFile is a PEM file to trust in addition to the system's, for a
-	// provider whose certificate comes from a private authority.
-	CAFile string `json:"ca_file,omitempty"`
-}
-
 type accountsFile struct {
-	Version  int       `json:"version"`
-	Accounts []Account `json:"accounts"`
-	Provider *Provider `json:"provider,omitempty"`
+	Version   int          `json:"version"`
+	Accounts  []Account    `json:"accounts"`
+	Roles     []CustomRole `json:"roles,omitempty"`
+	Providers []Provider   `json:"providers,omitempty"`
 }
 
-// Store is the file that holds the accounts and the provider's settings.
-// It is private to whoever runs the console.
+// Store is the file that holds the accounts, the roles an administrator
+// made, and the identity providers' settings. It is private to whoever
+// runs the console.
 type Store struct {
 	Path string
 
 	mu sync.Mutex
-	// seen is the accounts as last read, kept while the file is unchanged.
-	seen     map[string]Account
+	// seen is the file as last read, kept while the file is unchanged.
+	seen     *accountsFile
 	seenAt   time.Time
 	seenSize int64
 }
 
 const (
-	storeLimit  = 4 << 20
-	maxAccounts = 2000
-	// Iterations follows current guidance for PBKDF2 with HMAC-SHA-256.
-	// PBKDF2 is used because it is available where only approved
-	// cryptography may run.
-	iterations  = 600_000
-	minPassword = 12
-	maxPassword = 256
+	storeLimit   = 8 << 20
+	maxAccounts  = 2000
+	maxRoles     = 50
+	maxProviders = 20
 )
 
-var (
-	nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._@-]{0,63}$`)
-
-	// ErrSignIn is the one answer to a sign-in that did not work, whatever
-	// the reason, so that it does not say which names exist.
-	ErrSignIn = errors.New("that name and password do not match an account")
-	// ErrLastAdmin is returned rather than leave nobody able to manage
-	// the console.
-	ErrLastAdmin = errors.New("that would leave no administrator who can sign in")
-)
-
-// CleanName puts a sign-in name in the one form Krino stores.
-func CleanName(name string) (string, error) {
-	name = strings.ToLower(strings.TrimSpace(name))
-	if !nameRE.MatchString(name) {
-		return "", errors.New("a sign-in name is 1 to 64 lowercase letters, digits, dots, dashes, underscores or @, starting with a letter or digit")
-	}
-	return name, nil
-}
-
-// CheckPassword says whether a password is acceptable for a person. Length
-// is what makes a password hard to guess, so that is what is asked for.
-func CheckPassword(name, password string) error {
-	switch {
-	case len(password) < minPassword:
-		return fmt.Errorf("a password needs at least %d characters", minPassword)
-	case len(password) > maxPassword:
-		return fmt.Errorf("a password can be at most %d characters", maxPassword)
-	case strings.EqualFold(password, name):
-		return errors.New("a password cannot be the sign-in name")
-	}
-	return nil
-}
-
-// TemporaryPassword makes a password for someone else to use once.
-func TemporaryPassword() string {
-	t := rand.Text()
-	return t[0:5] + "-" + t[5:10] + "-" + t[10:15] + "-" + t[15:20]
-}
-
-func hashPassword(password string) (string, error) {
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		return "", err
-	}
-	key, err := pbkdf2.Key(sha256.New, password, salt, iterations, 32)
-	if err != nil {
-		return "", err
-	}
-	return "pbkdf2-sha256$" + strconv.Itoa(iterations) + "$" + base64.RawStdEncoding.EncodeToString(salt) + "$" + base64.RawStdEncoding.EncodeToString(key), nil
-}
-
-// matches reports whether a password is the one a hash was made from.
-func matches(hash, password string) bool {
-	parts := strings.Split(hash, "$")
-	if len(parts) != 4 || parts[0] != "pbkdf2-sha256" {
-		return false
-	}
-	n, err := strconv.Atoi(parts[1])
-	if err != nil || n < 100_000 || n > 10_000_000 {
-		return false
-	}
-	salt, err1 := base64.RawStdEncoding.DecodeString(parts[2])
-	want, err2 := base64.RawStdEncoding.DecodeString(parts[3])
-	if err1 != nil || err2 != nil || len(salt) < 8 || len(want) < 16 {
-		return false
-	}
-	got, err := pbkdf2.Key(sha256.New, password, salt, n, len(want))
-	return err == nil && subtle.ConstantTimeCompare(got, want) == 1
-}
-
-// decoy is checked when a name is unknown, so that an unknown name takes as
-// long to refuse as a wrong password.
-var decoy = sync.OnceValue(func() string {
-	h, _ := hashPassword(rand.Text())
-	return h
-})
+var roleRE = regexp.MustCompile(`^[a-z][a-z0-9-]{1,31}$`)
 
 func (s *Store) read() (accountsFile, error) {
 	var f accountsFile
@@ -183,8 +78,10 @@ func (s *Store) read() (accountsFile, error) {
 }
 
 func (s *Store) write(f accountsFile) error {
-	f.Version = 1
+	f.Version = 2
 	sort.Slice(f.Accounts, func(i, j int) bool { return f.Accounts[i].Name < f.Accounts[j].Name })
+	sort.Slice(f.Roles, func(i, j int) bool { return f.Roles[i].Name < f.Roles[j].Name })
+	sort.Slice(f.Providers, func(i, j int) bool { return f.Providers[i].Name < f.Providers[j].Name })
 	data, err := json.MarshalIndent(f, "", " ")
 	if err != nil {
 		return err
@@ -192,7 +89,108 @@ func (s *Store) write(f accountsFile) error {
 	if err := os.MkdirAll(filepath.Dir(s.Path), 0o700); err != nil {
 		return err
 	}
+	s.seen = nil
 	return fileguard.Replace(s.Path, func(w io.Writer) error { _, err := w.Write(append(data, '\n')); return err })
+}
+
+// role finds a role by name, built in or made.
+func (f accountsFile) role(name Role) (RoleInfo, bool) {
+	if name.BuiltIn() {
+		return builtinInfo(name), true
+	}
+	for _, r := range f.Roles {
+		if r.Name == name {
+			return RoleInfo{Name: r.Name, Label: r.Label, Summary: r.Summary, Permissions: r.Permissions}, true
+		}
+	}
+	return RoleInfo{}, false
+}
+
+func (f accountsFile) knows(name Role) bool { _, ok := f.role(name); return ok }
+
+// grant works out what a set of roles, and any extra permissions, allow.
+// It fails when none of the roles exists any more.
+func (f accountsFile) grant(roles []Role, extra []Permission) (Grant, bool) {
+	g := Grant{Allowed: Allowed{}}
+	var labels []string
+	seen := map[Role]bool{}
+	for _, name := range roles {
+		info, ok := f.role(name)
+		if !ok || seen[name] {
+			continue
+		}
+		seen[name] = true
+		labels = append(labels, info.Label)
+		for _, p := range info.Permissions {
+			g.Allowed[p] = true
+		}
+	}
+	if len(labels) == 0 {
+		return Grant{}, false
+	}
+	more := 0
+	for _, p := range extra {
+		if p.Valid() && !g.Allowed[p] {
+			g.Allowed[p] = true
+			more++
+		}
+	}
+	g.Label = describe(labels, more)
+	return g, true
+}
+
+// Grant is what someone may do, and how a page describes them.
+type Grant struct {
+	Allowed Allowed
+	Label   string
+}
+
+// current returns the file, read again only when it has changed. It is
+// what every request is checked against, so that a change to a person or a
+// role applies at once however it was made, including from the command
+// line while the console runs.
+func (s *Store) current() (*accountsFile, bool) {
+	info, err := os.Stat(s.Path)
+	if err != nil {
+		return nil, false
+	}
+	if s.seen == nil || !info.ModTime().Equal(s.seenAt) || info.Size() != s.seenSize {
+		f, err := s.read()
+		if err != nil {
+			return nil, false
+		}
+		s.seen, s.seenAt, s.seenSize = &f, info.ModTime(), info.Size()
+	}
+	return s.seen, true
+}
+
+// Grant works out what a set of roles and extra permissions allow now.
+func (s *Store) Grant(roles []Role, extra []Permission) (Grant, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, ok := s.current()
+	if !ok {
+		return Grant{}, false
+	}
+	return f.grant(roles, extra)
+}
+
+// Still reports whether an account can still be signed in as, and returns
+// it as it is now.
+func (s *Store) Still(name string) (Account, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, ok := s.current()
+	if !ok {
+		return Account{}, false
+	}
+	for _, a := range f.Accounts {
+		if a.Name == name {
+			a.Password = ""
+			return a, !a.Disabled && f.knows(a.Role)
+		}
+	}
+	return Account{}, false
 }
 
 // Accounts lists the accounts, without their password hashes.
@@ -209,12 +207,31 @@ func (s *Store) Accounts() ([]Account, error) {
 	return f.Accounts, nil
 }
 
-// Provider returns the identity provider's settings, or nil.
-func (s *Store) Provider() (*Provider, error) {
+// Providers returns the identity providers' settings.
+func (s *Store) Providers() ([]Provider, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.read()
-	return f.Provider, err
+	return f.Providers, err
+}
+
+// RoleList returns every role: the three built in, then those made.
+func (s *Store) RoleList() ([]RoleInfo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	var out []RoleInfo
+	for _, r := range Roles {
+		out = append(out, builtinInfo(r))
+	}
+	for _, r := range f.Roles {
+		info, _ := f.role(r.Name)
+		out = append(out, info)
+	}
+	return out, nil
 }
 
 // InUse reports whether sign-in has been set up at all: an account exists
@@ -223,7 +240,7 @@ func (s *Store) InUse() (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.read()
-	return len(f.Accounts) > 0 || f.Provider != nil, err
+	return len(f.Accounts) > 0 || len(f.Providers) > 0, err
 }
 
 // Find returns one account, without its password hash.
@@ -240,15 +257,16 @@ func (s *Store) Find(name string) (Account, bool, error) {
 	return Account{}, false, nil
 }
 
+func noSuchRole(role Role) error {
+	return fmt.Errorf("%q is not a role: choose admin, user, auditor, or a role you have made", role)
+}
+
 // Add creates an account. mustChange is set when the password was chosen
 // by somebody other than the person it is for.
 func (s *Store) Add(name string, role Role, password string, mustChange bool) error {
 	name, err := CleanName(name)
 	if err != nil {
 		return err
-	}
-	if !role.Valid() {
-		return fmt.Errorf("%q is not a role: choose admin, user or auditor", role)
 	}
 	if err := CheckPassword(name, password); err != nil {
 		return err
@@ -262,6 +280,9 @@ func (s *Store) Add(name string, role Role, password string, mustChange bool) er
 	f, err := s.read()
 	if err != nil {
 		return err
+	}
+	if !f.knows(role) {
+		return noSuchRole(role)
 	}
 	if len(f.Accounts) >= maxAccounts {
 		return errors.New("there are too many accounts; use an identity provider for a group this large")
@@ -287,13 +308,8 @@ func adminsLeft(f accountsFile) int {
 			n++
 		}
 	}
-	if f.Provider != nil {
-		for _, r := range f.Provider.Groups {
-			if r == Admin {
-				n++
-			}
-		}
-		for _, r := range f.Provider.People {
+	for _, p := range f.Providers {
+		for _, r := range p.mapped() {
 			if r == Admin {
 				n++
 			}
@@ -304,7 +320,7 @@ func adminsLeft(f accountsFile) int {
 
 // change applies one edit to one account, and refuses an edit that would
 // leave nobody able to administer the console.
-func (s *Store) change(name string, edit func(*Account) error, remove bool) error {
+func (s *Store) change(name string, edit func(*accountsFile, *Account) error, remove bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.read()
@@ -322,7 +338,7 @@ func (s *Store) change(name string, edit func(*Account) error, remove bool) erro
 	}
 	if remove {
 		f.Accounts = append(f.Accounts[:at], f.Accounts[at+1:]...)
-	} else if err := edit(&f.Accounts[at]); err != nil {
+	} else if err := edit(&f, &f.Accounts[at]); err != nil {
 		return err
 	}
 	if adminsLeft(f) == 0 {
@@ -336,15 +352,27 @@ func (s *Store) Remove(name string) error { return s.change(name, nil, true) }
 
 // SetRole changes what an account may do.
 func (s *Store) SetRole(name string, role Role) error {
-	if !role.Valid() {
-		return fmt.Errorf("%q is not a role: choose admin, user or auditor", role)
+	return s.change(name, func(f *accountsFile, a *Account) error {
+		if !f.knows(role) {
+			return noSuchRole(role)
+		}
+		a.Role = role
+		return nil
+	}, false)
+}
+
+// SetExtra sets the permissions one person holds on top of their role.
+func (s *Store) SetExtra(name string, extra []Permission) error {
+	clean, ok := cleanPermissions(extra)
+	if !ok {
+		return errors.New("one of those is not a permission (krino ui permissions lists them)")
 	}
-	return s.change(name, func(a *Account) error { a.Role = role; return nil }, false)
+	return s.change(name, func(_ *accountsFile, a *Account) error { a.Extra = clean; return nil }, false)
 }
 
 // SetDisabled stops an account signing in, or lets it again.
 func (s *Store) SetDisabled(name string, disabled bool) error {
-	return s.change(name, func(a *Account) error { a.Disabled = disabled; return nil }, false)
+	return s.change(name, func(_ *accountsFile, a *Account) error { a.Disabled = disabled; return nil }, false)
 }
 
 // SetPassword replaces an account's password.
@@ -356,7 +384,7 @@ func (s *Store) SetPassword(name, password string, mustChange bool) error {
 	if err != nil {
 		return err
 	}
-	return s.change(name, func(a *Account) error {
+	return s.change(name, func(_ *accountsFile, a *Account) error {
 		if matches(a.Password, password) {
 			return errors.New("choose a password different from the current one")
 		}
@@ -387,7 +415,7 @@ func (s *Store) Verify(name, password string) (Account, error) {
 		matches(decoy(), password)
 		return Account{}, ErrSignIn
 	}
-	if !matches(found.Password, password) || found.Disabled || !found.Role.Valid() {
+	if !matches(found.Password, password) || found.Disabled || !f.knows(found.Role) {
 		return Account{}, ErrSignIn
 	}
 	a := *found
@@ -395,61 +423,143 @@ func (s *Store) Verify(name, password string) (Account, error) {
 	return a, nil
 }
 
-// SetProvider records the identity provider, replacing any earlier one.
-func (s *Store) SetProvider(p Provider) error {
-	if err := p.check(); err != nil {
-		return err
+func plainLine(v string, limit int) bool {
+	return v != "" && len(v) <= limit && strings.IndexFunc(v, unicode.IsControl) < 0
+}
+
+// PutRole makes a role, or with replace changes one already made. Changing
+// a role changes what everyone who has it may do, from their next request.
+func (s *Store) PutRole(r CustomRole, replace bool) error {
+	if r.Name.BuiltIn() {
+		return fmt.Errorf("%q is built in and cannot be changed; make a role of your own", r.Name)
 	}
+	if !roleRE.MatchString(string(r.Name)) {
+		return errors.New("a role's name is 2 to 32 lowercase letters, digits and dashes, starting with a letter")
+	}
+	r.Label, r.Summary = strings.TrimSpace(r.Label), strings.TrimSpace(r.Summary)
+	if r.Label == "" {
+		r.Label = strings.ToUpper(string(r.Name[:1])) + strings.ReplaceAll(string(r.Name[1:]), "-", " ")
+	}
+	if !plainLine(r.Label, 60) || r.Summary != "" && !plainLine(r.Summary, 200) {
+		return errors.New("a role's label is one short line, and its description at most a sentence or two")
+	}
+	clean, ok := cleanPermissions(r.Permissions)
+	if !ok {
+		return errors.New("one of those is not a permission (krino ui permissions lists them)")
+	}
+	if len(clean) == 0 {
+		return errors.New("a role allows at least one thing")
+	}
+	r.Permissions = clean
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.read()
 	if err != nil {
 		return err
 	}
-	f.Provider = &p
+	for i := range f.Roles {
+		if f.Roles[i].Name == r.Name {
+			if !replace {
+				return fmt.Errorf("there is already a role called %q", r.Name)
+			}
+			f.Roles[i] = r
+			return s.write(f)
+		}
+	}
+	if replace {
+		return fmt.Errorf("there is no role called %q", r.Name)
+	}
+	if len(f.Roles) >= maxRoles {
+		return errors.New("there are too many roles")
+	}
+	f.Roles = append(f.Roles, r)
 	return s.write(f)
 }
 
-// RemoveProvider stops sign-in through the identity provider.
-func (s *Store) RemoveProvider() error {
+// RemoveRole deletes a role nobody has.
+func (s *Store) RemoveRole(name Role) error {
+	if name.BuiltIn() {
+		return fmt.Errorf("%q is built in and cannot be removed", name)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.read()
 	if err != nil {
 		return err
 	}
-	f.Provider = nil
-	if len(f.Accounts) > 0 && adminsLeft(f) == 0 {
+	at := -1
+	for i := range f.Roles {
+		if f.Roles[i].Name == name {
+			at = i
+		}
+	}
+	if at < 0 {
+		return fmt.Errorf("there is no role called %q", name)
+	}
+	n := 0
+	for _, a := range f.Accounts {
+		if a.Role == name {
+			n++
+		}
+	}
+	if n > 0 {
+		return fmt.Errorf("%d people have this role. Give them another first", n)
+	}
+	for _, p := range f.Providers {
+		for _, r := range p.mapped() {
+			if r == name {
+				return fmt.Errorf("the identity provider %q gives people this role. Change that first", p.Name)
+			}
+		}
+	}
+	f.Roles = append(f.Roles[:at], f.Roles[at+1:]...)
+	return s.write(f)
+}
+
+// PutProvider records an identity provider, replacing one of the same name.
+func (s *Store) PutProvider(p Provider) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.read()
+	if err != nil {
+		return err
+	}
+	if err := p.check(f.knows); err != nil {
+		return err
+	}
+	for i := range f.Providers {
+		if f.Providers[i].Name == p.Name {
+			f.Providers[i] = p
+			return s.write(f)
+		}
+	}
+	if len(f.Providers) >= maxProviders {
+		return errors.New("there are too many identity providers")
+	}
+	f.Providers = append(f.Providers, p)
+	return s.write(f)
+}
+
+// RemoveProvider stops sign-in through one identity provider.
+func (s *Store) RemoveProvider(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.read()
+	if err != nil {
+		return err
+	}
+	at := -1
+	for i := range f.Providers {
+		if f.Providers[i].Name == name {
+			at = i
+		}
+	}
+	if at < 0 {
+		return fmt.Errorf("there is no identity provider called %q", name)
+	}
+	f.Providers = append(f.Providers[:at], f.Providers[at+1:]...)
+	if len(f.Accounts)+len(f.Providers) > 0 && adminsLeft(f) == 0 {
 		return ErrLastAdmin
 	}
 	return s.write(f)
-}
-
-// Still reports whether an account can still be signed in as, and with what
-// role now. It is asked on every request, so that removing someone,
-// stopping them or changing their role takes effect at once however it was
-// done, including from the command line while the console runs.
-func (s *Store) Still(name string) (Role, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	info, err := os.Stat(s.Path)
-	if err != nil {
-		return "", false
-	}
-	if s.seen == nil || !info.ModTime().Equal(s.seenAt) || info.Size() != s.seenSize {
-		f, err := s.read()
-		if err != nil {
-			return "", false
-		}
-		s.seen = map[string]Account{}
-		for _, a := range f.Accounts {
-			s.seen[a.Name] = a
-		}
-		s.seenAt, s.seenSize = info.ModTime(), info.Size()
-	}
-	a, ok := s.seen[name]
-	if !ok || a.Disabled || !a.Role.Valid() {
-		return "", false
-	}
-	return a.Role, true
 }

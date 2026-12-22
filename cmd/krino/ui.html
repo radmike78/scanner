@@ -75,6 +75,14 @@ dialog::backdrop{background:#0008}
 dialog label{display:block;font-size:14.5px;font-weight:600;margin:10px 0 4px}
 dialog input{width:100%}
 .dlg{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+.checks label{display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:6px 0;font-size:15px}
+.checks input{width:auto;margin-top:4px}
+.checks .ch{color:var(--now);font-size:13px}
+.roles .card .small{margin-top:4px}
+details.prov{margin:8px 0 0;color:var(--ink);font-size:16px}
+details.prov summary{color:var(--ink)}
+details.prov[open] summary{margin-bottom:10px}
+.roles .card .a{margin-top:10px;justify-content:flex-start}
 @media(max-width:600px){ul.list li{grid-template-columns:minmax(0,1fr)}.a{grid-row:auto;grid-column:1;margin-top:6px;justify-content:flex-start}}
 </style>
 </head>
@@ -85,7 +93,7 @@ dialog input{width:100%}
  <nav id="nav" aria-label="Sections" hidden>
   <a href="#scans" data-tab="scans">Scans</a>
   <a href="#connections" data-tab="connections" data-can="connect">Connections</a>
-  <a href="#people" data-tab="people" data-can="manage_people">People</a>
+  <a href="#people" data-tab="people" data-can="manage_people manage_roles">People</a>
   <a href="#activity" data-tab="activity" data-can="read_activity">Activity</a>
  </nav>
 </div></div>
@@ -100,7 +108,7 @@ dialog input{width:100%}
     <button class="go" type="submit">Scan</button>
    </form>
    <div class="or" id="whole" hidden>
-    <p class="small" style="margin-bottom:8px">Or scan everything in a connected cluster or registry:</p>
+    <p class="small" style="margin-bottom:8px">Scan everything in a connected cluster or registry:</p>
     <form class="row" id="named"><select id="pick" aria-label="Cluster or registry to scan"></select><button class="go" type="submit">Scan it</button></form>
    </div>
    <p class="small or" id="nowhole" hidden></p>
@@ -141,26 +149,26 @@ dialog input{width:100%}
 
 <section id="people" hidden>
  <h1>People</h1>
- <div class="roles" id="roles"></div>
  <p class="card" id="solo" hidden>This console was started for one person and nobody signs in. To let other people use it, each with a role, whoever runs Krino adds the first administrator and restarts it:<br><code>krino ui user add NAME --role admin</code></p>
  <div id="shared" hidden>
-  <h2>Who can sign in</h2>
-  <div class="card scroll"><table><thead><tr><th>Name</th><th>Role</th><th>State</th><th></th></tr></thead><tbody id="plist"></tbody></table></div>
-  <div class="note" id="pnote" hidden></div>
-  <h2>Add a person</h2>
-  <form class="card row" id="pform">
-   <input id="pname" placeholder="Sign-in name, for example sam or sam@example.com" autocomplete="off" spellcheck="false" autocapitalize="none" required>
-   <select id="prole" aria-label="Role"></select>
-   <button class="go" type="submit">Add</button>
-  </form>
-  <p class="err" id="perr" role="alert" hidden></p>
-  <div id="prov" hidden>
-   <h2 id="provh"></h2>
-   <div class="card"><p>People in these groups at your identity provider sign in without an account here, and get the role shown. Their password is never seen by Krino.</p>
-    <table><thead><tr><th>At the provider</th><th>Role here</th></tr></thead><tbody id="provlist"></tbody></table>
-    <p class="small" style="margin-top:10px">Changed on the machine Krino runs on, by whoever runs it: <code>krino ui provider set</code>.</p></div>
+  <div id="canpeople">
+   <h2 style="margin-top:6px">Who can sign in</h2>
+   <div class="card scroll"><table><thead><tr><th>Name</th><th>Role</th><th>Also allowed</th><th>State</th><th></th></tr></thead><tbody id="plist"></tbody></table></div>
+   <div class="note" id="pnote" hidden></div>
+   <p class="err" id="perr" role="alert" hidden></p>
+   <h2>Add a person</h2>
+   <form class="card row" id="pform">
+    <input id="pname" placeholder="Sign-in name, for example sam or sam@example.com" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+    <select id="prole" aria-label="Role"></select>
+    <button class="go" type="submit">Add</button>
+   </form>
   </div>
-  <p class="small" id="noprov" hidden style="margin-top:18px">To let people sign in with your organisation's identity provider (Keycloak, Microsoft Entra ID, Okta and others), whoever runs Krino sets it up with <code>krino ui provider set</code>.</p>
+  <div class="head"><h2>Roles</h2><button type="button" class="btn" id="newrole" hidden>Make a role</button></div>
+  <p class="small">A role is a set of things someone may do. Three come with Krino. Make your own to allow exactly what a group of people needs.</p>
+  <div class="roles" id="roles"></div>
+  <p class="err" id="rerr" role="alert" hidden></p>
+  <div id="provs"></div>
+  <p class="small" id="noprov" hidden style="margin-top:18px">To let people sign in with what your organisation already uses (Microsoft Entra ID, Google, AWS, Okta, Keycloak, Active Directory or any OpenID Connect, SAML or LDAP provider), whoever runs Krino sets it up with <code>krino ui provider add</code>.</p>
  </div>
 </section>
 
@@ -175,6 +183,20 @@ dialog input{width:100%}
 
 <dialog id="ask"><h3 id="askh"></h3><p id="askp" style="margin-top:8px"></p>
  <div class="dlg"><button type="button" class="btn" id="askno">Cancel</button><button type="button" class="go" id="askyes"></button></div></dialog>
+<dialog id="roledlg"><h3 id="roleh"></h3>
+ <form id="roleform">
+  <div id="rolenamebox"><label for="rolename">Short name</label><input id="rolename" autocomplete="off" spellcheck="false" pattern="[a-z][a-z0-9-]+" maxlength="32" placeholder="for example remediator"></div>
+  <label for="rolelabel">What it is called</label><input id="rolelabel" maxlength="60" placeholder="for example Remediator" required>
+  <label for="roleabout">What it is for</label><input id="roleabout" maxlength="200" placeholder="A sentence, for whoever reads this later">
+  <label>What it allows</label><div class="checks" id="rolecan"></div>
+  <p class="err" id="roleerr" role="alert" hidden></p>
+  <div class="dlg"><button type="button" class="btn" id="roleno">Cancel</button><button type="submit" class="go">Save</button></div>
+ </form></dialog>
+<dialog id="moredlg"><h3 id="moreh"></h3><p class="small" id="morep" style="margin-top:6px"></p>
+ <form id="moreform"><div class="checks" id="morecan"></div>
+  <p class="err" id="moreerr" role="alert" hidden></p>
+  <div class="dlg"><button type="button" class="btn" id="moreno">Cancel</button><button type="submit" class="go">Save</button></div>
+ </form></dialog>
 <dialog id="pwd"><h3>Change your password</h3>
  <form id="pwform"><label for="pwcur">Current password</label><input id="pwcur" type="password" autocomplete="current-password" required>
  <label for="pwnew">New password</label><input id="pwnew" type="password" autocomplete="new-password" minlength="12" required>
@@ -222,7 +244,7 @@ function row(s){
  }
  if(st.shared&&s.by)line.appendChild(d.createTextNode(' \u00b7 asked for by '+s.by));
  if(s.state==='done'&&me.can.read_reports){var open=el('a','btn','Open report');open.href='/scan/'+s.id+'/';a.appendChild(open);}
- if((s.state==='queued'||s.state==='running')&&me.can.scan&&(me.role==='admin'||s.by===me.name)){
+ if((s.state==='queued'||s.state==='running')&&(me.can.cancel_scans||(s.by===me.name&&(me.can.scan||me.can.scan_connected)))){
   a.appendChild(btn('Cancel',function(){post('/api/scans/'+s.id+'/cancel').then(load);}));}
  li.appendChild(a);li.appendChild(line);return li;}
 function load(){
@@ -231,11 +253,12 @@ function load(){
   st=state;me=state.me;
   $('who').textContent=st.shared?(me.display||me.name)+' \u00b7 '+me.role_label:'Running as '+st.user+' on this machine'+(st.model?' \u00b7 model '+st.model:'');
   $('outbtn').hidden=!st.shared;$('pwbtn').hidden=!(st.shared&&me.source==='account');
-  var shown=0;d.querySelectorAll('nav a').forEach(function(a){a.hidden=!!a.dataset.can&&!me.can[a.dataset.can];if(!a.hidden)shown++;});
+  var shown=0;d.querySelectorAll('nav a').forEach(function(a){a.hidden=!!a.dataset.can&&!a.dataset.can.split(' ').some(function(c){return me.can[c];});if(!a.hidden)shown++;});
   $('nav').hidden=shown<2;
-  d.querySelector('nav a[data-tab=scans]').textContent=me.can.scan?'Scans':'Reports';
-  $('canscan').hidden=!me.can.scan;$('readonly').hidden=me.can.scan;$('scansh').hidden=!me.can.scan;
-  $('listcsv').hidden=!me.can.read_reports||!st.scans.length;
+  d.querySelector('nav a[data-tab=scans]').textContent=(me.can.scan||me.can.scan_connected)?'Scans':'Reports';
+  var scans=me.can.scan||me.can.scan_connected;
+  $('canscan').hidden=!scans;$('readonly').hidden=scans;$('scansh').hidden=!scans;$('image').hidden=!me.can.scan;
+  $('listcsv').hidden=!me.can.download_reports||!st.scans.length;
   $('runsas').textContent=st.shared?'Scans and fixes run on the machine Krino runs on, as '+st.user+', an account without root. It never publishes or deploys anything: rolling a fixed image out stays a person\u2019s decision.'
    :'It runs as you, on this machine, and is served to this machine only. It does not use root. It never publishes or deploys anything: rolling a fixed image out stays your decision.';
   $('fixnote').textContent=st.cannot_fix||'Fixes run with Ansible and Podman, which are installed here.';
@@ -244,7 +267,8 @@ function load(){
   st.clusters.forEach(function(c){names.push(['cluster',c.name,'Cluster: '+c.name]);});
   st.registries.forEach(function(c){names.push(['registry',c.name,'Registry: '+c.name]);});
   if(pick.options.length!==names.length){pick.textContent='';names.forEach(function(n){var o=el('option','',n[2]);o.value=n[0]+':'+n[1];pick.appendChild(o);});}
-  $('whole').hidden=!names.length;$('nowhole').hidden=!!names.length;
+  $('whole').hidden=!names.length;$('nowhole').hidden=!!names.length||!me.can.scan_connected;
+  $('whole').className=me.can.scan?'or':'';
   $('nowhole').textContent=me.can.connect?'To scan a whole cluster or registry, connect it first under Connections. Krino only ever reads from it.'
    :'To scan a whole cluster or registry, an administrator connects it first. Krino only ever reads from it.';
   var list=$('scanlist'),busy=false;list.textContent='';
@@ -299,16 +323,21 @@ $('connform').addEventListener('submit',function(e){e.preventDefault();say('cerr
  d.querySelectorAll('#connform [data-secret]').forEach(function(i){if(i.value)body.secrets[i.dataset.secret]=i.value;});
  post('/api/connections',body).then(function(res){if(!res.ok){say('cerr',res.j.error);return;}$('connform').reset();kindForm();loadConnections();load();});});
 
-/* People */
-function personRow(p,roles){var tr=el('tr'),td=el('td'),sel=el('select');
+/* People and roles */
+var pp=null;
+function roleOf(name){return (pp.roles.filter(function(r){return r.role===name;})[0])||{label:name,can:[]};}
+function personRow(p){var tr=el('tr'),td=el('td'),sel=el('select'),self=p.name===me.name&&me.source==='account',fixed=self||p.locked;
  tr.appendChild(el('td','',p.name));
- roles.forEach(function(r){var o=el('option','',r.label);o.value=r.role;o.selected=r.role===p.role;sel.appendChild(o);});
- sel.setAttribute('aria-label','Role of '+p.name);sel.disabled=p.name===me.name&&me.source==='account';
+ pp.roles.forEach(function(r){var o=el('option','',r.label);o.value=r.role;o.selected=r.role===p.role;sel.appendChild(o);});
+ sel.setAttribute('aria-label','Role of '+p.name);sel.disabled=fixed;
  sel.addEventListener('change',function(){change(p.name,{role:sel.value});});td.appendChild(sel);tr.appendChild(td);
+ var more=el('td'),n=p.also_allowed.length;
+ var mb=btn(n?n+' more':'Nothing more',function(){moreFor(p);});mb.disabled=fixed;more.appendChild(mb);tr.appendChild(more);
  tr.appendChild(el('td','',p.disabled?'Stopped':p.must_change?'Has not signed in yet':'Can sign in'));
  var a=el('td');a.style.whiteSpace='nowrap';
+ if(p.locked){a.appendChild(el('span','small','May do more than you, so not yours to change'));tr.appendChild(a);return tr;}
  a.appendChild(btn('New password',function(){confirmThen('Give '+p.name+' a new password?','Krino makes one up and shows it to you once, to pass on. They choose their own when they next sign in, and are signed out everywhere now.','Make a new password',function(){change(p.name,{reset:true});});}));
- if(!(p.name===me.name&&me.source==='account')){
+ if(!self){
   a.appendChild(d.createTextNode(' '));
   a.appendChild(btn(p.disabled?'Let sign in':'Stop',function(){change(p.name,{disabled:!p.disabled});}));
   a.appendChild(d.createTextNode(' '));
@@ -317,17 +346,52 @@ function personRow(p,roles){var tr=el('tr'),td=el('td'),sel=el('select');
 function handed(j){var n=$('pnote');n.textContent='';n.hidden=!j.password;if(!j.password)return;
  n.appendChild(d.createTextNode('Password for '+j.name+' to sign in with: '));n.appendChild(el('code','',j.password));
  n.appendChild(el('div','small','Pass it on privately. They choose their own the first time they use it. It is not shown again.'));}
-function change(name,body){say('perr','');post('/api/people/'+encodeURIComponent(name),body).then(function(res){if(!res.ok)say('perr',res.j.error);else handed(res.j);loadPeople();});}
-function loadPeople(){if(!me.can.manage_people)return;get('/api/people').then(function(j){
-  var box=$('roles');box.textContent='';j.roles.forEach(function(r){var c=el('div','card');c.appendChild(el('h3','',r.label));c.appendChild(el('div','small',r.summary));box.appendChild(c);});
-  $('solo').hidden=j.shared;$('shared').hidden=!j.shared;
-  var sel=$('prole');if(!sel.options.length)j.roles.forEach(function(r){var o=el('option','',r.label);o.value=r.role;o.selected=r.role==='user';sel.appendChild(o);});
-  var list=$('plist');list.textContent='';j.accounts.forEach(function(p){list.appendChild(personRow(p,j.roles));});
-  var label={};j.roles.forEach(function(r){label[r.role]=r.label;});
-  $('prov').hidden=!j.provider;$('noprov').hidden=!!j.provider;
-  if(j.provider){$('provh').textContent='Signing in with '+(j.provider.label||'your identity provider');var t=$('provlist');t.textContent='';
-   Object.keys(j.provider.groups||{}).sort().forEach(function(g){var tr=el('tr');tr.appendChild(el('td','','Group '+g));tr.appendChild(el('td','',label[j.provider.groups[g]]));t.appendChild(tr);});
-   Object.keys(j.provider.people||{}).sort().forEach(function(g){var tr=el('tr');tr.appendChild(el('td','',g));tr.appendChild(el('td','',label[j.provider.people[g]]));t.appendChild(tr);});}
+function change(name,body){say('perr','');return post('/api/people/'+encodeURIComponent(name),body).then(function(res){if(!res.ok)say('perr',res.j.error);else handed(res.j);loadPeople();return res;});}
+/* Tick boxes for permissions. held are ticked and fixed; chosen are ticked. */
+function boxes(into,held,chosen){into.textContent='';pp.permissions.forEach(function(p){
+  var l=el('label'),c=el('input');c.type='checkbox';c.value=p.name;c.checked=held.indexOf(p.name)>=0||chosen.indexOf(p.name)>=0;
+  c.disabled=held.indexOf(p.name)>=0||!p.mine;l.appendChild(c);var t=el('span','',p.label+' ');
+  if(p.changes)t.appendChild(el('span','ch','changes things'));
+  if(held.indexOf(p.name)>=0)t.appendChild(el('span','small','(already in their role)'));else if(!p.mine)t.appendChild(el('span','small','(you do not hold this, so cannot give it)'));
+  l.appendChild(t);into.appendChild(l);});}
+function ticked(into){return Array.prototype.filter.call(into.querySelectorAll('input:checked:not(:disabled)'),function(){return true;}).map(function(c){return c.value;});}
+var morePerson=null;
+function moreFor(p){morePerson=p;$('moreh').textContent='What else may '+p.name+' do?';
+ $('morep').textContent='On top of the role '+roleOf(p.role).label+'. This applies to '+p.name+' only.';
+ boxes($('morecan'),roleOf(p.role).can,p.also_allowed);say('moreerr','');$('moredlg').showModal();}
+$('moreno').addEventListener('click',function(){$('moredlg').close();});
+$('moreform').addEventListener('submit',function(e){e.preventDefault();
+ post('/api/people/'+encodeURIComponent(morePerson.name),{also_allowed:ticked($('morecan'))}).then(function(res){if(!res.ok){say('moreerr',res.j.error);return;}$('moredlg').close();loadPeople();});});
+var roleEdit=null;
+function roleFor(r){roleEdit=r;$('roleh').textContent=r?'Change the role '+r.label:'Make a role';
+ $('rolenamebox').hidden=!!r;$('rolename').required=!r;$('rolename').value='';$('rolelabel').value=r?r.label:'';$('roleabout').value=r?r.summary:'';
+ boxes($('rolecan'),[],r?r.can:['read_reports']);say('roleerr','');$('roledlg').showModal();}
+$('newrole').addEventListener('click',function(){roleFor(null);});
+$('roleno').addEventListener('click',function(){$('roledlg').close();});
+$('roleform').addEventListener('submit',function(e){e.preventDefault();
+ var body={name:roleEdit?'':$('rolename').value.trim(),label:$('rolelabel').value.trim(),summary:$('roleabout').value.trim(),can:ticked($('rolecan'))};
+ post('/api/roles'+(roleEdit?'/'+roleEdit.role:''),body).then(function(res){if(!res.ok){say('roleerr',res.j.error);return;}$('roledlg').close();loadPeople();});});
+function roleCard(r){var c=el('div','card'),labels={};pp.permissions.forEach(function(p){labels[p.name]=p.label;});
+ c.appendChild(el('h3','',r.label));
+ if(r.summary)c.appendChild(el('div','small',r.summary));
+ if(!r.built_in){c.appendChild(el('div','small','Allows: '+r.can.map(function(p){return labels[p];}).join(' \u00b7 ')));
+  if(me.can.manage_roles){var a=el('div','a');a.appendChild(btn('Change',function(){roleFor(r);}));
+   a.appendChild(btn('Remove',function(){confirmThen('Remove the role '+r.label+'?','A role somebody still has cannot be removed; give them another first.','Remove',function(){post('/api/roles/'+r.role+'/remove').then(function(res){say('rerr',res.ok?'':res.j.error);loadPeople();});});},'warn'));c.appendChild(a);}}
+ return c;}
+function loadPeople(){if(!me.can.manage_people&&!me.can.manage_roles)return;get('/api/people').then(function(j){pp=j;
+  $('solo').hidden=j.shared;$('shared').hidden=!j.shared;$('canpeople').hidden=!me.can.manage_people;$('newrole').hidden=!me.can.manage_roles;
+  var box=$('roles');box.textContent='';j.roles.forEach(function(r){box.appendChild(roleCard(r));});
+  var sel=$('prole'),keep=sel.value||'user';sel.textContent='';j.roles.forEach(function(r){var o=el('option','',r.label);o.value=r.role;o.selected=r.role===keep;sel.appendChild(o);});
+  var list=$('plist');list.textContent='';j.accounts.forEach(function(p){list.appendChild(personRow(p));});
+  var provs=$('provs');provs.textContent='';$('noprov').hidden=j.providers.length>0;
+  var kinds={oidc:'People sign in there, and Krino never sees their password.',saml:'People sign in there, and Krino never sees their password.',ldap:'People type their directory name and password on Krino\u2019s sign-in page. The directory checks it; Krino does not keep it.'};
+  if(j.providers.length)provs.appendChild(el('h2','','Signing in with what your organisation already uses'));
+  var how={oidc:'OpenID Connect',saml:'SAML',ldap:'Directory (LDAP)'};
+  j.providers.forEach(function(p){var c=el('details','card prov'),sum=el('summary');sum.appendChild(el('b','',p.label));sum.appendChild(d.createTextNode(' \u00b7 '+how[p.kind]+' \u00b7 '+(p.mapping||[]).length+' who get a role'));c.appendChild(sum);
+   c.appendChild(el('p','',kinds[p.kind]));
+   var t=el('table'),h=el('thead'),hr=el('tr');hr.appendChild(el('th','','Who'));hr.appendChild(el('th','','Role here'));h.appendChild(hr);t.appendChild(h);var b=el('tbody');
+   (p.mapping||[]).forEach(function(m){var tr=el('tr');tr.appendChild(el('td','',m[0]));tr.appendChild(el('td','',m[1]));b.appendChild(tr);});t.appendChild(b);c.appendChild(t);
+   var foot=el('p','small','Changed on the machine Krino runs on, by whoever runs it: ');foot.style.marginTop='10px';foot.appendChild(el('code','','krino ui provider add '+p.name));c.appendChild(foot);provs.appendChild(c);});
  });}
 $('pform').addEventListener('submit',function(e){e.preventDefault();say('perr','');
  post('/api/people',{name:$('pname').value.trim(),role:$('prole').value}).then(function(res){if(!res.ok){say('perr',res.j.error);return;}$('pname').value='';handed(res.j);loadPeople();});});

@@ -16,8 +16,9 @@ import (
 type Event struct {
 	Time time.Time `json:"time"`
 	// Who is the sign-in name, or empty when nobody was signed in.
-	Who  string `json:"who,omitempty"`
-	Role Role   `json:"role,omitempty"`
+	Who string `json:"who,omitempty"`
+	// Role describes what they were when they did it.
+	Role string `json:"role,omitempty"`
 	// Action says what was done in a few plain words: "signed in",
 	// "started a scan", "ran a fix".
 	Action string `json:"action"`

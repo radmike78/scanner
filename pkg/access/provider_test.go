@@ -123,10 +123,13 @@ func (p *provider) claims(nonce string) map[string]any {
 		"preferred_username": "Ada.L", "name": "Ada Lovelace", "email": "Ada@Example.com", "email_verified": true, "groups": []string{"staff", "platform"}}
 }
 
-func (p *provider) client(t *testing.T, cfg Provider) *SignIn {
+func (p *provider) client(t *testing.T, cfg Provider) *OIDC {
 	t.Helper()
-	cfg.Issuer, cfg.ClientID = p.srv.URL, "krino"
-	s, err := NewSignIn(cfg, "https://krino.example.com/auth/provider/return")
+	cfg.Name, cfg.Kind, cfg.Issuer, cfg.ClientID = "sso", KindOIDC, p.srv.URL, "krino"
+	if err := cfg.check(func(r Role) bool { return r.BuiltIn() }); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewOIDC(cfg, "https://krino.example.com/auth/provider/return")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +137,7 @@ func (p *provider) client(t *testing.T, cfg Provider) *SignIn {
 }
 
 // through does what a browser and the provider do between Begin and Finish.
-func (p *provider) through(t *testing.T, s *SignIn) (Identity, error) {
+func (p *provider) through(t *testing.T, s *OIDC) (Identity, error) {
 	t.Helper()
 	addr, binding, err := s.Begin(context.Background())
 	if err != nil {
@@ -165,8 +168,8 @@ func TestSigningInThroughTheProviderGivesTheMappedRole(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", alg[0], err)
 		}
-		// In two mapped groups: the more trusted role applies.
-		if id.Role != Admin || id.Name != "ada.l" || id.Display != "Ada Lovelace" || id.Email != "ada@example.com" || id.Subject != "u-123" {
+		// In two mapped groups: both roles are held.
+		if len(id.Roles) != 2 || id.Roles[0] != User || id.Roles[1] != Admin || id.Name != "ada.l" || id.Display != "Ada Lovelace" || id.Email != "ada@example.com" || id.Subject != "u-123" {
 			t.Errorf("%s: %+v", alg[0], id)
 		}
 	}
@@ -178,13 +181,13 @@ func TestSigningInThroughTheProviderGivesTheMappedRole(t *testing.T) {
 		return p.sign("RS256", "r1", c)
 	}
 	id, err := p.through(t, p.client(t, cfg))
-	if !errors.Is(err, ErrNoRole) || id.Role != "" || id.Name != "ada.l" {
+	if !errors.Is(err, ErrNoRole) || len(id.Roles) != 0 || id.Name != "ada.l" {
 		t.Errorf("no mapped group: %+v %v", id, err)
 	}
 
 	// A person can be named by verified email where the provider sends no groups.
 	byEmail := Provider{People: map[string]Role{"Ada@example.com": Auditor}}
-	if id, err := p.through(t, p.client(t, byEmail)); err != nil || id.Role != Auditor {
+	if id, err := p.through(t, p.client(t, byEmail)); err != nil || id.Roles[0] != Auditor {
 		t.Errorf("by email: %+v %v", id, err)
 	}
 	p.token = func(nonce string) string {
@@ -196,6 +199,18 @@ func TestSigningInThroughTheProviderGivesTheMappedRole(t *testing.T) {
 		t.Errorf("an address the provider has not verified gave a role: %v", err)
 	}
 
+	// Everyone at a domain, and everyone the provider vouches for.
+	p.token = func(nonce string) string { return p.sign("RS256", "r1", p.claims(nonce)) }
+	if id, err := p.through(t, p.client(t, Provider{Domains: map[string]Role{"example.com": User}})); err != nil || len(id.Roles) != 1 || id.Roles[0] != User {
+		t.Errorf("by domain: %+v %v", id, err)
+	}
+	if _, err := p.through(t, p.client(t, Provider{Domains: map[string]Role{"other.example": User}})); !errors.Is(err, ErrNoRole) {
+		t.Errorf("another domain gave a role: %v", err)
+	}
+	if id, err := p.through(t, p.client(t, Provider{Everyone: Auditor})); err != nil || id.Roles[0] != Auditor {
+		t.Errorf("everyone: %+v %v", id, err)
+	}
+
 	// Groups can be read from inside another claim.
 	p.token = func(nonce string) string {
 		c := p.claims(nonce)
@@ -204,7 +219,7 @@ func TestSigningInThroughTheProviderGivesTheMappedRole(t *testing.T) {
 		return p.sign("RS256", "r1", c)
 	}
 	nested := Provider{GroupsClaim: "realm_access.roles", Groups: map[string]Role{"krino-audit": Auditor}}
-	if id, err := p.through(t, p.client(t, nested)); err != nil || id.Role != Auditor {
+	if id, err := p.through(t, p.client(t, nested)); err != nil || id.Roles[0] != Auditor {
 		t.Errorf("nested groups: %+v %v", id, err)
 	}
 }
@@ -256,7 +271,7 @@ func TestAStatementThatCannotBeTrustedSignsNobodyIn(t *testing.T) {
 	for name, make := range cases {
 		p.token = make
 		id, err := p.through(t, p.client(t, cfg))
-		if err == nil || errors.Is(err, ErrNoRole) || id.Role != "" {
+		if err == nil || errors.Is(err, ErrNoRole) || len(id.Roles) != 0 {
 			t.Errorf("%s: signed in as %+v (%v)", name, id, err)
 		}
 	}
@@ -323,14 +338,14 @@ func TestTheClientSecretIsSentOnlyToTheProvider(t *testing.T) {
 	if strings.Contains(addr, "s3cret") {
 		t.Error("the secret was put in an address the browser sees")
 	}
-	if _, err := NewSignIn(Provider{Issuer: p.srv.URL, ClientID: "krino", ClientSecret: "env:KRINO_UNSET_SECRET", Groups: map[string]Role{"a": User}}, "https://k.example.com/r"); err == nil {
+	if _, err := NewOIDC(Provider{Name: "sso", Kind: KindOIDC, Issuer: p.srv.URL, ClientID: "krino", ClientSecret: "env:KRINO_UNSET_SECRET", Groups: map[string]Role{"a": User}}, "https://k.example.com/r"); err == nil {
 		t.Error("a missing secret was not noticed at start")
 	}
 	if err := s.Check(context.Background()); err != nil {
 		t.Errorf("checking a working provider: %v", err)
 	}
 	// A provider that answers for a different issuer is not the one configured.
-	wrong, err := NewSignIn(Provider{Issuer: p.srv.URL + "/", ClientID: "krino", Groups: map[string]Role{"a": User}}, "https://k.example.com/r")
+	wrong, err := NewOIDC(Provider{Name: "sso", Kind: KindOIDC, Issuer: p.srv.URL + "/", ClientID: "krino", GroupsClaim: "groups", Groups: map[string]Role{"a": User}}, "https://k.example.com/r")
 	if err != nil {
 		t.Fatal(err)
 	}

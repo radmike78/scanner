@@ -52,10 +52,11 @@ scan so you can run it yourself.
 
 ## Letting other people in
 
-Give people accounts, or connect your identity provider, and the console
-asks everyone to sign in and lets each do what their role allows: an
-administrator connects, scans and fixes; a user scans and reads; an auditor
-reads. See [Signing in, and what each person may do](sign-in.md).
+Give people accounts, or connect what your organisation already uses
+(OpenID Connect, SAML or LDAP), and the console asks everyone to sign in and
+lets each do exactly what they have been allowed. Three roles are built in,
+an administrator can make more, and can give one person a little more than
+their role. See [Signing in, and what each person may do](sign-in.md).
 
 ## Who it runs as
 

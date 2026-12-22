@@ -42,8 +42,9 @@ a.go.alt{background:transparent;color:var(--accent);border:1.5px solid var(--acc
     <input id="pw" name="password" type="password" autocomplete="current-password" required>
     <button type="submit" id="go">Sign in</button>
    </form>
+   <p class="small" id="dirhint" hidden></p>
    <div class="or" id="or" hidden>or</div>
-   <a class="go alt" id="provider" href="/auth/provider" hidden></a>
+   <div id="providers"></div>
   </div>
 
   <div id="change" hidden>
@@ -78,8 +79,11 @@ function show(o){
  if(o.name&&!o.must_change){location.replace('/');return;}
  if(o.must_change){$('in').hidden=true;$('change').hidden=false;$('cname').value=o.name||'';$('cur').focus();return;}
  $('in').hidden=false;$('change').hidden=true;
- $('form').hidden=o.accounts===false;
- if(o.provider){var p=$('provider');p.textContent='Sign in with '+o.provider;p.hidden=false;$('or').hidden=o.accounts===false;if(o.accounts===false)p.className='go';}
+ $('form').hidden=!o.password;
+ if(o.directory&&o.password){$('dirhint').textContent='Use the name and password you use for '+o.directory+', or a Krino account.';$('dirhint').hidden=false;}
+ var box=$('providers');box.textContent='';(o.providers||[]).forEach(function(p){var a=d.createElement('a');a.className=o.password?'go alt':'go';
+  a.href='/auth/provider/'+encodeURIComponent(p.name);a.textContent='Sign in with '+p.label;box.appendChild(a);});
+ $('or').hidden=!o.password||!(o.providers||[]).length;
  if(!$('form').hidden)$('name').focus();
 }
 function load(){fetch('/auth/options',{headers:{'X-Krino-Console':'1'}}).then(function(r){return r.json();}).then(show)

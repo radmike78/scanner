@@ -14,10 +14,18 @@ type Session struct {
 	Name string
 	// Display is the person's name as the provider gave it, when it did.
 	Display string
-	Role    Role
-	// Source is "account" for a Krino account and "provider" for the
-	// identity provider.
-	Source string
+	// Roles are the roles the person holds: one for a Krino account, and
+	// one for each mapped group for someone from an identity provider.
+	Roles []Role
+	// Label describes them in a few words, such as "Administrator".
+	Label string
+	// Allowed is what they may do. It is worked out again on every
+	// request, so a change to a role applies at once.
+	Allowed Allowed
+	// Source is "account" for a Krino account and "provider" for an
+	// identity provider, which Provider then names.
+	Source   string
+	Provider string
 	// MustChange holds the session to changing its password and nothing
 	// else.
 	MustChange bool
@@ -27,7 +35,7 @@ type Session struct {
 
 // Can reports whether this session may do something. A session that still
 // has to change its password may do nothing else.
-func (s Session) Can(p Permission) bool { return !s.MustChange && s.Role.Can(p) }
+func (s Session) Can(p Permission) bool { return !s.MustChange && s.Allowed[p] }
 
 // Sessions holds who is signed in. It is kept in memory: stopping the
 // console signs everybody out.

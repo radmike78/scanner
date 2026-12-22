@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -44,9 +45,11 @@ type uiRoute struct {
 	pattern string
 	// open routes are answered before anyone has signed in.
 	open bool
-	// needs is the permission a signed-in person must hold. Empty, on a
-	// route that is not open, means anyone signed in.
-	needs access.Permission
+	// needs is the permission a signed-in person must hold, and either
+	// lists permissions any one of which will do. Both empty, on a route
+	// that is not open, means anyone signed in.
+	needs  access.Permission
+	either []access.Permission
 	// early routes are answered for someone who still has to replace a
 	// password somebody else chose.
 	early bool
@@ -54,23 +57,27 @@ type uiRoute struct {
 }
 
 func (s *uiServer) routes() []uiRoute {
+	scans := []access.Permission{access.Scan, access.ScanConnected}
 	return []uiRoute{
 		{pattern: "GET /sign-in", open: true, h: s.signInPage},
 		{pattern: "GET /auth/options", open: true, h: s.signInOptions},
-		{pattern: "POST /auth/sign-in", open: true, h: s.signInAccount},
-		{pattern: "GET /auth/provider", open: true, h: s.providerBegin},
-		{pattern: "GET /auth/provider/return", open: true, h: s.providerReturn},
+		{pattern: "POST /auth/sign-in", open: true, h: s.signInPassword},
+		{pattern: "GET /auth/provider/{name}", open: true, h: s.providerBegin},
+		{pattern: "GET /auth/provider/{name}/return", open: true, h: s.providerReturn},
+		{pattern: "GET /auth/saml/{name}/metadata", open: true, h: s.samlMetadata},
+		{pattern: "POST /auth/saml/{name}/acs", open: true, h: s.samlReceive},
+		{pattern: "GET /auth/saml/{name}/finish", open: true, h: s.samlFinish},
 		{pattern: "POST /auth/sign-out", early: true, h: s.signOut},
 		{pattern: "POST /auth/password", early: true, h: s.changePassword},
 
 		{pattern: "GET /{$}", h: s.home},
 		{pattern: "GET /api/state", h: s.state},
-		{pattern: "GET /api/scans.csv", needs: access.ReadReports, h: s.scansCSV},
-		{pattern: "POST /api/scans", needs: access.Scan, h: s.start},
-		{pattern: "POST /api/scans/{id}/cancel", needs: access.Scan, h: s.cancel},
+		{pattern: "GET /api/scans.csv", needs: access.DownloadReports, h: s.scansCSV},
+		{pattern: "POST /api/scans", either: scans, h: s.start},
+		{pattern: "POST /api/scans/{id}/cancel", either: append(scans, access.CancelScans), h: s.cancel},
 		{pattern: "GET /scan/{id}/{$}", needs: access.ReadReports, h: s.report},
-		{pattern: "GET /scan/{id}/download/{file}", needs: access.ReadReports, h: s.download},
-		{pattern: "POST /scan/{id}/ask", needs: access.ReadReports, h: s.ask},
+		{pattern: "GET /scan/{id}/download/{file}", needs: access.DownloadReports, h: s.download},
+		{pattern: "POST /scan/{id}/ask", needs: access.AskModel, h: s.ask},
 		{pattern: "POST /scan/{id}/fix", needs: access.Fix, h: s.fix},
 		{pattern: "GET /scan/{id}/fix/{rank}", needs: access.ReadReports, h: s.fixStatus},
 		{pattern: "GET /scan/{id}/fixes", needs: access.ReadReports, h: s.fixStatus},
@@ -80,36 +87,55 @@ func (s *uiServer) routes() []uiRoute {
 		{pattern: "POST /api/connections/{name}/check", needs: access.Connect, h: s.checkConnection},
 		{pattern: "POST /api/connections/{name}/remove", needs: access.Connect, h: s.disconnect},
 
-		{pattern: "GET /api/people", needs: access.ManagePeople, h: s.people},
+		{pattern: "GET /api/people", either: []access.Permission{access.ManagePeople, access.ManageRoles}, h: s.people},
 		{pattern: "POST /api/people", needs: access.ManagePeople, h: s.addPerson},
 		{pattern: "POST /api/people/{name}", needs: access.ManagePeople, h: s.changePerson},
 		{pattern: "POST /api/people/{name}/remove", needs: access.ManagePeople, h: s.removePerson},
+		{pattern: "POST /api/roles", needs: access.ManageRoles, h: s.putRole},
+		{pattern: "POST /api/roles/{name}", needs: access.ManageRoles, h: s.putRole},
+		{pattern: "POST /api/roles/{name}/remove", needs: access.ManageRoles, h: s.removeRole},
 
 		{pattern: "GET /api/activity", needs: access.ReadActivity, h: s.recent},
 		{pattern: "GET /api/activity.csv", needs: access.ReadActivity, h: s.recent},
 	}
 }
 
-// openAccess reads who may sign in, and prepares sign-in through the
-// identity provider when one is set.
+// openAccess reads who may sign in, and prepares sign-in through each
+// identity provider that is set.
 func (s *uiServer) openAccess(scheme, host, port string) error {
 	s.acc = &access.Store{Path: filepath.Join(s.opt.dir, uiAccessFile)}
 	s.sessions, s.limiter = access.NewSessions(), access.NewLimiter()
 	s.activity = &access.Activity{Path: filepath.Join(s.opt.dir, uiActivityFile)}
+	s.oidc, s.saml = map[string]*access.OIDC{}, map[string]uiSAML{}
 	var err error
 	if s.shared, err = s.acc.InUse(); err != nil || !s.shared {
 		return err
 	}
-	p, err := s.acc.Provider()
-	if err != nil || p == nil {
+	if s.providers, err = s.acc.Providers(); err != nil {
 		return err
 	}
-	back := scheme + "://" + net.JoinHostPort(host, port)
+	base := scheme + "://" + net.JoinHostPort(host, port)
 	if s.opt.public != nil {
-		back = scheme + "://" + s.opt.public.Host
+		base = scheme + "://" + s.opt.public.Host
 	}
-	if s.signin, err = access.NewSignIn(*p, back+"/auth/provider/return"); err != nil {
-		return fmt.Errorf("sign-in through the identity provider is not set up correctly: %w", err)
+	for _, p := range s.providers {
+		switch p.Kind {
+		case access.KindOIDC:
+			s.oidc[p.Name], err = access.NewOIDC(p, base+"/auth/provider/"+p.Name+"/return")
+		case access.KindSAML:
+			var c *access.SAML
+			if c, err = access.NewSAML(p, base); err == nil {
+				s.saml[p.Name] = c
+			}
+		case access.KindLDAP:
+			var l *access.LDAP
+			if l, err = access.NewLDAP(p); err == nil {
+				s.ldap = append(s.ldap, l)
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("sign-in through %q is not set up correctly: %w", p.Name, err)
+		}
 	}
 	return nil
 }
@@ -133,33 +159,54 @@ func sessionID(r *http.Request) string {
 	return v.id
 }
 
-// session works out who a request is from. Started for one person, that is
-// whoever holds the key Krino printed, and they may do everything: they are
-// the person the console runs as. Shared, it is whoever signed in.
+// everything is what the person a console was started for may do.
+func everything() access.Allowed {
+	all := access.Allowed{}
+	for _, p := range access.Permissions {
+		all[p] = true
+	}
+	return all
+}
+
+// session works out who a request is from, and what they may do now.
+// Started for one person, that is whoever holds the key Krino printed, and
+// they may do everything: they are the person the console runs as. Shared,
+// it is whoever signed in, and what they may do is worked out afresh each
+// time, so that removing someone, or changing them or a role they hold,
+// applies at once.
 func (s *uiServer) session(r *http.Request) (uiSession, bool) {
 	if !s.shared {
 		c, err := r.Cookie(uiCookie)
 		if err != nil || !s.allowed(c.Value) {
 			return uiSession{}, false
 		}
-		return uiSession{Session: access.Session{Name: s.user, Role: access.Admin, Source: "local"}}, true
+		return uiSession{Session: access.Session{Name: s.user, Roles: []access.Role{access.Admin}, Label: "Administrator", Allowed: everything(), Source: "local"}}, true
 	}
 	c, err := r.Cookie(s.sessionCookie())
 	if err != nil {
 		return uiSession{}, false
 	}
 	sess, ok := s.sessions.Get(c.Value)
-	if ok && sess.Source == "account" {
-		// The account is looked at again each time: someone removed,
-		// stopped or given another role is not left as they were.
-		role, still := s.acc.Still(sess.Name)
+	if !ok {
+		return uiSession{}, false
+	}
+	var extra []access.Permission
+	if sess.Source == "account" {
+		a, still := s.acc.Still(sess.Name)
 		if !still {
 			s.sessions.End(c.Value)
 			return uiSession{}, false
 		}
-		sess.Role = role
+		sess.Roles, extra = []access.Role{a.Role}, a.Extra
 	}
-	return uiSession{Session: sess, id: c.Value}, ok
+	g, ok := s.acc.Grant(sess.Roles, extra)
+	if !ok {
+		// Every role they held has been removed.
+		s.sessions.End(c.Value)
+		return uiSession{}, false
+	}
+	sess.Allowed, sess.Label = g.Allowed, g.Label
+	return uiSession{Session: sess, id: c.Value}, true
 }
 
 // page reports whether a request is a browser opening a page, as against
@@ -202,8 +249,13 @@ func (s *uiServer) handler() http.Handler {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		if r.Method != http.MethodGet {
-			// Anything that changes something must come from the
+		// A SAML provider has the browser post its answer here from the
+		// provider's own site, as a form. That one address takes it; what
+		// arrives is believed only if signed, and only finishes a sign-in
+		// this console began.
+		foreign := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/auth/saml/") && strings.HasSuffix(r.URL.Path, "/acs")
+		if r.Method != http.MethodGet && !foreign {
+			// Anything else that changes something must come from the
 			// console's own page, as JSON, and say so. Another site
 			// cannot make a browser send that.
 			if o := r.Header.Get("Origin"); !s.origins[o] || r.Header.Get("X-Krino-Console") != "1" {
@@ -241,13 +293,36 @@ func (s *uiServer) guard(rt uiRoute) http.Handler {
 			http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
 		case sess.MustChange && !rt.early:
 			s.reply(w, http.StatusForbidden, map[string]any{"error": "Choose your own password first.", "sign_in": true})
-		case rt.needs != "" && !sess.Can(rt.needs):
-			s.note(r, "tried to "+rt.needs.Doing(), "", "refused", "not allowed for "+sess.Role.Label())
-			s.refuse(w, http.StatusForbidden, "Your role, "+sess.Role.Label()+", does not allow that.")
+		case !rt.allows(sess.Session):
+			need := rt.needs
+			if need == "" {
+				need = rt.either[0]
+			}
+			s.deny(w, r, need)
 		default:
 			rt.h(w, r)
 		}
 	})
+}
+
+// allows reports whether someone may use this route at all.
+func (rt uiRoute) allows(sess access.Session) bool {
+	if rt.needs != "" {
+		return sess.Can(rt.needs)
+	}
+	for _, p := range rt.either {
+		if sess.Can(p) {
+			return true
+		}
+	}
+	return len(rt.either) == 0
+}
+
+// deny refuses something the person may not do, and records that they tried.
+func (s *uiServer) deny(w http.ResponseWriter, r *http.Request, need access.Permission) {
+	sess := who(r)
+	s.note(r, "tried to "+need.Doing(), "", "refused", "not allowed for "+sess.Label)
+	s.refuse(w, http.StatusForbidden, "You are not allowed to "+need.Doing()+". Your role is "+sess.Label+".")
 }
 
 // from is the address a request came from. A proxy in front is believed
@@ -272,10 +347,10 @@ func (s *uiServer) from(r *http.Request) string {
 // something that changes things is not done unrecorded.
 func (s *uiServer) note(r *http.Request, action, target, outcome, detail string) bool {
 	sess := who(r)
-	return s.noteAs(r, sess.Name, sess.Role, action, target, outcome, detail)
+	return s.noteAs(r, sess.Name, sess.Label, action, target, outcome, detail)
 }
 
-func (s *uiServer) noteAs(r *http.Request, name string, role access.Role, action, target, outcome, detail string) bool {
+func (s *uiServer) noteAs(r *http.Request, name, role, action, target, outcome, detail string) bool {
 	err := s.activity.Record(access.Event{Who: name, Role: role, Action: action, Target: target, Outcome: outcome, Detail: detail, From: s.from(r)})
 	if err != nil {
 		fmt.Fprintf(s.log, "the record of who did what could not be written: %v\n", err)
@@ -287,14 +362,13 @@ func (s *uiServer) noteAs(r *http.Request, name string, role access.Role, action
 type uiMe struct {
 	Name    string          `json:"name"`
 	Display string          `json:"display,omitempty"`
-	Role    string          `json:"role"`
 	Label   string          `json:"role_label"`
 	Source  string          `json:"source"`
 	Can     map[string]bool `json:"can"`
 }
 
 func (s *uiServer) me(sess access.Session) uiMe {
-	m := uiMe{Name: sess.Name, Display: sess.Display, Role: string(sess.Role), Label: sess.Role.Label(), Source: sess.Source, Can: map[string]bool{}}
+	m := uiMe{Name: sess.Name, Display: sess.Display, Label: sess.Label, Source: sess.Source, Can: map[string]bool{}}
 	for _, p := range access.Permissions {
 		m.Can[string(p)] = sess.Can(p)
 	}
@@ -323,13 +397,22 @@ func (s *uiServer) signInPage(w http.ResponseWriter, r *http.Request) {
 // signInOptions tells the sign-in page what to offer, and whether this
 // browser is already part-way through.
 func (s *uiServer) signInOptions(w http.ResponseWriter, r *http.Request) {
+	type button struct {
+		Name  string `json:"name"`
+		Label string `json:"label"`
+	}
 	out := map[string]any{"shared": s.shared}
-	if s.signin != nil {
-		out["provider"] = s.signin.Label()
+	buttons := []button{}
+	for _, p := range s.providers {
+		if p.Kind == access.KindLDAP {
+			out["directory"] = p.Title()
+		} else {
+			buttons = append(buttons, button{p.Name, p.Title()})
+		}
 	}
-	if all, err := s.acc.Accounts(); err == nil {
-		out["accounts"] = len(all) > 0
-	}
+	out["providers"] = buttons
+	all, err := s.acc.Accounts()
+	out["password"] = err == nil && len(all) > 0 || len(s.ldap) > 0
 	if sess, ok := s.session(r); ok && s.shared {
 		out["name"], out["must_change"] = sess.Name, sess.MustChange
 	}
@@ -343,7 +426,9 @@ func minutes(d time.Duration) string {
 	return "a minute"
 }
 
-func (s *uiServer) signInAccount(w http.ResponseWriter, r *http.Request) {
+// signInPassword signs someone in with a name and password: a Krino
+// account when there is one of that name, and otherwise the directory.
+func (s *uiServer) signInPassword(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name     string `json:"name"`
 		Password string `json:"password"`
@@ -366,21 +451,55 @@ func (s *uiServer) signInAccount(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, http.StatusTooManyRequests, "Too many wrong tries. Try again in "+minutes(wait)+".")
 		return
 	}
-	a, err := s.acc.Verify(name, in.Password)
-	if errors.Is(err, access.ErrSignIn) {
+	wrong := func() {
 		s.limiter.Fail("name:"+name, 5)
 		s.limiter.Fail("from:"+from, 30)
 		s.noteAs(r, name, "", "tried to sign in", "", "refused", "wrong name or password")
 		s.refuse(w, http.StatusUnauthorized, "That name and password do not match an account.")
-		return
 	}
+	// A name Krino has an account for is only ever checked against that
+	// account. Its password is never offered to a directory, and nobody
+	// in a directory can pass as it.
+	_, local, err := s.acc.Find(name)
 	if err != nil {
 		fmt.Fprintf(s.log, "sign-in could not be checked: %v\n", err)
 		s.refuse(w, http.StatusInternalServerError, "Krino could not check that. Whoever runs it should look at its output.")
 		return
 	}
-	s.limiter.Clear("name:" + name)
-	s.begin(w, r, access.Session{Name: a.Name, Role: a.Role, Source: "account", MustChange: a.MustChange}, false)
+	if local || len(s.ldap) == 0 {
+		a, err := s.acc.Verify(name, in.Password)
+		if err != nil {
+			wrong()
+			return
+		}
+		s.limiter.Clear("name:" + name)
+		s.begin(w, r, access.Session{Name: a.Name, Roles: []access.Role{a.Role}, Source: "account", MustChange: a.MustChange}, false)
+		return
+	}
+	down := false
+	for _, dir := range s.ldap {
+		id, err := dir.SignIn(r.Context(), name, in.Password)
+		switch {
+		case err == nil:
+			s.limiter.Clear("name:" + name)
+			s.begin(w, r, access.Session{Name: id.Name, Display: id.Display, Roles: id.Roles, Source: "provider", Provider: dir.Name()}, false)
+			return
+		case errors.Is(err, access.ErrNoRole):
+			s.noteAs(r, id.Name, "", "tried to sign in", "", "refused", "accepted by the directory, with no role in Krino")
+			s.refuse(w, http.StatusForbidden, "Your name and password are right, but you have not been given a role in Krino. Ask a Krino administrator to give you one.")
+			return
+		case errors.Is(err, access.ErrSignIn):
+		default:
+			down = true
+			fmt.Fprintf(s.log, "sign-in through the directory %q: %v\n", dir.Name(), err)
+		}
+	}
+	if down {
+		s.noteAs(r, name, "", "tried to sign in", "", "failed", "the directory could not be asked")
+		s.refuse(w, http.StatusBadGateway, "Your directory could not be reached to check that. Try again in a moment.")
+		return
+	}
+	wrong()
 }
 
 // begin signs someone in. Signing in again gives a fresh session: whatever
@@ -389,8 +508,22 @@ func (s *uiServer) begin(w http.ResponseWriter, r *http.Request, sess access.Ses
 	if c, err := r.Cookie(s.sessionCookie()); err == nil {
 		s.sessions.End(c.Value)
 	}
+	source := "with a Krino account"
+	if sess.Provider != "" {
+		source = "through " + sess.Provider
+	}
+	// Whoever signs in holds at least one role that exists.
+	g, known := s.acc.Grant(sess.Roles, nil)
+	if !known {
+		if redirect {
+			http.Redirect(w, r, "/sign-in?why=norole", http.StatusSeeOther)
+			return
+		}
+		s.refuse(w, http.StatusForbidden, "You have not been given a role in Krino. Ask a Krino administrator to give you one.")
+		return
+	}
 	id, err := s.sessions.Start(sess)
-	if err != nil || !s.noteAs(r, sess.Name, sess.Role, "signed in", "", "ok", sess.Source) {
+	if err != nil || !s.noteAs(r, sess.Name, g.Label, "signed in", "", "ok", source) {
 		if err == nil {
 			s.sessions.End(id)
 		}
@@ -462,14 +595,22 @@ func (s *uiServer) changePassword(w http.ResponseWriter, r *http.Request) {
 
 const uiBinding = "krino_signin"
 
+// providerBegin sends the browser to an identity provider to sign in.
 func (s *uiServer) providerBegin(w http.ResponseWriter, r *http.Request) {
-	if s.signin == nil {
+	name := r.PathValue("name")
+	var addr, binding string
+	var err error
+	switch {
+	case s.oidc[name] != nil:
+		addr, binding, err = s.oidc[name].Begin(r.Context())
+	case s.saml[name] != nil:
+		addr, binding, err = s.saml[name].Begin()
+	default:
 		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
 		return
 	}
-	addr, binding, err := s.signin.Begin(r.Context())
 	if err != nil {
-		fmt.Fprintf(s.log, "sign-in through the provider could not start: %v\n", err)
+		fmt.Fprintf(s.log, "sign-in through %q could not start: %v\n", name, err)
 		http.Redirect(w, r, "/sign-in?why=unreachable", http.StatusSeeOther)
 		return
 	}
@@ -477,162 +618,110 @@ func (s *uiServer) providerBegin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, addr, http.StatusSeeOther)
 }
 
-func (s *uiServer) providerReturn(w http.ResponseWriter, r *http.Request) {
-	if s.signin == nil {
-		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
-		return
+// vouched finishes a sign-in an identity provider has answered.
+func (s *uiServer) vouched(w http.ResponseWriter, r *http.Request, provider string, id access.Identity, err error) {
+	switch {
+	case errors.Is(err, access.ErrNoRole):
+		s.noteAs(r, id.Name, "", "tried to sign in", "", "refused", "signed in at "+provider+", with no role in Krino")
+		http.Redirect(w, r, "/sign-in?why=norole", http.StatusSeeOther)
+	case err != nil:
+		fmt.Fprintf(s.log, "sign-in through %q: %v\n", provider, err)
+		s.noteAs(r, "", "", "tried to sign in", "", "refused", "the answer from "+provider+" was not accepted")
+		http.Redirect(w, r, "/sign-in?why=provider", http.StatusSeeOther)
+	default:
+		s.begin(w, r, access.Session{Name: id.Name, Display: id.Display, Roles: id.Roles, Source: "provider", Provider: provider}, true)
 	}
+}
+
+func (s *uiServer) binding(w http.ResponseWriter, r *http.Request) string {
 	binding := ""
 	if c, err := r.Cookie(uiBinding); err == nil {
 		binding = c.Value
 	}
 	clearCookie(w, uiBinding, "/auth/", s.secure)
-	q := r.URL.Query()
+	return binding
+}
+
+// providerReturn is where an OpenID Connect provider sends the browser back.
+func (s *uiServer) providerReturn(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	p := s.oidc[name]
+	if p == nil {
+		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
+		return
+	}
+	binding, q := s.binding(w, r), r.URL.Query()
 	if q.Get("error") != "" {
 		// The person backed out at the provider, or it refused them.
-		s.noteAs(r, "", "", "tried to sign in", "", "refused", "the provider did not sign them in")
+		s.noteAs(r, "", "", "tried to sign in", "", "refused", name+" did not sign them in")
 		http.Redirect(w, r, "/sign-in?why=declined", http.StatusSeeOther)
 		return
 	}
-	id, err := s.signin.Finish(r.Context(), q.Get("state"), q.Get("code"), binding)
-	switch {
-	case errors.Is(err, access.ErrNoRole):
-		s.noteAs(r, id.Name, "", "tried to sign in", "", "refused", "signed in at the provider, with no role in Krino")
-		http.Redirect(w, r, "/sign-in?why=norole", http.StatusSeeOther)
-	case err != nil:
-		fmt.Fprintf(s.log, "sign-in through the provider: %v\n", err)
-		s.noteAs(r, "", "", "tried to sign in", "", "refused", "the provider's answer was not accepted")
+	id, err := p.Finish(r.Context(), q.Get("state"), q.Get("code"), binding)
+	s.vouched(w, r, name, id, err)
+}
+
+// samlMetadata describes the console to a SAML provider.
+func (s *uiServer) samlMetadata(w http.ResponseWriter, r *http.Request) {
+	p := s.saml[r.PathValue("name")]
+	if p == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/samlmetadata+xml")
+	_, _ = w.Write(p.Metadata())
+}
+
+// samlReceive takes what a SAML provider had the browser post back. The
+// post comes from the provider's site, so the browser sends no cookie with
+// it: the statement is checked here, and the browser is sent on, within
+// this site, to prove it is the one that began.
+func (s *uiServer) samlReceive(w http.ResponseWriter, r *http.Request) {
+	// The provider is named from the console's own settings, not from
+	// the address that was asked for.
+	name, p := s.samlNamed(r.PathValue("name"))
+	if p == nil {
+		http.NotFound(w, r)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	if err := r.ParseForm(); err != nil {
 		http.Redirect(w, r, "/sign-in?why=provider", http.StatusSeeOther)
-	default:
-		s.begin(w, r, access.Session{Name: id.Name, Display: id.Display, Role: id.Role, Source: "provider"}, true)
+		return
 	}
+	ticket, err := p.Receive(r.PostForm.Get("SAMLResponse"), r.PostForm.Get("RelayState"))
+	if err != nil {
+		s.vouched(w, r, name, access.Identity{}, err)
+		return
+	}
+	http.Redirect(w, r, "/auth/saml/"+name+"/finish?t="+url.QueryEscape(ticket), http.StatusSeeOther)
 }
 
-// people lists who can sign in, for an administrator.
-func (s *uiServer) people(w http.ResponseWriter, _ *http.Request) {
-	type role struct {
-		Role    string   `json:"role"`
-		Label   string   `json:"label"`
-		Summary string   `json:"summary"`
-		Can     []string `json:"can"`
-	}
-	out := struct {
-		Shared   bool             `json:"shared"`
-		Accounts []access.Account `json:"accounts"`
-		Roles    []role           `json:"roles"`
-		Provider any              `json:"provider,omitempty"`
-	}{Shared: s.shared, Accounts: []access.Account{}}
-	for _, r := range access.Roles {
-		var can []string
-		for _, p := range r.Granted() {
-			can = append(can, string(p))
+// samlNamed finds a SAML provider, returning its name as it was set up.
+func (s *uiServer) samlNamed(asked string) (string, uiSAML) {
+	for _, p := range s.providers {
+		if p.Kind == access.KindSAML && p.Name == asked {
+			return p.Name, s.saml[p.Name]
 		}
-		out.Roles = append(out.Roles, role{string(r), r.Label(), r.Summary(), can})
 	}
-	all, err := s.acc.Accounts()
-	if err != nil {
-		s.refuse(w, http.StatusInternalServerError, "The accounts could not be read.")
-		return
-	}
-	if all != nil {
-		out.Accounts = all
-	}
-	if p, err := s.acc.Provider(); err == nil && p != nil {
-		// What the provider maps is shown; how Krino reaches it is not.
-		out.Provider = map[string]any{"label": p.Label, "issuer": p.Issuer, "groups": p.Groups, "people": p.People, "groups_claim": p.GroupsClaim}
-	}
-	s.reply(w, http.StatusOK, out)
-}
-
-func (s *uiServer) addPerson(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Name string `json:"name"`
-		Role string `json:"role"`
-	}
-	if !s.read(w, r, &in) {
-		return
-	}
-	if !s.shared {
-		s.refuse(w, http.StatusConflict, "This console was started for one person. Whoever runs it adds the first account with: krino ui user add NAME --role admin")
-		return
-	}
-	name, err := access.CleanName(in.Name)
-	if err != nil {
-		s.refuse(w, http.StatusBadRequest, upperInitial(err.Error())+".")
-		return
-	}
-	// The password is one Krino makes up, shown once to the administrator
-	// to pass on, and replaced by the person the first time they sign in.
-	password := access.TemporaryPassword()
-	if err := s.acc.Add(name, access.Role(in.Role), password, true); err != nil {
-		s.note(r, "added a person", name, "failed", err.Error())
-		s.refuse(w, http.StatusBadRequest, upperInitial(err.Error())+".")
-		return
-	}
-	s.note(r, "added a person", name, "ok", "as "+access.Role(in.Role).Label())
-	s.reply(w, http.StatusOK, map[string]string{"name": name, "password": password})
-}
-
-func (s *uiServer) changePerson(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Role     string `json:"role,omitempty"`
-		Disabled *bool  `json:"disabled,omitempty"`
-		Reset    bool   `json:"reset,omitempty"`
-	}
-	if !s.read(w, r, &in) {
-		return
-	}
-	name, sess := r.PathValue("name"), who(r)
-	if name == sess.Name && sess.Source == "account" && !in.Reset {
-		s.refuse(w, http.StatusConflict, "Another administrator changes your own role. That way nobody locks themselves out by accident.")
-		return
-	}
-	out := map[string]string{"name": name}
-	var err error
-	what, detail := "", ""
-	switch {
-	case in.Role != "":
-		what, detail = "changed a role", "to "+access.Role(in.Role).Label()
-		err = s.acc.SetRole(name, access.Role(in.Role))
-	case in.Disabled != nil:
-		what = "let a person sign in again"
-		if *in.Disabled {
-			what = "stopped a person signing in"
+	// A provider put in place without settings, as tests do.
+	for name, p := range s.saml {
+		if name == asked {
+			return name, p
 		}
-		err = s.acc.SetDisabled(name, *in.Disabled)
-	case in.Reset:
-		what = "reset a password"
-		out["password"] = access.TemporaryPassword()
-		err = s.acc.SetPassword(name, out["password"], true)
-	default:
-		s.refuse(w, http.StatusBadRequest, "Nothing to change.")
-		return
 	}
-	if err != nil {
-		s.note(r, what, name, "failed", err.Error())
-		s.refuse(w, http.StatusBadRequest, upperInitial(err.Error())+".")
-		return
-	}
-	// The change applies now, not when their session happens to end.
-	s.sessions.EndFor(name, "account", "")
-	s.note(r, what, name, "ok", detail)
-	s.reply(w, http.StatusOK, out)
+	return "", nil
 }
 
-func (s *uiServer) removePerson(w http.ResponseWriter, r *http.Request) {
-	name, sess := r.PathValue("name"), who(r)
-	if name == sess.Name && sess.Source == "account" {
-		s.refuse(w, http.StatusConflict, "Another administrator removes your account.")
+func (s *uiServer) samlFinish(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	p := s.saml[name]
+	if p == nil {
+		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
 		return
 	}
-	if err := s.acc.Remove(name); err != nil {
-		s.note(r, "removed a person", name, "failed", err.Error())
-		s.refuse(w, http.StatusBadRequest, upperInitial(err.Error())+".")
-		return
-	}
-	s.sessions.EndFor(name, "account", "")
-	s.note(r, "removed a person", name, "ok", "")
-	s.reply(w, http.StatusOK, map[string]bool{"ok": true})
+	id, err := p.Claim(r.URL.Query().Get("t"), s.binding(w, r))
+	s.vouched(w, r, name, id, err)
 }
 
 // recent is the record of who did what, for an administrator or an auditor.
@@ -659,7 +748,7 @@ func (s *uiServer) recent(w http.ResponseWriter, r *http.Request) {
 	c := csv.NewWriter(&b)
 	_ = c.Write([]string{"time", "who", "role", "action", "target", "outcome", "detail", "from"})
 	for _, e := range events {
-		_ = c.Write(cells(e.Time.Format(time.RFC3339), e.Who, string(e.Role), e.Action, e.Target, e.Outcome, e.Detail, e.From))
+		_ = c.Write(cells(e.Time.Format(time.RFC3339), e.Who, e.Role, e.Action, e.Target, e.Outcome, e.Detail, e.From))
 	}
 	c.Flush()
 	sendFile(w, "krino-activity.csv", "text/csv; charset=utf-8", b.Bytes())

@@ -78,7 +78,7 @@ button,input,select{font:inherit;color:inherit}
 .fixcard[open]>summary::after,.seg[open]>summary::after,.rev details[open]>summary::after{content:"\2212"}
 .fixcard .ft>b{display:block;font-size:17px;line-height:1.3;margin-bottom:5px}
 .fixcard .fb{padding:0 18px 16px calc(2em + 30px)}
-.dl{position:relative}.dl summary{list-style:none;cursor:pointer}.dl summary::-webkit-details-marker{display:none}
+.dl{position:relative}.dl[hidden]{display:none}.dl summary{list-style:none;cursor:pointer}.dl summary::-webkit-details-marker{display:none}
 .dl div{position:absolute;z-index:5;top:calc(100% + 6px);left:0;min-width:250px;background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:6px;box-shadow:0 6px 18px #0003}
 .dl div a{display:block;padding:7px 10px;border-radius:6px;color:var(--ink);text-decoration:none;font-size:14.5px}.dl div a:hover{background:var(--bg)}
 .nofix{margin:12px 0 0}
@@ -687,7 +687,12 @@ window.addEventListener('beforeprint',function(){[].slice.call(d.querySelectorAl
 apply();route();
 })();
 </script>
-{{if .Console}}<dialog id="fixask" aria-labelledby="fixaskh">
+{{if .Console}}<script>
+/* The menu of files to take away is shown only to someone allowed to. */
+fetch('/api/state',{headers:{'X-Krino-Console':'1'}}).then(function(r){return r.json();}).then(function(st){
+ var dl=document.querySelector('.dl');if(dl&&st&&st.me&&!st.me.can.download_reports)dl.hidden=true;}).catch(function(){});
+</script>
+<dialog id="fixask" aria-labelledby="fixaskh">
  <h3 id="fixaskh">Run this fix?</h3>
  <p id="fixwhat"></p>
  <ul>

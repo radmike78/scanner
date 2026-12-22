@@ -1,0 +1,16 @@
+{
+ "idp_entity": "http://127.0.0.1:8085/realms/corp",
+ "sso_url": "http://127.0.0.1:8085/realms/corp/protocol/saml",
+ "certificate": "MIIClzCCAX8CBgGinwIXhjANBgkqhkiG9w0BAQsFADAPMQ0wCwYDVQQDDARjb3JwMB4XDTI2MTIyMjE4MjU0NFoXDTM2MTIyMjE4MjcyNFowDzENMAsGA1UEAwwEY29ycDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAL0OkaM3XnQKA9RuF/c6VoleedE4mTkpdYXyrHJON5PEQo1iTsDedeqqUZ641rzwKo5Kyn+agSzzh4kgN8DT0Pk87kVAxh5v99puvO0fBLrGYnoGYuxFMDpNpsskH0cTdJr2LyU9Kh2THoAQs5V1GFnbgYUYWGLBMYcLy0aB7lm9/g144DxhILitTCydYFpqe2QeZhA4MZANmGBAEfmXjoO5I0GrFKUZgl5gXUYWOnCH/66HciuN0gp5Kps99yfxMaBxgrpc5FZpFwBCf6DR+wTG4NYqs7ngBf07M6KoKs2plVCcy1bxc0V8V2yX49ngGWz4vEc2/AlVdPms6lrrIeECAwEAATANBgkqhkiG9w0BAQsFAAOCAQEAuEau3snvbWrme0a1n7peSivzaR095izqRdYNg7qKEwm7UPkXBRZiPqqiZ1AQCWLoGdK6LINlZ/ddU1EaYuffnLngDrfZosMucL0YCwgKHrF+fAgQJcMhf0OAI71r+f0GZ7Y6WRJLWBwS6jAzJLgbjd7xMD/FsKKCC3oBEnV6lMq+b8vq7DBTyI5mNsP+kCWbMwEjENsgBLoplRqe24biLrz2FnMY919oxR6F3DpuUZjAC6d544y7BN7PChZUOtkm4nuquM36b0oXiD9bzSU3k5uHyI03GEe+3LUt/av3d56ByUdbyTnYDg7L7fxS/ATFGqcMMWj5+wMx4Bhsi2snWQ==",
+ "base": "http://127.0.0.1:8091",
+ "cases": {
+  "kc-saml": {
+   "request": "_e6a4014ad9d41a69af8b2861c9e16ace",
+   "issued": "2026-12-22T18:30:45.898Z"
+  },
+  "kc-saml2": {
+   "request": "_d0ff547704007df9708d3201c5f18aab",
+   "issued": "2026-12-22T18:30:46.899Z"
+  }
+ }
+}

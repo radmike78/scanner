@@ -130,18 +130,21 @@ func recorded(events []access.Event, who, action, outcome string) bool {
 // left unguarded by being forgotten.
 func TestEveryAddressSaysWhoMayUseIt(t *testing.T) {
 	u := startShared(t, nil)
-	open := map[string]bool{"GET /sign-in": true, "GET /auth/options": true, "POST /auth/sign-in": true, "GET /auth/provider": true, "GET /auth/provider/return": true}
+	open := map[string]bool{"GET /sign-in": true, "GET /auth/options": true, "POST /auth/sign-in": true, "GET /auth/provider/{name}": true, "GET /auth/provider/{name}/return": true,
+		"GET /auth/saml/{name}/metadata": true, "POST /auth/saml/{name}/acs": true, "GET /auth/saml/{name}/finish": true}
 	anyone := map[string]bool{"POST /auth/sign-out": true, "POST /auth/password": true, "GET /{$}": true, "GET /api/state": true}
 	for _, rt := range u.s.routes() {
 		switch {
 		case rt.open != open[rt.pattern]:
 			t.Errorf("%s: answered before sign-in = %v", rt.pattern, rt.open)
-		case !rt.open && (rt.needs == "") != anyone[rt.pattern]:
-			t.Errorf("%s: needs %q", rt.pattern, rt.needs)
+		case !rt.open && (rt.needs == "" && len(rt.either) == 0) != anyone[rt.pattern]:
+			t.Errorf("%s: needs %q or one of %v", rt.pattern, rt.needs, rt.either)
+		case rt.needs != "" && len(rt.either) > 0:
+			t.Errorf("%s names its permission two ways", rt.pattern)
 		case rt.early && !anyone[rt.pattern]:
 			t.Errorf("%s is answered for someone who has not chosen a password yet", rt.pattern)
 		}
-		if strings.HasPrefix(rt.pattern, "POST ") && !rt.open && !rt.early && rt.needs == access.ReadReports && !strings.HasSuffix(rt.pattern, "/ask") {
+		if strings.HasPrefix(rt.pattern, "POST ") && !rt.open && !rt.early && (rt.needs == access.ReadReports || rt.needs == access.DownloadReports || rt.needs == access.ReadActivity) {
 			t.Errorf("%s changes something but needs only permission to read", rt.pattern)
 		}
 	}
@@ -205,7 +208,7 @@ func TestEachRoleCanDoOnlyWhatItIsFor(t *testing.T) {
 		}
 	}
 	// What each may do is what the page is told, so it can hide the rest.
-	for name, want := range map[string]string{"ada": "scan,fix,connect,manage_people,read_activity,read_reports", "sam": "scan,read_reports", "eve": "read_activity,read_reports"} {
+	for name, want := range map[string]string{"ada": "scan,scan_connected,cancel_scans,ask_model,fix,connect,manage_people,manage_roles,read_activity,read_reports,download_reports", "sam": "scan,scan_connected,ask_model,read_reports,download_reports", "eve": "read_activity,read_reports,download_reports"} {
 		b := map[string]*uiTest{"ada": ada, "sam": sam, "eve": eve}[name]
 		_, body := b.do("GET", "/api/state", "", nil)
 		var st struct {
@@ -371,7 +374,7 @@ func TestAChangeToAPersonAppliesAtOnce(t *testing.T) {
 		code, body := b.do("GET", "/api/state", "", func(r *http.Request) { r.Header.Set("X-Krino-Console", "1") })
 		var st struct{ Me uiMe }
 		_ = json.Unmarshal([]byte(body), &st)
-		return code, st.Me.Role
+		return code, st.Me.Label
 	}
 	// Changed from the command line while the console runs: the very
 	// next thing sam does is done under the new role.
@@ -379,20 +382,22 @@ func TestAChangeToAPersonAppliesAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(15 * time.Millisecond)
-	if code, role := state(sam); code != 200 || role != "auditor" {
+	if code, role := state(sam); code != 200 || role != "Auditor" {
 		t.Errorf("after a change of role from the command line: %d %s", code, role)
 	}
 	if code, _ := sam.do("POST", "/api/scans", `{"kind":"image","target":"registry.example/a:1"}`, nil); code != 403 {
 		t.Errorf("sam, now an auditor, started a scan: %d", code)
 	}
-	// Changed in the People page: signed out, to sign in as what they now are.
+	// Changed in the People page: the same, with no need to sign in again.
 	if code, body := ada.do("POST", "/api/people/sam", `{"role":"user"}`, nil); code != 200 {
 		t.Fatalf("changing a role: %d %s", code, body)
 	}
-	if code, _ := state(sam); code != 401 {
-		t.Errorf("sam's session outlived a change of role: %d", code)
+	if code, role := state(sam); code != 200 || role != "User" {
+		t.Errorf("after a change of role on the People page: %d %s", code, role)
 	}
-	sam = u.as("sam", samPass)
+	if code, _ := sam.do("POST", "/api/scans", `{"kind":"image","target":"registry.example/a:1"}`, nil); code != 202 {
+		t.Errorf("sam, a user again, could not start a scan: %d", code)
+	}
 	if code, body := ada.do("POST", "/api/people/sam", `{"disabled":true}`, nil); code != 200 {
 		t.Fatalf("stopping a person: %d %s", code, body)
 	}
@@ -417,7 +422,7 @@ func TestAChangeToAPersonAppliesAtOnce(t *testing.T) {
 			t.Errorf("an administrator could %s: %d", what, code)
 		}
 	}
-	if code, role := state(ada); code != 200 || role != "admin" {
+	if code, role := state(ada); code != 200 || role != "Administrator" {
 		t.Errorf("ada afterwards: %d %s", code, role)
 	}
 }
@@ -623,11 +628,11 @@ func TestSigningInThroughTheIdentityProvider(t *testing.T) {
 	})
 
 	u := startShared(t, func(st *access.Store) {
-		if err := st.SetProvider(access.Provider{Label: "Example Corp", Issuer: idp.URL, ClientID: "krino", Groups: map[string]access.Role{"security-audit": access.Auditor, "platform": access.Admin}}); err != nil {
+		if err := st.PutProvider(access.Provider{Name: "corp", Kind: access.KindOIDC, Label: "Example Corp", Issuer: idp.URL, ClientID: "krino", Groups: map[string]access.Role{"security-audit": access.Auditor, "platform": access.Admin}}); err != nil {
 			t.Fatal(err)
 		}
 	})
-	if _, body := u.browser().do("GET", "/auth/options", "", nil); !strings.Contains(body, `"provider":"Example Corp"`) {
+	if _, body := u.browser().do("GET", "/auth/options", "", nil); !strings.Contains(body, `{"name":"corp","label":"Example Corp"}`) {
 		t.Fatalf("the sign-in page is not offered the provider: %s", body)
 	}
 
@@ -635,7 +640,7 @@ func TestSigningInThroughTheIdentityProvider(t *testing.T) {
 	through := func() (*uiTest, string) {
 		b := u.browser()
 		b.c.CheckRedirect = nil
-		res, err := b.c.Get(u.base + "/auth/provider")
+		res, err := b.c.Get(u.base + "/auth/provider/corp")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -649,7 +654,7 @@ func TestSigningInThroughTheIdentityProvider(t *testing.T) {
 	_, body := grace.do("GET", "/api/state", "", nil)
 	var st struct{ Me uiMe }
 	_ = json.Unmarshal([]byte(body), &st)
-	if st.Me.Name != "grace" || st.Me.Display != "Grace Hopper" || st.Me.Role != "auditor" || st.Me.Source != "provider" || st.Me.Can["scan"] || !st.Me.Can["read_activity"] {
+	if st.Me.Name != "grace" || st.Me.Display != "Grace Hopper" || st.Me.Label != "Auditor" || st.Me.Source != "provider" || st.Me.Can["scan"] || !st.Me.Can["read_activity"] {
 		t.Errorf("who the console thinks signed in: %+v", st.Me)
 	}
 	if code, _ := grace.do("POST", "/api/scans", `{"kind":"image","target":"registry.example/a:1"}`, nil); code != 403 {
@@ -671,7 +676,7 @@ func TestSigningInThroughTheIdentityProvider(t *testing.T) {
 	}
 	// A return nobody began, or began in another browser, signs nobody in.
 	stray := u.browser()
-	if code, _ := stray.do("GET", "/auth/provider/return?code=the-code&state=made-up", "", nil); code != http.StatusSeeOther {
+	if code, _ := stray.do("GET", "/auth/provider/corp/return?code=the-code&state=made-up", "", nil); code != http.StatusSeeOther {
 		t.Errorf("a return nobody began: %d", code)
 	}
 	if code, _ := stray.do("GET", "/api/state", "", func(r *http.Request) { r.Header.Set("X-Krino-Console", "1") }); code != 401 {
@@ -722,5 +727,332 @@ func TestAUserCancelsOnlyTheirOwnScan(t *testing.T) {
 	sc := sam.wait(second, "failed")
 	if sc.By != "sam" {
 		t.Errorf("who asked for the scan: %q", sc.By)
+	}
+}
+
+// An administrator makes a role of exactly the permissions wanted, gives
+// one person a little more than their role, and both apply at once.
+func TestAnAdministratorGivesOutExactlyThePermissionsWanted(t *testing.T) {
+	u := startShared(t, nil)
+	ada, sam, eve := u.as("ada", adaPass), u.as("sam", samPass), u.as("eve", evePass)
+	id := ada.scan("registry.example/shop/web:1.0")
+	fix := func(b *uiTest) int {
+		code, _ := b.do("POST", "/scan/"+id+"/fix", `{"rank":1}`, nil)
+		return code
+	}
+	can := func(b *uiTest) (map[string]bool, string) {
+		_, body := b.do("GET", "/api/state", "", nil)
+		var st struct{ Me uiMe }
+		_ = json.Unmarshal([]byte(body), &st)
+		return st.Me.Can, st.Me.Label
+	}
+
+	// A role that reads, scans and fixes, and nothing else.
+	if code, body := ada.do("POST", "/api/roles", `{"name":"remediator","label":"Remediator","summary":"Fixes what scans find.","can":["read_reports","scan","fix"]}`, nil); code != 200 {
+		t.Fatalf("making a role: %d %s", code, body)
+	}
+	for what, req := range map[string]string{
+		"a role with a built-in name": `{"name":"admin","label":"x","can":["fix"]}`,
+		"a role that allows nothing":  `{"name":"nothing","label":"x","can":[]}`,
+		"a made-up permission":        `{"name":"odd","label":"x","can":["sudo"]}`,
+	} {
+		if code, _ := ada.do("POST", "/api/roles", req, nil); code != 400 {
+			t.Errorf("%s: %d", what, code)
+		}
+	}
+	if fix(sam) != 403 {
+		t.Fatal("a user could fix before being allowed to")
+	}
+	if code, body := ada.do("POST", "/api/people/sam", `{"role":"remediator"}`, nil); code != 200 {
+		t.Fatalf("giving the role: %d %s", code, body)
+	}
+	// It applies to the session sam already has.
+	got, label := can(sam)
+	if label != "Remediator" || !got["fix"] || !got["scan"] || got["connect"] || got["manage_people"] || got["download_reports"] || got["scan_connected"] {
+		t.Errorf("sam as a remediator: %s %v", label, got)
+	}
+	if code := fix(sam); code != 202 {
+		t.Errorf("a remediator could not fix: %d", code)
+	}
+	if code, _ := sam.do("GET", "/api/connections", "", nil); code != 403 {
+		t.Errorf("a remediator saw connections: %d", code)
+	}
+	if code, _ := sam.do("GET", "/scan/"+id+"/download/report.html", "", nil); code != 403 {
+		t.Errorf("a remediator downloaded a report without being allowed to: %d", code)
+	}
+	// Scanning one image and scanning a whole registry are separate.
+	if code, _ := sam.do("POST", "/api/scans", `{"kind":"registry","target":"anything"}`, nil); code != 403 {
+		t.Errorf("a remediator scanned a registry: %d", code)
+	}
+	// Taking a permission out of the role takes it from everyone who has it.
+	if code, body := ada.do("POST", "/api/roles/remediator", `{"label":"Remediator","can":["read_reports","scan"]}`, nil); code != 200 {
+		t.Fatalf("changing a role: %d %s", code, body)
+	}
+	if code := fix(sam); code != 403 {
+		t.Errorf("a permission taken out of a role still worked: %d", code)
+	}
+	// A role somebody has is not removed from under them.
+	if code, _ := ada.do("POST", "/api/roles/remediator/remove", `{}`, nil); code != 400 {
+		t.Errorf("a role in use was removed: %d", code)
+	}
+
+	// One person, a little more than their role: an auditor who may also fix.
+	if fix(eve) != 403 {
+		t.Fatal("an auditor could fix before being allowed to")
+	}
+	if code, body := ada.do("POST", "/api/people/eve", `{"also_allowed":["fix"]}`, nil); code != 200 {
+		t.Fatalf("giving one person more: %d %s", code, body)
+	}
+	got, label = can(eve)
+	if label != "Auditor, plus 1 more permission" || !got["fix"] || got["scan"] || !got["read_activity"] {
+		t.Errorf("eve, given more: %s %v", label, got)
+	}
+	_, page := eve.do("GET", "/scan/"+id+"/", "", nil)
+	if !strings.Contains(page, `data-fixstart="1"`) {
+		t.Error("someone allowed to fix is not offered the button")
+	}
+	if code, _ := ada.do("POST", "/api/people/eve", `{"also_allowed":[]}`, nil); code != 200 || fix(eve) != 403 {
+		t.Error("taking the extra permission back did not apply")
+	}
+	if code, _ := ada.do("POST", "/api/people/eve", `{"also_allowed":["sudo"]}`, nil); code != 400 {
+		t.Errorf("a made-up permission was given to a person: %d", code)
+	}
+	_, body := ada.do("GET", "/api/people", "", nil)
+	for _, want := range []string{`"role":"remediator"`, `"label":"Remediator"`, `"built_in":true`, `"name":"fix","label":"Carry out fixes","changes":true,"mine":true`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the People page is not told %s", want)
+		}
+	}
+	events := u.activity()
+	for _, want := range [][3]string{{"ada", "made a role", "ok"}, {"ada", "changed a role's permissions", "ok"}, {"ada", "changed what a person may also do", "ok"}, {"sam", "tried to carry out a fix", "refused"}} {
+		if !recorded(events, want[0], want[1], want[2]) {
+			t.Errorf("not on record: %v", want)
+		}
+	}
+}
+
+// Somebody trusted to manage people, but not to do everything, cannot use
+// that to give themselves or anybody else what they do not hold.
+func TestNobodyHandsOutMoreThanTheyHold(t *testing.T) {
+	u := startShared(t, func(st *access.Store) {
+		if err := st.PutRole(access.CustomRole{Name: "helpdesk", Label: "Help desk", Permissions: []access.Permission{access.ReadReports, access.ManagePeople, access.ManageRoles}}, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Add("hal", "helpdesk", "hal has a long password", false); err != nil {
+			t.Fatal(err)
+		}
+	})
+	ada, hal := u.as("ada", adaPass), u.as("hal", "hal has a long password")
+	for what, req := range map[string][2]string{
+		"make an administrator":                   {"/api/people", `{"name":"mole","role":"admin"}`},
+		"make someone who can fix":                {"/api/people", `{"name":"mole","role":"user"}`},
+		"promote someone to administrator":        {"/api/people/sam", `{"role":"admin"}`},
+		"give someone a permission they lack":     {"/api/people/eve", `{"also_allowed":["fix"]}`},
+		"reset an administrator's password":       {"/api/people/ada", `{"reset":true}`},
+		"stop an administrator":                   {"/api/people/ada", `{"disabled":true}`},
+		"remove an administrator":                 {"/api/people/ada/remove", `{}`},
+		"take a role from someone who holds more": {"/api/people/sam", `{"role":"helpdesk"}`},
+		"give themselves more":                    {"/api/people/hal", `{"also_allowed":["fix"]}`},
+		"make a role that can fix":                {"/api/roles", `{"name":"fixer","label":"Fixer","can":["fix"]}`},
+		"add a permission to their own role":      {"/api/roles/helpdesk", `{"label":"Help desk","can":["read_reports","manage_people","manage_roles","fix"]}`},
+	} {
+		if code, body := hal.do("POST", req[0], req[1], nil); code != 403 && code != 409 {
+			t.Errorf("help desk could %s: %d %s", what, code, body)
+		}
+	}
+	if _, err := u.s.acc.Verify("ada", adaPass); err != nil {
+		t.Error("an administrator's password was changed by someone who holds less")
+	}
+	// What they do hold, they can give: someone who only reads reports.
+	if code, body := hal.do("POST", "/api/roles", `{"name":"reader","label":"Reader","can":["read_reports"]}`, nil); code != 200 {
+		t.Fatalf("making a role within what they hold: %d %s", code, body)
+	}
+	code, body := hal.do("POST", "/api/people", `{"name":"rita","role":"reader"}`, nil)
+	if code != 200 {
+		t.Fatalf("adding someone within what they hold: %d %s", code, body)
+	}
+	// Someone they may change still cannot be given what they lack.
+	for what, req := range map[string]string{"promote to administrator": `{"role":"admin"}`, "promote to user": `{"role":"user"}`, "give a permission they lack": `{"also_allowed":["fix"]}`} {
+		if code, _ := hal.do("POST", "/api/people/rita", req, nil); code != 403 {
+			t.Errorf("help desk could take someone they manage and %s: %d", what, code)
+		}
+	}
+	if code, _ := hal.do("POST", "/api/people/rita", `{"reset":true}`, nil); code != 200 {
+		t.Errorf("resetting the password of someone who holds less: %d", code)
+	}
+	// The page is told who is beyond them, so it can say so.
+	_, list := hal.do("GET", "/api/people", "", nil)
+	if !strings.Contains(list, `"name":"ada","role":"admin","also_allowed":[],"disabled":false,"must_change":false,"locked":true`) || !strings.Contains(list, `"name":"rita","role":"reader","also_allowed":[],"disabled":false,"must_change":true,"locked":false`) {
+		t.Errorf("who is beyond the help desk: %s", list)
+	}
+	if !recorded(u.activity(), "hal", "changed a role", "refused") || !recorded(u.activity(), "hal", "made a role", "refused") {
+		t.Error("the attempts are not on record")
+	}
+	// An administrator is not held back.
+	if code, _ := ada.do("POST", "/api/people/hal", `{"role":"admin"}`, nil); code != 200 {
+		t.Errorf("an administrator could not promote someone: %d", code)
+	}
+}
+
+// directoryStub stands in for a directory: it knows two people.
+type directoryStub struct {
+	asked []string
+	down  bool
+}
+
+func (d *directoryStub) Name() string                       { return "corp-ldap" }
+func (d *directoryStub) Check(context.Context) (int, error) { return 2, nil }
+func (d *directoryStub) SignIn(_ context.Context, name, password string) (access.Identity, error) {
+	d.asked = append(d.asked, name)
+	switch {
+	case d.down:
+		return access.Identity{}, errors.New("connection refused")
+	case name == "grace" && password == "grace-directory-pass":
+		return access.Identity{Name: "grace", Display: "Grace Hopper", Roles: []access.Role{access.User, access.Auditor}}, nil
+	case name == "mallory" && password == "mallory-directory-pass":
+		return access.Identity{Name: "mallory"}, access.ErrNoRole
+	}
+	return access.Identity{}, access.ErrSignIn
+}
+
+func TestSigningInWithADirectoryPassword(t *testing.T) {
+	u := startShared(t, nil)
+	dir := &directoryStub{}
+	u.s.ldap = []uiDirectory{dir}
+	in := func(name, password string) (*uiTest, int, string) {
+		b := u.browser()
+		body, _ := json.Marshal(map[string]string{"name": name, "password": password})
+		code, out := b.do("POST", "/auth/sign-in", string(body), nil)
+		return b, code, out
+	}
+	grace, code, _ := in("Grace", "grace-directory-pass")
+	if code != 200 {
+		t.Fatalf("a directory sign-in: %d", code)
+	}
+	_, body := grace.do("GET", "/api/state", "", nil)
+	var st struct{ Me uiMe }
+	_ = json.Unmarshal([]byte(body), &st)
+	// In two mapped groups: what either role allows.
+	if st.Me.Name != "grace" || st.Me.Display != "Grace Hopper" || st.Me.Label != "Auditor and User" || st.Me.Source != "provider" || !st.Me.Can["scan"] || !st.Me.Can["read_activity"] || st.Me.Can["fix"] {
+		t.Errorf("who the console thinks signed in: %+v", st.Me)
+	}
+	if code, _ := grace.do("POST", "/auth/password", `{"current":"x","new":"a new long password"}`, nil); code != http.StatusConflict {
+		t.Errorf("changing a directory password in Krino: %d", code)
+	}
+	if _, code, _ := in("grace", "wrong password"); code != 401 {
+		t.Errorf("a wrong directory password: %d", code)
+	}
+	if _, code, out := in("mallory", "mallory-directory-pass"); code != 403 || !strings.Contains(out, "not been given a role") {
+		t.Errorf("accepted by the directory with no role: %d %s", code, out)
+	}
+	// A name Krino has an account for is never offered to the directory,
+	// right password or wrong.
+	dir.asked = nil
+	if _, code, _ := in("ada", adaPass); code != 200 {
+		t.Errorf("a Krino account, with a directory set: %d", code)
+	}
+	if _, code, _ := in("sam", "not sam's password"); code != 401 || len(dir.asked) != 0 {
+		t.Errorf("a Krino account's password was offered to the directory: %d %v", code, dir.asked)
+	}
+	// The directory being unreachable is said plainly, and is not a wrong password.
+	dir.down = true
+	if _, code, out := in("grace", "grace-directory-pass"); code != http.StatusBadGateway || !strings.Contains(out, "could not be reached") {
+		t.Errorf("an unreachable directory: %d %s", code, out)
+	}
+	dir.down = false
+	// Guessing a directory password is slowed like any other.
+	for range 5 {
+		in("grace", "guess")
+	}
+	if _, code, _ := in("grace", "grace-directory-pass"); code != http.StatusTooManyRequests {
+		t.Errorf("after five wrong directory passwords: %d", code)
+	}
+	events := u.activity()
+	if !recorded(events, "grace", "signed in", "ok") || !recorded(events, "mallory", "tried to sign in", "refused") {
+		t.Errorf("directory sign-ins are not on record")
+	}
+	raw, _ := os.ReadFile(u.s.activity.Path)
+	if strings.Contains(string(raw), "grace-directory-pass") {
+		t.Error("a directory password is in the activity record")
+	}
+	if _, body := u.browser().do("GET", "/auth/options", "", nil); !strings.Contains(body, `"password":true`) {
+		t.Errorf("the sign-in page is not told to offer a password: %s", body)
+	}
+}
+
+// samlStub stands in for a SAML provider's answers; checking the signed
+// statement itself is tested where it is done, in pkg/access.
+type samlStub struct{ binding string }
+
+func (s *samlStub) Metadata() []byte   { return []byte("<md/>") }
+func (s *samlStub) Expires() time.Time { return time.Now().Add(1000 * time.Hour) }
+func (s *samlStub) Begin() (string, string, error) {
+	s.binding = "browser-binding"
+	return "https://idp.example.com/sso?SAMLRequest=x&RelayState=relay-1", s.binding, nil
+}
+func (s *samlStub) Receive(response, relay string) (string, error) {
+	if relay != "relay-1" || response != "signed-statement" {
+		return "", errors.New("not accepted")
+	}
+	return "ticket-1", nil
+}
+func (s *samlStub) Claim(ticket, binding string) (access.Identity, error) {
+	if ticket != "ticket-1" || binding != s.binding {
+		return access.Identity{}, errors.New("not this browser")
+	}
+	return access.Identity{Name: "grace@corp.example", Display: "Grace Hopper", Roles: []access.Role{access.Auditor}}, nil
+}
+
+func TestASAMLProviderPostsBackFromItsOwnSite(t *testing.T) {
+	u := startShared(t, nil)
+	u.s.saml["corp"] = &samlStub{}
+	b := u.browser()
+	if code, _ := b.do("GET", "/auth/provider/corp", "", nil); code != http.StatusSeeOther {
+		t.Fatalf("starting: %d", code)
+	}
+	// The provider has the browser post a form from the provider's own
+	// site. That one address takes it; no other does.
+	post := func(b *uiTest, path, form string) (int, string) {
+		req, _ := http.NewRequest("POST", u.base+path, strings.NewReader(form))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", "https://idp.example.com")
+		res, err := b.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		return res.StatusCode, res.Header.Get("Location")
+	}
+	if code, _ := post(b, "/api/scans", "kind=image&target=registry.example%2Fa%3A1"); code != 403 {
+		t.Errorf("a form posted from another site to another address: %d", code)
+	}
+	if code, to := post(b, "/auth/saml/corp/acs", "SAMLResponse=forged&RelayState=relay-1"); code != http.StatusSeeOther || to != "/sign-in?why=provider" {
+		t.Errorf("a statement that was not accepted: %d %s", code, to)
+	}
+	code, to := post(b, "/auth/saml/corp/acs", "SAMLResponse=signed-statement&RelayState=relay-1")
+	if code != http.StatusSeeOther || to != "/auth/saml/corp/finish?t=ticket-1" {
+		t.Fatalf("an accepted statement: %d %s", code, to)
+	}
+	// Another browser that learns the ticket cannot use it.
+	if code, _ := u.browser().do("GET", to, "", nil); code != http.StatusSeeOther {
+		t.Errorf("finishing in another browser: %d", code)
+	}
+	if code, _ := u.browser().do("GET", "/api/state", "", func(r *http.Request) { r.Header.Set("X-Krino-Console", "1") }); code != 401 {
+		t.Errorf("another browser was signed in: %d", code)
+	}
+	if code, _ := b.do("GET", to, "", nil); code != http.StatusSeeOther {
+		t.Fatalf("finishing: %d", code)
+	}
+	_, body := b.do("GET", "/api/state", "", nil)
+	var st struct{ Me uiMe }
+	_ = json.Unmarshal([]byte(body), &st)
+	if st.Me.Name != "grace@corp.example" || st.Me.Label != "Auditor" || st.Me.Source != "provider" {
+		t.Errorf("who the console thinks signed in: %+v", st.Me)
+	}
+	if code, body := u.browser().do("GET", "/auth/saml/corp/metadata", "", nil); code != 200 || body != "<md/>" {
+		t.Errorf("the console's metadata: %d %s", code, body)
+	}
+	if code, _ := u.browser().do("GET", "/auth/saml/other/metadata", "", nil); code != 404 {
+		t.Errorf("metadata for a provider that is not set: %d", code)
 	}
 }

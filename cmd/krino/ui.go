@@ -146,7 +146,11 @@ type uiServer struct {
 	sessions *access.Sessions
 	limiter  *access.Limiter
 	activity *access.Activity
-	signin   *access.SignIn
+	// The identity providers, by the short name each was given.
+	providers []access.Provider
+	oidc      map[string]*access.OIDC
+	saml      map[string]uiSAML
+	ldap      []uiDirectory
 	// connecting holds the one change to the connections at a time.
 	connecting sync.Mutex
 
@@ -167,6 +171,10 @@ func uiCmd(args []string) error {
 			return uiUserCmd(args[1:])
 		case "provider":
 			return uiProviderCmd(args[1:])
+		case "role":
+			return uiRoleCmd(args[1:])
+		case "permissions":
+			return uiPermissionsCmd()
 		}
 	}
 	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
@@ -187,7 +195,7 @@ func uiCmd(args []string) error {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return errors.New("usage: krino ui [--addr 127.0.0.1:PORT] [--model NAME]\n       krino ui user add|list|role|password|disable|enable|remove ...\n       krino ui provider set|show|check|remove ...")
+		return errors.New("usage: krino ui [--addr 127.0.0.1:PORT] [--model NAME]\n       krino ui user add|list|role|password|disable|enable|remove ...\n       krino ui role add|change|list|remove ...\n       krino ui permissions\n       krino ui provider add|list|show|check|remove ...")
 	}
 	if os.Geteuid() == 0 && !*allowRoot {
 		return errors.New("the console does not run as root. Start it as your own user; if a fix needs more privileges, an administrator can run its playbook with krino_become")
@@ -244,13 +252,7 @@ func uiCmd(args []string) error {
 	if s.shared {
 		fmt.Fprintf(os.Stderr, "Krino console. People sign in at:\n\n  %s\n\n", url)
 		fmt.Fprintf(os.Stderr, "Each person can do what their role allows. Scans and fixes run on this machine as %s. Nothing is published or deployed. Press Ctrl-C to stop.\n", s.user)
-		if s.signin != nil {
-			check, cancel := context.WithTimeout(ctx, 20*time.Second)
-			if err := s.signin.Check(check); err != nil {
-				fmt.Fprintf(os.Stderr, "Sign-in through %s is not working yet: %v\n", s.signin.Label(), err)
-			}
-			cancel()
-		}
+		s.checkProviders(ctx, os.Stderr)
 	} else {
 		fmt.Fprintf(os.Stderr, "Krino console, for %s on this machine only:\n\n  %s\n\n", s.user, url)
 		fmt.Fprintln(os.Stderr, "Scans and fixes run as you. Nothing is published or deployed. Press Ctrl-C to stop.")
@@ -275,6 +277,46 @@ func uiCmd(args []string) error {
 		return err
 	}
 	return nil
+}
+
+// uiDirectory is a directory people sign in against with a password, and
+// uiSAML a provider that posts back a signed statement. They are what
+// pkg/access provides, named here so the console can be tested without one.
+type uiDirectory interface {
+	Name() string
+	SignIn(ctx context.Context, name, password string) (access.Identity, error)
+	Check(ctx context.Context) (int, error)
+}
+
+type uiSAML interface {
+	Begin() (addr, binding string, err error)
+	Receive(response, relay string) (string, error)
+	Claim(ticket, binding string) (access.Identity, error)
+	Metadata() []byte
+	Expires() time.Time
+}
+
+// checkProviders tries each identity provider once at start, so that a
+// wrong setting is seen by whoever runs the console and not first by
+// somebody trying to sign in.
+func (s *uiServer) checkProviders(ctx context.Context, w io.Writer) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for name, p := range s.oidc {
+		if err := p.Check(ctx); err != nil {
+			fmt.Fprintf(w, "Sign-in through %q is not working yet: %v\n", name, err)
+		}
+	}
+	for _, p := range s.ldap {
+		if _, err := p.Check(ctx); err != nil {
+			fmt.Fprintf(w, "Sign-in through the directory %q is not working yet: %v\n", p.Name(), err)
+		}
+	}
+	for name, p := range s.saml {
+		if left := time.Until(p.Expires()); left < 30*24*time.Hour {
+			fmt.Fprintf(w, "The certificate %q signs with runs out on %s. When the provider replaces it, set the provider up again.\n", name, p.Expires().Format("2 January 2006"))
+		}
+	}
 }
 
 // uiDir is where the console keeps its scans, its accounts and its record
@@ -477,7 +519,7 @@ func (s *uiServer) state(w http.ResponseWriter, r *http.Request) {
 	if s.opt.client != nil {
 		out.Model = s.opt.client.Describe().Model
 	}
-	if all, err := integrationStore(s.opt.file).List(); err == nil {
+	if all, err := integrationStore(s.opt.file).List(); err == nil && sess.Can(access.ScanConnected) {
 		for _, in := range all {
 			switch in.Kind {
 			case integrate.KindModel:
@@ -551,11 +593,21 @@ func (s *uiServer) start(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, http.StatusBadRequest, "Krino could not read that request.")
 		return
 	}
+	sess := who(r)
+	// Scanning one image by name, and scanning everything in a connected
+	// cluster or registry, are allowed separately.
+	need := access.Scan
+	if in.Kind != "image" {
+		need = access.ScanConnected
+	}
+	if !sess.Can(need) {
+		s.deny(w, r, need)
+		return
+	}
 	if _, err := s.target(in.Kind, in.Target); err != nil {
 		s.refuse(w, http.StatusBadRequest, upperInitial(err.Error())+".")
 		return
 	}
-	sess := who(r)
 	raw := make([]byte, 8)
 	if _, err := rand.Read(raw); err != nil {
 		s.refuse(w, http.StatusInternalServerError, "Krino could not start the scan.")
@@ -599,10 +651,11 @@ func (s *uiServer) cancel(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, http.StatusNotFound, "That scan is not here.")
 		return
 	}
-	// Someone who is not an administrator stops only what they started.
-	if sess := who(r); sess.Role != access.Admin && sc.By != sess.Name {
+	// People stop what they started. Stopping somebody else's scan is a
+	// permission of its own.
+	if sess := who(r); sc.By != sess.Name && !sess.Can(access.CancelScans) {
 		s.note(r, "cancelled a scan", sc.Kind+" "+sc.Target, "refused", "started by someone else")
-		s.refuse(w, http.StatusForbidden, "That scan was started by someone else. An administrator can cancel it.")
+		s.refuse(w, http.StatusForbidden, "That scan was started by someone else, and you are not allowed to cancel other people's scans.")
 		return
 	}
 	s.note(r, "cancelled a scan", sc.Kind+" "+sc.Target, "ok", "")
@@ -725,7 +778,7 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 	// one for someone who may run fixes, one for someone who may not, and
 	// one that stands alone as a file to download.
 	var pages [3][]byte
-	for i, reader := range []access.Session{{Role: access.Admin}, {Role: access.Auditor}} {
+	for i, reader := range []access.Session{{Allowed: access.Allowed{access.Fix: true}}, {}} {
 		if pages[i], err = s.page(rep, books, reader); err != nil {
 			fail(err)
 			return
@@ -767,7 +820,7 @@ func (s *uiServer) page(rep *plain.Report, books map[int]string, reader access.S
 		runnable[rank] = true
 	}
 	var chat *plain.Chat
-	if s.opt.client != nil {
+	if s.opt.client != nil && reader.Can(access.AskModel) {
 		chat = &plain.Chat{Token: s.chatKey, Description: s.opt.client.Describe(), NamesSent: s.opt.sendNames}
 	}
 	con := &plain.Console{Runnable: runnable, CannotRun: s.cannotFix(), User: s.user, Shared: s.shared}
@@ -950,7 +1003,7 @@ func (s *uiServer) fix(w http.ResponseWriter, r *http.Request) {
 		if state != "done" {
 			outcome = "failed"
 		}
-		_ = s.activity.Record(access.Event{Who: sess.Name, Role: sess.Role, Action: "fix finished", Target: what, Outcome: outcome, Detail: why})
+		_ = s.activity.Record(access.Event{Who: sess.Name, Role: sess.Label, Action: "fix finished", Target: what, Outcome: outcome, Detail: why})
 		fmt.Fprintf(s.log, "fix %d: %s\n", in.Rank, state)
 	}()
 	s.reply(w, http.StatusAccepted, map[string]string{"state": "running"})
