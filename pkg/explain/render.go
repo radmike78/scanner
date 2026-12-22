@@ -54,6 +54,8 @@ type fixView struct {
 	// Chips are the first vulnerabilities it deals with; More counts the rest.
 	Chips []string
 	More  int
+	// Runnable is set when the console serving the page can carry it out.
+	Runnable bool
 }
 
 type targetView struct {
@@ -98,7 +100,8 @@ type htmlView struct {
 	TopPoints, MorePoints []string
 	GapsTop, GapsMore     []string
 	// Kinds are the kinds of flaw, in the order the list shows them.
-	Kinds []kindInfo
+	Kinds   []kindInfo
+	Console *Console
 	*Report
 	Tiles      []tile
 	StartFixes []fixView
@@ -121,6 +124,17 @@ type Chat struct {
 	NamesSent bool
 }
 
+// Console is set when the page is served by Krino's console, which can
+// carry out a fix when the reader asks it to.
+type Console struct {
+	// Runnable are the places in the plan of the fixes it can carry out.
+	Runnable map[int]bool
+	// CannotRun says why no fix can be run here, when none can.
+	CannotRun string
+	// User is who a fix would run as.
+	User string
+}
+
 // maxChips is how many vulnerabilities a fix names before "and N more".
 const maxChips = 12
 
@@ -141,10 +155,17 @@ func WriteHTML(w io.Writer, r *Report, planFixes int) error {
 // for asking a model about it. It is only useful served by Krino, which
 // answers the page's questions; chat is nil for an ordinary page.
 func WriteChatHTML(w io.Writer, r *Report, planFixes int, chat *Chat) error {
+	return WritePage(w, r, planFixes, chat, nil)
+}
+
+// WritePage writes the page with whichever of the two extras it is given:
+// a box for asking a model, and buttons for carrying out a fix. Both need
+// Krino serving the page, and both are nil for a page saved to a file.
+func WritePage(w io.Writer, r *Report, planFixes int, chat *Chat, console *Console) error {
 	if planFixes <= 0 {
 		planFixes = 40
 	}
-	v := htmlView{Report: r, Chat: chat, Kinds: flawKinds, Many: len(r.Targets) > 1}
+	v := htmlView{Report: r, Chat: chat, Console: console, Kinds: flawKinds, Many: len(r.Targets) > 1}
 	v.Finding = upperFirst(strings.TrimPrefix(r.Headline, r.Scope+": "))
 	v.TopPoints, v.MorePoints = splitAt(r.Takeaways, 3)
 	v.GapsTop, v.GapsMore = splitAt(r.Gaps, 3)
@@ -247,6 +268,7 @@ func WriteChatHTML(w io.Writer, r *Report, planFixes int, chat *Chat) error {
 				fv.More++
 			}
 		}
+		fv.Runnable = console != nil && console.Runnable[f.Rank]
 		v.PlanFixes = append(v.PlanFixes, fv)
 		if len(v.StartFixes) < 3 {
 			v.StartFixes = append(v.StartFixes, fv)

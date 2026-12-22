@@ -41,7 +41,21 @@ import (
 //
 // It only reads. It pulls images, reads a cluster through a read-only
 // integration when asked, and writes its report and nothing else.
-func assessCmd(args []string) error {
+func assessCmd(args []string) error { return assess(args, assessRun{}) }
+
+// assessRun lets something other than the command line run an assessment:
+// the console, which wants the report itself and not a printed summary.
+type assessRun struct {
+	// ctx stops the scan when it is cancelled. Nil means it runs to the end.
+	ctx context.Context
+	// log receives the progress lines. Nil means the terminal.
+	log io.Writer
+	// done, when set, is given the finished report in place of printing
+	// it. The bundle and playbooks asked for have been written by then.
+	done func(*plain.Report) error
+}
+
+func assess(args []string, run assessRun) error {
 	fs := flag.NewFlagSet("assess", flag.ContinueOnError)
 	clusterName := fs.String("cluster", "", "assess every image running in this cluster integration (krino integrate list)")
 	registryName := fs.String("registry", "", "assess the images in this registry integration")
@@ -123,8 +137,16 @@ func assessCmd(args []string) error {
 		}
 		now = t.UTC()
 	}
-	ctx := context.Background()
-	log := io.Writer(os.Stderr)
+	ctx := run.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	log := run.log
+	if log == nil {
+		log = os.Stderr
+	} else {
+		fs.SetOutput(log)
+	}
 
 	// Work out what to pull, and with which credentials.
 	type target struct {
@@ -426,6 +448,9 @@ func assessCmd(args []string) error {
 		}
 	}
 	fmt.Fprintln(log)
+	if run.done != nil {
+		return run.done(rep)
+	}
 
 	switch *format {
 	case "json":

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krino</title>
+<style>
+:root{color-scheme:light dark;
+--bg:#f3f5f8;--card:#fff;--ink:#14202c;--soft:#566473;--rule:#d9dfe6;--band:#0f2b3a;--bandink:#f2f6f9;--accent:#0a6c74;
+--now:#b3261e;--none:#23764a;--up:#fdf0ee}
+@media(prefers-color-scheme:dark){:root{--bg:#0f151b;--card:#18212a;--ink:#e7edf3;--soft:#9aa8b6;--rule:#2a3643;--band:#0b1c26;--bandink:#e7edf3;--accent:#56c2cb;
+--now:#ff8f85;--none:#7bd29b;--up:#2b1d1c}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+h1,h2{margin:0;line-height:1.2}
+p{margin:0 0 10px}
+.top{background:var(--band);color:var(--bandink)}
+.top .in{max-width:860px;margin:0 auto;padding:14px max(3vw,16px);display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;justify-content:space-between}
+.top b{font-size:18px}
+.top span{font-size:14px;opacity:.85}
+main{max-width:860px;margin:0 auto;padding:26px max(3vw,16px) 60px}
+h1{font-size:clamp(26px,3.4vw,34px);margin-bottom:14px}
+h2{font-size:19px;margin:30px 0 10px}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:16px 18px}
+form{display:flex;flex-wrap:wrap;gap:10px}
+input,select{flex:1 1 280px;padding:11px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+button{font:inherit;cursor:pointer}
+.go{border:0;border-radius:8px;background:var(--accent);color:var(--card);font-weight:650;padding:11px 20px}
+.go[disabled]{opacity:.5;cursor:not-allowed}
+.small{font-size:14px;color:var(--soft)}
+.or{margin-top:14px;padding-top:14px;border-top:1px solid var(--rule)}
+.err{color:var(--now);font-weight:600;margin:10px 0 0}
+ul.scans{list-style:none;margin:0;padding:0}
+ul.scans li{background:var(--card);border:1px solid var(--rule);border-left:5px solid var(--rule);border-radius:10px;padding:12px 16px;margin:8px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;align-items:center}
+ul.scans li.done{border-left-color:var(--none)}
+ul.scans li.urgent{border-left-color:var(--now)}
+ul.scans li.failed{border-left-color:var(--soft)}
+ul.scans li.running,ul.scans li.queued{border-left-color:var(--accent)}
+.t{font-weight:650;overflow-wrap:anywhere}
+.s{grid-column:1;font-size:14.5px;color:var(--soft)}
+.s b{color:var(--now)}
+.a{grid-row:1/3;grid-column:2}
+.a a,.a button{display:inline-block;border:1px solid var(--rule);background:var(--bg);border-radius:8px;padding:7px 14px;font-weight:600;font-size:14.5px;color:var(--accent);text-decoration:none}
+.empty{color:var(--soft);padding:6px 0}
+details{margin-top:26px;color:var(--soft);font-size:14.5px}
+summary{cursor:pointer}
+@media(max-width:600px){ul.scans li{grid-template-columns:minmax(0,1fr)}.a{grid-row:auto;grid-column:1;margin-top:6px}}
+</style>
+</head>
+<body>
+<div class="top"><div class="in"><b>Krino</b><span id="who"></span></div></div>
+<main>
+ <h1>What do you want to scan?</h1>
+ <div class="card">
+  <form id="image">
+   <input id="ref" type="text" autocomplete="off" spellcheck="false" placeholder="An image, for example registry.example.com/team/app:1.2" aria-label="Image to scan" autofocus>
+   <button class="go" type="submit">Scan</button>
+  </form>
+  <div class="or" id="whole" hidden>
+   <p class="small" style="margin-bottom:8px">Or scan everything in a cluster or registry an administrator has connected:</p>
+   <form id="named"><select id="pick" aria-label="Cluster or registry to scan"></select><button class="go" type="submit">Scan it</button></form>
+  </div>
+  <p class="small or" id="nowhole" hidden>To scan a whole cluster or registry from here, an administrator connects it once with <code>krino integrate add</code>. Krino only ever reads from it.</p>
+  <p class="err" id="err" role="alert" hidden></p>
+ </div>
+
+ <h2>Scans</h2>
+ <ul class="scans" id="scans"></ul>
+ <p class="empty" id="empty">Nothing scanned yet.</p>
+
+ <details><summary>What this console does, and what it will not do</summary>
+  <p style="margin-top:8px">It scans what you name, explains what it finds in plain terms, and can carry out a fix when you ask it to. A fix builds an updated copy of an image on this machine and scans it to prove the fix worked.</p>
+  <p>It runs as you, on this machine, and is served to this machine only. It does not use root. It never publishes or deploys anything: rolling a fixed image out stays your decision.</p>
+  <p id="fixnote"></p>
+  <p>Scans are kept in <code id="dir"></code>, readable only by you.</p>
+ </details>
+</main>
+<script>
+(function(){
+var d=document,$=function(id){return d.getElementById(id)},timer=null;
+function el(tag,cls,text){var e=d.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function ago(t){var s=Math.max(0,(Date.now()-Date.parse(t))/1000);
+ return s<90?'just now':s<3600?Math.round(s/60)+' minutes ago':s<86400?Math.round(s/3600)+' hours ago':Math.round(s/86400)+' days ago';}
+function post(path,body){return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Krino-Console':'1'},body:JSON.stringify(body||{})})
+ .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});});}
+function fail(text){var e=$('err');e.textContent=text;e.hidden=!text;}
+function row(s){
+ var li=el('li',s.state+(s.state==='done'&&s.fix_now?' urgent':'')),a=el('div','a'),line=el('div','s');
+ li.appendChild(el('div','t',s.target));
+ if(s.state==='queued'){line.textContent='Waiting for the scan before it.';}
+ else if(s.state==='running'){line.textContent='Scanning… '+(s.progress||'');}
+ else if(s.state==='failed'){line.textContent='Not scanned. '+(s.error||'');}
+ else{
+  line.appendChild(d.createTextNode(s.headline+' · '));
+  if(s.fix_now){line.appendChild(el('b','',s.fix_now+' to fix now'));}else{line.appendChild(d.createTextNode('nothing to fix now'));}
+  if(s.gaps)line.appendChild(d.createTextNode(' · part of it could not be read'));
+  line.appendChild(d.createTextNode(' · '+ago(s.finished)));
+ }
+ if(s.state==='done'){var open=el('a','','Open report');open.href='/scan/'+s.id+'/';a.appendChild(open);}
+ if(s.state==='queued'||s.state==='running'){var c=el('button','','Cancel');c.type='button';c.addEventListener('click',function(){post('/api/scans/'+s.id+'/cancel').then(load);});a.appendChild(c);}
+ li.appendChild(a);li.appendChild(line);return li;}
+function load(){
+ clearTimeout(timer);
+ fetch('/api/state',{headers:{'X-Krino-Console':'1'}}).then(function(r){return r.json();}).then(function(st){
+  $('who').textContent='Running as '+st.user+' on this machine'+(st.model?' · model '+st.model:'');
+  $('dir').textContent=st.dir;
+  $('fixnote').textContent=st.cannot_fix||'Fixes run with Ansible and Podman, which are installed here.';
+  var pick=$('pick'),names=[];
+  st.clusters.forEach(function(c){names.push(['cluster',c.name,'Cluster: '+c.name]);});
+  st.registries.forEach(function(c){names.push(['registry',c.name,'Registry: '+c.name]);});
+  if(pick.options.length!==names.length){pick.textContent='';names.forEach(function(n){var o=el('option','',n[2]);o.value=n[0]+':'+n[1];pick.appendChild(o);});}
+  $('whole').hidden=!names.length;$('nowhole').hidden=!!names.length;
+  var list=$('scans'),busy=false;list.textContent='';
+  st.scans.forEach(function(s){list.appendChild(row(s));if(s.state==='queued'||s.state==='running')busy=true;});
+  $('empty').hidden=st.scans.length>0;
+  timer=setTimeout(load,busy?2000:15000);
+ }).catch(function(){$('who').textContent='Krino is no longer running. Start the console again.';});}
+function start(kind,target){fail('');post('/api/scans',{kind:kind,target:target}).then(function(res){if(!res.ok){fail(res.j.error||'The scan could not be started.');return;}$('ref').value='';load();})
+ .catch(function(){fail('Krino is no longer running. Start the console again.');});}
+$('image').addEventListener('submit',function(e){e.preventDefault();var v=$('ref').value.trim();if(!v){fail('Type the name of an image first.');return;}start('image',v);});
+$('named').addEventListener('submit',function(e){e.preventDefault();var v=$('pick').value,i=v.indexOf(':');if(i>0)start(v.slice(0,i),v.slice(i+1));});
+load();
+})();
+</script>
+</body>
+</html>

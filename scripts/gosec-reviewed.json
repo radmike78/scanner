@@ -19,7 +19,8 @@
     "pkg/kubeclient/kubeconfig.go": "00ae35b6fba22a1ef6313174d2bc0424b80ca980e7c62310e79d3c04fbab7090",
     "pkg/provenance/provenance.go": "dded8fc0e888c510d867aaa3443496526b666c69910825858c275097fa156c15",
     "pkg/verify/podman.go": "6e4cd837c187d40130ceaf3e519df3cf64724b9f47063181dccc2062e27c7bd3",
-    "pkg/verify/verify.go": "a21587b732a1e9a6a0c30307a333a50a6aee04dc1acd41c3bd0502c0859cca91"
+    "pkg/verify/verify.go": "a21587b732a1e9a6a0c30307a333a50a6aee04dc1acd41c3bd0502c0859cca91",
+    "cmd/krino/ui_trust.go": "3bc9f4f4a63b2ad87160e7df71c2ae976c12e4cc05ae31259be90b85aa667ff3"
   },
   "sites": {
     "internal/child/child.go:87:9:G204": "Trusted program and directory checks on Linux, separate argv, bounded streams and deadline.",
@@ -34,6 +35,8 @@
     "pkg/integrate/kinds.go:47:12:G101": "Rancher help placeholder, never sent for authentication.",
     "pkg/integrate/kinds.go:57:12:G101": "AWS role descriptions displayed by Help, no key material.",
     "pkg/integrate/kinds.go:85:12:G101": "Nutanix credential role descriptions only.",
-    "pkg/verify/podman.go:64:9:G204": "Resolved administrator binary, typed Podman argv and bounded streams. TestBoundedCommand."
+    "pkg/verify/podman.go:64:9:G204": "Resolved administrator binary, typed Podman argv and bounded streams. TestBoundedCommand.",
+    "cmd/krino/ui_trust.go:31:9:G204": "Program resolved at start, playbook written by Krino and named from the plan, variables passed as one JSON argument.",
+    "cmd/krino/ui_trust.go:18:19:G124": "Loopback over plain HTTP by design: HttpOnly and SameSite=Strict are set, and Secure would stop some browsers sending it back at all."
   }
 }

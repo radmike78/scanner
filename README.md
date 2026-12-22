@@ -500,6 +500,7 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [feeds.md](docs/feeds.md) | Keeping the data current: per-source cadence, staleness as a first-class state |
 | [admission.md](docs/admission.md) | **Registry scanning and admission control:** scan registries before images run, and have Kubernetes refuse or warn about the ones that fail |
 | [java-and-ai.md](docs/java-and-ai.md) | **Java libraries and AI workloads:** libraries inside jars and fat jars, AI software, and model files that can run code |
+| [browser.md](docs/browser.md) | **Krino in your browser:** `krino ui` scans what you name, shows the explained report and carries out a fix when you press the button, as your own user |
 | [ai-security.md](docs/ai-security.md) | **AI security and guardrails:** the security review of each AI workload, where each check comes from, and what is left to a person |
 | [fix-options.md](docs/fix-options.md) | **Fix options and Ansible playbooks:** the ways to fix each thing, smallest change first, and playbooks that do the smallest one and prove it |
 | [ai-model.md](docs/ai-model.md) | **Connecting your own AI model:** ask Claude, OpenAI, Azure OpenAI or a private model about what a report shows, what is sent, and how answers are checked |

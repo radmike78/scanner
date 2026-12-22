@@ -78,6 +78,22 @@ button,input,select{font:inherit;color:inherit}
 .fixcard[open]>summary::after,.seg[open]>summary::after,.rev details[open]>summary::after{content:"\2212"}
 .fixcard .ft>b{display:block;font-size:17px;line-height:1.3;margin-bottom:5px}
 .fixcard .fb{padding:0 18px 16px calc(2em + 30px)}
+.home{color:var(--bandink);font-size:14px;opacity:.85;text-decoration:none;border:1px solid #ffffff55;border-radius:6px;padding:3px 10px}
+.runfix{margin-top:12px;padding:12px 14px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.runfix .go,.dlg .go{border:0;border-radius:8px;background:var(--accent);color:var(--card);font-weight:650;padding:9px 16px;cursor:pointer;font-size:15px}
+.runfix .go[disabled]{opacity:.5;cursor:not-allowed}
+.runfix .small{flex:1 1 260px}
+.fixout{flex:1 1 100%;font-size:14.5px}
+.fixout .st{font-weight:650}
+.fixout.ok .st{color:var(--none)}.fixout.bad .st{color:var(--now)}
+.fixout ul{margin:6px 0 0;padding-left:18px}
+.fixout pre{margin:8px 0 0;padding:10px;background:var(--card);border:1px solid var(--rule);border-radius:6px;max-height:260px;overflow:auto;font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere}
+dialog#fixask{border:1px solid var(--rule);border-radius:12px;padding:22px 24px;max-width:min(560px,92vw);background:var(--card);color:var(--ink)}
+dialog#fixask::backdrop{background:#0008}
+dialog#fixask h3{font-size:19px;margin-bottom:8px}
+dialog#fixask li{margin:6px 0}
+.dlg{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+.dlg .no{border:1px solid var(--rule);background:var(--bg);border-radius:8px;padding:9px 16px;cursor:pointer;font-weight:600;color:var(--ink)}
 .fixcard .num{font-size:24px;font-weight:750;color:var(--c);line-height:1.15}
 .fixcard .facts{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:14px;color:var(--soft)}
 .cves{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
@@ -305,7 +321,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
 <body>
 
 <div class="top"><div class="in">
- <div class="brand"><b>Krino assessment</b><span class="scope">{{.Scope}} · {{.GeneratedAt.Format "2 January 2006, 15:04 UTC"}}</span>
+ <div class="brand">{{if .Console}}<a class="home" href="/">← All scans</a>{{end}}<b>Krino assessment</b><span class="scope">{{.Scope}} · {{.GeneratedAt.Format "2 January 2006, 15:04 UTC"}}</span>
  <label class="find"><input type="search" id="find" placeholder="Search by name or CVE number" aria-label="Search vulnerabilities by name, CVE number or software"></label></div>
  <nav class="tabs" aria-label="Report sections">
   <a href="#summary" data-tab="summary">Summary</a>
@@ -359,8 +375,12 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
       <span class="tags"><span class="tg d">{{.DisruptionLabel}}</span>{{if .Recommended}}<span class="tg r">Recommended</span>{{end}}{{if .Playbook}}<span class="tg p">Ansible playbook</span>{{end}}{{if not .Fixes}}<span class="tg n">Lowers the risk, does not fix it</span>{{end}}{{if .Unconfirmed}}<span class="tg n">Not confirmed available</span>{{end}}</span></summary>
       <p>{{.What}}</p>
       <dl>{{if .Risk}}<dt>Risk of breaking something</dt><dd>{{.Risk}}</dd>{{end}}{{if .Lasts}}<dt>How long it lasts</dt><dd>{{.Lasts}}</dd>{{end}}{{if .Needs}}<dt>What you need</dt><dd>{{range $i,$n := .Needs}}{{if $i}}<br>{{end}}{{$n}}{{end}}</dd>{{end}}</dl>
-      {{if .Playbook}}<p class="small">Krino can write an Ansible playbook that does this as your normal user, proves it by scanning the result, and publishes nothing unless you tell it to: add <code>--ansible DIR</code> to the command.</p>{{end}}
+      {{if and .Playbook (not $.Console)}}<p class="small">Krino can write an Ansible playbook that does this as your normal user, proves it by scanning the result, and publishes nothing unless you tell it to: add <code>--ansible DIR</code> to the command.</p>{{end}}
      </details></li>{{end}}</ol></div>{{end}}
+   {{if and $.Console .Runnable}}<div class="runfix" data-runfix="{{.Rank}}" data-title="{{.Title}}">
+    <button type="button" class="go" data-fixstart="{{.Rank}}"{{if $.Console.CannotRun}} disabled{{end}}>Fix this now</button>
+    <span class="small">{{if $.Console.CannotRun}}{{$.Console.CannotRun}}{{else}}Builds an updated copy of the image on this machine and scans it to prove the fix. Nothing is published or deployed.{{end}}</span>
+    <div class="fixout" hidden></div></div>{{end}}
    <div class="cves"><button type="button" data-fix="{{.Rank}}">Show the {{if eq .Closes 1}}vulnerability{{else}}{{.Closes}} vulnerabilities{{end}} this deals with</button></div>
   </div></details>
  {{end}}
@@ -658,6 +678,48 @@ window.addEventListener('beforeprint',function(){[].slice.call(d.querySelectorAl
 apply();route();
 })();
 </script>
+{{if .Console}}<dialog id="fixask" aria-labelledby="fixaskh">
+ <h3 id="fixaskh">Run this fix?</h3>
+ <p id="fixwhat"></p>
+ <ul>
+  <li>It builds a copy of the image on this machine, with only the affected packages updated.</li>
+  <li>It scans the copy. If anything it should have fixed is still there, it stops and keeps nothing.</li>
+  <li>It runs as <b>{{.Console.User}}</b>, your own user. It does not use root.</li>
+  <li>It publishes nothing and deploys nothing. Rolling the fixed image out stays your decision.</li>
+ </ul>
+ <div class="dlg"><button type="button" class="no" id="fixno">Cancel</button><button type="button" class="go" id="fixyes">Run the fix</button></div>
+</dialog>
+<script>
+(function(){
+var d=document,ask=d.getElementById('fixask'),pending=null,timers={};
+function el(tag,cls,text){var e=d.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function box(rank){return d.querySelector('[data-runfix="'+rank+'"]');}
+function show(rank,f){var b=box(rank);if(!b)return;var out=b.querySelector('.fixout'),btn=b.querySelector('[data-fixstart]');
+ out.hidden=false;out.className='fixout'+(f.state==='done'?' ok':f.state==='failed'?' bad':'');out.textContent='';
+ var head=f.state==='running'?'Working: '+(f.step||'starting')+'…':f.state==='done'?'Fixed and proven.':'The fix did not complete. Nothing was kept.';
+ out.appendChild(el('div','st',head));
+ if(f.summary&&f.summary.length){var ul=el('ul');f.summary.forEach(function(line){ul.appendChild(el('li','',line));});out.appendChild(ul);}
+ if(f.error)out.appendChild(el('p','',f.error));
+ if(f.log&&f.state!=='running'){var det=el('details'),sum=el('summary','','Show the full log');det.appendChild(sum);det.appendChild(el('pre','',f.log));out.appendChild(det);}
+ btn.disabled=f.state==='running';btn.textContent=f.state==='running'?'Fixing…':f.state==='done'?'Run it again':'Try again';
+ if(f.state==='running'){clearTimeout(timers[rank]);timers[rank]=setTimeout(function(){poll(rank);},2000);}}
+function poll(rank){fetch('fix/'+rank,{headers:{'X-Krino-Console':'1'}}).then(function(r){return r.json();}).then(function(f){if(f&&f.state)show(rank,f);})
+ .catch(function(){show(rank,{state:'failed',error:'Krino is no longer running, so the fix cannot be followed. Start the console again to see how it ended.'});});}
+function start(rank){var b=box(rank);show(rank,{state:'running',step:'starting'});
+ fetch('fix',{method:'POST',headers:{'Content-Type':'application/json','X-Krino-Console':'1'},body:JSON.stringify({rank:+rank})})
+ .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
+ .then(function(res){if(!res.ok){show(rank,{state:'failed',error:res.j.error||'The fix could not be started.'});return;}poll(rank);})
+ .catch(function(){show(rank,{state:'failed',error:'Krino is no longer running. Start the console again.'});});}
+d.addEventListener('click',function(e){var t=e.target.closest?e.target.closest('[data-fixstart]'):null;if(!t||t.disabled)return;
+ pending=t.getAttribute('data-fixstart');d.getElementById('fixwhat').textContent=box(pending).getAttribute('data-title');
+ if(ask.showModal)ask.showModal();else if(window.confirm('Run this fix? It builds and scans an updated copy of the image on this machine, as your own user, and publishes nothing.'))start(pending);});
+d.getElementById('fixno').addEventListener('click',function(){ask.close();});
+d.getElementById('fixyes').addEventListener('click',function(){ask.close();if(pending)start(pending);});
+// A fix started earlier, in this tab or another, is picked up again.
+fetch('fixes',{headers:{'X-Krino-Console':'1'}}).then(function(r){return r.json();}).then(function(all){Object.keys(all||{}).forEach(function(rank){var b=box(rank);if(!b)return;
+ var card=b.closest('details');if(card&&all[rank].state==='running')card.open=true;show(rank,all[rank]);});}).catch(function(){});
+})();
+</script>{{end}}
 {{if .Chat}}<script>
 (function(){
 var d=document,token={{.Chat.Token}},model={{.Chat.Model}},talks={};
@@ -675,7 +737,7 @@ function mount(slot){
  function lock(on){state.busy=on;go.disabled=on;[].forEach.call(sugg.children,function(b){b.disabled=on;});}
  function ask(text){text=text.trim();if(!text||state.busy)return;
   talk.appendChild(el('div','me',text));var wait=el('div','wait','Your model is reading the report…');talk.appendChild(wait);lock(true);ta.value='';
-  fetch('/ask',{method:'POST',headers:{'Content-Type':'application/json','X-Krino-Token':token},body:JSON.stringify({id:id,question:text,earlier:state.earlier})})
+  fetch('ask',{method:'POST',headers:{'Content-Type':'application/json','X-Krino-Token':token},body:JSON.stringify({id:id,question:text,earlier:state.earlier})})
   .then(function(r){return r.json().catch(function(){return {error:'Krino could not read the reply (status '+r.status+').'};});})
   .catch(function(){return {error:'Krino is no longer running, so the question could not be sent. Start it again to keep asking.'};})
   .then(function(res){talk.removeChild(wait);

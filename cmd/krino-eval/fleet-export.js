@@ -214,6 +214,8 @@ function fleetTaskPath(job,index) {
 }
 
 function fleetExport({el,rows,as_of,saved,other,total}) {
+  // With no assessments yet the server sends no rows at all, not an empty list.
+  rows=rows||[];
   const panel=el('details','','fleetExport');
   panel.append(el('summary','Campaign report'));
   function utc(value){

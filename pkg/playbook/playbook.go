@@ -46,13 +46,15 @@ type Result struct {
 	// Playbooks are the playbook file names, in the order to run them.
 	Playbooks []string
 	Skipped   []Skipped
+	// ByRank gives the playbook for a fix, by the fix's place in the plan.
+	ByRank map[int]string
 }
 
 // Render writes one playbook for every fix that has a package update Krino
 // can automate, and a README that explains them and lists the fixes that
 // need a person.
 func Render(r *explain.Report, now time.Time) Result {
-	var res Result
+	res := Result{ByRank: map[int]string{}}
 	type entry struct {
 		fix  explain.Fix
 		file string
@@ -81,6 +83,7 @@ func Render(r *explain.Report, now time.Time) Result {
 		used[file] = true
 		res.Files = append(res.Files, File{file, []byte(text)})
 		res.Playbooks = append(res.Playbooks, file)
+		res.ByRank[f.Rank] = file
 		done = append(done, entry{f, file})
 	}
 	var b strings.Builder

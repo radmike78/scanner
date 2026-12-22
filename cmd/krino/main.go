@@ -143,6 +143,8 @@ func run(args []string) error {
 		return tasks(os.Stdout, args[1:])
 	case "assess":
 		return assessCmd(args[1:])
+	case "ui":
+		return uiCmd(args[1:])
 	case "scan":
 		for _, a := range args[1:] {
 			if a == "--cluster" || strings.HasPrefix(a, "--cluster=") || a == "-cluster" {
@@ -216,6 +218,9 @@ Start here:
                   add --ansible DIR to write Ansible playbooks for the fixes Krino can automate
                   add --model NAME --chat to open the report with a box for asking your own
                   AI model about what it shows (krino integrate add model NAME ...)
+  krino ui        the same in your browser: name something to scan, read the explained
+                  report, and press a button to carry out a fix. Runs as you on this
+                  machine only, never as root, and publishes nothing
 
 Everything else:
   krino console-state --config PATH preflight
@@ -1366,6 +1371,11 @@ func splitPositional(args []string) (string, []string) {
 // defaultDBDir keeps advisory archives in the user cache, so repeated scans on
 // a laptop or a CI runner with a warm cache do not re-download them.
 func defaultDBDir() string {
+	// Set by the console for the scan a fix runs to prove itself, so that
+	// scan reads the same advisory data as the one that found the problem.
+	if dir := os.Getenv("KRINO_DB"); dir != "" {
+		return dir
+	}
 	if dir, err := os.UserCacheDir(); err == nil {
 		return filepath.Join(dir, "krino", "db")
 	}

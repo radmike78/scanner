@@ -55,6 +55,9 @@ explains: what the software does, how software like it is attacked, what such
 flaws usually lead to, and why scarce detail does not mean safe. It never
 invents particulars a record does not give.
 
+To do all of this from a browser, with a button to carry out a fix, run
+`krino ui`. See [Krino in your browser](browser.md).
+
 ## Finding your way around
 
 The page has a tab for a summary, what to do first, the vulnerabilities, what
