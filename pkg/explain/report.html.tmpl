@@ -306,7 +306,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
 
 <div class="top"><div class="in">
  <div class="brand"><b>Krino assessment</b><span class="scope">{{.Scope}} · {{.GeneratedAt.Format "2 January 2006, 15:04 UTC"}}</span>
- <label class="find"><input type="search" id="find" placeholder="Search vulnerabilities" aria-label="Find a vulnerability"></label></div>
+ <label class="find"><input type="search" id="find" placeholder="Search by name or CVE number" aria-label="Search vulnerabilities by name, CVE number or software"></label></div>
  <nav class="tabs" aria-label="Report sections">
   <a href="#summary" data-tab="summary">Summary</a>
   <a href="#plan" data-tab="plan">What to do first <span class="n">({{len .Fixes}})</span></a>
@@ -370,14 +370,14 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
 
 <section class="panel" id="vulnerabilities">
  <h2>Vulnerabilities</h2>
- <p class="lead">Grouped by what goes wrong. Open a group, then pick one to read about it.</p>
+ <p class="lead">Grouped by what goes wrong. Open a group, or search by name or CVE number.</p>
  <div class="split" id="split">
   <div class="listpane">
    <div class="tools">
-    <input type="search" id="q" placeholder="Search this list" aria-label="Search vulnerabilities">
+    <input type="search" id="q" placeholder="Search by name, CVE number or software" aria-label="Search vulnerabilities by name, CVE number or software">
     <div class="fchips" id="fchips">{{range .Tiles}}{{if .N}}<button type="button" class="{{.Bucket}}" data-b="{{.Bucket}}" aria-pressed="false">{{.Label}} {{.N}}</button>{{end}}{{end}}</div>
     <select id="img" aria-label="Show one image"{{if not .Many}} hidden{{end}}><option value="">All images</option>{{range .Targets}}<option value="{{.Idx}}">{{.Name}}</option>{{end}}</select>
-    <select id="group" aria-label="Group the list"><option value="k">Group by kind of flaw</option><option value="pkg">Group by software</option><option value="b">Group by urgency</option></select>
+    <select id="group" aria-label="Group the list"><option value="k">Group by kind of flaw</option><option value="pkg">Group by software</option><option value="b">Group by urgency</option><option value="name">List by name, A to Z</option><option value="id">List by CVE number</option></select>
     <div class="count"><span id="shown"></span><button type="button" id="clear" hidden>Clear filters</button></div>
    </div>
    <ul class="rows" id="rows">
@@ -574,6 +574,8 @@ links.forEach(function(a){byId[a.getAttribute('data-id')]=a;});
 function tab(name){panels.forEach(function(p){p.classList.toggle('on',p.id===name);});
  tabs.forEach(function(t){t.setAttribute('aria-current',t.getAttribute('data-tab')===name?'true':'false');});}
 
+function name(a){return a.querySelector('.t').textContent.toLowerCase();}
+function year(id){var m=/^CVE-(\d{4})-(\d+)$/.exec(id);return m?(+m[1])*1e7+(+m[2]):0;}
 function gkey(a){var how=group.value;return a.getAttribute(how==='b'?'data-b':how==='pkg'?'data-pkg':'data-k');}
 function heading(how,k,members){
  var li=d.createElement('li'),b=d.createElement('button'),name=d.createElement('span'),n=d.createElement('span'),now=0;
@@ -592,12 +594,16 @@ function apply(){
   var ok=(!pick||a.getAttribute('data-b')===pick)&&(!fix||(' '+a.getAttribute('data-fix')+' ').indexOf(' '+fix+' ')>=0)&&
    (!im||(' '+a.getAttribute('data-img')+' ').indexOf(' '+im+' ')>=0)&&(!s||a.getAttribute('data-s').indexOf(s)>=0);
   a.parentNode.hidden=true;if(ok)shown.push(a);});
- shown.sort(function(a,b){return a.getAttribute('data-n')-b.getAttribute('data-n');});
- shown.forEach(function(a){var k=gkey(a);if(!by[k]){by[k]=[];order.push(k);}by[k].push(a);});
+ var flat=how==='name'||how==='id';
+ shown.sort(how==='name'?function(a,b){return name(a)<name(b)?-1:name(a)>name(b)?1:0;}:
+  how==='id'?function(a,b){return year(b.getAttribute('data-id'))-year(a.getAttribute('data-id'));}:
+  function(a,b){return a.getAttribute('data-n')-b.getAttribute('data-n');});
+ if(flat){visible=shown.slice();shown.forEach(function(a){a.parentNode.hidden=false;rowsEl.appendChild(a.parentNode);});}
+ else shown.forEach(function(a){var k=gkey(a);if(!by[k]){by[k]=[];order.push(k);}by[k].push(a);});
  // Kinds and decisions have an order of their own; software is listed
  // by how urgent its worst vulnerability is.
- if(how!=='pkg'){order=(how==='b'?tiles.map(function(x){return x.Bucket;}):kinds.map(function(x){return x.Kind;})).filter(function(k){return by[k];});}
- visible=[];
+ if(!flat&&how!=='pkg'){order=(how==='b'?tiles.map(function(x){return x.Bucket;}):kinds.map(function(x){return x.Kind;})).filter(function(k){return by[k];});}
+ if(!flat)visible=[];
  order.forEach(function(k){
   var h=heading(how,k,by[k]),isOpen=filtering||order.length===1||!!openG[how+':'+k];
   h.firstChild.setAttribute('aria-expanded',isOpen?'true':'false');rowsEl.appendChild(h);
@@ -629,6 +635,7 @@ function route(){var h=decodeURIComponent(location.hash.slice(1));
 window.addEventListener('hashchange',route);
 q.addEventListener('input',function(){find.value=q.value;apply();});
 find.addEventListener('input',function(){q.value=find.value;apply();if(location.hash!=='#vulnerabilities')location.hash='vulnerabilities';else split.classList.remove('reading');});
+[q,find].forEach(function(box){box.addEventListener('keydown',function(e){if(e.key==='Enter'&&visible.length&&box.value.trim()){e.preventDefault();location.hash=visible[0].getAttribute('data-id');}});});
 img.addEventListener('change',apply);group.addEventListener('change',apply);
 $('clear').addEventListener('click',function(){reset();});
 $('back').addEventListener('click',function(){location.hash='vulnerabilities';});

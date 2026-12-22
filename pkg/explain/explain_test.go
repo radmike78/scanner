@@ -473,7 +473,9 @@ func TestEachVulnerabilityHasItsOwnPlaceOnThePage(t *testing.T) {
 	if strings.Contains(out, `<details class="seg" open`) {
 		t.Error("an explanation section starts open")
 	}
-	for _, must := range []string{`data-k="`, `<span class="kind">`, `<option value="k">Group by kind of flaw</option>`, `<option value="pkg">Group by software</option>`} {
+	for _, must := range []string{`data-k="`, `<span class="kind">`, `<option value="k">Group by kind of flaw</option>`, `<option value="pkg">Group by software</option>`,
+		`<option value="name">List by name, A to Z</option>`, `<option value="id">List by CVE number</option>`, `placeholder="Search by name, CVE number or software"`,
+		`data-s="cve-2026-0050 `} {
 		if !strings.Contains(out, must) {
 			t.Errorf("page should contain %s", must)
 		}

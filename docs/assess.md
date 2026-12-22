@@ -82,8 +82,13 @@ recognises a CVE number, so the list is grouped into kinds of flaw:
 
 Open a kind to see its vulnerabilities, each by its title, with how urgent
 it is, the software it is in and its CVE number. A kind that holds something
-to fix now says so. The list can also be grouped by software or by urgency,
-searched, and filtered by decision or image.
+to fix now says so.
+
+**Searching still works by CVE number or by name.** Type either in the search
+box, or part of one, or the name of the software; the list narrows as you
+type and Enter opens the first match. The list can also be grouped by
+software or by urgency, shown flat in order of name or CVE number, and
+filtered by decision or image.
 
 Choosing a vulnerability shows what it is in plain terms, three answers
 (being exploited? can it happen here? is there a fix?) and what to do. The
