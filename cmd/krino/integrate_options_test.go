@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ func TestRegistryCheckBindsImageToEndpoint(t *testing.T) {
 	if err := s.Put(in); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkRegistry(t.Context(), s, in); err == nil || !strings.Contains(err.Error(), "test image must") {
+	if err := checkRegistry(t.Context(), io.Discard, s, in); err == nil || !strings.Contains(err.Error(), "test image must") {
 		t.Fatal("cross-registry test accepted")
 	}
 }

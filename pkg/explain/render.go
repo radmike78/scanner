@@ -133,6 +133,12 @@ type Console struct {
 	CannotRun string
 	// User is who a fix would run as.
 	User string
+	// Shared is set when people sign in to the console, so a fix runs on
+	// the server and not as the reader.
+	Shared bool
+	// NoFix says why this reader is not offered the button that runs a
+	// fix, when their role does not allow it.
+	NoFix string
 }
 
 // maxChips is how many vulnerabilities a fix names before "and N more".

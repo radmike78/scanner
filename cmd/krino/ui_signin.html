@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in to Krino</title>
+<style>
+:root{color-scheme:light dark;
+--bg:#f3f5f8;--card:#fff;--ink:#14202c;--soft:#566473;--rule:#d9dfe6;--band:#0f2b3a;--bandink:#f2f6f9;--accent:#0a6c74;--now:#b3261e;--up:#fdf0ee}
+@media(prefers-color-scheme:dark){:root{--bg:#0f151b;--card:#18212a;--ink:#e7edf3;--soft:#9aa8b6;--rule:#2a3643;--band:#0b1c26;--bandink:#e7edf3;--accent:#56c2cb;--now:#ff8f85;--up:#2b1d1c}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{width:100%;max-width:400px}
+.brand{font-weight:700;font-size:20px;margin:0 0 14px;text-align:center;letter-spacing:.01em}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:12px;padding:24px}
+h1{font-size:22px;margin:0 0 16px;line-height:1.2}
+p{margin:0 0 12px}
+label{display:block;font-size:14.5px;font-weight:600;margin:12px 0 4px}
+input{width:100%;padding:11px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+button,a.go{display:block;width:100%;margin-top:16px;border:0;border-radius:8px;background:var(--accent);color:var(--card);font:inherit;font-weight:650;padding:12px 20px;cursor:pointer;text-align:center;text-decoration:none}
+button[disabled]{opacity:.55;cursor:wait}
+a.go.alt{background:transparent;color:var(--accent);border:1.5px solid var(--accent)}
+.or{display:flex;align-items:center;gap:12px;color:var(--soft);font-size:14px;margin:18px 0 0}
+.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--rule)}
+.msg{background:var(--up);border:1px solid var(--now);color:var(--now);border-radius:8px;padding:10px 12px;font-size:14.5px;font-weight:600;margin:0 0 14px}
+.small{font-size:14px;color:var(--soft);margin:14px 0 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+ <p class="brand">Krino</p>
+ <div class="card">
+  <p class="msg" id="msg" role="alert" hidden></p>
+
+  <div id="in" hidden>
+   <h1>Sign in</h1>
+   <form id="form">
+    <label for="name">Name</label>
+    <input id="name" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <label for="pw">Password</label>
+    <input id="pw" name="password" type="password" autocomplete="current-password" required>
+    <button type="submit" id="go">Sign in</button>
+   </form>
+   <div class="or" id="or" hidden>or</div>
+   <a class="go alt" id="provider" href="/auth/provider" hidden></a>
+  </div>
+
+  <div id="change" hidden>
+   <h1>Choose your own password</h1>
+   <p>The password you signed in with was made for you by someone else. Replace it with one only you know.</p>
+   <form id="cform">
+    <input type="text" name="username" id="cname" autocomplete="username" hidden>
+    <label for="cur">The password you were given</label>
+    <input id="cur" type="password" autocomplete="current-password" required>
+    <label for="new">Your new password</label>
+    <input id="new" type="password" autocomplete="new-password" minlength="12" required>
+    <label for="again">Your new password again</label>
+    <input id="again" type="password" autocomplete="new-password" minlength="12" required>
+    <button type="submit" id="cgo">Save and continue</button>
+   </form>
+   <p class="small">At least 12 characters. A few unrelated words are easy to remember and hard to guess.</p>
+  </div>
+ </div>
+</main>
+<script>
+(function(){
+var d=document,$=function(id){return d.getElementById(id)};
+var why={norole:'You signed in, but you have not been given a role in Krino. Ask a Krino administrator to give you one.',
+ provider:'Your organisation\u2019s sign-in did not complete. Try again. If it keeps happening, whoever runs Krino can see why.',
+ declined:'Sign-in was cancelled or refused at your organisation\u2019s sign-in.',
+ unreachable:'Your organisation\u2019s sign-in could not be reached. Try again in a moment.'};
+function say(t){var m=$('msg');m.textContent=t||'';m.hidden=!t;}
+function post(path,body){return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Krino-Console':'1'},body:JSON.stringify(body)})
+ .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});});}
+function show(o){
+ if(!o.shared){location.replace('/');return;}
+ if(o.name&&!o.must_change){location.replace('/');return;}
+ if(o.must_change){$('in').hidden=true;$('change').hidden=false;$('cname').value=o.name||'';$('cur').focus();return;}
+ $('in').hidden=false;$('change').hidden=true;
+ $('form').hidden=o.accounts===false;
+ if(o.provider){var p=$('provider');p.textContent='Sign in with '+o.provider;p.hidden=false;$('or').hidden=o.accounts===false;if(o.accounts===false)p.className='go';}
+ if(!$('form').hidden)$('name').focus();
+}
+function load(){fetch('/auth/options',{headers:{'X-Krino-Console':'1'}}).then(function(r){return r.json();}).then(show)
+ .catch(function(){say('Krino is not answering. Try again in a moment.');});}
+var q=new URLSearchParams(location.search).get('why');
+if(q&&why[q]){say(why[q]);history.replaceState(null,'','/sign-in');}
+$('form').addEventListener('submit',function(e){e.preventDefault();say('');var b=$('go');b.disabled=true;
+ post('/auth/sign-in',{name:$('name').value,password:$('pw').value}).then(function(res){b.disabled=false;
+  if(!res.ok){say(res.j.error||'That did not work.');$('pw').value='';$('pw').focus();return;}
+  if(res.j.must_change){$('cur').value=$('pw').value;$('pw').value='';show({shared:true,name:res.j.name,must_change:true});$('new').focus();return;}
+  location.replace('/');
+ }).catch(function(){b.disabled=false;say('Krino is not answering. Try again in a moment.');});});
+$('cform').addEventListener('submit',function(e){e.preventDefault();say('');
+ if($('new').value!==$('again').value){say('The two new passwords are not the same.');return;}
+ var b=$('cgo');b.disabled=true;
+ post('/auth/password',{current:$('cur').value,'new':$('new').value}).then(function(res){b.disabled=false;
+  if(!res.ok){say(res.j.error||'That did not work.');if(res.j.sign_in&&!res.j.error)load();return;}
+  location.replace('/');
+ }).catch(function(){b.disabled=false;say('Krino is not answering. Try again in a moment.');});});
+load();
+})();
+</script>
+</body>
+</html>

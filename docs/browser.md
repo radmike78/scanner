@@ -50,6 +50,13 @@ Fixes need Ansible and Podman on the machine. Without them the page still
 scans and explains, says what is missing, and keeps each playbook with its
 scan so you can run it yourself.
 
+## Letting other people in
+
+Give people accounts, or connect your identity provider, and the console
+asks everyone to sign in and lets each do what their role allows: an
+administrator connects, scans and fixes; a user scans and reads; an auditor
+reads. See [Signing in, and what each person may do](sign-in.md).
+
 ## Who it runs as
 
 - **You.** Scans and fixes run as the user who started `krino ui`.

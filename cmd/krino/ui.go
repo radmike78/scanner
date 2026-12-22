@@ -12,9 +12,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/radmike78/scanner/internal/fileguard"
+	"github.com/radmike78/scanner/pkg/access"
 	"github.com/radmike78/scanner/pkg/collect"
 	plain "github.com/radmike78/scanner/pkg/explain"
 	"github.com/radmike78/scanner/pkg/integrate"
@@ -41,10 +42,14 @@ import (
 // found, and carry out a fix. It is the same scan and the same report as
 // krino assess, and the same playbooks as --ansible, with a page in front.
 //
-// It is served to this machine only, to the person who started it, and it
-// runs as that person. Nothing in it needs root, and it refuses to start as
-// root unless told to. A fix is never run until the reader asks for that fix
-// and confirms it, and no fix publishes or deploys anything.
+// Started plainly, it is served to this machine only, to the person who
+// started it. Once people have been given accounts it asks each of them to
+// sign in, and lets each do what their role allows: see ui_access.go.
+//
+// Either way it runs as whoever started it. Nothing in it needs root, and it
+// refuses to start as root unless told to. A fix is never run until someone
+// allowed to asks for that fix and confirms it, and no fix publishes or
+// deploys anything.
 
 //go:embed ui.html
 var uiHome []byte
@@ -63,9 +68,11 @@ var uiID = regexp.MustCompile(`^[a-f0-9]{16}$`)
 
 // uiScan is one thing the console was asked to scan.
 type uiScan struct {
-	ID       string    `json:"id"`
-	Target   string    `json:"target"`
-	Kind     string    `json:"kind"` // image, cluster or registry
+	ID     string `json:"id"`
+	Target string `json:"target"`
+	Kind   string `json:"kind"` // image, cluster or registry
+	// By is who asked for the scan.
+	By       string    `json:"by,omitempty"`
 	State    string    `json:"state"`
 	Queued   time.Time `json:"queued"`
 	Finished time.Time `json:"finished,omitzero"`
@@ -112,6 +119,12 @@ type uiOptions struct {
 	sendNames     bool
 	// ansible and podman are where the tools are, empty when not installed.
 	ansible, podman string
+	// public is the address people open when the console is shared.
+	public *url.URL
+	// cert and key serve HTTPS directly. proxied says a proxy in front
+	// does, and is trusted to say where a request came from.
+	cert, key string
+	proxied   bool
 }
 
 type uiServer struct {
@@ -122,6 +135,20 @@ type uiServer struct {
 	user    string
 	self    string
 	log     io.Writer
+	// chatKey ties a question to a report page this run served.
+	chatKey string
+
+	// shared is set once people have accounts: everyone signs in, and
+	// the address Krino prints no longer lets anyone in by itself.
+	shared   bool
+	secure   bool
+	acc      *access.Store
+	sessions *access.Sessions
+	limiter  *access.Limiter
+	activity *access.Activity
+	signin   *access.SignIn
+	// connecting holds the one change to the connections at a time.
+	connecting sync.Mutex
 
 	mu    sync.Mutex
 	scans map[string]*uiScan
@@ -134,8 +161,20 @@ type uiServer struct {
 }
 
 func uiCmd(args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "user":
+			return uiUserCmd(args[1:])
+		case "provider":
+			return uiProviderCmd(args[1:])
+		}
+	}
 	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
-	addr := fs.String("addr", "127.0.0.1:0", "the address on this machine to serve the console on")
+	addr := fs.String("addr", "127.0.0.1:0", "the address to serve the console on; other machines can be served only once people sign in, over HTTPS")
+	public := fs.String("public-url", "", "the address people open when the console is shared, for example https://krino.example.com")
+	cert := fs.String("tls-cert", "", "certificate file, to serve HTTPS directly")
+	key := fs.String("tls-key", "", "private key file for --tls-cert")
+	proxied := fs.Bool("behind-proxy", false, "a proxy in front of the console ends HTTPS, and is trusted to say where each request came from")
 	dir := fs.String("dir", "", "where scans and their fixes are kept (default: ~/.local/state/krino/console)")
 	path := fs.String("file", "", "integrations file")
 	dbDir := fs.String("db", defaultDBDir(), "directory holding the advisory archives")
@@ -148,7 +187,7 @@ func uiCmd(args []string) error {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return errors.New("usage: krino ui [--addr 127.0.0.1:PORT] [--model NAME]")
+		return errors.New("usage: krino ui [--addr 127.0.0.1:PORT] [--model NAME]\n       krino ui user add|list|role|password|disable|enable|remove ...\n       krino ui provider set|show|check|remove ...")
 	}
 	if os.Geteuid() == 0 && !*allowRoot {
 		return errors.New("the console does not run as root. Start it as your own user; if a fix needs more privileges, an administrator can run its playbook with krino_become")
@@ -158,16 +197,26 @@ func uiCmd(args []string) error {
 			return fmt.Errorf("--build-option %q is not a single podman option such as --network=host", o)
 		}
 	}
-	opt := uiOptions{dir: *dir, file: *path, db: *dbDir, buildOptions: build, allowRoot: *allowRoot, policies: *policies}
-	if opt.dir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		opt.dir = filepath.Join(home, ".local", "state", "krino", "console")
+	opt := uiOptions{file: *path, db: *dbDir, buildOptions: build, allowRoot: *allowRoot, policies: *policies, cert: *cert, key: *key, proxied: *proxied}
+	var err error
+	if opt.dir, err = uiDir(*dir); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(opt.dir, 0o700); err != nil {
 		return err
+	}
+	if (opt.cert == "") != (opt.key == "") {
+		return errors.New("--tls-cert and --tls-key are given together")
+	}
+	if *public != "" {
+		u, err := url.Parse(*public)
+		if err != nil || u.Host == "" || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
+			return fmt.Errorf("--public-url %q is not an address such as https://krino.example.com", *public)
+		}
+		if u.Scheme != "https" && (u.Scheme != "http" || !loopbackHost(u.Hostname())) {
+			return errors.New("--public-url starts with https://: people's passwords are not sent over plain HTTP")
+		}
+		opt.public = u
 	}
 	if *modelName != "" {
 		c, o, err := modelFor(integrationStore(*path), *modelName)
@@ -179,7 +228,7 @@ func uiCmd(args []string) error {
 	opt.ansible, _ = exec.LookPath("ansible-playbook")
 	opt.podman, _ = exec.LookPath("podman")
 
-	ln, err := chatListen(*addr)
+	ln, err := uiListen(*addr, opt)
 	if err != nil {
 		return err
 	}
@@ -192,8 +241,21 @@ func uiCmd(args []string) error {
 	defer stop()
 	go s.work(ctx)
 
-	fmt.Fprintf(os.Stderr, "Krino console, for %s on this machine only:\n\n  %s\n\n", s.user, url)
-	fmt.Fprintln(os.Stderr, "Scans and fixes run as you. Nothing is published or deployed. Press Ctrl-C to stop.")
+	if s.shared {
+		fmt.Fprintf(os.Stderr, "Krino console. People sign in at:\n\n  %s\n\n", url)
+		fmt.Fprintf(os.Stderr, "Each person can do what their role allows. Scans and fixes run on this machine as %s. Nothing is published or deployed. Press Ctrl-C to stop.\n", s.user)
+		if s.signin != nil {
+			check, cancel := context.WithTimeout(ctx, 20*time.Second)
+			if err := s.signin.Check(check); err != nil {
+				fmt.Fprintf(os.Stderr, "Sign-in through %s is not working yet: %v\n", s.signin.Label(), err)
+			}
+			cancel()
+		}
+	} else {
+		fmt.Fprintf(os.Stderr, "Krino console, for %s on this machine only:\n\n  %s\n\n", s.user, url)
+		fmt.Fprintln(os.Stderr, "Scans and fixes run as you. Nothing is published or deployed. Press Ctrl-C to stop.")
+		fmt.Fprintln(os.Stderr, "To let other people sign in, each with a role: krino ui user add NAME --role admin")
+	}
 	if opt.ansible == "" || opt.podman == "" {
 		fmt.Fprintln(os.Stderr, "Fixes cannot be run from the console until Ansible and Podman are installed; scanning works without them.")
 	}
@@ -204,10 +266,57 @@ func uiCmd(args []string) error {
 		defer cancel()
 		_ = srv.Shutdown(shut)
 	}()
-	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if opt.cert != "" {
+		err = serveTLS(srv, ln, opt.cert, opt.key)
+	} else {
+		err = srv.Serve(ln)
+	}
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
+}
+
+// uiDir is where the console keeps its scans, its accounts and its record
+// of who did what.
+func uiDir(dir string) (string, error) {
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		dir = filepath.Join(home, ".local", "state", "krino", "console")
+	}
+	return dir, nil
+}
+
+func loopbackHost(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
+}
+
+// uiListen opens the console's address. Other machines are served only
+// when everything that makes that safe is in place: people sign in, the
+// address they open is known, and the connection is HTTPS.
+func uiListen(addr string, opt uiOptions) (net.Listener, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("--addr %q is not host:port", addr)
+	}
+	if !loopbackHost(host) {
+		shared, err := (&access.Store{Path: filepath.Join(opt.dir, uiAccessFile)}).InUse()
+		switch {
+		case err != nil:
+			return nil, err
+		case !shared:
+			return nil, errors.New("the console is served to other machines only once people have accounts to sign in with. Add the first: krino ui user add NAME --role admin")
+		case opt.public == nil:
+			return nil, errors.New("serving other machines needs --public-url, the https address people will open")
+		case opt.cert == "" && !opt.proxied:
+			return nil, errors.New("serving other machines needs HTTPS: give --tls-cert and --tls-key, or --behind-proxy when a proxy in front ends HTTPS")
+		}
+	}
+	return net.Listen("tcp", addr)
 }
 
 // lockedWriter lets the scan worker, a running fix and the chat write to one
@@ -228,7 +337,7 @@ func newUIServer(opt uiOptions, ln net.Listener, log io.Writer) (*uiServer, stri
 	if _, err := rand.Read(raw); err != nil {
 		return nil, "", err
 	}
-	s := &uiServer{opt: opt, token: hex.EncodeToString(raw), hosts: map[string]bool{}, origins: map[string]bool{},
+	s := &uiServer{opt: opt, token: hex.EncodeToString(raw), chatKey: rand.Text(), hosts: map[string]bool{}, origins: map[string]bool{},
 		log: &lockedWriter{w: log}, scans: map[string]*uiScan{}, queue: make(chan *uiScan, uiQueue), fixing: make(chan struct{}, 1)}
 	s.run = func(ctx context.Context, args []string, log io.Writer, done func(*plain.Report) error) error {
 		return assess(args, assessRun{ctx: ctx, log: log, done: done})
@@ -237,9 +346,25 @@ func newUIServer(opt uiOptions, ln net.Listener, log io.Writer) (*uiServer, stri
 	if err != nil {
 		return nil, "", err
 	}
-	for _, h := range []string{"127.0.0.1", "localhost", "[::1]"} {
-		s.hosts[h+":"+port] = true
-		s.origins["http://"+h+":"+port] = true
+	scheme := "http"
+	if opt.cert != "" {
+		scheme = "https"
+	}
+	if opt.public != nil {
+		// People reach the console under one name, and only requests
+		// made under that name are answered.
+		scheme = opt.public.Scheme
+		s.hosts[opt.public.Host] = true
+		s.origins[scheme+"://"+opt.public.Host] = true
+	} else {
+		for _, h := range []string{"127.0.0.1", "localhost", "[::1]"} {
+			s.hosts[h+":"+port] = true
+			s.origins[scheme+"://"+h+":"+port] = true
+		}
+	}
+	s.secure = scheme == "https"
+	if err := s.openAccess(scheme, host, port); err != nil {
+		return nil, "", err
 	}
 	s.user = "you"
 	if u, err := user.Current(); err == nil && u.Username != "" {
@@ -252,7 +377,14 @@ func newUIServer(opt uiOptions, ln net.Listener, log io.Writer) (*uiServer, stri
 	if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
 		host = "[" + host + "]"
 	}
-	return s, "http://" + host + ":" + port + "/?t=" + s.token, nil
+	at := scheme + "://" + host + ":" + port
+	if opt.public != nil {
+		at = scheme + "://" + opt.public.Host
+	}
+	if s.shared {
+		return s, at + "/", nil
+	}
+	return s, at + "/?t=" + s.token, nil
 }
 
 // load brings back the scans of earlier runs. Their reports open as they
@@ -288,63 +420,6 @@ func (s *uiServer) load() {
 	}
 }
 
-func (s *uiServer) handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", s.home)
-	mux.HandleFunc("GET /api/state", s.state)
-	mux.HandleFunc("POST /api/scans", s.start)
-	mux.HandleFunc("POST /api/scans/{id}/cancel", s.cancel)
-	mux.HandleFunc("GET /scan/{id}/{$}", s.report)
-	mux.HandleFunc("POST /scan/{id}/ask", s.ask)
-	mux.HandleFunc("POST /scan/{id}/fix", s.fix)
-	mux.HandleFunc("GET /scan/{id}/fix/{rank}", s.fixStatus)
-	mux.HandleFunc("GET /scan/{id}/fixes", s.fixStatus)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("Cache-Control", "no-store")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("X-Frame-Options", "DENY")
-		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-		// A page on another site can make a browser send requests here
-		// under a name it controls. Only this address is answered.
-		if !s.hosts[r.Host] {
-			http.Error(w, "not served under this name", http.StatusForbidden)
-			return
-		}
-		// The address Krino printed carries the key once. It is traded
-		// for a cookie this browser alone holds, and dropped from the
-		// address so it is not left in the history or copied about.
-		if t := r.URL.Query().Get("t"); t != "" && r.Method == http.MethodGet && r.URL.Path == "/" {
-			if !s.allowed(t) {
-				http.Error(w, "Open the full address Krino printed, including the part after ?t=", http.StatusForbidden)
-				return
-			}
-			setSession(w, s.token)
-			http.Redirect(w, r, "/", http.StatusSeeOther)
-			return
-		}
-		c, err := r.Cookie(uiCookie)
-		if err != nil || !s.allowed(c.Value) {
-			http.Error(w, "Open the full address Krino printed when the console started, including the part after ?t=", http.StatusForbidden)
-			return
-		}
-		if r.Method != http.MethodGet {
-			// Anything that changes something must come from the
-			// console's own page, as JSON, and say so.
-			if o := r.Header.Get("Origin"); !s.origins[o] || r.Header.Get("X-Krino-Console") != "1" {
-				s.refuse(w, http.StatusForbidden, "That request did not come from the console's own page.")
-				return
-			}
-			if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-				s.refuse(w, http.StatusUnsupportedMediaType, "Requests are sent as JSON.")
-				return
-			}
-		}
-		mux.ServeHTTP(w, r)
-	})
-}
-
 func (s *uiServer) allowed(got string) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) == 1
 }
@@ -377,7 +452,8 @@ func (s *uiServer) cannotFix() string {
 	return ""
 }
 
-func (s *uiServer) state(w http.ResponseWriter, _ *http.Request) {
+func (s *uiServer) state(w http.ResponseWriter, r *http.Request) {
+	sess := who(r)
 	type named struct {
 		Name string `json:"name"`
 		Kind string `json:"kind"`
@@ -389,8 +465,15 @@ func (s *uiServer) state(w http.ResponseWriter, _ *http.Request) {
 		Registries []named   `json:"registries"`
 		CannotFix  string    `json:"cannot_fix,omitempty"`
 		Model      string    `json:"model,omitempty"`
-		Dir        string    `json:"dir"`
-	}{User: s.user, Scans: []*uiScan{}, Clusters: []named{}, Registries: []named{}, CannotFix: s.cannotFix(), Dir: s.opt.dir}
+		Dir        string    `json:"dir,omitempty"`
+		Me         uiMe      `json:"me"`
+		// Shared says people sign in; otherwise it is one person's own.
+		Shared bool `json:"shared"`
+	}{User: s.user, Scans: []*uiScan{}, Clusters: []named{}, Registries: []named{}, CannotFix: s.cannotFix(), Me: s.me(sess), Shared: s.shared}
+	if sess.Can(access.Connect) {
+		// Where things are kept on the server is for whoever runs it.
+		out.Dir = s.opt.dir
+	}
 	if s.opt.client != nil {
 		out.Model = s.opt.client.Describe().Model
 	}
@@ -472,12 +555,13 @@ func (s *uiServer) start(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, http.StatusBadRequest, upperInitial(err.Error())+".")
 		return
 	}
+	sess := who(r)
 	raw := make([]byte, 8)
 	if _, err := rand.Read(raw); err != nil {
 		s.refuse(w, http.StatusInternalServerError, "Krino could not start the scan.")
 		return
 	}
-	sc := &uiScan{ID: hex.EncodeToString(raw), Target: strings.TrimSpace(in.Target), Kind: in.Kind, State: "queued", Queued: time.Now().UTC(), fixes: map[int]*fixRun{}}
+	sc := &uiScan{ID: hex.EncodeToString(raw), Target: strings.TrimSpace(in.Target), Kind: in.Kind, By: sess.Name, State: "queued", Queued: time.Now().UTC(), fixes: map[int]*fixRun{}}
 	s.mu.Lock()
 	select {
 	case s.queue <- sc:
@@ -495,6 +579,7 @@ func (s *uiServer) start(w http.ResponseWriter, r *http.Request) {
 		s.order = s.order[:uiKept]
 	}
 	s.mu.Unlock()
+	s.note(r, "started a scan", sc.Kind+" "+sc.Target, "ok", "")
 	s.reply(w, http.StatusAccepted, map[string]string{"id": sc.ID})
 }
 
@@ -514,6 +599,13 @@ func (s *uiServer) cancel(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, http.StatusNotFound, "That scan is not here.")
 		return
 	}
+	// Someone who is not an administrator stops only what they started.
+	if sess := who(r); sess.Role != access.Admin && sc.By != sess.Name {
+		s.note(r, "cancelled a scan", sc.Kind+" "+sc.Target, "refused", "started by someone else")
+		s.refuse(w, http.StatusForbidden, "That scan was started by someone else. An administrator can cancel it.")
+		return
+	}
+	s.note(r, "cancelled a scan", sc.Kind+" "+sc.Target, "ok", "")
 	s.mu.Lock()
 	switch sc.State {
 	case "queued":
@@ -629,11 +721,22 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 			return
 		}
 	}
-	page, err := s.page(sc, rep, books)
-	if err != nil {
+	// Three copies are kept, so the report still opens after a restart:
+	// one for someone who may run fixes, one for someone who may not, and
+	// one that stands alone as a file to download.
+	var pages [3][]byte
+	for i, reader := range []access.Session{{Role: access.Admin}, {Role: access.Auditor}} {
+		if pages[i], err = s.page(rep, books, reader); err != nil {
+			fail(err)
+			return
+		}
+	}
+	var alone strings.Builder
+	if err := plain.WritePage(&alone, rep, 10, nil, nil); err != nil {
 		fail(err)
 		return
 	}
+	pages[2] = []byte(alone.String())
 	s.mu.Lock()
 	sc.rep, sc.Playbooks = rep, books
 	sc.State, sc.Finished, sc.Progress = "done", time.Now().UTC(), ""
@@ -645,33 +748,41 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 	sc.FixNow = rep.Counts.ByBucket[plain.FixNow] + rep.Counts.UnsafeModels + rep.Counts.ChangedModels
 	sc.Gaps = len(rep.Gaps)
 	if s.opt.client != nil {
-		sc.chat = &chatServer{rep: rep, client: s.opt.client, sendNames: s.opt.sendNames, token: s.token,
+		sc.chat = &chatServer{rep: rep, client: s.opt.client, sendNames: s.opt.sendNames, token: s.chatKey,
 			hosts: s.hosts, origins: s.origins, slots: make(chan struct{}, chatAtOnce), log: s.log}
 	}
 	s.mu.Unlock()
-	s.save(sc, page)
+	s.save(sc, pages[:])
 	fmt.Fprintf(s.log, "scan of %s: finished\n", sc.Kind)
 }
 
-// page renders a scan's report with what the console adds to it.
-func (s *uiServer) page(sc *uiScan, rep *plain.Report, books map[int]string) ([]byte, error) {
+// uiPages are the names a scan's three saved pages are kept under.
+var uiPages = [3]string{"report.html", "report-read.html", "report-file.html"}
+
+// page renders a scan's report with what the console adds to it, for one
+// reader: the button that runs a fix is there only for someone who may.
+func (s *uiServer) page(rep *plain.Report, books map[int]string, reader access.Session) ([]byte, error) {
 	runnable := map[int]bool{}
 	for rank := range books {
 		runnable[rank] = true
 	}
 	var chat *plain.Chat
 	if s.opt.client != nil {
-		chat = &plain.Chat{Token: s.token, Description: s.opt.client.Describe(), NamesSent: s.opt.sendNames}
+		chat = &plain.Chat{Token: s.chatKey, Description: s.opt.client.Describe(), NamesSent: s.opt.sendNames}
+	}
+	con := &plain.Console{Runnable: runnable, CannotRun: s.cannotFix(), User: s.user, Shared: s.shared}
+	if !reader.Can(access.Fix) {
+		con.NoFix = "Krino can carry this out. Running a fix needs an administrator."
 	}
 	var b strings.Builder
-	err := plain.WritePage(&b, rep, 10, chat, &plain.Console{Runnable: runnable, CannotRun: s.cannotFix(), User: s.user})
+	err := plain.WritePage(&b, rep, 10, chat, con)
 	return []byte(b.String()), err
 }
 
 // save keeps a finished scan, so it is still listed the next time the
-// console starts. The files are private to whoever ran it: they name
-// images and what is wrong with them.
-func (s *uiServer) save(sc *uiScan, page []byte) {
+// console starts. The files are private to whoever runs the console: they
+// name images and what is wrong with them.
+func (s *uiServer) save(sc *uiScan, pages [][]byte) {
 	dir := filepath.Join(s.opt.dir, sc.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
@@ -682,8 +793,8 @@ func (s *uiServer) save(sc *uiScan, page []byte) {
 	if err == nil {
 		_ = fileguard.Replace(filepath.Join(dir, "scan.json"), func(w io.Writer) error { _, err := w.Write(meta); return err })
 	}
-	if page != nil {
-		_ = fileguard.Replace(filepath.Join(dir, "report.html"), func(w io.Writer) error { _, err := w.Write(page); return err })
+	for i, page := range pages {
+		_ = fileguard.Replace(filepath.Join(dir, uiPages[i]), func(w io.Writer) error { _, err := w.Write(page); return err })
 	}
 }
 
@@ -693,6 +804,7 @@ func (s *uiServer) report(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	sess := who(r)
 	s.mu.Lock()
 	state, rep, books := sc.State, sc.rep, sc.Playbooks
 	s.mu.Unlock()
@@ -703,16 +815,22 @@ func (s *uiServer) report(w http.ResponseWriter, r *http.Request) {
 	var page []byte
 	var err error
 	if rep != nil {
-		// Rendered each time, so it says what can be run here now.
-		page, err = s.page(sc, rep, books)
+		// Rendered each time, so it says what this reader can run here now.
+		page, err = s.page(rep, books, sess)
 	} else {
-		// A scan from an earlier run of the console: shown as saved.
-		page, err = os.ReadFile(filepath.Join(s.opt.dir, sc.ID, "report.html"))
+		// A scan from an earlier run of the console: shown as saved, in
+		// the copy for what this reader may do.
+		name := uiPages[1]
+		if sess.Can(access.Fix) {
+			name = uiPages[0]
+		}
+		page, err = os.ReadFile(filepath.Join(s.opt.dir, sc.ID, name))
 	}
 	if err != nil {
-		http.Error(w, "That report could not be opened.", http.StatusInternalServerError)
+		http.Error(w, "That report could not be opened. Scan again to see it.", http.StatusInternalServerError)
 		return
 	}
+	s.note(r, "opened a report", sc.Kind+" "+sc.Target, "ok", "")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(page)
 }
@@ -805,6 +923,13 @@ func (s *uiServer) fix(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, http.StatusConflict, "That fix is already running.")
 		return
 	}
+	// A fix changes something, so it is not started unless the record of
+	// who asked for it can be written.
+	sess, what := who(r), fmt.Sprintf("%s %s, step %d", sc.Kind, sc.Target, in.Rank)
+	if !s.note(r, "started a fix", what, "ok", "") {
+		s.refuse(w, http.StatusInternalServerError, "Krino could not write its record of who did what, so it did not start the fix.")
+		return
+	}
 	select {
 	case s.fixing <- struct{}{}:
 	default:
@@ -819,8 +944,13 @@ func (s *uiServer) fix(w http.ResponseWriter, r *http.Request) {
 		defer func() { <-s.fixing }()
 		s.runFix(f, path)
 		s.mu.Lock()
-		state := f.State
+		state, why := f.State, f.Error
 		s.mu.Unlock()
+		outcome := "ok"
+		if state != "done" {
+			outcome = "failed"
+		}
+		_ = s.activity.Record(access.Event{Who: sess.Name, Role: sess.Role, Action: "fix finished", Target: what, Outcome: outcome, Detail: why})
 		fmt.Fprintf(s.log, "fix %d: %s\n", in.Rank, state)
 	}()
 	s.reply(w, http.StatusAccepted, map[string]string{"state": "running"})
@@ -875,6 +1005,10 @@ func (s *uiServer) runFix(f *fixRun, path string) {
 				// its setting names mean nothing on this page.
 				said := strings.ReplaceAll(m[1], `\"`, `"`)
 				said = strings.TrimSuffix(said, " Set krino_push_to to publish it.")
+				if s.shared {
+					// Nobody reading this owns the storage it is in.
+					said = strings.Replace(said, "in your own Podman storage", "in the Podman storage of "+s.user+", the account Krino runs under", 1)
+				}
 				f.Summary = append(f.Summary, said)
 			}
 		case strings.HasPrefix(line, "fatal: "):

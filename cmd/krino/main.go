@@ -221,6 +221,12 @@ Start here:
   krino ui        the same in your browser: name something to scan, read the explained
                   report, and press a button to carry out a fix. Runs as you on this
                   machine only, never as root, and publishes nothing
+  krino ui user add NAME --role admin|user|auditor
+                  let other people sign in, each with a role: an administrator connects
+                  clusters and registries, scans and fixes; a user scans and reads reports;
+                  an auditor reads reports and the record of who did what
+  krino ui provider set --issuer URL --client-id ID --group GROUP=ROLE
+                  let people sign in with your identity provider (OpenID Connect)
 
 Everything else:
   krino console-state --config PATH preflight

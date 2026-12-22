@@ -7,118 +7,342 @@
 <style>
 :root{color-scheme:light dark;
 --bg:#f3f5f8;--card:#fff;--ink:#14202c;--soft:#566473;--rule:#d9dfe6;--band:#0f2b3a;--bandink:#f2f6f9;--accent:#0a6c74;
---now:#b3261e;--none:#23764a;--up:#fdf0ee}
+--now:#b3261e;--none:#23764a;--up:#fdf0ee;--good:#eaf5ee}
 @media(prefers-color-scheme:dark){:root{--bg:#0f151b;--card:#18212a;--ink:#e7edf3;--soft:#9aa8b6;--rule:#2a3643;--band:#0b1c26;--bandink:#e7edf3;--accent:#56c2cb;
---now:#ff8f85;--none:#7bd29b;--up:#2b1d1c}}
+--now:#ff8f85;--none:#7bd29b;--up:#2b1d1c;--good:#16261d}}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-h1,h2{margin:0;line-height:1.2}
+h1,h2,h3{margin:0;line-height:1.2}
 p{margin:0 0 10px}
 .top{background:var(--band);color:var(--bandink)}
-.top .in{max-width:860px;margin:0 auto;padding:14px max(3vw,16px);display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;justify-content:space-between}
+.top .in{max-width:900px;margin:0 auto;padding:12px max(3vw,16px) 0;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;justify-content:space-between}
 .top b{font-size:18px}
-.top span{font-size:14px;opacity:.85}
-main{max-width:860px;margin:0 auto;padding:26px max(3vw,16px) 60px}
-h1{font-size:clamp(26px,3.4vw,34px);margin-bottom:14px}
+.me{font-size:14px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+.me span{opacity:.85}
+.me button{background:none;border:1px solid #ffffff55;border-radius:6px;color:var(--bandink);font:inherit;font-size:13.5px;padding:2px 10px;cursor:pointer}
+nav{flex:1 1 100%;display:flex;gap:2px;overflow-x:auto;margin-top:6px}
+nav a{color:var(--bandink);opacity:.8;text-decoration:none;padding:8px 14px;border-radius:8px 8px 0 0;font-weight:600;font-size:15px;white-space:nowrap}
+nav a.on{background:var(--bg);color:var(--ink);opacity:1}
+main{max-width:900px;margin:0 auto;padding:26px max(3vw,16px) 60px}
+h1{font-size:clamp(24px,3.2vw,32px);margin-bottom:14px}
 h2{font-size:19px;margin:30px 0 10px}
+h3{font-size:16px;margin:0 0 6px}
 .card{background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:16px 18px}
-form{display:flex;flex-wrap:wrap;gap:10px}
-input,select{flex:1 1 280px;padding:11px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+form.row{display:flex;flex-wrap:wrap;gap:10px}
+input,select,textarea{padding:10px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+form.row input,form.row select{flex:1 1 240px}
+textarea{width:100%;min-height:90px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace}
 button{font:inherit;cursor:pointer}
-.go{border:0;border-radius:8px;background:var(--accent);color:var(--card);font-weight:650;padding:11px 20px}
+.go{border:0;border-radius:8px;background:var(--accent);color:var(--card);font-weight:650;padding:10px 20px}
 .go[disabled]{opacity:.5;cursor:not-allowed}
+.btn{border:1px solid var(--rule);background:var(--bg);border-radius:8px;padding:6px 12px;font-weight:600;font-size:14.5px;color:var(--accent);text-decoration:none;display:inline-block}
+.btn.warn{color:var(--now)}
 .small{font-size:14px;color:var(--soft)}
 .or{margin-top:14px;padding-top:14px;border-top:1px solid var(--rule)}
 .err{color:var(--now);font-weight:600;margin:10px 0 0}
-ul.scans{list-style:none;margin:0;padding:0}
-ul.scans li{background:var(--card);border:1px solid var(--rule);border-left:5px solid var(--rule);border-radius:10px;padding:12px 16px;margin:8px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;align-items:center}
-ul.scans li.done{border-left-color:var(--none)}
-ul.scans li.urgent{border-left-color:var(--now)}
-ul.scans li.failed{border-left-color:var(--soft)}
-ul.scans li.running,ul.scans li.queued{border-left-color:var(--accent)}
+.note{background:var(--good);border:1px solid var(--none);border-radius:8px;padding:12px 14px;margin:12px 0 0}
+.note code{font-size:17px;font-weight:700;letter-spacing:.03em;user-select:all}
+ul.list{list-style:none;margin:0;padding:0}
+ul.list li{background:var(--card);border:1px solid var(--rule);border-left:5px solid var(--rule);border-radius:10px;padding:12px 16px;margin:8px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;align-items:center}
+ul.list li.done{border-left-color:var(--none)}
+ul.list li.urgent{border-left-color:var(--now)}
+ul.list li.failed{border-left-color:var(--soft)}
+ul.list li.running,ul.list li.queued{border-left-color:var(--accent)}
 .t{font-weight:650;overflow-wrap:anywhere}
-.s{grid-column:1;font-size:14.5px;color:var(--soft)}
+.s{grid-column:1;font-size:14.5px;color:var(--soft);overflow-wrap:anywhere}
 .s b{color:var(--now)}
-.a{grid-row:1/3;grid-column:2}
-.a a,.a button{display:inline-block;border:1px solid var(--rule);background:var(--bg);border-radius:8px;padding:7px 14px;font-weight:600;font-size:14.5px;color:var(--accent);text-decoration:none}
+.a{grid-row:1/3;grid-column:2;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.out{grid-column:1/-1;margin:8px 0 0;background:var(--bg);border-radius:8px;padding:10px 12px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .empty{color:var(--soft);padding:6px 0}
-details{margin-top:26px;color:var(--soft);font-size:14.5px}
+.head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:0 0 6px}
+.roles .card{padding:12px 14px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 14px;margin:12px 0}
+.fields label{display:block;font-size:14px;font-weight:600}
+.fields label span{display:block;font-weight:400;color:var(--soft);font-size:13px;margin-bottom:3px}
+.fields input,.fields select{width:100%}
+.wide{grid-column:1/-1}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th{text-align:left;font-size:13px;color:var(--soft);font-weight:600;padding:6px 10px 6px 0;border-bottom:1px solid var(--rule)}
+td{padding:8px 10px 8px 0;border-bottom:1px solid var(--rule);vertical-align:top;overflow-wrap:anywhere}
+td.no{color:var(--now);font-weight:600}
+.scroll{overflow-x:auto}
+details{margin-top:18px;color:var(--soft);font-size:14.5px}
 summary{cursor:pointer}
-@media(max-width:600px){ul.scans li{grid-template-columns:minmax(0,1fr)}.a{grid-row:auto;grid-column:1;margin-top:6px}}
+dialog{border:1px solid var(--rule);border-radius:12px;background:var(--card);color:var(--ink);padding:22px;max-width:min(440px,92vw)}
+dialog::backdrop{background:#0008}
+dialog label{display:block;font-size:14.5px;font-weight:600;margin:10px 0 4px}
+dialog input{width:100%}
+.dlg{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+@media(max-width:600px){ul.list li{grid-template-columns:minmax(0,1fr)}.a{grid-row:auto;grid-column:1;margin-top:6px;justify-content:flex-start}}
 </style>
 </head>
 <body>
-<div class="top"><div class="in"><b>Krino</b><span id="who"></span></div></div>
+<div class="top"><div class="in">
+ <b>Krino</b>
+ <div class="me"><span id="who"></span><button type="button" id="pwbtn" hidden>Change password</button><button type="button" id="outbtn" hidden>Sign out</button></div>
+ <nav id="nav" aria-label="Sections" hidden>
+  <a href="#scans" data-tab="scans">Scans</a>
+  <a href="#connections" data-tab="connections" data-can="connect">Connections</a>
+  <a href="#people" data-tab="people" data-can="manage_people">People</a>
+  <a href="#activity" data-tab="activity" data-can="read_activity">Activity</a>
+ </nav>
+</div></div>
 <main>
- <h1>What do you want to scan?</h1>
- <div class="card">
-  <form id="image">
-   <input id="ref" type="text" autocomplete="off" spellcheck="false" placeholder="An image, for example registry.example.com/team/app:1.2" aria-label="Image to scan" autofocus>
-   <button class="go" type="submit">Scan</button>
-  </form>
-  <div class="or" id="whole" hidden>
-   <p class="small" style="margin-bottom:8px">Or scan everything in a cluster or registry an administrator has connected:</p>
-   <form id="named"><select id="pick" aria-label="Cluster or registry to scan"></select><button class="go" type="submit">Scan it</button></form>
+
+<section id="scans">
+ <div id="canscan" hidden>
+  <h1>What do you want to scan?</h1>
+  <div class="card">
+   <form class="row" id="image">
+    <input id="ref" type="text" autocomplete="off" spellcheck="false" placeholder="An image, for example registry.example.com/team/app:1.2" aria-label="Image to scan">
+    <button class="go" type="submit">Scan</button>
+   </form>
+   <div class="or" id="whole" hidden>
+    <p class="small" style="margin-bottom:8px">Or scan everything in a connected cluster or registry:</p>
+    <form class="row" id="named"><select id="pick" aria-label="Cluster or registry to scan"></select><button class="go" type="submit">Scan it</button></form>
+   </div>
+   <p class="small or" id="nowhole" hidden></p>
+   <p class="err" id="err" role="alert" hidden></p>
   </div>
-  <p class="small or" id="nowhole" hidden>To scan a whole cluster or registry from here, an administrator connects it once with <code>krino integrate add</code>. Krino only ever reads from it.</p>
-  <p class="err" id="err" role="alert" hidden></p>
  </div>
-
- <h2>Scans</h2>
- <ul class="scans" id="scans"></ul>
+ <h1 id="readonly" hidden>Reports</h1>
+ <div class="head"><h2 id="scansh">Scans</h2><a class="btn" id="listcsv" href="/api/scans.csv" download hidden>Download this list</a></div>
+ <ul class="list" id="scanlist"></ul>
  <p class="empty" id="empty">Nothing scanned yet.</p>
-
  <details><summary>What this console does, and what it will not do</summary>
-  <p style="margin-top:8px">It scans what you name, explains what it finds in plain terms, and can carry out a fix when you ask it to. A fix builds an updated copy of an image on this machine and scans it to prove the fix worked.</p>
-  <p>It runs as you, on this machine, and is served to this machine only. It does not use root. It never publishes or deploys anything: rolling a fixed image out stays your decision.</p>
+  <p style="margin-top:8px">It scans what is named, explains what it finds in plain terms, and can carry out a fix when someone allowed to asks it to. A fix builds an updated copy of an image and scans it to prove the fix worked.</p>
+  <p id="runsas"></p>
   <p id="fixnote"></p>
-  <p>Scans are kept in <code id="dir"></code>, readable only by you.</p>
+  <p id="dirnote" hidden>Scans are kept in <code id="dir"></code>, readable only by the account Krino runs as.</p>
  </details>
+</section>
+
+<section id="connections" hidden>
+ <h1>Connections</h1>
+ <p class="small">A connected cluster or registry can be scanned as a whole. Krino only ever reads from it. The permissions it needs are granted on the platform, by that platform's administrator: <code>krino integrate grant NAME</code> prints exactly what to apply.</p>
+ <ul class="list" id="connlist"></ul>
+ <p class="empty" id="connempty">Nothing connected yet.</p>
+ <h2>Connect a cluster or registry</h2>
+ <form class="card" id="connform">
+  <div class="fields">
+   <label class="wide">What it is<select id="ckind"></select></label>
+   <label>Name here<span>Lowercase letters, digits and dashes</span><input id="cname" autocomplete="off" spellcheck="false" required pattern="[a-z0-9][a-z0-9-]*" maxlength="63"></label>
+   <label id="cendl">Address<span id="cendhint"></span><input id="cend" autocomplete="off" spellcheck="false"></label>
+  </div>
+  <div class="fields" id="cmain"></div>
+  <details id="cmorebox"><summary>More settings</summary><div class="fields" id="cmore"></div></details>
+  <p class="small">A credential typed here is kept in a file only the account Krino runs as can read. It is never shown again.</p>
+  <button class="go" type="submit">Connect</button>
+  <p class="err" id="cerr" role="alert" hidden></p>
+ </form>
+</section>
+
+<section id="people" hidden>
+ <h1>People</h1>
+ <div class="roles" id="roles"></div>
+ <p class="card" id="solo" hidden>This console was started for one person and nobody signs in. To let other people use it, each with a role, whoever runs Krino adds the first administrator and restarts it:<br><code>krino ui user add NAME --role admin</code></p>
+ <div id="shared" hidden>
+  <h2>Who can sign in</h2>
+  <div class="card scroll"><table><thead><tr><th>Name</th><th>Role</th><th>State</th><th></th></tr></thead><tbody id="plist"></tbody></table></div>
+  <div class="note" id="pnote" hidden></div>
+  <h2>Add a person</h2>
+  <form class="card row" id="pform">
+   <input id="pname" placeholder="Sign-in name, for example sam or sam@example.com" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+   <select id="prole" aria-label="Role"></select>
+   <button class="go" type="submit">Add</button>
+  </form>
+  <p class="err" id="perr" role="alert" hidden></p>
+  <div id="prov" hidden>
+   <h2 id="provh"></h2>
+   <div class="card"><p>People in these groups at your identity provider sign in without an account here, and get the role shown. Their password is never seen by Krino.</p>
+    <table><thead><tr><th>At the provider</th><th>Role here</th></tr></thead><tbody id="provlist"></tbody></table>
+    <p class="small" style="margin-top:10px">Changed on the machine Krino runs on, by whoever runs it: <code>krino ui provider set</code>.</p></div>
+  </div>
+  <p class="small" id="noprov" hidden style="margin-top:18px">To let people sign in with your organisation's identity provider (Keycloak, Microsoft Entra ID, Okta and others), whoever runs Krino sets it up with <code>krino ui provider set</code>.</p>
+ </div>
+</section>
+
+<section id="activity" hidden>
+ <div class="head"><h1>Activity</h1><a class="btn" href="/api/activity.csv" download>Download the record</a></div>
+ <p class="small">Who did what, newest first: sign-ins, scans, fixes, reports opened, changes to people and connections, and anything that was refused.</p>
+ <form class="row" style="margin:12px 0"><input id="afind" type="search" placeholder="Filter by person, action or what it was done to" aria-label="Filter activity"></form>
+ <div class="card scroll"><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Result</th></tr></thead><tbody id="alist"></tbody></table></div>
+ <p class="empty" id="aempty" hidden>Nothing recorded yet.</p>
+</section>
 </main>
+
+<dialog id="ask"><h3 id="askh"></h3><p id="askp" style="margin-top:8px"></p>
+ <div class="dlg"><button type="button" class="btn" id="askno">Cancel</button><button type="button" class="go" id="askyes"></button></div></dialog>
+<dialog id="pwd"><h3>Change your password</h3>
+ <form id="pwform"><label for="pwcur">Current password</label><input id="pwcur" type="password" autocomplete="current-password" required>
+ <label for="pwnew">New password</label><input id="pwnew" type="password" autocomplete="new-password" minlength="12" required>
+ <label for="pwagain">New password again</label><input id="pwagain" type="password" autocomplete="new-password" minlength="12" required>
+ <p class="err" id="pwerr" role="alert" hidden></p>
+ <div class="dlg"><button type="button" class="btn" id="pwno">Cancel</button><button type="submit" class="go">Change it</button></div></form></dialog>
+
 <script>
 (function(){
-var d=document,$=function(id){return d.getElementById(id)},timer=null;
+var d=document,$=function(id){return d.getElementById(id)},timer=null,me=null,st=null,kinds=[],events=[];
 function el(tag,cls,text){var e=d.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 function ago(t){var s=Math.max(0,(Date.now()-Date.parse(t))/1000);
  return s<90?'just now':s<3600?Math.round(s/60)+' minutes ago':s<86400?Math.round(s/3600)+' hours ago':Math.round(s/86400)+' days ago';}
+function gone(r,j){if(r.status===401||(j&&j.sign_in)){location.replace('/sign-in');return true;}return false;}
+function get(path){return fetch(path,{headers:{'X-Krino-Console':'1'}}).then(function(r){return r.json().then(function(j){if(gone(r,j))throw 0;return j;});});}
 function post(path,body){return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Krino-Console':'1'},body:JSON.stringify(body||{})})
- .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});});}
-function fail(text){var e=$('err');e.textContent=text;e.hidden=!text;}
+ .then(function(r){return r.json().then(function(j){if(gone(r,j))throw 0;return {ok:r.ok,j:j};});});}
+function say(id,text){var e=$(id);e.textContent=text||'';e.hidden=!text;}
+function btn(text,fn,cls){var b=el('button','btn'+(cls?' '+cls:''),text);b.type='button';b.addEventListener('click',fn);return b;}
+function confirmThen(title,text,yes,fn){$('askh').textContent=title;$('askp').textContent=text;$('askyes').textContent=yes;
+ $('askyes').onclick=function(){$('ask').close();fn();};$('ask').showModal();}
+$('askno').addEventListener('click',function(){$('ask').close();});
+
+/* Sections */
+function tab(){var want=(location.hash||'#scans').slice(1),ok=false;
+ d.querySelectorAll('nav a').forEach(function(a){if(a.dataset.tab===want&&!a.hidden)ok=true;});
+ if(!ok)want='scans';
+ d.querySelectorAll('nav a').forEach(function(a){a.classList.toggle('on',a.dataset.tab===want);});
+ d.querySelectorAll('main>section').forEach(function(s){s.hidden=s.id!==want;});
+ if(want==='connections')loadConnections();if(want==='people')loadPeople();if(want==='activity')loadActivity();}
+window.addEventListener('hashchange',tab);
+
+/* Scans */
 function row(s){
  var li=el('li',s.state+(s.state==='done'&&s.fix_now?' urgent':'')),a=el('div','a'),line=el('div','s');
  li.appendChild(el('div','t',s.target));
  if(s.state==='queued'){line.textContent='Waiting for the scan before it.';}
- else if(s.state==='running'){line.textContent='Scanning… '+(s.progress||'');}
+ else if(s.state==='running'){line.textContent='Scanning\u2026 '+(s.progress||'');}
  else if(s.state==='failed'){line.textContent='Not scanned. '+(s.error||'');}
  else{
-  line.appendChild(d.createTextNode(s.headline+' · '));
+  line.appendChild(d.createTextNode(s.headline+' \u00b7 '));
   if(s.fix_now){line.appendChild(el('b','',s.fix_now+' to fix now'));}else{line.appendChild(d.createTextNode('nothing to fix now'));}
-  if(s.gaps)line.appendChild(d.createTextNode(' · part of it could not be read'));
-  line.appendChild(d.createTextNode(' · '+ago(s.finished)));
+  if(s.gaps)line.appendChild(d.createTextNode(' \u00b7 part of it could not be read'));
+  line.appendChild(d.createTextNode(' \u00b7 '+ago(s.finished)));
  }
- if(s.state==='done'){var open=el('a','','Open report');open.href='/scan/'+s.id+'/';a.appendChild(open);}
- if(s.state==='queued'||s.state==='running'){var c=el('button','','Cancel');c.type='button';c.addEventListener('click',function(){post('/api/scans/'+s.id+'/cancel').then(load);});a.appendChild(c);}
+ if(st.shared&&s.by)line.appendChild(d.createTextNode(' \u00b7 asked for by '+s.by));
+ if(s.state==='done'&&me.can.read_reports){var open=el('a','btn','Open report');open.href='/scan/'+s.id+'/';a.appendChild(open);}
+ if((s.state==='queued'||s.state==='running')&&me.can.scan&&(me.role==='admin'||s.by===me.name)){
+  a.appendChild(btn('Cancel',function(){post('/api/scans/'+s.id+'/cancel').then(load);}));}
  li.appendChild(a);li.appendChild(line);return li;}
 function load(){
  clearTimeout(timer);
- fetch('/api/state',{headers:{'X-Krino-Console':'1'}}).then(function(r){return r.json();}).then(function(st){
-  $('who').textContent='Running as '+st.user+' on this machine'+(st.model?' · model '+st.model:'');
-  $('dir').textContent=st.dir;
+ get('/api/state').then(function(state){
+  st=state;me=state.me;
+  $('who').textContent=st.shared?(me.display||me.name)+' \u00b7 '+me.role_label:'Running as '+st.user+' on this machine'+(st.model?' \u00b7 model '+st.model:'');
+  $('outbtn').hidden=!st.shared;$('pwbtn').hidden=!(st.shared&&me.source==='account');
+  var shown=0;d.querySelectorAll('nav a').forEach(function(a){a.hidden=!!a.dataset.can&&!me.can[a.dataset.can];if(!a.hidden)shown++;});
+  $('nav').hidden=shown<2;
+  d.querySelector('nav a[data-tab=scans]').textContent=me.can.scan?'Scans':'Reports';
+  $('canscan').hidden=!me.can.scan;$('readonly').hidden=me.can.scan;$('scansh').hidden=!me.can.scan;
+  $('listcsv').hidden=!me.can.read_reports||!st.scans.length;
+  $('runsas').textContent=st.shared?'Scans and fixes run on the machine Krino runs on, as '+st.user+', an account without root. It never publishes or deploys anything: rolling a fixed image out stays a person\u2019s decision.'
+   :'It runs as you, on this machine, and is served to this machine only. It does not use root. It never publishes or deploys anything: rolling a fixed image out stays your decision.';
   $('fixnote').textContent=st.cannot_fix||'Fixes run with Ansible and Podman, which are installed here.';
+  $('dirnote').hidden=!st.dir;$('dir').textContent=st.dir||'';
   var pick=$('pick'),names=[];
   st.clusters.forEach(function(c){names.push(['cluster',c.name,'Cluster: '+c.name]);});
   st.registries.forEach(function(c){names.push(['registry',c.name,'Registry: '+c.name]);});
   if(pick.options.length!==names.length){pick.textContent='';names.forEach(function(n){var o=el('option','',n[2]);o.value=n[0]+':'+n[1];pick.appendChild(o);});}
   $('whole').hidden=!names.length;$('nowhole').hidden=!!names.length;
-  var list=$('scans'),busy=false;list.textContent='';
+  $('nowhole').textContent=me.can.connect?'To scan a whole cluster or registry, connect it first under Connections. Krino only ever reads from it.'
+   :'To scan a whole cluster or registry, an administrator connects it first. Krino only ever reads from it.';
+  var list=$('scanlist'),busy=false;list.textContent='';
   st.scans.forEach(function(s){list.appendChild(row(s));if(s.state==='queued'||s.state==='running')busy=true;});
   $('empty').hidden=st.scans.length>0;
+  if(!load.done){load.done=true;tab();}
   timer=setTimeout(load,busy?2000:15000);
- }).catch(function(){$('who').textContent='Krino is no longer running. Start the console again.';});}
-function start(kind,target){fail('');post('/api/scans',{kind:kind,target:target}).then(function(res){if(!res.ok){fail(res.j.error||'The scan could not be started.');return;}$('ref').value='';load();})
- .catch(function(){fail('Krino is no longer running. Start the console again.');});}
-$('image').addEventListener('submit',function(e){e.preventDefault();var v=$('ref').value.trim();if(!v){fail('Type the name of an image first.');return;}start('image',v);});
+ }).catch(function(e){if(e!==0)$('who').textContent='Krino is not answering. It may have been stopped.';timer=setTimeout(load,15000);});}
+function start(kind,target){say('err','');post('/api/scans',{kind:kind,target:target}).then(function(res){if(!res.ok){say('err',res.j.error||'The scan could not be started.');return;}$('ref').value='';load();})
+ .catch(function(e){if(e!==0)say('err','Krino is not answering. It may have been stopped.');});}
+$('image').addEventListener('submit',function(e){e.preventDefault();var v=$('ref').value.trim();if(!v){say('err','Type the name of an image first.');return;}start('image',v);});
 $('named').addEventListener('submit',function(e){e.preventDefault();var v=$('pick').value,i=v.indexOf(':');if(i>0)start(v.slice(0,i),v.slice(i+1));});
+
+/* Signing out and changing a password */
+$('outbtn').addEventListener('click',function(){post('/auth/sign-out').then(function(){location.replace('/sign-in');});});
+$('pwbtn').addEventListener('click',function(){$('pwform').reset();say('pwerr','');$('pwd').showModal();});
+$('pwno').addEventListener('click',function(){$('pwd').close();});
+$('pwform').addEventListener('submit',function(e){e.preventDefault();
+ if($('pwnew').value!==$('pwagain').value){say('pwerr','The two new passwords are not the same.');return;}
+ post('/auth/password',{current:$('pwcur').value,'new':$('pwnew').value}).then(function(res){if(!res.ok){say('pwerr',res.j.error);return;}$('pwd').close();});});
+
+/* Connections */
+var names={kubernetes:'Kubernetes cluster',openshift:'Red Hat OpenShift cluster',rancher:'SUSE Rancher cluster',eks:'Amazon EKS cluster',aks:'Azure AKS cluster',gke:'Google GKE cluster',nutanix:'Nutanix cluster',vsphere:'VMware vSphere cluster',registry:'Container registry'};
+function field(kind,name,meaning,secret){var l=el('label','',name.replace(/_/g,' ').replace(/^./,function(c){return c.toUpperCase();}));l.appendChild(el('span','',meaning));
+ var i=el('input');i.type=secret?'password':'text';i.autocomplete=secret?'new-password':'off';i.spellcheck=false;i.dataset[secret?'secret':'setting']=name;l.appendChild(i);return l;}
+function kindForm(){var k=kinds.filter(function(x){return x.kind===$('ckind').value;})[0];if(!k)return;
+ var need={};(k.require||[]).forEach(function(g){g.forEach(function(n){need[n]=g.length===1?'Needed':'Needed: one of '+g.join(', ').replace(/_/g,' ');});});
+ var main=$('cmain'),more=$('cmore');main.textContent='';more.textContent='';
+ $('cendhint').textContent=need.endpoint||'Where it answers, if it has one address';
+ $('cendl').hidden=!need.endpoint&&['eks','aks','gke'].indexOf(k.kind)>=0;
+ (k.settings||[]).forEach(function(f){(need[f.name]?main:more).appendChild(field(k,f.name,f.meaning,false));});
+ (k.secrets||[]).forEach(function(f){(need[f.name]||k.secrets.length===1?main:more).appendChild(field(k,f.name,f.meaning,true));});
+ if(k.ca){var l=el('label','wide','Certificate authority');l.appendChild(el('span','','Only for a private certificate authority: paste its certificate, from BEGIN CERTIFICATE to END CERTIFICATE'));var t=el('textarea');t.id='cca';t.spellcheck=false;l.appendChild(t);more.appendChild(l);}
+ $('cmorebox').hidden=!more.children.length;$('cmorebox').open=false;}
+function connRow(c){var li=el('li','done'),a=el('div','a'),out=el('div','out');out.hidden=true;
+ li.appendChild(el('div','t',c.name));
+ li.appendChild(a);
+ li.appendChild(el('div','s',(names[c.kind]||c.kind)+(c.where?' \u00b7 '+c.where:'')+' \u00b7 '+(c.checked?'checked '+ago(c.checked):'not checked yet')));
+ a.appendChild(btn('Check',function(e){var b=e.target;b.disabled=true;out.hidden=false;out.textContent='Checking\u2026';
+  post('/api/connections/'+c.name+'/check').then(function(res){b.disabled=false;var j=res.j;
+   if(j.ok)li.querySelector('.s').textContent=(names[c.kind]||c.kind)+(c.where?' \u00b7 '+c.where:'')+' \u00b7 checked just now';
+   out.textContent=(j.ok?'Ready to scan.\n\n':'Not ready to scan'+(j.error?': '+j.error:'')+'\n\n')+((j.lines||[]).join('\n')||j.error||'');});}));
+ a.appendChild(btn('Remove',function(){confirmThen('Remove '+c.name+'?','Krino will no longer be able to scan it. Its credential stays valid on the platform until it is revoked there.','Remove',function(){post('/api/connections/'+c.name+'/remove').then(function(){loadConnections();load();});});},'warn'));
+ li.appendChild(out);return li;}
+function loadConnections(){if(!me.can.connect)return;get('/api/connections').then(function(j){
+  if(!kinds.length){kinds=j.kinds;var sel=$('ckind');kinds.forEach(function(k){var o=el('option','',names[k.kind]||k.kind);o.value=k.kind;sel.appendChild(o);});kindForm();}
+  var list=$('connlist');list.textContent='';j.connections.forEach(function(c){list.appendChild(connRow(c));});$('connempty').hidden=j.connections.length>0;});}
+$('ckind').addEventListener('change',kindForm);
+$('connform').addEventListener('submit',function(e){e.preventDefault();say('cerr','');
+ var body={kind:$('ckind').value,name:$('cname').value.trim(),endpoint:$('cend').value.trim(),settings:{},secrets:{},ca:$('cca')?$('cca').value:''};
+ d.querySelectorAll('#connform [data-setting]').forEach(function(i){if(i.value.trim())body.settings[i.dataset.setting]=i.value.trim();});
+ d.querySelectorAll('#connform [data-secret]').forEach(function(i){if(i.value)body.secrets[i.dataset.secret]=i.value;});
+ post('/api/connections',body).then(function(res){if(!res.ok){say('cerr',res.j.error);return;}$('connform').reset();kindForm();loadConnections();load();});});
+
+/* People */
+function personRow(p,roles){var tr=el('tr'),td=el('td'),sel=el('select');
+ tr.appendChild(el('td','',p.name));
+ roles.forEach(function(r){var o=el('option','',r.label);o.value=r.role;o.selected=r.role===p.role;sel.appendChild(o);});
+ sel.setAttribute('aria-label','Role of '+p.name);sel.disabled=p.name===me.name&&me.source==='account';
+ sel.addEventListener('change',function(){change(p.name,{role:sel.value});});td.appendChild(sel);tr.appendChild(td);
+ tr.appendChild(el('td','',p.disabled?'Stopped':p.must_change?'Has not signed in yet':'Can sign in'));
+ var a=el('td');a.style.whiteSpace='nowrap';
+ a.appendChild(btn('New password',function(){confirmThen('Give '+p.name+' a new password?','Krino makes one up and shows it to you once, to pass on. They choose their own when they next sign in, and are signed out everywhere now.','Make a new password',function(){change(p.name,{reset:true});});}));
+ if(!(p.name===me.name&&me.source==='account')){
+  a.appendChild(d.createTextNode(' '));
+  a.appendChild(btn(p.disabled?'Let sign in':'Stop',function(){change(p.name,{disabled:!p.disabled});}));
+  a.appendChild(d.createTextNode(' '));
+  a.appendChild(btn('Remove',function(){confirmThen('Remove '+p.name+'?','They will no longer be able to sign in, and are signed out now.','Remove',function(){post('/api/people/'+encodeURIComponent(p.name)+'/remove').then(function(res){say('perr',res.ok?'':res.j.error);loadPeople();});});},'warn'));}
+ tr.appendChild(a);return tr;}
+function handed(j){var n=$('pnote');n.textContent='';n.hidden=!j.password;if(!j.password)return;
+ n.appendChild(d.createTextNode('Password for '+j.name+' to sign in with: '));n.appendChild(el('code','',j.password));
+ n.appendChild(el('div','small','Pass it on privately. They choose their own the first time they use it. It is not shown again.'));}
+function change(name,body){say('perr','');post('/api/people/'+encodeURIComponent(name),body).then(function(res){if(!res.ok)say('perr',res.j.error);else handed(res.j);loadPeople();});}
+function loadPeople(){if(!me.can.manage_people)return;get('/api/people').then(function(j){
+  var box=$('roles');box.textContent='';j.roles.forEach(function(r){var c=el('div','card');c.appendChild(el('h3','',r.label));c.appendChild(el('div','small',r.summary));box.appendChild(c);});
+  $('solo').hidden=j.shared;$('shared').hidden=!j.shared;
+  var sel=$('prole');if(!sel.options.length)j.roles.forEach(function(r){var o=el('option','',r.label);o.value=r.role;o.selected=r.role==='user';sel.appendChild(o);});
+  var list=$('plist');list.textContent='';j.accounts.forEach(function(p){list.appendChild(personRow(p,j.roles));});
+  var label={};j.roles.forEach(function(r){label[r.role]=r.label;});
+  $('prov').hidden=!j.provider;$('noprov').hidden=!!j.provider;
+  if(j.provider){$('provh').textContent='Signing in with '+(j.provider.label||'your identity provider');var t=$('provlist');t.textContent='';
+   Object.keys(j.provider.groups||{}).sort().forEach(function(g){var tr=el('tr');tr.appendChild(el('td','','Group '+g));tr.appendChild(el('td','',label[j.provider.groups[g]]));t.appendChild(tr);});
+   Object.keys(j.provider.people||{}).sort().forEach(function(g){var tr=el('tr');tr.appendChild(el('td','',g));tr.appendChild(el('td','',label[j.provider.people[g]]));t.appendChild(tr);});}
+ });}
+$('pform').addEventListener('submit',function(e){e.preventDefault();say('perr','');
+ post('/api/people',{name:$('pname').value.trim(),role:$('prole').value}).then(function(res){if(!res.ok){say('perr',res.j.error);return;}$('pname').value='';handed(res.j);loadPeople();});});
+
+/* Activity */
+function showActivity(){var q=$('afind').value.trim().toLowerCase(),list=$('alist'),n=0;list.textContent='';
+ events.forEach(function(e){var what=e.action+(e.target?': '+e.target:'')+(e.detail?' ('+e.detail+')':'');
+  if(q&&((e.who||'')+' '+what+' '+e.outcome).toLowerCase().indexOf(q)<0)return;n++;
+  var tr=el('tr');tr.appendChild(el('td','',new Date(e.time).toLocaleString()));
+  tr.appendChild(el('td','',e.who||'\u2014'));tr.appendChild(el('td','',what));
+  tr.appendChild(el('td',e.outcome==='ok'?'':'no',e.outcome==='ok'?'Done':e.outcome==='refused'?'Refused':'Failed'));list.appendChild(tr);});
+ $('aempty').hidden=n>0;}
+function loadActivity(){if(!me.can.read_activity)return;get('/api/activity').then(function(j){events=j.events;showActivity();});}
+$('afind').addEventListener('input',showActivity);
+
 load();
 })();
 </script>

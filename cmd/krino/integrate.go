@@ -215,12 +215,18 @@ func integrateCheck(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
+	return checkIntegration(ctx, os.Stdout, st, in, *format == "json")
+}
 
+// checkIntegration verifies one connection and what its credential may do,
+// writing what it finds to w. It is what krino integrate check runs, and
+// what the console runs when an administrator presses Check.
+func checkIntegration(ctx context.Context, w io.Writer, st integrate.Store, in integrate.Integration, asJSON bool) error {
 	if in.Kind == integrate.KindRegistry {
-		return checkRegistry(ctx, st, in)
+		return checkRegistry(ctx, w, st, in)
 	}
 	if in.Kind == integrate.KindModel {
-		return checkModel(ctx, st, in, os.Stdout)
+		return checkModel(ctx, st, in, w)
 	}
 	conn, err := integrate.Connect(ctx, in)
 	if err != nil {
@@ -233,19 +239,19 @@ func integrateCheck(args []string) error {
 		}
 		return err
 	}
-	if *format == "json" {
+	if asJSON {
 		if err := writeJSON(map[string]any{"report": rep, "notes": conn.Notes}); err != nil {
 			return err
 		}
 	} else {
 		for _, l := range rep.Summary() {
-			fmt.Println(l)
+			fmt.Fprintln(w, l)
 		}
 		for _, n := range conn.Notes {
-			fmt.Println("note:", n)
+			fmt.Fprintln(w, "note:", n)
 		}
-		fmt.Println()
-		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(w)
+		tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "\tPERMISSION\tLEVEL\tWHY")
 		for _, c := range rep.Checks {
 			mark := "✓"
@@ -282,7 +288,7 @@ func integrateCheck(args []string) error {
 // checkRegistry proves a registry credential works without pulling
 // anything: the /v2/ endpoint accepts it, or, with a test image set, the
 // image's manifest can be read.
-func checkRegistry(ctx context.Context, st integrate.Store, in integrate.Integration) error {
+func checkRegistry(ctx context.Context, w io.Writer, st integrate.Store, in integrate.Integration) error {
 	all, err := st.List()
 	if err != nil {
 		return err
@@ -299,7 +305,7 @@ func checkRegistry(ctx context.Context, st integrate.Store, in integrate.Integra
 		if _, err := remote.Head(ref, remote.WithContext(ctx), remote.WithAuthFromKeychain(kc)); err != nil {
 			return fmt.Errorf("%s: cannot read %s with this credential: %w", in.Name, img, err)
 		}
-		fmt.Printf("%s: credential accepted; can read %s (pull access verified)\n", in.Name, img)
+		fmt.Fprintf(w, "%s: credential accepted; can read %s (pull access verified)\n", in.Name, img)
 	} else {
 		host := integrate.RegistryHost(in.Endpoint)
 		reg, err := name.NewRegistry(host)
@@ -334,9 +340,9 @@ func checkRegistry(ctx context.Context, st integrate.Store, in integrate.Integra
 		}
 		switch resp.StatusCode {
 		case http.StatusOK:
-			fmt.Printf("%s: credential accepted by %s\n", in.Name, host)
+			fmt.Fprintf(w, "%s: credential accepted by %s\n", in.Name, host)
 		case http.StatusUnauthorized:
-			fmt.Printf("%s: %s uses token authentication, so the credential can only be proven against an image: "+
+			fmt.Fprintf(w, "%s: %s uses token authentication, so the credential can only be proven against an image: "+
 				"set --set test_image=%s/REPO:TAG and check again\n", in.Name, host, host)
 			return errors.New("registry access unverified")
 		default:
