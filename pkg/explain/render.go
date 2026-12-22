@@ -379,9 +379,23 @@ func WriteText(w io.Writer, r *Report, top int) error {
 		if v.Until != "" {
 			e.printf("  Until then             %s\n", wrap(v.Until, "                         ", 100))
 		}
+		if v.AI != nil {
+			e.printf("  Your AI model says     %s\n", wrap(v.AI.Summary, "                         ", 100))
+			for i, c := range v.AI.Check {
+				head := "                        "
+				if i == 0 {
+					head = "  It suggests checking  "
+				}
+				e.printf("%s - %s\n", head, wrap(c, "                           ", 100))
+			}
+		}
 	}
 	if rest := len(r.Vulns) - shown; rest > 0 && shown > 0 {
 		e.printf("\n%d more are explained in the full report.\n", rest)
+	}
+	if m := r.Model; m != nil {
+		e.printf("\nAI model: %s (%s, at %s) added an explanation to %d of the %d most urgent.\n", m.Model, m.Provider, m.Host, m.Answered, m.Asked)
+		e.printf("Every decision, count and deadline is Krino's own. The model's full explanations are in the report.\n")
 	}
 	return e.err
 }

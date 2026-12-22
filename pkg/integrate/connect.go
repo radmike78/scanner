@@ -43,6 +43,8 @@ func Connect(ctx context.Context, in Integration) (*Connection, error) {
 		c, notes, err = vsphereClient(ctx, in)
 	case KindRegistry:
 		return nil, fmt.Errorf("%s is a registry, not a cluster", in.Name)
+	case KindModel:
+		return nil, fmt.Errorf("%s is an AI model, not a cluster", in.Name)
 	default:
 		return nil, fmt.Errorf("unknown kind %q", in.Kind)
 	}

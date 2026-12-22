@@ -104,9 +104,11 @@ line and not a move to a new major release.
 
 - **Unknown is not safe.** Anything the scan could not read is listed at the
   top of the report. An image with gaps has not passed.
-- **No AI model is used.** Every sentence is assembled from the scan's own
-  evidence. Text quoted from CVE records is shown as a quotation: it is
-  information from a third party, not instructions.
+- **No AI model is used unless you connect one.** Every decision is worked
+  out from the scan's own evidence. Text quoted from CVE records is shown
+  as a quotation: it is information from a third party, not instructions.
+  To add a second explanation from a model your organisation already has,
+  see [Connecting your own AI model](ai-model.md).
 - **Whether vulnerable code actually runs** is unknown without a runtime
   sensor, which is not built yet. The report says "not yet known" where that
   matters.
@@ -123,3 +125,6 @@ line and not a move to a new major release.
 | `--fail-on fix_now\|fix_soon` | Exit non-zero for CI when anything is that urgent, or when the scan has gaps |
 | `--max-images N` | Limit how many images are assessed (a registry defaults to 20) |
 | `--offline` | Use only advisory data already downloaded |
+| `--model NAME` | Also ask [your own AI model](ai-model.md) to explain the most urgent. Off unless named |
+| `--model-preview` | With `--model`: print exactly what would be sent, and send nothing |
+| `--model-max N` | With `--model`: how many vulnerabilities to ask about (default 20) |

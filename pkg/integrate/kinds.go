@@ -119,6 +119,24 @@ var specs = map[Kind]spec{
 		},
 		Example: "krino integrate add registry quay --endpoint quay.io/acme --set username='acme+krino' --set repositories='payments/*' --secret password=env:QUAY_ROBOT_TOKEN",
 	},
+	KindModel: {
+		Summary: "An AI model you already have, to explain findings in plain language: the Claude API, OpenAI, Azure OpenAI, or a private model served in the OpenAI format (vLLM, Ollama, OpenShift AI, RHEL AI). Optional: Krino decides everything without it",
+		Require: [][]string{{"endpoint", "provider"}},
+		Settings: map[string]string{
+			"provider":    "anthropic, openai (any OpenAI-compatible server; the default when an endpoint is given) or azure",
+			"model":       "model ID, or the deployment name on Azure (anthropic defaults to claude-opus-5-6)",
+			"ca_file":     "PEM CA for an endpoint with a private certificate authority",
+			"allow_http":  "true to allow an unencrypted connection to a model that is not on this machine",
+			"api_version": "azure: API version (default 2024-10-21)",
+			"effort":      "anthropic: how hard the model thinks: low, medium (default), high, xhigh or max",
+			"fallback":    "anthropic: off to stop a declined request being answered by Anthropic's default substitute model",
+			"send_names":  "true to include image and workload names in what is sent (default: replaced with neutral labels)",
+			"max":         "how many vulnerabilities to ask about per report, most urgent first (default 20)",
+		},
+		Secrets: map[string]string{"api_key": "the API key (not needed for a private model that requires none)"},
+		Example: "krino integrate add model claude --set provider=anthropic --secret api_key=env:ANTHROPIC_API_KEY\n" +
+			"       krino integrate add model local --endpoint http://localhost:11434/v1 --set model=llama3.3",
+	},
 }
 
 // Help describes a kind for krino integrate kinds.

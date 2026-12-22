@@ -136,6 +136,42 @@ gcloud projects add-iam-policy-binding %s --member=serviceAccount:%s --role=role
 
 	case KindRegistry:
 		b.WriteString(registryGrant(in))
+	case KindModel:
+		b.WriteString(modelGrant(in))
 	}
 	return b.String()
+}
+
+// modelGrant says what connecting a model allows and how to keep it narrow.
+// There is nothing to apply on Krino's side: the credential is issued and
+// revoked at the model provider.
+func modelGrant(in Integration) string {
+	names := "Image and workload names are replaced with neutral labels before sending."
+	if in.Setting("send_names") == "true" {
+		names = "Image and workload names ARE sent (send_names=true)."
+	}
+	return `# An AI model is optional. Krino decides what needs fixing without it; a
+# model only adds a plain-language explanation beside Krino's own.
+#
+# Nothing is sent unless a command names this connection (--model ` + in.Name + `).
+#
+# What is sent, for the most urgent vulnerabilities only:
+#   - the CVE identifier and its public description
+#   - the affected package names and versions
+#   - what an attack needs, whether it is being exploited, and Krino's decision
+#   - general facts about where it runs (runs as root, reachable from the internet)
+# ` + names + `
+# Never sent: credentials, secrets, source code, file contents, registry addresses.
+#
+# See exactly what would be sent, without sending it:
+#   krino assess IMAGE --model ` + in.Name + ` --model-preview
+#
+# For the credential, an administrator at the model provider should:
+#   - create a key used only by Krino, so it can be revoked on its own
+#   - give it permission to run the model and nothing else (no admin, no billing, no key management)
+#   - set a spending limit if the provider offers one
+#   - for a private model, prefer an address reachable only from where Krino runs
+#
+# To revoke: delete the key at the provider, then: krino integrate remove ` + in.Name + `
+`
 }

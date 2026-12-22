@@ -9,10 +9,10 @@
 :root{color-scheme:light dark;
 --bg:#f3f5f8;--card:#fff;--ink:#14202c;--soft:#566473;--rule:#d9dfe6;--band:#0f2b3a;--bandink:#f2f6f9;--accent:#0a6c74;--sel:#e6f2f3;--quote:#f1f3f6;
 --now:#b3261e;--soon:#a85400;--routine:#1c5fa5;--watch:#5a6572;--none:#23764a;
---up:#fdf0ee;--down:#edf6f0}
+--up:#fdf0ee;--down:#edf6f0;--ai:#5b3fa8;--aibg:#f5f2fc}
 @media(prefers-color-scheme:dark){:root{--bg:#0f151b;--card:#18212a;--ink:#e7edf3;--soft:#9aa8b6;--rule:#2a3643;--band:#0b1c26;--bandink:#e7edf3;--accent:#56c2cb;--sel:#16323a;--quote:#1e2933;
 --now:#ff8f85;--soon:#ffb463;--routine:#8cbcf5;--watch:#a9b4c0;--none:#7bd29b;
---up:#2b1d1c;--down:#17271e}}
+--up:#2b1d1c;--down:#17271e;--ai:#b9a4f5;--aibg:#1f1b2e}}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:120px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -150,6 +150,18 @@ ul.checks{list-style:none;padding:0;margin-top:8px}
 ul.checks li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:10px;padding:7px 0;border-top:1px solid var(--rule);margin:0}
 .pill{font-size:12.5px;font-weight:700;border-radius:6px;padding:2px 0;text-align:center;align-self:start}
 .met .pill{background:var(--up);color:var(--now)}.not_met .pill{background:var(--down);color:var(--none)}.unknown .pill{background:var(--quote);color:var(--soft)}
+.ai{margin:0;padding:16px 22px;border-bottom:1px solid var(--rule);background:var(--aibg);border-left:5px solid var(--ai)}
+.ai .who{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:8px}
+.ai .tag,.rows .aitag{font-size:11.5px;font-weight:750;letter-spacing:.04em;border-radius:5px;padding:1px 6px;background:var(--ai);color:var(--card)}
+.rows .aitag{float:right;margin-left:6px}
+.ai .who b{font-size:15px}
+.ai .sum{font-size:16.5px;margin:0 0 8px}
+.ai details>summary{color:var(--ai);font-weight:600;font-size:14.5px}
+.ai details[open]>summary{margin-bottom:12px}
+.ai h5{font-size:14px;margin:14px 0 6px}
+.ai h5:first-of-type{margin-top:0}
+.ai ol.attack li::before{border-color:var(--ai);color:var(--ai);background:var(--aibg)}
+.ai .note{font-size:13.5px;color:var(--soft);margin:12px 0 0}
 .spec{padding:14px 22px;border-bottom:1px solid var(--rule)}
 .spec table{margin-top:10px}
 .pn{display:flex;justify-content:space-between;gap:10px;padding:14px 22px;flex-wrap:wrap}
@@ -185,7 +197,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
  .sides,.cols{grid-template-columns:minmax(0,1fr)}
  .facts2 dl{grid-template-columns:minmax(0,1fr);gap:2px}
  .facts2 dd{margin-bottom:8px}
- .vh,.seg,.spec,.pn{padding-left:16px;padding-right:16px}
+ .vh,.seg,.spec,.pn,.ai{padding-left:16px;padding-right:16px}
  .vh .cve{font-size:19px}
 }
 @media print{
@@ -219,7 +231,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
  <div class="tiles">
  {{range .Tiles}}<a class="tile {{.Bucket}}" href="#vulnerabilities" data-pick="{{.Bucket}}"><b>{{.N}}</b><strong>{{.Label}}</strong><span>{{.Meaning}}</span></a>
  {{end}}</div>
- <p class="small">Each number is a count of distinct vulnerabilities. Choose one to see them. No AI model was used to produce this report.</p>
+ <p class="small">Each number is a count of distinct vulnerabilities. Choose one to see them. {{if .Model}}Every decision and count is Krino's own. Your AI model ({{.Model.Model}}) added a second explanation to {{.Model.Answered}} of the most urgent; they are marked AI in the list.{{else}}No AI model was used to produce this report.{{end}}</p>
  {{if .Gaps}}<div class="card warn" style="margin-top:16px"><h3 style="font-size:17px;margin-bottom:6px">Not everything could be checked</h3>
  <p class="small">What was not read is unknown, not safe.</p><ul>{{range .Gaps}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
  <div class="cols">
@@ -266,7 +278,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
    </div>
    <ul class="rows" id="rows">
    {{range .Vulns}}{{if .First}}<li class="grp {{.Bucket}}" data-g="{{.Bucket}}">{{.GroupLabel}} ({{.GroupCount}})</li>
-   {{end}}<li><a class="{{.Bucket}}" href="#{{.ID}}" data-id="{{.ID}}" data-b="{{.Bucket}}" data-n="{{.N}}" data-img="{{.Images}}" data-fix="{{.Fixes}}" data-pkg="{{.Pkg}}" data-s="{{.Search}}"><span class="id">{{.ID}}</span><span class="t">{{.Title}}</span><span class="p">{{.Packages}}</span></a></li>
+   {{end}}<li><a class="{{.Bucket}}" href="#{{.ID}}" data-id="{{.ID}}" data-b="{{.Bucket}}" data-n="{{.N}}" data-img="{{.Images}}" data-fix="{{.Fixes}}" data-pkg="{{.Pkg}}" data-s="{{.Search}}">{{if .AI}}<span class="aitag" title="Also explained by your AI model">AI</span>{{end}}<span class="id">{{.ID}}</span><span class="t">{{.Title}}</span><span class="p">{{.Packages}}</span></a></li>
    {{end}}</ul>
    <div class="none" id="none" hidden>Nothing matches. Try fewer filters.</div>
   </div>
@@ -287,6 +299,17 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
      <div><span>Can it happen here?</span><b>{{.HereShort}}</b></div>
      <div><span>Fix available?</span><b>{{.FixShort}}</b></div>
     </div>
+    {{with .AI}}<aside class="ai" aria-label="Explanation from your AI model">
+     <div class="who"><span class="tag">AI</span><b>How your AI model explains it</b><span class="small">{{.Model}}</span></div>
+     <p class="sum">{{.Summary}}</p>
+     <details><summary>Read the model's full explanation</summary>
+      <h5>The weakness</h5><p>{{.Weakness}}</p>
+      <h5>How an attack could unfold</h5><ol class="attack">{{range .Steps}}<li><b>{{.Title}}</b><p>{{.Text}}</p></li>{{end}}</ol>
+      <h5>Why it matters here</h5><p>{{.Here}}</p>
+      {{if .Check}}<h5>Questions that would settle whether it applies to you</h5><ul>{{range .Check}}<li>{{.}}</li>{{end}}</ul>{{end}}
+     </details>
+     <p class="note">Written by the model from the evidence in this report. It did not make or change the decision. A model can be wrong: Krino's own explanation follows, with its sources.</p>
+    </aside>{{end}}
 
     <section class="seg"><h4><i>1</i>What is the weakness?</h4><div>
      {{if .Component}}<p>{{.Component}} {{.About}}</p>{{end}}
@@ -369,8 +392,22 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
  <h2>About this report</h2>
  <p class="lead">How the decisions were made, what was assumed, and what data it relied on.</p>
  <div class="card"><h3 style="font-size:17px;margin-bottom:6px">How decisions are made</h3>
-  <p>Every sentence in this report is assembled from the scan's own evidence. No AI model was used. Decisions follow CISA's public method (SSVC), with one addition: anything on CISA's list of exploited vulnerabilities, or judged likely to be attacked within the month, is marked fix now. The inputs are listed under each vulnerability, in the details for specialists.</p>
+  <p>{{if .Model}}Every decision, count and deadline in this report is Krino's own, assembled from the scan's evidence. An AI model was used only to add a second explanation, and only where it is labelled AI.{{else}}Every sentence in this report is assembled from the scan's own evidence. No AI model was used.{{end}} Decisions follow CISA's public method (SSVC), with one addition: anything on CISA's list of exploited vulnerabilities, or judged likely to be attacked within the month, is marked fix now. The inputs are listed under each vulnerability, in the details for specialists.</p>
   <p style="margin:0">Text shown in quotation blocks is copied from public vulnerability records and vendor data. It is information from a third party, not instructions.</p></div>
+ {{with .Model}}<div class="card"><h3 style="font-size:17px;margin-bottom:6px">How the AI model was used</h3>
+  <div class="scroll"><table><tbody>
+   <tr><th>Model</th><td>{{.Model}}</td></tr>
+   <tr><th>Connection</th><td>{{.Name}} ({{.Provider}})</td></tr>
+   <tr><th>Sent to</th><td class="mono">{{.Host}}</td></tr>
+   <tr><th>Asked about</th><td>{{.Asked}} of the most urgent vulnerabilities, one request each</td></tr>
+   <tr><th>Explanations used</th><td>{{.Answered}}</td></tr>
+   {{if .Declined}}<tr><th>Declined by the model</th><td>{{.Declined}}. A model's safety checks can refuse to describe attacks. Krino's own explanation stands for these.</td></tr>{{end}}
+   {{if .Discarded}}<tr><th>Thrown away by Krino</th><td>{{.Discarded}}. The answer failed a check: wrong shape, a reference that was not in the evidence, or commands or code.</td></tr>{{end}}
+   {{if .Failed}}<tr><th>Failed</th><td>{{.Failed}}. The model could not be reached or returned an error.</td></tr>{{end}}
+   <tr><th>Image and workload names</th><td>{{if .NamesSent}}Sent as they are.{{else}}Not sent. They were replaced with neutral labels.{{end}}</td></tr>
+  </tbody></table></div>
+  {{if .Notes}}<ul class="small" style="margin-top:10px">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  <p class="small" style="margin:10px 0 0">What was sent for each: the CVE number and its public description, the affected package names and versions, what an attack needs, whether it is being exploited, general facts about where it runs, and Krino's decision. Never sent: credentials, file contents, source code or registry addresses. The model was told to explain, not decide, and to treat published text as information, not instructions. Its answers were checked before being shown.</p></div>{{end}}
  {{if .Assumptions}}<div class="card"><h3 style="font-size:17px;margin-bottom:6px">What Krino assumed</h3><ul>{{range .Assumptions}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
  {{if .SupplyChain}}<div class="card"><h3 style="font-size:17px;margin-bottom:6px">Where the images came from</h3><ul>{{range .SupplyChain}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
  {{if .Sources}}<div class="card scroll"><h3 style="font-size:17px;margin-bottom:6px">Data this relied on</h3>

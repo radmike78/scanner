@@ -363,6 +363,12 @@ images that fail, in the cluster. Settings for it (`repositories`, `tags`,
 `max_tags`, `provider`, `namespace`, `via`, `anonymous`) and what each
 registry lets a read-only credential list are in [admission.md](admission.md).
 
+### AI models (`model`)
+
+Optional. A model your organisation already has can add a plain-language
+explanation beside Krino's own. It never makes a decision, and nothing is
+sent unless a command names it. See [ai-model.md](ai-model.md).
+
 ## How much of this has been tested
 
 - **Generic Kubernetes and RBAC** were tested against a real `kube-apiserver`

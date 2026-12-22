@@ -43,10 +43,13 @@ const (
 	KindNutanix    Kind = "nutanix" // NKP by kubeconfig, NKE through Prism Central
 	KindVSphere    Kind = "vsphere" // vSphere Kubernetes Service (Supervisor and workload clusters)
 	KindRegistry   Kind = "registry"
+	// KindModel is an AI model the customer already has, used only to
+	// explain findings. It is never needed and never consulted for a decision.
+	KindModel Kind = "model"
 )
 
 // Kinds lists every kind, for help text and validation.
-var Kinds = []Kind{KindKubernetes, KindOpenShift, KindRancher, KindEKS, KindAKS, KindGKE, KindNutanix, KindVSphere, KindRegistry}
+var Kinds = []Kind{KindKubernetes, KindOpenShift, KindRancher, KindEKS, KindAKS, KindGKE, KindNutanix, KindVSphere, KindRegistry, KindModel}
 
 // Integration is one configured connection.
 type Integration struct {

@@ -113,7 +113,18 @@ type Report struct {
 	Assumptions []string `json:"assumptions,omitempty"`
 	SupplyChain []string `json:"supply_chain,omitempty"`
 	Sources     []Source `json:"sources,omitempty"`
+	// Model says which AI model was used and how it went. Nil when none
+	// was connected, which is the default.
+	Model *ModelUse `json:"ai_model,omitempty"`
+
+	// private lists what the customer calls things: images, registries,
+	// namespaces, workloads, service accounts, secrets, nodes. It is used
+	// only to keep those names out of anything sent to a model.
+	private []privateName
 }
+
+// privateName is one name of the customer's, and what kind of thing it names.
+type privateName struct{ kind, name string }
 
 // Counts are unique vulnerabilities per decision.
 type Counts struct {
@@ -242,6 +253,11 @@ type Vuln struct {
 
 	Affected []Affected `json:"affected"`
 	Evidence Evidence   `json:"evidence"`
+
+	// AI is the connected model's account of this vulnerability, when a
+	// model was connected and its answer passed Krino's checks. It sits
+	// beside everything above and changes none of it.
+	AI *AIExplanation `json:"ai_explanation,omitempty"`
 
 	score float64
 	out   ssvc.Outcome
@@ -521,6 +537,7 @@ func Build(in Input) *Report {
 
 	// Targets.
 	if in.Graph != nil {
+		r.private = privateNames(in.Graph)
 		for i := range in.Graph.Assets {
 			a := &in.Graph.Assets[i]
 			if a.Kind != asset.KindContainerImage && len(a.Packages) == 0 {
@@ -1201,4 +1218,77 @@ func appendUnique(in []string, s string) []string {
 		}
 	}
 	return append(in, s)
+}
+
+// privateNames collects every name in the scan that is the customer's own.
+func privateNames(g *asset.Graph) []privateName {
+	var out []privateName
+	seen := map[string]bool{}
+	add := func(kind, name string) {
+		name = strings.TrimSpace(name)
+		if len(name) < 2 || seen[name] || commonName[strings.ToLower(name)] {
+			return
+		}
+		seen[name] = true
+		out = append(out, privateName{kind, name})
+	}
+	for i := range g.Assets {
+		a := &g.Assets[i]
+		kind := "workload"
+		if a.Kind == asset.KindContainerImage {
+			kind = "image"
+		}
+		add(kind, a.Name)
+		add(kind, targetName(a, a.ID))
+		for _, ref := range []string{a.Source.Reference, a.Name} {
+			if ref == "" {
+				continue
+			}
+			add("image", ref)
+			// The registry and the repository are private on their own
+			// too: an image reference cut short still says whose it is.
+			repo := ref
+			if i := strings.Index(repo, "@"); i >= 0 {
+				repo = repo[:i]
+			}
+			if i := strings.LastIndex(repo, ":"); i > strings.LastIndex(repo, "/") {
+				repo = repo[:i]
+			}
+			if strings.Contains(repo, "/") {
+				add("image", repo)
+				if host := repo[:strings.Index(repo, "/")]; strings.ContainsAny(host, ".:") {
+					add("registry", host)
+				}
+			}
+		}
+		w := a.Workload
+		if w == nil {
+			continue
+		}
+		if w.Name != "" {
+			add("workload", strings.Trim(w.Namespace+"/"+w.Name, "/"))
+			add("workload", w.Name)
+		}
+		add("namespace", w.Namespace)
+		add("cluster", w.Cluster)
+		add("node", w.Node)
+		add("service account", w.ServiceAccount)
+		if w.Identity != nil {
+			add("service account", w.Identity.ServiceAccount)
+		}
+		for _, x := range w.Secrets {
+			add("secret", x)
+		}
+		for _, x := range w.HostPath {
+			add("directory", x)
+		}
+	}
+	return out
+}
+
+// commonName lists names that are the platform's, not the customer's, and
+// ordinary words that would be mangled out of sentences for no gain.
+var commonName = map[string]bool{
+	"default": true, "root": true, "kube-system": true, "kube-public": true, "kube-node-lease": true,
+	"openshift": true, "linux": true, "latest": true,
 }

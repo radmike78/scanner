@@ -19,6 +19,7 @@ import (
 	"github.com/radmike78/scanner/pkg/finding"
 	"github.com/radmike78/scanner/pkg/integrate"
 	"github.com/radmike78/scanner/pkg/kube"
+	"github.com/radmike78/scanner/pkg/model"
 	"github.com/radmike78/scanner/pkg/plan"
 	"github.com/radmike78/scanner/pkg/prioritize"
 	"github.com/radmike78/scanner/pkg/registry"
@@ -55,6 +56,9 @@ func assessCmd(args []string) error {
 	authFile := fs.String("auth-file", "", "Docker config.json or Podman auth.json to read credentials from")
 	pullSecret := fs.String("pull-secret", "", "Kubernetes image pull secret to read credentials from")
 	anonymous := fs.Bool("anonymous", false, "ignore stored credentials and pull anonymously")
+	modelName := fs.String("model", "", "also ask this AI model connection to explain the most urgent vulnerabilities (krino integrate add model ...); off unless named")
+	modelMax := fs.Int("model-max", 0, "with --model, how many vulnerabilities to ask about, most urgent first (default: the connection's setting, or 20)")
+	modelPreview := fs.Bool("model-preview", false, "with --model, print exactly what would be sent to the model and send nothing")
 	nowFlag := fs.String("now", "", "evaluate deadlines at this time (RFC3339), for reports and tests")
 	var skipNS, k8s multiFlag
 	fs.Var(&skipNS, "skip-namespace", "with --cluster, leave out images that only run in this namespace (repeatable)")
@@ -126,6 +130,27 @@ func assessCmd(args []string) error {
 		integErr error
 	)
 	st := integrationStore(*path)
+
+	// A model is used only when one is named. The connection is resolved
+	// before anything is scanned, so a wrong name or an unsafe address is
+	// reported straight away and not after a long scan.
+	if *modelPreview && *modelName == "" {
+		return fmt.Errorf("--model-preview needs --model NAME")
+	}
+	var (
+		modelClient model.Client
+		modelOpt    plain.EnrichOptions
+	)
+	if *modelName != "" {
+		c, opt, err := modelFor(st, *modelName)
+		if err != nil {
+			return err
+		}
+		if *modelMax > 0 {
+			opt.Max = *modelMax
+		}
+		modelClient, modelOpt = c, opt
+	}
 	all, integErr := st.List()
 	if integErr != nil && (*clusterName != "" || *registryName != "") {
 		return integErr
@@ -289,6 +314,32 @@ func assessCmd(args []string) error {
 		scope = fmt.Sprintf("%s (%s)", scope, pluralImages(countImages(&b.Graph)))
 	}
 	rep := plain.Build(plain.Input{Scope: scope, Findings: scored, Graph: &b.Graph, Plan: p, Feeds: b.Feeds, Gaps: preGaps, Now: now})
+
+	// Krino's decisions are already made by this point; the model adds an
+	// explanation beside them.
+	if modelClient != nil {
+		client, opt := modelClient, modelOpt
+		if *modelPreview {
+			system, user, count, err := plain.Preview(rep, opt)
+			if err != nil {
+				return err
+			}
+			d := client.Describe()
+			fmt.Printf("Nothing has been sent.\n\nWith --model %s, Krino would send %d request(s) to %s (%s, model %s),\none per vulnerability, most urgent first. Each has two parts.\n\n", d.Name, count, d.Host, d.Provider, d.Model)
+			fmt.Printf("PART 1: the standing instruction, the same every time\n%s\n%s\n\n", strings.Repeat("-", 60), system)
+			fmt.Printf("PART 2: the evidence for one vulnerability (this is the first)\n%s\n%s\n", strings.Repeat("-", 60), user)
+			return nil
+		}
+		d := client.Describe()
+		fmt.Fprintf(log, "\nasking %s (%s at %s) to explain the most urgent vulnerabilities\n", d.Model, d.Provider, d.Host)
+		ctx2, cancel := context.WithTimeout(ctx, 20*time.Minute)
+		use := plain.Enrich(ctx2, rep, client, opt)
+		cancel()
+		fmt.Fprintf(log, "model: %d asked, %d answered, %d declined, %d discarded, %d failed\n", use.Asked, use.Answered, use.Declined, use.Discarded, use.Failed)
+		for _, n := range use.Notes {
+			fmt.Fprintln(log, "  "+n)
+		}
+	}
 
 	if *output != "" {
 		if err := fileguard.Replace(*output, b.Write); err != nil {

@@ -257,3 +257,45 @@ image builder includes their root Apache-2.0 LICENSE files. The pinned
 sources reviewed were apimachinery v0.37.3, klog/v2 v2.140.0, k8s.io/utils
 v0.0.0-20261023123148-ca04ba58ecab and go-logr/logr v1.4.4. None shipped
 a root NOTICE. Release and distribution review remains separate.
+
+### Optional AI model connection in the CLI · 2026-12-22
+
+`krino assess --model NAME` can ask a model the customer connects for a
+second explanation. The Claude provider uses Anthropic's own Go client,
+[anthropic-sdk-go v2.26.0](https://github.com/anthropics/anthropic-sdk-go/tree/v2.26.0),
+Apache-2.0 from v2.0.0 with an MIT notice kept for earlier code
+(LICENSE and LICENSE-MIT). The OpenAI-compatible and Azure providers use
+Krino's own small client and add no module.
+
+The SDK links sixteen further modules into `cmd/krino` only. Reviewed the
+root license file of each pinned version in the module cache:
+
+| Module | Version | License |
+|---|---|---|
+| github.com/tidwall/gjson, match, pretty, sjson | v1.18.0, v1.1.1, v1.2.1, v1.2.5 | MIT |
+| github.com/buger/jsonparser | v1.1.2 | MIT |
+| github.com/cespare/xxhash/v2 | v2.3.0 | MIT |
+| github.com/invopop/jsonschema | v0.14.0 | MIT (COPYING) |
+| github.com/standard-webhooks/standard-webhooks/libraries | v0.0.1 | MIT |
+| github.com/bahlo/generic-list-go | v0.2.0 | BSD-3-Clause |
+| github.com/pb33f/ordered-map/v2 | v2.3.1 | Apache-2.0 |
+| github.com/go-logr/stdr | v1.2.2 | Apache-2.0 |
+| go.opentelemetry.io/otel, otel/metric, otel/trace, auto/sdk | v1.41.0, v1.41.0, v1.41.0, v1.2.1 | Apache-2.0 |
+| go.yaml.in/yaml/v4 | v4.0.0-rc.2 | MIT and Apache-2.0 (LICENSE, NOTICE) |
+
+None is linked into `krino-platform` or any other binary: the platform
+image's module allowlist in scripts/platform_image.py is unchanged. The
+CLI grows from about 30 MB to about 59 MB and from 27 to 44 linked
+modules. go.yaml.in/yaml/v4 is a release candidate. No telemetry exporter
+is configured: the OpenTelemetry modules are API packages the SDK imports,
+and Krino sets up no provider.
+
+The client is built with `option.WithoutEnvironmentDefaults()`, so
+ANTHROPIC_BASE_URL, ANTHROPIC_CUSTOM_HEADERS and ambient credentials do
+not change where requests go or what they carry. No model, weights or
+prompt library is bundled. Nothing is sent unless a command names a model
+connection. This is initial license metadata, not release clearance:
+review notices, transitive updates and each provider's service and data
+terms before distribution. If the footprint is not acceptable, the Claude
+provider can be replaced by a direct client in pkg/model/anthropic.go
+without changing the rest.

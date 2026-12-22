@@ -86,6 +86,11 @@ func integrateAdd(args []string) error {
 	}
 	st := integrationStore(*path)
 	in := integrate.Integration{Name: name, Kind: kind, Endpoint: *endpoint, Settings: settings, Secrets: secrets, Added: time.Now().UTC()}
+	if kind == integrate.KindModel {
+		if err := checkModelSettings(in); err != nil {
+			return err
+		}
+	}
 	var err error
 	if *stdinRole != "" {
 		err = st.PutWithSecret(in, *stdinRole, os.Stdin)
@@ -96,6 +101,10 @@ func integrateAdd(args []string) error {
 		return err
 	}
 	fmt.Printf("added %s (%s) to %s\n", name, kind, st.Path)
+	if kind == integrate.KindModel {
+		fmt.Printf("next: krino integrate grant %s   (what is sent to the model, and how to scope its key)\n      krino integrate check %s   (send one harmless test question)\n      krino assess IMAGE --model %s --model-preview   (see exactly what would be sent)\n", name, name, name)
+		return nil
+	}
 	fmt.Printf("next: krino integrate grant %s   (what an administrator applies)\n      krino integrate check %s   (verify the connection and its permissions)\n", name, name)
 	return nil
 }
@@ -209,6 +218,9 @@ func integrateCheck(args []string) error {
 
 	if in.Kind == integrate.KindRegistry {
 		return checkRegistry(ctx, st, in)
+	}
+	if in.Kind == integrate.KindModel {
+		return checkModel(ctx, st, in, os.Stdout)
 	}
 	conn, err := integrate.Connect(ctx, in)
 	if err != nil {
