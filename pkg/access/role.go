@@ -29,13 +29,14 @@ const (
 	AskModel        Permission = "ask_model"        // ask the connected AI model about a report
 	Fix             Permission = "fix"              // carry out a fix
 	Connect         Permission = "connect"          // add, check and remove clusters and registries
-	ManagePeople    Permission = "manage_people"    // add people, set their roles, reset passwords
+	ManagePeople    Permission = "manage_people"    // add people and groups, set their roles, reset passwords
 	ManageRoles     Permission = "manage_roles"     // make, change and remove roles
+	ManageSettings  Permission = "manage_settings"  // set up identity providers and sign-in settings
 	ReadActivity    Permission = "read_activity"    // read the record of who did what
 )
 
 // Permissions lists every permission, in the order a page shows them.
-var Permissions = []Permission{ReadReports, DownloadReports, Scan, ScanConnected, CancelScans, AskModel, Fix, Connect, ManagePeople, ManageRoles, ReadActivity}
+var Permissions = []Permission{ReadReports, DownloadReports, Scan, ScanConnected, CancelScans, AskModel, Fix, Connect, ManagePeople, ManageRoles, ManageSettings, ReadActivity}
 
 // Valid reports whether p is one of Krino's permissions.
 func (p Permission) Valid() bool {
@@ -65,11 +66,13 @@ func (p Permission) Label() string {
 	case Fix:
 		return "Carry out fixes"
 	case Connect:
-		return "Manage connections"
+		return "Manage integrations"
 	case ManagePeople:
-		return "Manage people"
+		return "Manage people and groups"
 	case ManageRoles:
 		return "Manage roles"
+	case ManageSettings:
+		return "Manage identity providers and settings"
 	case ReadActivity:
 		return "Read the activity record"
 	}
@@ -100,6 +103,8 @@ func (p Permission) Doing() string {
 		return "see or change who can sign in"
 	case ManageRoles:
 		return "change a role"
+	case ManageSettings:
+		return "change identity providers or settings"
 	case ReadActivity:
 		return "read the record of who did what"
 	}
@@ -110,7 +115,7 @@ func (p Permission) Doing() string {
 // an image, a connection, or what other people may do. A page marks these,
 // so that giving one out is a deliberate act.
 func (p Permission) Changes() bool {
-	return p == Fix || p == Connect || p == ManagePeople || p == ManageRoles
+	return p == Fix || p == Connect || p == ManagePeople || p == ManageRoles || p == ManageSettings
 }
 
 // Role names a set of permissions: one of the three built in, or one an

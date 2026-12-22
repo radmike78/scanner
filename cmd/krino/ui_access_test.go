@@ -3,19 +3,26 @@ package main
 import (
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
+	"math/big"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -177,6 +184,17 @@ func TestEachRoleCanDoOnlyWhatItIsFor(t *testing.T) {
 		{"add a person", "POST", "/api/people", `{"name":"tom","role":"user"}`, true, false, false},
 		{"change a role", "POST", "/api/people/tom", `{"role":"auditor"}`, true, false, false},
 		{"remove a person", "POST", "/api/people/tom/remove", `{}`, true, false, false},
+		{"list groups", "GET", "/api/groups", "", true, false, false},
+		{"make a group", "POST", "/api/groups", `{"name":"readers","label":"Readers","roles":["auditor"]}`, true, false, false},
+		{"change a group", "POST", "/api/groups/readers", `{"label":"Readers","roles":["auditor"],"members":["tom"]}`, true, false, false},
+		{"check directory groups", "POST", "/api/groups/sync", `{}`, true, false, false},
+		{"remove a group", "POST", "/api/groups/readers/remove", `{}`, true, false, false},
+		{"list identity providers", "GET", "/api/providers", "", true, false, false},
+		{"add an identity provider", "POST", "/api/providers", `{"name":"okta","type":"okta","fields":{"okta_domain":"example.okta.com","client_id":"krino"}}`, true, false, false},
+		{"check an identity provider", "POST", "/api/providers/okta/check", `{}`, true, false, false},
+		{"remove an identity provider", "POST", "/api/providers/okta/remove", `{}`, true, false, false},
+		{"read the settings", "GET", "/api/settings", "", true, false, false},
+		{"change the settings", "POST", "/api/settings", `{"wrong_tries":6}`, true, false, false},
 		{"read the activity record", "GET", "/api/activity", "", true, false, true},
 		{"download the activity record", "GET", "/api/activity.csv", "", true, false, true},
 	} {
@@ -208,7 +226,7 @@ func TestEachRoleCanDoOnlyWhatItIsFor(t *testing.T) {
 		}
 	}
 	// What each may do is what the page is told, so it can hide the rest.
-	for name, want := range map[string]string{"ada": "scan,scan_connected,cancel_scans,ask_model,fix,connect,manage_people,manage_roles,read_activity,read_reports,download_reports", "sam": "scan,scan_connected,ask_model,read_reports,download_reports", "eve": "read_activity,read_reports,download_reports"} {
+	for name, want := range map[string]string{"ada": "scan,scan_connected,cancel_scans,ask_model,fix,connect,manage_people,manage_roles,manage_settings,read_activity,read_reports,download_reports", "sam": "scan,scan_connected,ask_model,read_reports,download_reports", "eve": "read_activity,read_reports,download_reports"} {
 		b := map[string]*uiTest{"ada": ada, "sam": sam, "eve": eve}[name]
 		_, body := b.do("GET", "/api/state", "", nil)
 		var st struct {
@@ -882,7 +900,7 @@ func TestNobodyHandsOutMoreThanTheyHold(t *testing.T) {
 	}
 	// The page is told who is beyond them, so it can say so.
 	_, list := hal.do("GET", "/api/people", "", nil)
-	if !strings.Contains(list, `"name":"ada","role":"admin","also_allowed":[],"disabled":false,"must_change":false,"locked":true`) || !strings.Contains(list, `"name":"rita","role":"reader","also_allowed":[],"disabled":false,"must_change":true,"locked":false`) {
+	if !strings.Contains(list, `"name":"ada","role":"admin","also_allowed":[],"disabled":false,"must_change":false,"groups":[],"locked":true`) || !strings.Contains(list, `"name":"rita","role":"reader","also_allowed":[],"disabled":false,"must_change":true,"groups":[],"locked":false`) {
 		t.Errorf("who is beyond the help desk: %s", list)
 	}
 	if !recorded(u.activity(), "hal", "changed a role", "refused") || !recorded(u.activity(), "hal", "made a role", "refused") {
@@ -894,31 +912,97 @@ func TestNobodyHandsOutMoreThanTheyHold(t *testing.T) {
 	}
 }
 
-// directoryStub stands in for a directory: it knows two people.
+// stand puts stand-ins where the clients of the identity providers that
+// are set up would be.
+func (u *uiTest) stand(change func(*uiProviders)) {
+	old := u.s.provs()
+	next := &uiProviders{list: old.list, oidc: maps.Clone(old.oidc), saml: maps.Clone(old.saml), ldap: slices.Clone(old.ldap), broken: map[string]string{}}
+	change(next)
+	u.s.prov.Store(next)
+}
+
+const (
+	dirAudit = "cn=security-audit,ou=groups,dc=corp,dc=example"
+	dirStaff = "cn=staff,ou=groups,dc=corp,dc=example"
+)
+
+// withDirectory sets up a directory named corp-ldap, which gives a role to
+// the groups named.
+func withDirectory(t *testing.T, groups map[string]access.Role) func(*access.Store) {
+	return func(st *access.Store) {
+		if err := st.PutProvider(access.Provider{Name: "corp-ldap", Kind: access.KindLDAP, Label: "Example Corp", URL: "ldaps://directory.example.com", UserBase: "ou=people,dc=corp,dc=example", Groups: groups}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// directoryStub stands in for a directory: it knows who is in which group,
+// and each person's password is their name and "-directory-pass".
 type directoryStub struct {
-	asked []string
-	down  bool
+	mu     sync.Mutex
+	people map[string][]string
+	asked  []string
+	down   bool
+	// halfDown lists groups but fails when asked about one person.
+	halfDown bool
+}
+
+func (d *directoryStub) set(change func()) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	change()
 }
 
 func (d *directoryStub) Name() string                       { return "corp-ldap" }
 func (d *directoryStub) Check(context.Context) (int, error) { return 2, nil }
 func (d *directoryStub) SignIn(_ context.Context, name, password string) (access.Identity, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.asked = append(d.asked, name)
+	groups, known := d.people[name]
 	switch {
 	case d.down:
 		return access.Identity{}, errors.New("connection refused")
-	case name == "grace" && password == "grace-directory-pass":
-		return access.Identity{Name: "grace", Display: "Grace Hopper", Roles: []access.Role{access.User, access.Auditor}}, nil
-	case name == "mallory" && password == "mallory-directory-pass":
-		return access.Identity{Name: "mallory"}, access.ErrNoRole
+	case known && password == name+"-directory-pass":
+		return access.Identity{Name: name, Display: upperInitial(name) + " of Example Corp", Groups: groups}, nil
 	}
 	return access.Identity{}, access.ErrSignIn
 }
 
+func (d *directoryStub) Lookup(_ context.Context, name string) (access.Identity, bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.down || d.halfDown {
+		return access.Identity{}, false, errors.New("connection refused")
+	}
+	groups, known := d.people[name]
+	return access.Identity{Name: name, Display: upperInitial(name) + " of Example Corp", Groups: groups}, known, nil
+}
+
+func (d *directoryStub) Groups(context.Context) ([]access.DirectoryGroup, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.down {
+		return nil, errors.New("connection refused")
+	}
+	in := map[string][]string{}
+	for name, groups := range d.people {
+		for _, g := range groups {
+			in[g] = append(in[g], name)
+		}
+	}
+	var out []access.DirectoryGroup
+	for _, id := range slices.Sorted(maps.Keys(in)) {
+		slices.Sort(in[id])
+		out = append(out, access.DirectoryGroup{ID: id, Name: strings.TrimPrefix(strings.SplitN(id, ",", 2)[0], "cn="), Members: in[id], Count: len(in[id])})
+	}
+	return out, nil
+}
+
 func TestSigningInWithADirectoryPassword(t *testing.T) {
-	u := startShared(t, nil)
-	dir := &directoryStub{}
-	u.s.ldap = []uiDirectory{dir}
+	u := startShared(t, withDirectory(t, map[string]access.Role{dirStaff: access.User, dirAudit: access.Auditor}))
+	dir := &directoryStub{people: map[string][]string{"grace": {dirStaff, dirAudit}, "mallory": {"cn=sales,ou=groups,dc=corp,dc=example"}}}
+	u.stand(func(p *uiProviders) { p.ldap = []uiDirectory{dir} })
 	in := func(name, password string) (*uiTest, int, string) {
 		b := u.browser()
 		body, _ := json.Marshal(map[string]string{"name": name, "password": password})
@@ -933,7 +1017,7 @@ func TestSigningInWithADirectoryPassword(t *testing.T) {
 	var st struct{ Me uiMe }
 	_ = json.Unmarshal([]byte(body), &st)
 	// In two mapped groups: what either role allows.
-	if st.Me.Name != "grace" || st.Me.Display != "Grace Hopper" || st.Me.Label != "Auditor and User" || st.Me.Source != "provider" || !st.Me.Can["scan"] || !st.Me.Can["read_activity"] || st.Me.Can["fix"] {
+	if st.Me.Name != "grace" || st.Me.Display != "Grace of Example Corp" || st.Me.Label != "Auditor and User" || st.Me.Source != "provider" || !st.Me.Can["scan"] || !st.Me.Can["read_activity"] || st.Me.Can["fix"] {
 		t.Errorf("who the console thinks signed in: %+v", st.Me)
 	}
 	if code, _ := grace.do("POST", "/auth/password", `{"current":"x","new":"a new long password"}`, nil); code != http.StatusConflict {
@@ -947,7 +1031,7 @@ func TestSigningInWithADirectoryPassword(t *testing.T) {
 	}
 	// A name Krino has an account for is never offered to the directory,
 	// right password or wrong.
-	dir.asked = nil
+	dir.set(func() { dir.asked = nil })
 	if _, code, _ := in("ada", adaPass); code != 200 {
 		t.Errorf("a Krino account, with a directory set: %d", code)
 	}
@@ -955,11 +1039,11 @@ func TestSigningInWithADirectoryPassword(t *testing.T) {
 		t.Errorf("a Krino account's password was offered to the directory: %d %v", code, dir.asked)
 	}
 	// The directory being unreachable is said plainly, and is not a wrong password.
-	dir.down = true
+	dir.set(func() { dir.down = true })
 	if _, code, out := in("grace", "grace-directory-pass"); code != http.StatusBadGateway || !strings.Contains(out, "could not be reached") {
 		t.Errorf("an unreachable directory: %d %s", code, out)
 	}
-	dir.down = false
+	dir.set(func() { dir.down = false })
 	// Guessing a directory password is slowed like any other.
 	for range 5 {
 		in("grace", "guess")
@@ -1000,12 +1084,17 @@ func (s *samlStub) Claim(ticket, binding string) (access.Identity, error) {
 	if ticket != "ticket-1" || binding != s.binding {
 		return access.Identity{}, errors.New("not this browser")
 	}
-	return access.Identity{Name: "grace@corp.example", Display: "Grace Hopper", Roles: []access.Role{access.Auditor}}, nil
+	return access.Identity{Name: "grace@corp.example", Display: "Grace Hopper", Email: "grace@corp.example", Groups: []string{"security-audit"}}, nil
 }
 
 func TestASAMLProviderPostsBackFromItsOwnSite(t *testing.T) {
-	u := startShared(t, nil)
-	u.s.saml["corp"] = &samlStub{}
+	u := startShared(t, func(st *access.Store) {
+		if err := st.PutProvider(access.Provider{Name: "corp", Kind: access.KindSAML, IDPEntity: "https://idp.example.com", SSOURL: "https://idp.example.com/sso", IDPCerts: []string{testCertificate(t)},
+			Groups: map[string]access.Role{"security-audit": access.Auditor}}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	u.stand(func(p *uiProviders) { p.saml["corp"] = &samlStub{} })
 	b := u.browser()
 	if code, _ := b.do("GET", "/auth/provider/corp", "", nil); code != http.StatusSeeOther {
 		t.Fatalf("starting: %d", code)
@@ -1055,4 +1144,456 @@ func TestASAMLProviderPostsBackFromItsOwnSite(t *testing.T) {
 	if code, _ := u.browser().do("GET", "/auth/saml/other/metadata", "", nil); code != 404 {
 		t.Errorf("metadata for a provider that is not set: %d", code)
 	}
+}
+
+// me is what the console tells a browser about who is signed in.
+func (u *uiTest) me() (uiMe, int) {
+	code, body := u.do("GET", "/api/state", "", func(r *http.Request) { r.Header.Set("X-Krino-Console", "1") })
+	var st struct{ Me uiMe }
+	_ = json.Unmarshal([]byte(body), &st)
+	return st.Me, code
+}
+
+// A group is given roles and permissions once, and everyone in it holds
+// them, from their next request, for as long as they are in it.
+func TestAGroupGivesEveryoneInItWhatItGives(t *testing.T) {
+	u := startShared(t, func(st *access.Store) {
+		if err := st.PutRole(access.CustomRole{Name: "helpdesk", Label: "Help desk", Permissions: []access.Permission{access.ReadReports, access.ManagePeople}}, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Add("hal", "helpdesk", "hal has a long password", false); err != nil {
+			t.Fatal(err)
+		}
+	})
+	ada, eve, hal := u.as("ada", adaPass), u.as("eve", evePass), u.as("hal", "hal has a long password")
+	if me, _ := eve.me(); me.Can["scan"] || me.Can["fix"] {
+		t.Fatalf("an auditor to begin with: %+v", me)
+	}
+	if code, body := ada.do("POST", "/api/groups", `{"name":"fixers","label":"Fixers","roles":["user"],"also_allowed":["fix"],"members":["eve","sam"]}`, nil); code != 200 {
+		t.Fatalf("making a group: %d %s", code, body)
+	}
+	// Eve was signed in already, and did not have to sign in again.
+	me, _ := eve.me()
+	if !me.Can["scan"] || !me.Can["fix"] || !me.Can["read_activity"] || me.Can["connect"] || me.Label != "Auditor and User, plus 1 more permission" {
+		t.Errorf("someone put in a group that scans and fixes: %+v", me)
+	}
+	if code, body := eve.do("POST", "/api/scans", `{"kind":"image","target":"registry.example/a:1"}`, nil); code != 202 {
+		t.Errorf("someone in a group that scans could not scan: %d %s", code, body)
+	}
+	_, list := ada.do("GET", "/api/people", "", nil)
+	if !strings.Contains(list, `"name":"eve","role":"auditor","also_allowed":[],"disabled":false,"must_change":false,"groups":["Fixers"]`) {
+		t.Errorf("the list of people does not say who is in the group: %s", list)
+	}
+	_, list = ada.do("GET", "/api/groups", "", nil)
+	if !strings.Contains(list, `"name":"fixers","label":"Fixers","roles":["user"],"also_allowed":["fix"],"members":["eve","sam"]`) || !strings.Contains(list, `"accounts":["ada","eve","hal","sam"]`) {
+		t.Errorf("the list of groups: %s", list)
+	}
+
+	// Nobody hands out through a group what they do not hold themselves.
+	for what, req := range map[string][2]string{
+		"make a group that fixes":                {"/api/groups", `{"name":"mine","label":"Mine","roles":["helpdesk"],"also_allowed":["fix"],"members":["hal"]}`},
+		"make a group of administrators":         {"/api/groups", `{"name":"mine","label":"Mine","roles":["admin"],"members":["hal"]}`},
+		"join a group that holds more":           {"/api/groups/fixers", `{"label":"Fixers","roles":["user"],"also_allowed":["fix"],"members":["eve","sam","hal"]}`},
+		"empty a group that holds more":          {"/api/groups/fixers", `{"label":"Fixers","roles":["helpdesk"],"members":[]}`},
+		"remove a group that holds more":         {"/api/groups/fixers/remove", `{}`},
+		"follow a provider's group for a fixer":  {"/api/groups", `{"name":"mine","label":"Mine","roles":["user"],"synced_from":[{"provider":"corp","group":"everyone"}]}`},
+		"give a role a group's members lack too": {"/api/people/eve", `{"role":"user"}`},
+	} {
+		if code, body := hal.do("POST", req[0], req[1], nil); code != 403 {
+			t.Errorf("help desk could %s: %d %s", what, code, body)
+		}
+	}
+	if me, _ := hal.me(); me.Can["fix"] || me.Can["scan"] {
+		t.Errorf("help desk gave itself more: %+v", me)
+	}
+	// What they hold, they can give through a group.
+	if code, body := hal.do("POST", "/api/groups", `{"name":"desk","label":"Desk","roles":["helpdesk"],"members":["sam"]}`, nil); code != 200 {
+		t.Errorf("a group within what its maker holds: %d %s", code, body)
+	}
+	// A group names roles and people that exist.
+	for what, body := range map[string]string{"a role that is not there": `{"name":"x1","label":"X","roles":["wizard"]}`, "a person who is not there": `{"name":"x1","label":"X","roles":["auditor"],"members":["nobody"]}`,
+		"a made-up permission": `{"name":"x1","label":"X","roles":["auditor"],"also_allowed":["everything"]}`, "a provider that is not set up": `{"name":"x1","label":"X","roles":["auditor"],"synced_from":[{"provider":"corp","group":"g"}]}`,
+		"a name with spaces": `{"name":"my group","label":"X","roles":["auditor"]}`, "the name of a group there is": `{"name":"fixers","label":"X","roles":["auditor"]}`} {
+		if code, out := ada.do("POST", "/api/groups", body, nil); code != 400 {
+			t.Errorf("a group with %s: %d %s", what, code, out)
+		}
+	}
+	// A role a group gives cannot be removed from under it.
+	if code, _ := ada.do("POST", "/api/roles/helpdesk/remove", `{}`, nil); code == 200 {
+		t.Error("a role that a group gives was removed")
+	}
+
+	// Out of the group, it is gone at once. A removed account leaves its groups.
+	if code, body := ada.do("POST", "/api/groups/fixers", `{"label":"Fixers","roles":["user"],"also_allowed":["fix"],"members":["sam"]}`, nil); code != 200 {
+		t.Fatalf("changing a group: %d %s", code, body)
+	}
+	if me, _ := eve.me(); me.Can["scan"] || me.Can["fix"] || me.Label != "Auditor" {
+		t.Errorf("someone taken out of a group: %+v", me)
+	}
+	if code, _ := ada.do("POST", "/api/people/sam/remove", `{}`, nil); code != 200 {
+		t.Fatal("removing a person")
+	}
+	if _, list = ada.do("GET", "/api/groups", "", nil); strings.Contains(list, `"sam"`) {
+		t.Errorf("a removed person is still in a group: %s", list)
+	}
+	if code, _ := ada.do("POST", "/api/groups/fixers/remove", `{}`, nil); code != 200 {
+		t.Error("removing a group")
+	}
+	events := u.activity()
+	if !recorded(events, "ada", "made a group", "ok") || !recorded(events, "hal", "made a group", "refused") || !recorded(events, "hal", "removed a group", "refused") || !recorded(events, "ada", "removed a group", "ok") {
+		t.Error("what was done to groups is not on record")
+	}
+}
+
+// The last way to be an administrator can be a group. It is not lost by
+// emptying or removing that group.
+func TestTheLastAdministratorCanBeAGroup(t *testing.T) {
+	u := startShared(t, nil)
+	ada := u.as("ada", adaPass)
+	if code, body := ada.do("POST", "/api/groups", `{"name":"owners","label":"Owners","roles":["admin"],"members":["sam"]}`, nil); code != 200 {
+		t.Fatalf("making a group of administrators: %d %s", code, body)
+	}
+	sam := u.as("sam", samPass)
+	if me, _ := sam.me(); !me.Can["manage_people"] || !me.Can["fix"] {
+		t.Fatalf("someone in a group of administrators: %+v", me)
+	}
+	// Sam, through the group, is now enough for ada to step down.
+	if code, body := sam.do("POST", "/api/people/ada", `{"role":"auditor"}`, nil); code != 200 {
+		t.Fatalf("with an administrator left, another could not step down: %d %s", code, body)
+	}
+	for what, req := range map[string][2]string{"empty the group": {"/api/groups/owners", `{"label":"Owners","roles":["admin"],"members":[]}`}, "take the role from the group": {"/api/groups/owners", `{"label":"Owners","roles":["user"],"members":["sam"]}`},
+		"remove the group": {"/api/groups/owners/remove", `{}`}, "stop its only member": {"/api/people/sam", `{"disabled":true}`}, "remove its only member": {"/api/people/sam/remove", `{}`}} {
+		if code, body := sam.do("POST", req[0], req[1], nil); code == 200 {
+			t.Errorf("the last administrator could %s: %s", what, body)
+		}
+	}
+	if me, code := sam.me(); code != 200 || !me.Can["manage_people"] {
+		t.Errorf("nobody administers the console any more: %d %+v", code, me)
+	}
+}
+
+// A Krino group follows a group in the organisation's directory. Who is in
+// it is the directory's to say, and Krino asks again on a schedule and when
+// told to.
+func TestAGroupFollowsAGroupInTheDirectory(t *testing.T) {
+	u := startShared(t, withDirectory(t, nil))
+	dir := &directoryStub{people: map[string][]string{"grace": {dirAudit, dirStaff}, "lin": {dirAudit}, "ned": {dirStaff}}}
+	u.stand(func(p *uiProviders) { p.ldap = []uiDirectory{dir} })
+	ada := u.as("ada", adaPass)
+	in := func(name string) (*uiTest, int) {
+		b := u.browser()
+		body, _ := json.Marshal(map[string]string{"name": name, "password": name + "-directory-pass"})
+		code, _ := b.do("POST", "/auth/sign-in", string(body), nil)
+		return b, code
+	}
+	// The directory vouches for them, but nothing gives them a role yet.
+	if _, code := in("grace"); code != 403 {
+		t.Fatalf("someone with no role was let in: %d", code)
+	}
+	// The directory's groups are offered to choose from, with who is in each.
+	if code, body := ada.do("POST", "/api/groups/sync", `{}`, nil); code != 200 {
+		t.Fatalf("checking the directory: %d %s", code, body)
+	}
+	_, list := ada.do("GET", "/api/groups", "", nil)
+	if !strings.Contains(list, `{"id":"`+dirAudit+`","name":"security-audit","count":2,"members":["grace","lin"]}`) || !strings.Contains(list, `"name":"corp-ldap","label":"Example Corp","kind":"ldap","listed":true`) {
+		t.Fatalf("the directory's groups are not offered: %s", list)
+	}
+	// Capitals do not matter to a directory, so they do not matter here.
+	follow := `{"name":"auditors","label":"Security audit","roles":["auditor"],"synced_from":[{"provider":"corp-ldap","group":"CN=Security-Audit,OU=Groups,DC=corp,DC=example"}]}`
+	if code, body := ada.do("POST", "/api/groups", follow, nil); code != 200 {
+		t.Fatalf("following a directory group: %d %s", code, body)
+	}
+	grace, code := in("grace")
+	lin, code2 := in("lin")
+	if code != 200 || code2 != 200 {
+		t.Fatalf("people in a followed group could not sign in: %d %d", code, code2)
+	}
+	if me, _ := grace.me(); me.Label != "Auditor" || !me.Can["read_activity"] || me.Can["scan"] {
+		t.Errorf("someone in a followed group: %+v", me)
+	}
+	if _, code := in("ned"); code != 403 {
+		t.Errorf("someone in no followed group was let in: %d", code)
+	}
+
+	// Nothing changed in the directory: nothing changes here.
+	sync := func() (changed, out int) {
+		t.Helper()
+		code, body := ada.do("POST", "/api/groups/sync", `{}`, nil)
+		var got struct {
+			Changed   int `json:"changed"`
+			SignedOut int `json:"signed_out"`
+		}
+		if err := json.Unmarshal([]byte(body), &got); err != nil || code != 200 {
+			t.Fatalf("checking the directory: %d %s", code, body)
+		}
+		return got.Changed, got.SignedOut
+	}
+	if changed, out := sync(); changed != 0 || out != 0 {
+		t.Errorf("a check with nothing changed: %d changed, %d signed out", changed, out)
+	}
+	// Grace is taken out of the audit group and put in another that is now
+	// followed too; Lin leaves the organisation.
+	if code, body := ada.do("POST", "/api/groups", `{"name":"staff","label":"Staff","roles":["user"],"synced_from":[{"provider":"corp-ldap","group":"`+dirStaff+`"}]}`, nil); code != 200 {
+		t.Fatalf("following a second group: %d %s", code, body)
+	}
+	if me, _ := grace.me(); me.Label != "Auditor and User" {
+		t.Errorf("in two followed groups: %+v", me)
+	}
+	dir.set(func() { dir.people["grace"] = []string{dirStaff}; delete(dir.people, "lin") })
+	// Until Krino asks again, it goes by what it was last told.
+	if me, _ := grace.me(); !me.Can["read_activity"] {
+		t.Errorf("groups changed before the directory was asked: %+v", me)
+	}
+	if changed, out := sync(); changed != 1 || out != 1 {
+		t.Errorf("after the directory changed: %d changed, %d signed out", changed, out)
+	}
+	if me, code := grace.me(); code != 200 || me.Label != "User" || me.Can["read_activity"] || !me.Can["scan"] {
+		t.Errorf("someone moved between groups in the directory: %d %+v", code, me)
+	}
+	if _, code := lin.me(); code != 401 {
+		t.Errorf("someone the directory no longer has is still signed in: %d", code)
+	}
+	// Taken out of every followed group, a person holds nothing and is out.
+	dir.set(func() { dir.people["grace"] = nil })
+	sync()
+	if _, code := grace.me(); code != 401 {
+		t.Errorf("someone in no followed group is still signed in: %d", code)
+	}
+	dir.set(func() { dir.people["grace"] = []string{dirStaff} })
+	grace, _ = in("grace")
+
+	// A directory that cannot be asked takes nothing from anybody, and the
+	// page is told why.
+	dir.set(func() { dir.down = true })
+	if changed, out := sync(); changed != 0 || out != 0 {
+		t.Errorf("an unreachable directory: %d changed, %d signed out", changed, out)
+	}
+	if me, code := grace.me(); code != 200 || !me.Can["scan"] {
+		t.Errorf("an unreachable directory took a role away: %d %+v", code, me)
+	}
+	if _, list = ada.do("GET", "/api/groups", "", nil); !strings.Contains(list, `"failed":"Connection refused"`) {
+		t.Errorf("the page is not told the directory could not be asked: %s", list)
+	}
+	dir.set(func() { dir.down = false })
+	// The same when it fails part of the way through: not being able to
+	// ask about someone is not the same as being told they have gone.
+	dir.set(func() { dir.halfDown = true })
+	if changed, out := sync(); changed != 0 || out != 0 {
+		t.Errorf("a directory that failed part of the way: %d changed, %d signed out", changed, out)
+	}
+	if _, code := grace.me(); code != 200 {
+		t.Errorf("a directory that failed part of the way signed someone out: %d", code)
+	}
+	dir.set(func() { dir.halfDown = false })
+
+	// The schedule does the same without being asked.
+	dir.set(func() { delete(dir.people, "grace") })
+	u.s.syncGroups(context.Background())
+	if _, code := grace.me(); code != 401 {
+		t.Errorf("the scheduled check left someone signed in: %d", code)
+	}
+	// Removing the provider leaves no group following it.
+	if code, body := ada.do("POST", "/api/providers/corp-ldap/remove", `{}`, nil); code != 200 {
+		t.Fatalf("removing the directory: %d %s", code, body)
+	}
+	if _, list = ada.do("GET", "/api/groups", "", nil); strings.Contains(list, "synced_from") {
+		t.Errorf("a group still follows a removed provider: %s", list)
+	}
+	events := u.activity()
+	if !recorded(events, "lin", "signed out by group sync", "ok") || !recorded(events, "grace", "groups changed by group sync", "ok") || !recorded(events, "ada", "synced groups", "ok") {
+		t.Error("what group sync did is not on record")
+	}
+}
+
+// An administrator sets up an identity provider from the page. It is on the
+// sign-in page as soon as it is saved, and nothing else is.
+func TestAnIdentityProviderIsSetUpFromThePage(t *testing.T) {
+	u := startShared(t, func(st *access.Store) {
+		if err := st.PutRole(access.CustomRole{Name: "setup", Label: "Set-up", Permissions: []access.Permission{access.ReadReports, access.ManageSettings}}, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Add("sue", "setup", "sue has a long password", false); err != nil {
+			t.Fatal(err)
+		}
+	})
+	ada, sue := u.as("ada", adaPass), u.as("sue", "sue has a long password")
+	options := func() string {
+		_, body := u.browser().do("GET", "/auth/options", "", nil)
+		return body
+	}
+	// With nothing set up, the sign-in page offers a name and password and
+	// no provider at all.
+	if got := options(); !strings.Contains(got, `"providers":[]`) || strings.Contains(got, "Okta") || strings.Contains(got, "Microsoft") {
+		t.Fatalf("the sign-in page before anything is set up: %s", got)
+	}
+	// The page is told every type it could add, to build the form from.
+	_, list := ada.do("GET", "/api/providers", "", nil)
+	for _, want := range []string{`"type":"entra"`, `"type":"google"`, `"type":"aws"`, `"type":"cognito"`, `"type":"okta"`, `"type":"keycloak"`, `"type":"active-directory"`, `"type":"ldap"`, `"type":"oidc"`, `"type":"saml"`, `"providers":[]`} {
+		if !strings.Contains(list, want) {
+			t.Errorf("the page is not told about %s", want)
+		}
+	}
+
+	add := `{"name":"okta","type":"okta","label":"Example Corp","fields":{"okta_domain":"example.okta.com","client_id":"krino","client_secret":"the-okta-client-secret"},"rules":[{"kind":"group","value":"krino-auditors","role":"auditor"},{"kind":"domain","value":"example.com","role":"user"}]}`
+	code, body := ada.do("POST", "/api/providers", add, nil)
+	if code != 200 || !strings.Contains(body, u.base+"/auth/provider/okta/return") {
+		t.Fatalf("adding a provider, and being told what to register there: %d %s", code, body)
+	}
+	if got := options(); !strings.Contains(got, `"providers":[{"name":"okta","label":"Example Corp"}]`) {
+		t.Errorf("the sign-in page after a provider is set up: %s", got)
+	}
+	if code, _ := u.browser().do("GET", "/auth/provider/okta", "", nil); code == 404 {
+		t.Error("a provider just set up cannot be used without a restart")
+	}
+	// The secret typed is kept in a private file, and said nowhere.
+	secret := filepath.Join(u.s.opt.dir, "secrets", "okta-client_secret")
+	if info, err := os.Stat(secret); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the secret's file: %v %v", info, err)
+	}
+	_, list = ada.do("GET", "/api/providers", "", nil)
+	settings, _ := os.ReadFile(filepath.Join(u.s.opt.dir, uiAccessFile))
+	record, _ := os.ReadFile(u.s.activity.Path)
+	for where, text := range map[string]string{"the page": list, "the settings file": string(settings), "the activity record": string(record)} {
+		if strings.Contains(text, "the-okta-client-secret") {
+			t.Errorf("the provider's secret is in %s", where)
+		}
+	}
+	if !strings.Contains(list, `"issuer":"https://example.okta.com"`) || !strings.Contains(list, `{"kind":"group","value":"krino-auditors","role":"auditor"}`) || !strings.Contains(list, `"reach":2`) {
+		t.Errorf("the provider as the page is shown it: %s", list)
+	}
+	// Changing it without typing the secret again keeps the secret.
+	code, body = ada.do("POST", "/api/providers", `{"name":"okta","type":"oidc","label":"Example Corp","fields":{"issuer":"https://example.okta.com","client_id":"krino","scopes":"groups"},"rules":[{"kind":"group","value":"krino-auditors","role":"auditor"}]}`, nil)
+	if code != 200 {
+		t.Fatalf("changing a provider: %d %s", code, body)
+	}
+	if ps, _ := u.s.acc.Providers(); len(ps) != 1 || ps[0].ClientSecret != "file:"+secret || len(ps[0].Domains) != 0 {
+		t.Errorf("a changed provider: %+v", ps)
+	}
+
+	// Someone who manages settings but is no administrator cannot make a
+	// provider hand out what they do not hold.
+	for what, req := range map[string]string{"give everyone it vouches for the administrator role": `{"name":"mine","type":"google","fields":{"client_id":"x"},"rules":[{"kind":"everyone","role":"admin"}]}`,
+		"give a group the user role": `{"name":"mine","type":"google","fields":{"client_id":"x"},"rules":[{"kind":"group","value":"g","role":"user"}]}`} {
+		if code, body := sue.do("POST", "/api/providers", req, nil); code != 403 {
+			t.Errorf("someone who is no administrator could %s: %d %s", what, code, body)
+		}
+	}
+	// One that gives nobody anything yet is theirs to add; a group gives the roles later.
+	if code, body := sue.do("POST", "/api/providers", `{"name":"google","type":"google","fields":{"client_id":"x"}}`, nil); code != 200 {
+		t.Errorf("adding a provider that gives nobody a role yet: %d %s", code, body)
+	}
+	// Whoever says where a provider's answers come from says who is in its
+	// groups. So a provider that gives more than they hold, by a rule or
+	// through a group that follows it, is not theirs to point elsewhere,
+	// to take the place of, or to remove.
+	if code, body := ada.do("POST", "/api/groups", `{"name":"owners","label":"Owners","roles":["admin"],"synced_from":[{"provider":"google","group":"owners@example.com"}]}`, nil); code != 200 {
+		t.Fatalf("a group that follows the provider: %d %s", code, body)
+	}
+	for what, req := range map[string][2]string{
+		"point a provider administrators come through at another issuer": {"/api/providers", `{"name":"google","type":"oidc","fields":{"issuer":"https://sue.example.net","client_id":"x"}}`},
+		"replace it with a directory of their own":                       {"/api/providers", `{"name":"google","type":"ldap","fields":{"url":"ldaps://sue.example.net","user_base":"ou=people,dc=sue"}}`},
+		"point a provider with a rule for auditors elsewhere":            {"/api/providers", `{"name":"okta","type":"oidc","fields":{"issuer":"https://sue.example.net","client_id":"x"}}`},
+		"remove a provider administrators come through":                  {"/api/providers/google/remove", `{}`},
+	} {
+		if code, body := sue.do("POST", req[0], req[1], nil); code != 403 {
+			t.Errorf("someone who is no administrator could %s: %d %s", what, code, body)
+		}
+	}
+	if ps, _ := u.s.acc.Providers(); len(ps) != 2 || ps[0].Issuer != "https://accounts.google.com" || ps[1].Issuer != "https://example.okta.com" {
+		t.Errorf("a provider was changed by someone who holds less than it gives: %+v", ps)
+	}
+	if code, body := ada.do("POST", "/api/groups/owners/remove", `{}`, nil); code != 200 {
+		t.Fatalf("removing the group again: %d %s", code, body)
+	}
+	// Settings that could not work or would not be safe are refused in words.
+	for what, req := range map[string]string{
+		"an issuer that is not HTTPS":       `{"name":"bad","type":"oidc","fields":{"issuer":"http://idp.example.com","client_id":"x"}}`,
+		"no tenant":                         `{"name":"bad","type":"entra","fields":{"client_id":"x"}}`,
+		"a directory without encryption":    `{"name":"bad","type":"ldap","fields":{"url":"ldap://directory.example.com","user_base":"ou=people,dc=example,dc=com"}}`,
+		"a key pasted as the certificate":   `{"name":"bad","type":"ldap","fields":{"url":"ldaps://directory.example.com","user_base":"ou=people,dc=example,dc=com","ca":"-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"}}`,
+		"metadata that is not metadata":     `{"name":"bad","type":"saml","fields":{"metadata":"<html>not metadata</html>"}}`,
+		"a type Krino does not know":        `{"name":"bad","type":"kerberos","fields":{}}`,
+		"a role that is not there":          `{"name":"bad","type":"google","fields":{"client_id":"x"},"rules":[{"kind":"everyone","role":"wizard"}]}`,
+		"a name that would not fit a link":  `{"name":"Bad Name","type":"google","fields":{"client_id":"x"}}`,
+		"a setting the page does not offer": `{"name":"bad","type":"google","fields":{"client_id":"x"},"ca_file":"/etc/passwd"}`,
+	} {
+		if code, body := ada.do("POST", "/api/providers", req, nil); code != 400 {
+			t.Errorf("a provider with %s: %d %s", what, code, body)
+		}
+	}
+	if ps, _ := u.s.acc.Providers(); len(ps) != 2 {
+		t.Errorf("a refused provider was kept: %+v", ps)
+	}
+	// Removed, it is off the sign-in page at once.
+	if code, _ := ada.do("POST", "/api/providers/okta/remove", `{}`, nil); code != 200 {
+		t.Fatal("removing a provider")
+	}
+	if got := options(); strings.Contains(got, "okta") || !strings.Contains(got, `"name":"google"`) {
+		t.Errorf("the sign-in page after a provider is removed: %s", got)
+	}
+	events := u.activity()
+	if !recorded(events, "ada", "set up an identity provider", "ok") || !recorded(events, "sue", "set up an identity provider", "refused") || !recorded(events, "ada", "removed an identity provider", "ok") {
+		t.Error("changes to identity providers are not on record")
+	}
+
+	// A console started with --lock-providers takes them from the command line only.
+	u.s.opt.lockProviders = true
+	if code, _ := ada.do("POST", "/api/providers", add, nil); code != http.StatusConflict {
+		t.Errorf("adding a provider to a locked console: %d", code)
+	}
+	if code, _ := ada.do("POST", "/api/providers/google/remove", `{}`, nil); code != http.StatusConflict {
+		t.Errorf("removing a provider from a locked console: %d", code)
+	}
+}
+
+// The sign-in settings an administrator chooses are in use at once.
+func TestSignInSettingsApplyAtOnce(t *testing.T) {
+	u := startShared(t, nil)
+	ada := u.as("ada", adaPass)
+	_, body := ada.do("GET", "/api/settings", "", nil)
+	if !strings.Contains(body, `"settings":{"idle_minutes":60,"session_hours":10,"min_password":12,"wrong_tries":5,"sync_minutes":15}`) {
+		t.Fatalf("the settings to begin with: %s", body)
+	}
+	for what, req := range map[string]string{"a shorter password than Krino allows": `{"min_password":6}`, "never signing out": `{"session_hours":1000}`, "one wrong password": `{"wrong_tries":1}`, "checking groups every minute": `{"sync_minutes":1}`, "a setting there is not": `{"allow_root":true}`} {
+		if code, out := ada.do("POST", "/api/settings", req, nil); code != 400 {
+			t.Errorf("settings with %s: %d %s", what, code, out)
+		}
+	}
+	if code, out := ada.do("POST", "/api/settings", `{"idle_minutes":30,"session_hours":8,"min_password":20,"wrong_tries":3,"sync_minutes":5}`, nil); code != 200 {
+		t.Fatalf("changing the settings: %d %s", code, out)
+	}
+	// A new password is as long as the setting says.
+	if code, out := ada.do("POST", "/auth/password", `{"current":"`+adaPass+`","new":"fifteen letters"}`, nil); code == 200 || !strings.Contains(out, "20") {
+		t.Errorf("a password shorter than the setting: %d %s", code, out)
+	}
+	// Three wrong passwords, not five, now lock a name for a while.
+	for range 3 {
+		u.browser().do("POST", "/auth/sign-in", `{"name":"sam","password":"a wrong password"}`, nil)
+	}
+	if code, _ := u.browser().do("POST", "/auth/sign-in", `{"name":"sam","password":"`+samPass+`"}`, nil); code != http.StatusTooManyRequests {
+		t.Errorf("after three wrong passwords with the setting at three: %d", code)
+	}
+	// They are kept, for the next start.
+	if got := (&access.Store{Path: filepath.Join(u.s.opt.dir, uiAccessFile)}).Settings(); got.IdleMinutes != 30 || got.SyncMinutes != 5 {
+		t.Errorf("the settings as kept: %+v", got)
+	}
+	if !recorded(u.activity(), "ada", "changed the sign-in settings", "ok") {
+		t.Error("a change to the settings is not on record")
+	}
+}
+
+// testCertificate is a certificate nothing is ever signed with, in the form
+// a provider's settings keep one in.
+func testCertificate(t *testing.T) string {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "idp.example.com"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(1000 * time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(der)
 }

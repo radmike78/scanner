@@ -253,7 +253,7 @@ func (s *SAML) Receive(response, relay string) (string, error) {
 		return "", errors.New("the provider's answer could not be read")
 	}
 	id, err := s.verify(doc, p.request)
-	if err != nil && !errors.Is(err, ErrNoRole) {
+	if err != nil {
 		return "", err
 	}
 	ticket, terr := token()
@@ -545,7 +545,7 @@ func (s *SAML) verify(doc []byte, request string) (Identity, error) {
 	id.Groups = pick(s.cfg.GroupsAttribute, "groups", "group", "memberOf", "Role", "roles",
 		"http://schemas.microsoft.com/ws/2008/06/identity/claims/groups", "http://schemas.microsoft.com/ws/2008/06/identity/claims/role",
 		"http://schemas.xmlsoap.org/claims/Group", "urn:oid:1.3.6.1.4.1.5923.1.5.1.1")
-	return id, s.cfg.assign(&id)
+	return id, nil
 }
 
 // one2 is one for an element that may be missing.

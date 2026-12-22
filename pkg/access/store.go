@@ -37,7 +37,9 @@ type accountsFile struct {
 	Version   int          `json:"version"`
 	Accounts  []Account    `json:"accounts"`
 	Roles     []CustomRole `json:"roles,omitempty"`
+	Groups    []Group      `json:"groups,omitempty"`
 	Providers []Provider   `json:"providers,omitempty"`
+	Settings  Settings     `json:"settings,omitzero"`
 }
 
 // Store is the file that holds the accounts, the roles an administrator
@@ -58,6 +60,7 @@ const (
 	maxAccounts  = 2000
 	maxRoles     = 50
 	maxProviders = 20
+	maxGroups    = 500
 )
 
 var roleRE = regexp.MustCompile(`^[a-z][a-z0-9-]{1,31}$`)
@@ -82,6 +85,7 @@ func (s *Store) write(f accountsFile) error {
 	sort.Slice(f.Accounts, func(i, j int) bool { return f.Accounts[i].Name < f.Accounts[j].Name })
 	sort.Slice(f.Roles, func(i, j int) bool { return f.Roles[i].Name < f.Roles[j].Name })
 	sort.Slice(f.Providers, func(i, j int) bool { return f.Providers[i].Name < f.Providers[j].Name })
+	sort.Slice(f.Groups, func(i, j int) bool { return f.Groups[i].Name < f.Groups[j].Name })
 	data, err := json.MarshalIndent(f, "", " ")
 	if err != nil {
 		return err
@@ -281,6 +285,9 @@ func (s *Store) Add(name string, role Role, password string, mustChange bool) er
 	if err != nil {
 		return err
 	}
+	if len(password) < f.Settings.Filled().MinPassword {
+		return fmt.Errorf("a password needs at least %d characters", f.Settings.Filled().MinPassword)
+	}
 	if !f.knows(role) {
 		return noSuchRole(role)
 	}
@@ -300,10 +307,14 @@ func (s *Store) Add(name string, role Role, password string, mustChange bool) er
 	return s.write(f)
 }
 
-// adminsLeft counts the people who could still administer the console.
+// adminsLeft counts the ways somebody could still administer the console:
+// an account that is an administrator, by its own role or through a group,
+// or a provider or a provider's group that makes people one.
 func adminsLeft(f accountsFile) int {
 	n := 0
+	enabled := map[string]bool{}
 	for _, a := range f.Accounts {
+		enabled[a.Name] = !a.Disabled
 		if a.Role == Admin && !a.Disabled {
 			n++
 		}
@@ -311,6 +322,21 @@ func adminsLeft(f accountsFile) int {
 	for _, p := range f.Providers {
 		for _, r := range p.mapped() {
 			if r == Admin {
+				n++
+			}
+		}
+	}
+	for _, g := range f.Groups {
+		admin := false
+		for _, r := range g.Roles {
+			admin = admin || r == Admin
+		}
+		if !admin {
+			continue
+		}
+		n += len(g.Sources)
+		for _, m := range g.Members {
+			if enabled[m] {
 				n++
 			}
 		}
@@ -338,6 +364,15 @@ func (s *Store) change(name string, edit func(*accountsFile, *Account) error, re
 	}
 	if remove {
 		f.Accounts = append(f.Accounts[:at], f.Accounts[at+1:]...)
+		for i := range f.Groups {
+			var kept []string
+			for _, m := range f.Groups[i].Members {
+				if m != name {
+					kept = append(kept, m)
+				}
+			}
+			f.Groups[i].Members = kept
+		}
 	} else if err := edit(&f, &f.Accounts[at]); err != nil {
 		return err
 	}
@@ -384,7 +419,10 @@ func (s *Store) SetPassword(name, password string, mustChange bool) error {
 	if err != nil {
 		return err
 	}
-	return s.change(name, func(_ *accountsFile, a *Account) error {
+	return s.change(name, func(f *accountsFile, a *Account) error {
+		if len(password) < f.Settings.Filled().MinPassword {
+			return fmt.Errorf("a password needs at least %d characters", f.Settings.Filled().MinPassword)
+		}
 		if matches(a.Password, password) {
 			return errors.New("choose a password different from the current one")
 		}
@@ -512,6 +550,13 @@ func (s *Store) RemoveRole(name Role) error {
 			}
 		}
 	}
+	for _, g := range f.Groups {
+		for _, r := range g.Roles {
+			if r == name {
+				return fmt.Errorf("the group %q gives people this role. Change that first", g.Label)
+			}
+		}
+	}
 	f.Roles = append(f.Roles[:at], f.Roles[at+1:]...)
 	return s.write(f)
 }
@@ -558,6 +603,17 @@ func (s *Store) RemoveProvider(name string) error {
 		return fmt.Errorf("there is no identity provider called %q", name)
 	}
 	f.Providers = append(f.Providers[:at], f.Providers[at+1:]...)
+	// Groups stop following it; they keep what they give and anyone put
+	// in by hand.
+	for i := range f.Groups {
+		var kept []Source
+		for _, src := range f.Groups[i].Sources {
+			if src.Provider != name {
+				kept = append(kept, src)
+			}
+		}
+		f.Groups[i].Sources = kept
+	}
 	if len(f.Accounts)+len(f.Providers) > 0 && adminsLeft(f) == 0 {
 		return ErrLastAdmin
 	}

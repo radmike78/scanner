@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -301,52 +302,19 @@ func leadingName(dn string) string {
 	return ""
 }
 
-// SignIn checks a name and password with the directory. A wrong name or
-// password is ErrSignIn, whichever it was.
-func (l *LDAP) SignIn(ctx context.Context, name, password string) (Identity, error) {
-	name = strings.TrimSpace(name)
-	// A directory accepts an empty password as "nobody in particular"
-	// and says yes. That must never count as signing in.
-	if name == "" || len(name) > 256 || password == "" || len(password) > 1024 {
-		return Identity{}, ErrSignIn
-	}
-	ctx, cancel := context.WithTimeout(ctx, 2*ldapTimeout)
-	defer cancel()
-	svc, err := l.service(ctx)
-	if err != nil {
-		return Identity{}, err
-	}
-	defer svc.close()
+// find looks a person up by the name they sign in with. Exactly one entry
+// must match, or it is nobody.
+func (l *LDAP) find(svc *ldapConn, name string) (ldapEntry, bool, error) {
 	found, err := svc.search(l.cfg.UserBase, strings.ReplaceAll(l.cfg.UserFilter, "%s", ldapEscape(name)),
 		[]string{"cn", "displayName", "mail", "memberOf"}, 2)
-	if err != nil {
-		return Identity{}, err
+	if err != nil || len(found) != 1 || found[0].dn == "" {
+		return ldapEntry{}, false, err
 	}
-	// Exactly one person, or nobody is signed in.
-	if len(found) != 1 || found[0].dn == "" {
-		return Identity{}, ErrSignIn
-	}
-	who := found[0]
+	return found[0], true, nil
+}
 
-	// The directory decides whether the password is right, on a
-	// connection of its own so Krino's account stays signed in here.
-	own, err := l.connect(ctx)
-	if err != nil {
-		return Identity{}, err
-	}
-	code, err := own.bind(who.dn, password)
-	own.close()
-	if err != nil {
-		return Identity{}, err
-	}
-	if code != ldapSuccess {
-		if code == ldapInvalidCredentials {
-			return Identity{}, ErrSignIn
-		}
-		// Locked, expired, or not allowed to sign in from here.
-		return Identity{}, fmt.Errorf("%w (the directory refused, code %d)", ErrSignIn, code)
-	}
-
+// identity reads who an entry is, and the groups they are in now.
+func (l *LDAP) identity(svc *ldapConn, name string, who ldapEntry) (Identity, error) {
 	id := Identity{Subject: who.dn, Name: strings.ToLower(name)}
 	first := func(attr string) string {
 		if v := who.attrs[attr]; len(v) > 0 {
@@ -386,7 +354,141 @@ func (l *LDAP) SignIn(ctx context.Context, name, password string) (Identity, err
 			group(g.dn, cn)
 		}
 	}
-	return id, l.cfg.assign(&id)
+	return id, nil
+}
+
+// SignIn checks a name and password with the directory. A wrong name or
+// password is ErrSignIn, whichever it was.
+func (l *LDAP) SignIn(ctx context.Context, name, password string) (Identity, error) {
+	name = strings.TrimSpace(name)
+	// A directory accepts an empty password as "nobody in particular"
+	// and says yes. That must never count as signing in.
+	if name == "" || len(name) > 256 || password == "" || len(password) > 1024 {
+		return Identity{}, ErrSignIn
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*ldapTimeout)
+	defer cancel()
+	svc, err := l.service(ctx)
+	if err != nil {
+		return Identity{}, err
+	}
+	defer svc.close()
+	who, ok, err := l.find(svc, name)
+	if err != nil {
+		return Identity{}, err
+	}
+	if !ok {
+		return Identity{}, ErrSignIn
+	}
+	// The directory decides whether the password is right, on a
+	// connection of its own so Krino's account stays signed in here.
+	own, err := l.connect(ctx)
+	if err != nil {
+		return Identity{}, err
+	}
+	code, err := own.bind(who.dn, password)
+	own.close()
+	if err != nil {
+		return Identity{}, err
+	}
+	if code != ldapSuccess {
+		if code == ldapInvalidCredentials {
+			return Identity{}, ErrSignIn
+		}
+		// Locked, expired, or not allowed to sign in from here.
+		return Identity{}, fmt.Errorf("%w (the directory refused, code %d)", ErrSignIn, code)
+	}
+	return l.identity(svc, name, who)
+}
+
+// Lookup reads who someone is now, without their password: whether the
+// directory still has them, and the groups they are in. It is how a change
+// in the directory reaches someone who is already signed in.
+func (l *LDAP) Lookup(ctx context.Context, name string) (Identity, bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*ldapTimeout)
+	defer cancel()
+	svc, err := l.service(ctx)
+	if err != nil {
+		return Identity{}, false, err
+	}
+	defer svc.close()
+	who, ok, err := l.find(svc, name)
+	if err != nil || !ok {
+		return Identity{}, false, err
+	}
+	id, err := l.identity(svc, name, who)
+	return id, err == nil, err
+}
+
+// DirectoryGroup is a group as the directory has it.
+type DirectoryGroup struct {
+	// ID is the group's full name in the directory, which is what a Krino
+	// group follows.
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	About string `json:"about,omitempty"`
+	// Members are the names of some of the people in it, and Count how
+	// many there are.
+	Members []string `json:"members"`
+	Count   int      `json:"count"`
+}
+
+// groupBase is where groups are looked for: where the settings say, or
+// else the whole of the domain people are in.
+func (l *LDAP) groupBase() string {
+	if l.cfg.GroupBase != "" {
+		return l.cfg.GroupBase
+	}
+	parts := strings.Split(l.cfg.UserBase, ",")
+	for i, p := range parts {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(p)), "dc=") {
+			return strings.Join(parts[i:], ",")
+		}
+	}
+	return l.cfg.UserBase
+}
+
+// Groups lists the groups in the directory, for choosing which to follow.
+func (l *LDAP) Groups(ctx context.Context) ([]DirectoryGroup, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*ldapTimeout)
+	defer cancel()
+	svc, err := l.service(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer svc.close()
+	found, err := svc.search(l.groupBase(), "(|(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=group)(objectClass=posixGroup))",
+		[]string{"cn", "description", "member", "uniqueMember", "memberUid"}, ldapGroups)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DirectoryGroup, 0, len(found))
+	for _, e := range found {
+		g := DirectoryGroup{ID: e.dn, Name: leadingName(e.dn), Members: []string{}}
+		if v := e.attrs["cn"]; len(v) > 0 {
+			g.Name = v[0]
+		}
+		if v := e.attrs["description"]; len(v) > 0 {
+			g.About = clip(v[0])
+		}
+		for _, attr := range []string{"member", "uniquemember", "memberuid"} {
+			for _, m := range e.attrs[attr] {
+				g.Count++
+				if len(g.Members) < 50 {
+					name := m
+					if attr != "memberuid" {
+						name = leadingName(m)
+					}
+					if name != "" {
+						g.Members = append(g.Members, name)
+					}
+				}
+			}
+		}
+		out = append(out, g)
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	return out, nil
 }
 
 // compileFilter turns a search filter as people write it, such as

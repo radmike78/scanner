@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,7 +12,6 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/internal/privatefile"
 	"github.com/radmike78/scanner/pkg/access"
 )
@@ -377,6 +374,114 @@ Who gets which role (any of these, repeatable; ROLE is admin, user, auditor or o
 
 A secret (REF) is named by reference, env:NAME or file:/path, never given as a value.`
 
+const uiGroupUsage = `usage: krino ui group add NAME --role ROLE[,ROLE...] [--allow PERMISSION,...] [--member NAME,...] [--follow PROVIDER=GROUP]... [--label TEXT] [--about TEXT]
+       krino ui group change NAME (the same settings; what is not given is cleared)
+       krino ui group list
+       krino ui group remove NAME
+
+A group gives its roles and permissions to everyone in it: the Krino accounts
+named with --member, and everyone in a group at an identity provider named
+with --follow, which can be given more than once.`
+
+// followed collects --follow PROVIDER=GROUP. A group's name in a directory
+// has commas and equals signs of its own, so each is given on its own.
+type followed []access.Source
+
+func (f *followed) String() string { return "" }
+func (f *followed) Set(v string) error {
+	provider, group, ok := strings.Cut(v, "=")
+	if !ok || provider == "" || group == "" {
+		return errors.New("write it as PROVIDER=GROUP, for example corp=platform-team")
+	}
+	*f = append(*f, access.Source{Provider: provider, Group: group})
+	return nil
+}
+
+func uiGroupCmd(args []string) error {
+	if len(args) == 0 {
+		return errors.New(uiGroupUsage)
+	}
+	verb := args[0]
+	fs := flag.NewFlagSet("ui group "+verb, flag.ContinueOnError)
+	dir := fs.String("dir", "", "where the console keeps its accounts (default: ~/.local/state/krino/console)")
+	roles := fs.String("role", "", "the roles the group gives, separated by commas")
+	allow := fs.String("allow", "", "permissions the group gives besides, separated by commas")
+	members := fs.String("member", "", "Krino accounts in the group, separated by commas")
+	label := fs.String("label", "", "what a page calls the group")
+	about := fs.String("about", "", "a sentence on what the group is for")
+	var follow followed
+	fs.Var(&follow, "follow", "PROVIDER=GROUP: a group at an identity provider whose members are in this group (repeatable)")
+	names, rest := leading(args[1:])
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	st, _, err := uiStore(*dir)
+	if err != nil {
+		return err
+	}
+	list := func(v string) []string {
+		return strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' })
+	}
+	switch verb {
+	case "list":
+		all, err := st.Groups()
+		if err != nil {
+			return err
+		}
+		if len(all) == 0 {
+			fmt.Println("There are no groups. Make one with: krino ui group add NAME --role ROLE")
+		}
+		for _, g := range all {
+			var gives []string
+			for _, r := range g.Roles {
+				gives = append(gives, roleLabel(st, r))
+			}
+			for _, p := range g.Extra {
+				gives = append(gives, string(p))
+			}
+			fmt.Printf("%s (%s)\n  gives: %s\n", g.Name, g.Label, strings.Join(gives, ", "))
+			if len(g.Members) > 0 {
+				fmt.Printf("  put in by hand: %s\n", strings.Join(g.Members, ", "))
+			}
+			for _, src := range g.Sources {
+				fmt.Printf("  follows: %s at %s\n", src.Group, src.Provider)
+			}
+			fmt.Println()
+		}
+		return nil
+	case "add", "change":
+		if len(names) != 1 || *roles == "" {
+			return errors.New(uiGroupUsage)
+		}
+		g := access.Group{Name: names[0], Label: *label, Summary: *about, Members: list(*members), Sources: follow}
+		for _, r := range list(*roles) {
+			g.Roles = append(g.Roles, access.Role(r))
+		}
+		for _, p := range list(*allow) {
+			g.Extra = append(g.Extra, access.Permission(p))
+		}
+		if err := st.PutGroup(g, verb == "change"); err != nil {
+			return err
+		}
+		if verb == "change" {
+			fmt.Printf("%s is changed. Everyone in it is held to what it gives now the next time they do anything.\n", names[0])
+		} else {
+			fmt.Printf("Made the group %s.\n", names[0])
+		}
+		return nil
+	case "remove":
+		if len(names) != 1 {
+			return errors.New(uiGroupUsage)
+		}
+		if err := st.RemoveGroup(names[0]); err != nil {
+			return err
+		}
+		fmt.Printf("Removed the group %s. Everyone in it keeps only what they hold another way.\n", names[0])
+		return nil
+	}
+	return errors.New(uiGroupUsage)
+}
+
 type roleMap map[string]access.Role
 
 func (m roleMap) String() string { return "" }
@@ -531,55 +636,14 @@ func uiProviderCmd(args []string) error {
 			p.Domains = domains
 		}
 		p.Everyone, p.Scopes = access.Role(*everyone), scopes
-		label := func(v string) {
-			if p.Label == "" {
-				p.Label = v
-			}
-		}
-		need := func(flag, value string) error {
-			if value == "" {
-				return fmt.Errorf("--type %s needs %s", *kind, flag)
-			}
-			return nil
-		}
 		// Each type fills in what is usual for that provider. Anything
 		// given explicitly is kept.
-		switch *kind {
-		case "oidc", "keycloak":
-			p.Kind = access.KindOIDC
-		case "entra":
-			if err := need("--tenant", *tenant); err != nil {
-				return err
-			}
-			p.Kind, p.Issuer = access.KindOIDC, "https://login.microsoftonline.com/"+*tenant+"/v2.0"
-			label("Microsoft")
-		case "google":
-			p.Kind, p.Issuer = access.KindOIDC, "https://accounts.google.com"
-			label("Google")
-		case "cognito":
-			if err := errors.Join(need("--region", *region), need("--user-pool", *pool)); err != nil {
-				return err
-			}
-			p.Kind, p.Issuer = access.KindOIDC, "https://cognito-idp."+*region+".amazonaws.com/"+*pool
-			if p.GroupsClaim == "" {
-				p.GroupsClaim = "cognito:groups"
-			}
-			label("AWS")
-		case "okta":
-			if err := need("--okta-domain", *okta); err != nil {
-				return err
-			}
-			p.Kind, p.Issuer = access.KindOIDC, "https://"+strings.TrimPrefix(*okta, "https://")
-			if len(p.Scopes) == 0 {
-				p.Scopes = []string{"groups"}
-			}
-			label("Okta")
-		case "saml", "aws":
-			p.Kind = access.KindSAML
-			if *kind == "aws" {
-				label("AWS")
-			}
-			if *metadata != "" {
+		if err := providerPreset(*kind, map[string]string{"tenant": *tenant, "region": *region, "user_pool": *pool, "okta_domain": *okta}, &p); err != nil {
+			return fmt.Errorf("%w\n\n%s", err, uiProviderUsage)
+		}
+		if p.Kind == access.KindSAML {
+			switch {
+			case *metadata != "":
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				md, err := access.ReadIDPMetadata(ctx, *metadata, p.CAFile)
 				cancel()
@@ -587,29 +651,15 @@ func uiProviderCmd(args []string) error {
 					return err
 				}
 				p.IDPEntity, p.SSOURL, p.IDPCerts = md.Entity, md.SSOURL, md.Certs
-			} else if *idpCert != "" {
-				raw, err := fileguard.Read(*idpCert, 1<<20, false)
+			case *idpCert != "":
+				cert, err := certificateFile(*idpCert)
 				if err != nil {
-					return fmt.Errorf("%s could not be read: %w", *idpCert, err)
+					return err
 				}
-				block, _ := pem.Decode(raw)
-				if block == nil || block.Type != "CERTIFICATE" {
-					return fmt.Errorf("%s is not a PEM certificate", *idpCert)
-				}
-				p.IDPCerts = []string{base64.StdEncoding.EncodeToString(block.Bytes)}
-			} else {
+				p.IDPCerts = []string{cert}
+			default:
 				return errors.New("give the provider's metadata with --metadata (an https address or a file); or, without it, --idp-entity, --sso-url and --idp-cert")
 			}
-		case "ldap":
-			p.Kind = access.KindLDAP
-		case "active-directory":
-			p.Kind = access.KindLDAP
-			if p.UserFilter == "" {
-				p.UserFilter = "(&(objectCategory=person)(objectClass=user)(sAMAccountName=%s))"
-			}
-			label("your Windows sign-in")
-		default:
-			return fmt.Errorf("--type %q is not one Krino knows.\n\n%s", *kind, uiProviderUsage)
 		}
 		if err := st.PutProvider(p); err != nil {
 			return err
@@ -618,7 +668,11 @@ func uiProviderCmd(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Println("People can now sign in through it.")
+		if len(saved.Mapping()) == 0 {
+			fmt.Println("It is set up, but gives nobody a role yet. Give roles with --group, --person, --domain or --everyone,\nor on the Groups page set a group to follow one of its groups.")
+		} else {
+			fmt.Println("People can now sign in through it.")
+		}
 		show(saved)
 		fmt.Println("\n" + register(saved, *public))
 		switch *kind {
@@ -648,41 +702,11 @@ func uiProviderCmd(args []string) error {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		switch p.Kind {
-		case access.KindOIDC:
-			// The address to come back to plays no part in this check.
-			c, err := access.NewOIDC(p, "https://krino.invalid/auth/provider/return")
-			if err != nil {
-				return err
-			}
-			if err := c.Check(ctx); err != nil {
-				return err
-			}
-			fmt.Println("The provider answers, describes itself under that issuer, and publishes signing keys Krino can use.\nThe client ID, the secret and the group names are proven the first time somebody signs in.")
-		case access.KindSAML:
-			c, err := access.NewSAML(p, "https://krino.invalid")
-			if err != nil {
-				return err
-			}
-			fmt.Printf("The provider's certificate is recorded and readable. It runs out on %s.\nThat the provider accepts Krino, and sends groups, is proven the first time somebody signs in.\n", c.Expires().Format("2 January 2006"))
-		case access.KindLDAP:
-			c, err := access.NewLDAP(p)
-			if err != nil {
-				return err
-			}
-			n, err := c.Check(ctx)
-			if err != nil {
-				return err
-			}
-			if n == 0 {
-				return fmt.Errorf("the directory answers, but nobody was found under %s with %s. Check where people are and how they are found", p.UserBase, p.UserFilter)
-			}
-			more := ""
-			if n >= 50 {
-				more = " or more"
-			}
-			fmt.Printf("The directory answers, accepts the account Krino looks people up with, and %d%s people were found where you said they are.\n", n, more)
+		said, err := providerCheck(ctx, p)
+		if err != nil {
+			return err
 		}
+		fmt.Println(said)
 		return nil
 	case "remove":
 		p, err := find()

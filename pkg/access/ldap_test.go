@@ -56,7 +56,7 @@ func newDirectory(t *testing.T) *directory {
 // equals reads the simplest filter, (name=value), which is all the
 // directory in these tests is asked once names have been put in.
 func equals(f tlv) (string, string) {
-	if f.class == berContext && f.tag == 0 { // (&...): the last test decides
+	if f.class == berContext && (f.tag == 0 || f.tag == 1) { // (&...) or (|...): the last test decides
 		kids, _ := f.children()
 		return equals(kids[len(kids)-1])
 	}
@@ -132,6 +132,11 @@ func (d *directory) serve(c net.Conn) {
 						entry(dn, map[string][]string{"cn": {p.cn}, "mail": {p.mail}, "memberOf": p.memberOf})
 					}
 				}
+			case base == "ou=groups,dc=corp,dc=example" && attr == "objectclass":
+				// Asked for every group, with who is in each.
+				entry("cn=readers,ou=groups,dc=corp,dc=example", map[string][]string{"cn": {"readers"}, "member": {"uid=alan,ou=people,dc=corp,dc=example"}})
+				entry("cn=developers,ou=groups,dc=corp,dc=example", map[string][]string{"cn": {"developers"}, "description": {"People who build things"},
+					"member": {"uid=alan,ou=people,dc=corp,dc=example", "uid=grace,ou=people,dc=corp,dc=example"}})
 			case base == "ou=groups,dc=corp,dc=example" && attr == "member":
 				if strings.HasPrefix(value, "uid=alan,") {
 					entry("cn=developers,ou=groups,dc=corp,dc=example", map[string][]string{"cn": {"developers"}})
@@ -164,23 +169,28 @@ func (d *directory) client(t *testing.T, change func(*Provider)) *LDAP {
 	return l
 }
 
+func dirIn(l *LDAP, ctx context.Context, name, password string) (vouched, error) {
+	id, err := l.SignIn(ctx, name, password)
+	return roled(l.cfg, id, err)
+}
+
 func TestSigningInWithADirectoryAsksTheDirectory(t *testing.T) {
 	d := newDirectory(t)
 	l := d.client(t, nil)
 	ctx := context.Background()
 
 	// A group named on the person's own entry, matched whatever its capitals.
-	id, err := l.SignIn(ctx, "Grace", "grace-directory-pass")
+	id, err := dirIn(l, ctx, "Grace", "grace-directory-pass")
 	if err != nil || len(id.Roles) != 1 || id.Roles[0] != Admin || id.Name != "grace" || id.Display != "Grace Hopper" || id.Email != "grace@corp.example" {
 		t.Fatalf("%+v %v", id, err)
 	}
 	// Groups found by searching for them, matched by short name: both apply.
-	id, err = l.SignIn(ctx, "alan", "alan-directory-pass")
+	id, err = dirIn(l, ctx, "alan", "alan-directory-pass")
 	if err != nil || len(id.Roles) != 2 {
 		t.Fatalf("%+v %v", id, err)
 	}
 	// Somebody the directory accepts, in no mapped group.
-	if id, err = l.SignIn(ctx, "mallory", "mallory-directory-pass"); !errors.Is(err, ErrNoRole) || id.Name != "mallory" {
+	if id, err = dirIn(l, ctx, "mallory", "mallory-directory-pass"); !errors.Is(err, ErrNoRole) || id.Name != "mallory" {
 		t.Errorf("no mapped group: %+v %v", id, err)
 	}
 	// The password was checked by the directory, as the person, and the
@@ -196,14 +206,14 @@ func TestSigningInWithADirectoryAsksTheDirectory(t *testing.T) {
 		"no name":              {"", "grace-directory-pass"},
 		"a name matching many": {"*", "grace-directory-pass"},
 	} {
-		if id, err := l.SignIn(ctx, try[0], try[1]); !errors.Is(err, ErrSignIn) || len(id.Roles) != 0 {
+		if id, err := dirIn(l, ctx, try[0], try[1]); !errors.Is(err, ErrSignIn) || len(id.Roles) != 0 {
 			t.Errorf("%s: signed in as %+v (%v)", what, id, err)
 		}
 	}
 	// What somebody types is only ever compared with: it cannot become
 	// part of the search. The directory saw it as a plain value.
 	d.searches = nil
-	if _, err := l.SignIn(ctx, "x)(uid=grace", "grace-directory-pass"); !errors.Is(err, ErrSignIn) {
+	if _, err := dirIn(l, ctx, "x)(uid=grace", "grace-directory-pass"); !errors.Is(err, ErrSignIn) {
 		t.Errorf("a name written to change the search signed someone in: %v", err)
 	}
 	if len(d.searches) != 1 || !strings.HasSuffix(d.searches[0], "uid=x)(uid=grace") {
@@ -222,12 +232,12 @@ func TestSigningInWithADirectoryAsksTheDirectory(t *testing.T) {
 	if _, err := bad.Check(ctx); err == nil {
 		t.Error("a wrong service password passed the check")
 	}
-	if _, err := bad.SignIn(ctx, "grace", "grace-directory-pass"); err == nil || errors.Is(err, ErrSignIn) {
+	if _, err := dirIn(bad, ctx, "grace", "grace-directory-pass"); err == nil || errors.Is(err, ErrSignIn) {
 		t.Errorf("with a wrong service password: %v", err)
 	}
 	// Everyone the directory accepts can be given a role.
 	all := d.client(t, func(p *Provider) { p.Groups, p.Everyone = nil, Auditor })
-	if id, err := all.SignIn(ctx, "mallory", "mallory-directory-pass"); err != nil || id.Roles[0] != Auditor {
+	if id, err := dirIn(all, ctx, "mallory", "mallory-directory-pass"); err != nil || id.Roles[0] != Auditor {
 		t.Errorf("everyone: %+v %v", id, err)
 	}
 }
@@ -292,3 +302,31 @@ func TestDirectoryMessagesAreReadHoweverLengthsAreWritten(t *testing.T) {
 }
 
 func tlvOf(b []byte) tlv { v, _, _ := parseTLV(b); return v }
+
+// A directory's groups can be listed, to choose which to follow, and a
+// person looked up again without their password, which is how a change in
+// the directory reaches someone already signed in.
+func TestADirectorysGroupsAreListedAndPeopleLookedUpAgain(t *testing.T) {
+	d := newDirectory(t)
+	l := d.client(t, nil)
+	ctx := context.Background()
+	id, found, err := l.Lookup(ctx, "alan")
+	if err != nil || !found || id.Display != "Alan Turing" || len(id.Groups) != 4 {
+		t.Fatalf("%+v %v %v", id, found, err)
+	}
+	// Taken out of the directory: no longer found.
+	delete(d.people, "uid=alan,ou=people,dc=corp,dc=example")
+	if _, found, err := l.Lookup(ctx, "alan"); found || err != nil {
+		t.Errorf("someone removed from the directory was still found: %v %v", found, err)
+	}
+	groups, err := l.Groups(ctx)
+	if err != nil || len(groups) != 2 || groups[0].Name != "developers" || groups[0].ID != "cn=developers,ou=groups,dc=corp,dc=example" ||
+		groups[0].Count != 2 || len(groups[0].Members) != 2 || groups[0].Members[0] != "alan" {
+		t.Fatalf("%+v %v", groups, err)
+	}
+	// With no place for groups given, the whole domain people are in is searched.
+	wide := d.client(t, func(p *Provider) { p.GroupBase, p.GroupFilter = "", "" })
+	if wide.groupBase() != "dc=corp,dc=example" {
+		t.Errorf("groups are looked for under %q", wide.groupBase())
+	}
+}

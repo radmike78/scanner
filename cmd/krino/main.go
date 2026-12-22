@@ -228,7 +228,10 @@ Start here:
   krino ui provider add NAME --type TYPE --group GROUP=ROLE
                   let people sign in with what you already use: OpenID Connect, SAML or
                   LDAP. Types: entra, google, aws, cognito, okta, keycloak, active-directory,
-                  oidc, saml, ldap
+                  oidc, saml, ldap. Or set one up on the Administration page
+  krino ui group add NAME --role ROLE --member NAME --follow PROVIDER=GROUP
+                  give a role to a whole group at once: Krino accounts, and everyone in
+                  a group in your directory or identity provider, kept in step with it
 
 Everything else:
   krino console-state --config PATH preflight

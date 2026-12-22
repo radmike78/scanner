@@ -95,6 +95,19 @@ func (s *uiServer) routes() []uiRoute {
 		{pattern: "POST /api/roles/{name}", needs: access.ManageRoles, h: s.putRole},
 		{pattern: "POST /api/roles/{name}/remove", needs: access.ManageRoles, h: s.removeRole},
 
+		{pattern: "GET /api/groups", needs: access.ManagePeople, h: s.groups},
+		{pattern: "POST /api/groups", needs: access.ManagePeople, h: s.putGroup},
+		{pattern: "POST /api/groups/sync", needs: access.ManagePeople, h: s.syncNow},
+		{pattern: "POST /api/groups/{name}", needs: access.ManagePeople, h: s.putGroup},
+		{pattern: "POST /api/groups/{name}/remove", needs: access.ManagePeople, h: s.removeGroup},
+
+		{pattern: "GET /api/providers", needs: access.ManageSettings, h: s.providerList},
+		{pattern: "POST /api/providers", needs: access.ManageSettings, h: s.putProvider},
+		{pattern: "POST /api/providers/{name}/check", needs: access.ManageSettings, h: s.checkProviderNow},
+		{pattern: "POST /api/providers/{name}/remove", needs: access.ManageSettings, h: s.removeProvider},
+		{pattern: "GET /api/settings", needs: access.ManageSettings, h: s.settings},
+		{pattern: "POST /api/settings", needs: access.ManageSettings, h: s.putSettings},
+
 		{pattern: "GET /api/activity", needs: access.ReadActivity, h: s.recent},
 		{pattern: "GET /api/activity.csv", needs: access.ReadActivity, h: s.recent},
 	}
@@ -106,38 +119,61 @@ func (s *uiServer) openAccess(scheme, host, port string) error {
 	s.acc = &access.Store{Path: filepath.Join(s.opt.dir, uiAccessFile)}
 	s.sessions, s.limiter = access.NewSessions(), access.NewLimiter()
 	s.activity = &access.Activity{Path: filepath.Join(s.opt.dir, uiActivityFile)}
-	s.oidc, s.saml = map[string]*access.OIDC{}, map[string]uiSAML{}
+	s.prov.Store(&uiProviders{oidc: map[string]*access.OIDC{}, saml: map[string]uiSAML{}, broken: map[string]string{}})
+	s.base = scheme + "://" + net.JoinHostPort(host, port)
+	if s.opt.public != nil {
+		s.base = scheme + "://" + s.opt.public.Host
+	}
 	var err error
 	if s.shared, err = s.acc.InUse(); err != nil || !s.shared {
 		return err
 	}
-	if s.providers, err = s.acc.Providers(); err != nil {
+	s.applySettings()
+	return s.loadProviders()
+}
+
+// loadProviders makes the identity providers that are set up ready to sign
+// people in, replacing whatever set was in use. One that cannot be made
+// ready is left out and its reason kept, so that a mistake in one does not
+// stop people signing in through the others.
+func (s *uiServer) loadProviders() error {
+	list, err := s.acc.Providers()
+	if err != nil {
 		return err
 	}
-	base := scheme + "://" + net.JoinHostPort(host, port)
-	if s.opt.public != nil {
-		base = scheme + "://" + s.opt.public.Host
-	}
-	for _, p := range s.providers {
+	next := &uiProviders{list: list, oidc: map[string]*access.OIDC{}, saml: map[string]uiSAML{}, broken: map[string]string{}}
+	for _, p := range list {
+		var err error
 		switch p.Kind {
 		case access.KindOIDC:
-			s.oidc[p.Name], err = access.NewOIDC(p, base+"/auth/provider/"+p.Name+"/return")
+			var c *access.OIDC
+			if c, err = access.NewOIDC(p, s.base+"/auth/provider/"+p.Name+"/return"); err == nil {
+				next.oidc[p.Name] = c
+			}
 		case access.KindSAML:
 			var c *access.SAML
-			if c, err = access.NewSAML(p, base); err == nil {
-				s.saml[p.Name] = c
+			if c, err = access.NewSAML(p, s.base); err == nil {
+				next.saml[p.Name] = c
 			}
 		case access.KindLDAP:
 			var l *access.LDAP
 			if l, err = access.NewLDAP(p); err == nil {
-				s.ldap = append(s.ldap, l)
+				next.ldap = append(next.ldap, l)
 			}
 		}
 		if err != nil {
-			return fmt.Errorf("sign-in through %q is not set up correctly: %w", p.Name, err)
+			next.broken[p.Name] = upperInitial(err.Error())
+			fmt.Fprintf(s.log, "sign-in through %q is not set up correctly: %v\n", p.Name, err)
 		}
 	}
+	s.prov.Store(next)
 	return nil
+}
+
+// applySettings puts the sign-in settings an administrator chose into use.
+func (s *uiServer) applySettings() {
+	set := s.acc.Settings()
+	s.sessions.SetLimits(time.Duration(set.IdleMinutes)*time.Minute, time.Duration(set.SessionHours)*time.Hour)
 }
 
 type uiWho struct{}
@@ -190,21 +226,22 @@ func (s *uiServer) session(r *http.Request) (uiSession, bool) {
 	if !ok {
 		return uiSession{}, false
 	}
-	var extra []access.Permission
+	who := access.Who{Provider: sess.Provider, Groups: sess.Groups, Email: sess.Email}
 	if sess.Source == "account" {
-		a, still := s.acc.Still(sess.Name)
-		if !still {
+		if _, still := s.acc.Still(sess.Name); !still {
 			s.sessions.End(c.Value)
 			return uiSession{}, false
 		}
-		sess.Roles, extra = []access.Role{a.Role}, a.Extra
+		who = access.Who{Account: sess.Name}
 	}
-	g, ok := s.acc.Grant(sess.Roles, extra)
+	g, roles, ok := s.acc.GrantFor(who)
 	if !ok {
-		// Every role they held has been removed.
+		// Nothing gives them a role any more: their own was removed, they
+		// were taken out of every group, or their provider is gone.
 		s.sessions.End(c.Value)
 		return uiSession{}, false
 	}
+	sess.Roles = roles
 	sess.Allowed, sess.Label = g.Allowed, g.Label
 	return uiSession{Session: sess, id: c.Value}, true
 }
@@ -403,7 +440,7 @@ func (s *uiServer) signInOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"shared": s.shared}
 	buttons := []button{}
-	for _, p := range s.providers {
+	for _, p := range s.provs().list {
 		if p.Kind == access.KindLDAP {
 			out["directory"] = p.Title()
 		} else {
@@ -412,7 +449,7 @@ func (s *uiServer) signInOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	out["providers"] = buttons
 	all, err := s.acc.Accounts()
-	out["password"] = err == nil && len(all) > 0 || len(s.ldap) > 0
+	out["password"] = err == nil && len(all) > 0 || len(s.provs().ldap) > 0
 	if sess, ok := s.session(r); ok && s.shared {
 		out["name"], out["must_change"] = sess.Name, sess.MustChange
 	}
@@ -452,8 +489,9 @@ func (s *uiServer) signInPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wrong := func() {
-		s.limiter.Fail("name:"+name, 5)
-		s.limiter.Fail("from:"+from, 30)
+		tries := s.acc.Settings().WrongTries
+		s.limiter.Fail("name:"+name, tries)
+		s.limiter.Fail("from:"+from, 6*tries)
 		s.noteAs(r, name, "", "tried to sign in", "", "refused", "wrong name or password")
 		s.refuse(w, http.StatusUnauthorized, "That name and password do not match an account.")
 	}
@@ -466,27 +504,23 @@ func (s *uiServer) signInPassword(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, http.StatusInternalServerError, "Krino could not check that. Whoever runs it should look at its output.")
 		return
 	}
-	if local || len(s.ldap) == 0 {
+	if local || len(s.provs().ldap) == 0 {
 		a, err := s.acc.Verify(name, in.Password)
 		if err != nil {
 			wrong()
 			return
 		}
 		s.limiter.Clear("name:" + name)
-		s.begin(w, r, access.Session{Name: a.Name, Roles: []access.Role{a.Role}, Source: "account", MustChange: a.MustChange}, false)
+		s.begin(w, r, access.Session{Name: a.Name, Source: "account", MustChange: a.MustChange}, false)
 		return
 	}
 	down := false
-	for _, dir := range s.ldap {
+	for _, dir := range s.provs().ldap {
 		id, err := dir.SignIn(r.Context(), name, in.Password)
 		switch {
 		case err == nil:
 			s.limiter.Clear("name:" + name)
-			s.begin(w, r, access.Session{Name: id.Name, Display: id.Display, Roles: id.Roles, Source: "provider", Provider: dir.Name()}, false)
-			return
-		case errors.Is(err, access.ErrNoRole):
-			s.noteAs(r, id.Name, "", "tried to sign in", "", "refused", "accepted by the directory, with no role in Krino")
-			s.refuse(w, http.StatusForbidden, "Your name and password are right, but you have not been given a role in Krino. Ask a Krino administrator to give you one.")
+			s.begin(w, r, access.Session{Name: id.Name, Display: id.Display, Groups: id.Groups, Email: id.Email, Source: "provider", Provider: dir.Name()}, false)
 			return
 		case errors.Is(err, access.ErrSignIn):
 		default:
@@ -512,14 +546,24 @@ func (s *uiServer) begin(w http.ResponseWriter, r *http.Request, sess access.Ses
 	if sess.Provider != "" {
 		source = "through " + sess.Provider
 	}
-	// Whoever signs in holds at least one role that exists.
-	g, known := s.acc.Grant(sess.Roles, nil)
+	// Whoever signs in holds at least one role, of their own or through
+	// a group. Someone a provider vouches for who has been given nothing
+	// here is not let in.
+	who := access.Who{Provider: sess.Provider, Groups: sess.Groups, Email: sess.Email}
+	if sess.Source == "account" {
+		who = access.Who{Account: sess.Name}
+	}
+	g, _, known := s.acc.GrantFor(who)
+	if sess.Provider != "" {
+		s.sync.saw(sess.Provider, sess.Groups)
+	}
 	if !known {
+		s.noteAs(r, sess.Name, "", "tried to sign in", "", "refused", "accepted "+source+", with no role in Krino")
 		if redirect {
 			http.Redirect(w, r, "/sign-in?why=norole", http.StatusSeeOther)
 			return
 		}
-		s.refuse(w, http.StatusForbidden, "You have not been given a role in Krino. Ask a Krino administrator to give you one.")
+		s.refuse(w, http.StatusForbidden, "Your name and password are right, but you have not been given a role in Krino. Ask a Krino administrator to give you one.")
 		return
 	}
 	id, err := s.sessions.Start(sess)
@@ -577,7 +621,7 @@ func (s *uiServer) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.acc.Verify(sess.Name, in.Current); err != nil {
-		s.limiter.Fail("name:"+sess.Name, 5)
+		s.limiter.Fail("name:"+sess.Name, s.acc.Settings().WrongTries)
 		s.note(r, "changed their password", "", "refused", "wrong current password")
 		s.refuse(w, http.StatusForbidden, "The current password is not right.")
 		return
@@ -601,10 +645,10 @@ func (s *uiServer) providerBegin(w http.ResponseWriter, r *http.Request) {
 	var addr, binding string
 	var err error
 	switch {
-	case s.oidc[name] != nil:
-		addr, binding, err = s.oidc[name].Begin(r.Context())
-	case s.saml[name] != nil:
-		addr, binding, err = s.saml[name].Begin()
+	case s.provs().oidc[name] != nil:
+		addr, binding, err = s.provs().oidc[name].Begin(r.Context())
+	case s.provs().saml[name] != nil:
+		addr, binding, err = s.provs().saml[name].Begin()
 	default:
 		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
 		return
@@ -621,15 +665,12 @@ func (s *uiServer) providerBegin(w http.ResponseWriter, r *http.Request) {
 // vouched finishes a sign-in an identity provider has answered.
 func (s *uiServer) vouched(w http.ResponseWriter, r *http.Request, provider string, id access.Identity, err error) {
 	switch {
-	case errors.Is(err, access.ErrNoRole):
-		s.noteAs(r, id.Name, "", "tried to sign in", "", "refused", "signed in at "+provider+", with no role in Krino")
-		http.Redirect(w, r, "/sign-in?why=norole", http.StatusSeeOther)
 	case err != nil:
 		fmt.Fprintf(s.log, "sign-in through %q: %v\n", provider, err)
 		s.noteAs(r, "", "", "tried to sign in", "", "refused", "the answer from "+provider+" was not accepted")
 		http.Redirect(w, r, "/sign-in?why=provider", http.StatusSeeOther)
 	default:
-		s.begin(w, r, access.Session{Name: id.Name, Display: id.Display, Roles: id.Roles, Source: "provider", Provider: provider}, true)
+		s.begin(w, r, access.Session{Name: id.Name, Display: id.Display, Groups: id.Groups, Email: id.Email, Source: "provider", Provider: provider}, true)
 	}
 }
 
@@ -645,7 +686,7 @@ func (s *uiServer) binding(w http.ResponseWriter, r *http.Request) string {
 // providerReturn is where an OpenID Connect provider sends the browser back.
 func (s *uiServer) providerReturn(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	p := s.oidc[name]
+	p := s.provs().oidc[name]
 	if p == nil {
 		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
 		return
@@ -663,7 +704,7 @@ func (s *uiServer) providerReturn(w http.ResponseWriter, r *http.Request) {
 
 // samlMetadata describes the console to a SAML provider.
 func (s *uiServer) samlMetadata(w http.ResponseWriter, r *http.Request) {
-	p := s.saml[r.PathValue("name")]
+	p := s.provs().saml[r.PathValue("name")]
 	if p == nil {
 		http.NotFound(w, r)
 		return
@@ -699,13 +740,13 @@ func (s *uiServer) samlReceive(w http.ResponseWriter, r *http.Request) {
 
 // samlNamed finds a SAML provider, returning its name as it was set up.
 func (s *uiServer) samlNamed(asked string) (string, uiSAML) {
-	for _, p := range s.providers {
+	for _, p := range s.provs().list {
 		if p.Kind == access.KindSAML && p.Name == asked {
-			return p.Name, s.saml[p.Name]
+			return p.Name, s.provs().saml[p.Name]
 		}
 	}
 	// A provider put in place without settings, as tests do.
-	for name, p := range s.saml {
+	for name, p := range s.provs().saml {
 		if name == asked {
 			return name, p
 		}
@@ -715,7 +756,7 @@ func (s *uiServer) samlNamed(asked string) (string, uiSAML) {
 
 func (s *uiServer) samlFinish(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	p := s.saml[name]
+	p := s.provs().saml[name]
 	if p == nil {
 		http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
 		return

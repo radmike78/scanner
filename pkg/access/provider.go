@@ -44,7 +44,8 @@ const (
 // been given a role in Krino.
 var ErrNoRole = errors.New("signed in at the provider, but not given a role in Krino")
 
-// Identity is who a provider says signed in, and the roles that gives them.
+// Identity is who a provider says signed in. What that lets them do is
+// worked out from it afterwards, and again on every request.
 type Identity struct {
 	Subject string
 	Name    string
@@ -52,7 +53,6 @@ type Identity struct {
 	// Email is set only when the provider stands behind it.
 	Email  string
 	Groups []string
-	Roles  []Role
 }
 
 // Provider is one identity provider's settings.
@@ -139,6 +139,9 @@ func (p Provider) mapped() []Role {
 	return out
 }
 
+// Roles lists every role the provider's own rules can give.
+func (p Provider) Roles() []Role { return p.mapped() }
+
 // Mapping lists who gets which role, as lines for a page.
 func (p Provider) Mapping() [][2]string {
 	var out [][2]string
@@ -161,16 +164,19 @@ func (p Provider) Mapping() [][2]string {
 	return out
 }
 
-// assign gives an identity the roles its provider maps it to.
-func (p Provider) assign(id *Identity) error {
+// direct lists the roles a provider's own rules give someone, from the
+// groups they are in, their address, its domain, or simply being vouched
+// for. Krino groups that follow the provider's groups are counted elsewhere.
+func (p Provider) direct(groups []string, email string) []Role {
+	var out []Role
 	held := map[Role]bool{}
 	add := func(r Role, ok bool) {
 		if ok && r != "" && !held[r] {
 			held[r] = true
-			id.Roles = append(id.Roles, r)
+			out = append(out, r)
 		}
 	}
-	for _, g := range id.Groups {
+	for _, g := range groups {
 		r, ok := p.Groups[g]
 		if !ok && p.Kind == KindLDAP {
 			// A directory does not tell names apart by capitals.
@@ -178,19 +184,16 @@ func (p Provider) assign(id *Identity) error {
 		}
 		add(r, ok)
 	}
-	if id.Email != "" {
-		r, ok := p.People[id.Email]
+	if email != "" {
+		r, ok := p.People[email]
 		add(r, ok)
-		if _, domain, found := strings.Cut(id.Email, "@"); found {
+		if _, domain, found := strings.Cut(email, "@"); found {
 			r, ok = p.Domains[domain]
 			add(r, ok)
 		}
 	}
 	add(p.Everyone, p.Everyone != "")
-	if len(id.Roles) == 0 {
-		return ErrNoRole
-	}
-	return nil
+	return out
 }
 
 // loopback reports whether a URL names this machine, the one place an
@@ -328,9 +331,6 @@ func (p *Provider) check(known func(Role) bool) error {
 		return errors.New("the kind of provider is oidc, saml or ldap")
 	}
 
-	if len(p.mapped()) == 0 {
-		return errors.New("say who gets which role, or nobody could sign in through it: a group, a person, a domain, or everyone")
-	}
 	for who, r := range map[string]Role{"everyone": p.Everyone} {
 		if r != "" && !known(r) {
 			return fmt.Errorf("%s is given %q, which is not a role", who, r)

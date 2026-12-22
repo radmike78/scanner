@@ -243,7 +243,6 @@ func TestProviderSettingsAreChecked(t *testing.T) {
 	for name, p := range map[string]Provider{
 		"plain http":               oidc(Provider{Issuer: "http://id.example.com", ClientID: "krino", Groups: map[string]Role{"a": User}}),
 		"secret given":             oidc(Provider{Issuer: "https://id.example.com", ClientID: "krino", ClientSecret: "hunter2", Groups: map[string]Role{"a": User}}),
-		"nobody mapped":            oidc(Provider{Issuer: "https://id.example.com", ClientID: "krino"}),
 		"unknown role":             oidc(Provider{Issuer: "https://id.example.com", ClientID: "krino", Groups: map[string]Role{"a": "owner"}}),
 		"everyone, unknown role":   oidc(Provider{Issuer: "https://id.example.com", ClientID: "krino", Everyone: "owner"}),
 		"no client":                oidc(Provider{Issuer: "https://id.example.com", Groups: map[string]Role{"a": User}}),
@@ -397,5 +396,137 @@ func TestActivityIsKeptAndReadNewestFirst(t *testing.T) {
 	}
 	if info, _ := os.Stat(a.Path); info.Mode().Perm() != 0o600 {
 		t.Errorf("the record is %v, want readable by its owner only", info.Mode().Perm())
+	}
+}
+
+// A group gives everyone in it the same roles and permissions. People are
+// in it by being put in, or by being in a provider's group it follows.
+func TestGroupsGivePermissionsToEveryoneInThem(t *testing.T) {
+	st := newStore(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(st.Add("ada", Admin, "correct horse battery", false))
+	must(st.Add("sam", Auditor, "another long password", false))
+	must(st.PutRole(CustomRole{Name: "remediator", Permissions: []Permission{ReadReports, Scan, Fix}}, false))
+	must(st.PutProvider(Provider{Name: "corp", Kind: KindLDAP, URL: "ldaps://dc.example.com", UserBase: "dc=example,dc=com"}))
+	must(st.PutProvider(Provider{Name: "sso", Kind: KindOIDC, Issuer: "https://id.example.com", ClientID: "krino", Domains: map[string]Role{"example.com": Auditor}}))
+	must(st.PutGroup(Group{Name: "fixers", Label: "Fixers", Roles: []Role{"remediator"}, Extra: []Permission{DownloadReports}, Members: []string{"sam"},
+		Sources: []Source{{"corp", "CN=Fixers,OU=Groups,DC=example,DC=com"}, {"sso", "fix-team"}}}, false))
+
+	can := func(w Who) (Allowed, string, bool) {
+		g, _, ok := st.GrantFor(w)
+		return g.Allowed, g.Label, ok
+	}
+	// A Krino account put in by hand: its own role, and the group's.
+	got, label, ok := can(Who{Account: "sam"})
+	if !ok || !got[Fix] || !got[ReadActivity] || !got[DownloadReports] || got[Connect] || label != "Auditor and Remediator" {
+		t.Errorf("an account in a group: %s %v", label, got.List())
+	}
+	// Someone from a directory, in the group it follows, whatever the capitals.
+	got, _, ok = can(Who{Provider: "corp", Groups: []string{"cn=fixers,ou=groups,dc=example,dc=com"}})
+	if !ok || !got[Fix] || got[ReadActivity] {
+		t.Errorf("a directory group that is followed: %v %v", ok, got.List())
+	}
+	// Someone from the other provider: its own rule and the group both apply.
+	got, label, ok = can(Who{Provider: "sso", Groups: []string{"fix-team"}, Email: "kay@example.com"})
+	if !ok || !got[Fix] || !got[ReadActivity] || label != "Auditor and Remediator" {
+		t.Errorf("a provider rule and a group together: %s %v", label, got.List())
+	}
+	// Names are exact where the provider's are, and a group at one
+	// provider is not the same group at another.
+	for what, w := range map[string]Who{
+		"another capitalisation at a provider that tells them apart": {Provider: "sso", Groups: []string{"Fix-Team"}},
+		"the same group name at the other provider":                  {Provider: "corp", Groups: []string{"fix-team"}},
+		"no group at all":               {Provider: "corp"},
+		"a provider that is not set up": {Provider: "gone", Groups: []string{"fix-team"}},
+		"an account that is not there":  {Account: "nobody"},
+	} {
+		if got, _, ok := can(w); ok || got[Fix] {
+			t.Errorf("%s was given something: %v", what, got.List())
+		}
+	}
+
+	for what, g := range map[string]Group{
+		"a role that does not exist":       {Name: "x1", Roles: []Role{"owner"}},
+		"an account that does not exist":   {Name: "x2", Roles: []Role{User}, Members: []string{"nobody"}},
+		"a provider that is not set up":    {Name: "x3", Roles: []Role{User}, Sources: []Source{{"gone", "g"}}},
+		"extra permissions with no role":   {Name: "x4", Extra: []Permission{Fix}},
+		"a permission that does not exist": {Name: "x5", Roles: []Role{User}, Extra: []Permission{"sudo"}},
+		"a name with capitals":             {Name: "Fixers", Roles: []Role{User}},
+		"a name already taken":             {Name: "fixers", Roles: []Role{User}},
+	} {
+		if err := st.PutGroup(g, false); err == nil {
+			t.Errorf("%s was accepted", what)
+		}
+	}
+	// Changing the group changes what everyone in it holds.
+	must(st.PutGroup(Group{Name: "fixers", Label: "Fixers", Roles: []Role{User}, Members: []string{"sam"}}, true))
+	if got, _, _ := can(Who{Account: "sam"}); got[Fix] || !got[Scan] {
+		t.Errorf("after the group changed: %v", got.List())
+	}
+	// A role a group gives is not removed from under it; an account that
+	// is removed leaves its groups; a provider that is removed is no
+	// longer followed.
+	must(st.PutGroup(Group{Name: "fixers", Roles: []Role{"remediator"}, Members: []string{"sam"}, Sources: []Source{{"corp", "fixers"}}}, true))
+	if err := st.RemoveRole("remediator"); err == nil {
+		t.Error("a role a group gives was removed")
+	}
+	must(st.Remove("sam"))
+	must(st.RemoveProvider("corp"))
+	groups, _ := st.Groups()
+	if len(groups) != 1 || len(groups[0].Members) != 0 || len(groups[0].Sources) != 0 {
+		t.Errorf("after the account and the provider were removed: %+v", groups)
+	}
+	must(st.RemoveGroup("fixers"))
+	must(st.RemoveRole("remediator"))
+
+	// A group can be what makes someone an administrator, and then it
+	// counts as one: the last way in is not removed.
+	must(st.Add("bea", User, "a third long password", false))
+	must(st.PutGroup(Group{Name: "admins", Roles: []Role{Admin}, Members: []string{"bea"}}, false))
+	must(st.SetRole("ada", User))
+	if got, _, _ := can(Who{Account: "bea"}); !got[ManagePeople] {
+		t.Error("an administrator by group is not one")
+	}
+	for what, err := range map[string]error{"removing the group": st.RemoveGroup("admins"), "emptying the group": st.PutGroup(Group{Name: "admins", Roles: []Role{Admin}}, true),
+		"taking the role out of the group": st.PutGroup(Group{Name: "admins", Roles: []Role{User}, Members: []string{"bea"}}, true), "stopping its only member": st.SetDisabled("bea", true)} {
+		if err != ErrLastAdmin {
+			t.Errorf("%s left nobody to administer: %v", what, err)
+		}
+	}
+}
+
+func TestSignInSettingsHaveUsualValuesAndLimits(t *testing.T) {
+	st := newStore(t)
+	if err := st.Add("ada", Admin, "correct horse battery", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Settings(); got.IdleMinutes != 60 || got.SessionHours != 10 || got.MinPassword != 12 || got.WrongTries != 5 || got.SyncMinutes != 15 {
+		t.Errorf("the usual settings: %+v", got)
+	}
+	for what, s := range map[string]Settings{"a shorter password than Krino allows": {MinPassword: 8}, "never signing out": {IdleMinutes: 100000},
+		"unlimited guesses": {WrongTries: 1000}, "checking the directory every minute": {SyncMinutes: 1}} {
+		if err := st.SetSettings(s); err == nil {
+			t.Errorf("%s was accepted", what)
+		}
+	}
+	if err := st.SetSettings(Settings{MinPassword: 16, IdleMinutes: 20}); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Settings(); got.MinPassword != 16 || got.IdleMinutes != 20 || got.SessionHours != 10 {
+		t.Errorf("after a change: %+v", got)
+	}
+	if err := st.Add("sam", User, "fourteen chars", false); err == nil {
+		t.Error("a password shorter than the chosen minimum was accepted")
+	}
+	if err := st.SetPassword("ada", "fifteen chars..", false); err == nil {
+		t.Error("a new password shorter than the chosen minimum was accepted")
+	}
+	if err := st.Add("sam", User, "sixteen chars...", false); err != nil {
+		t.Errorf("a password of the chosen length: %v", err)
 	}
 }

@@ -21,6 +21,24 @@ import (
 	"time"
 )
 
+// vouched is who a provider said signed in, with the roles its own rules
+// give them, as the console works out afterwards.
+type vouched struct {
+	Identity
+	Roles []Role
+}
+
+func roled(p Provider, id Identity, err error) (vouched, error) {
+	if err != nil {
+		return vouched{}, err
+	}
+	v := vouched{Identity: id, Roles: p.direct(id.Groups, id.Email)}
+	if len(v.Roles) == 0 {
+		return v, ErrNoRole
+	}
+	return v, nil
+}
+
 // provider is an identity provider for tests. It signs real tokens with
 // real keys; what it puts in them is up to each test.
 type provider struct {
@@ -137,7 +155,7 @@ func (p *provider) client(t *testing.T, cfg Provider) *OIDC {
 }
 
 // through does what a browser and the provider do between Begin and Finish.
-func (p *provider) through(t *testing.T, s *OIDC) (Identity, error) {
+func (p *provider) through(t *testing.T, s *OIDC) (vouched, error) {
 	t.Helper()
 	addr, binding, err := s.Begin(context.Background())
 	if err != nil {
@@ -150,7 +168,8 @@ func (p *provider) through(t *testing.T, s *OIDC) (Identity, error) {
 		t.Fatalf("the request to the provider is incomplete: %v", q)
 	}
 	p.nonces["code-1"] = q.Get("nonce")
-	id, err := s.Finish(context.Background(), q.Get("state"), "code-1", binding)
+	got, err := s.Finish(context.Background(), q.Get("state"), "code-1", binding)
+	id, err := roled(s.cfg, got, err)
 	// The code is traded with the proof that this is who began it.
 	sum := sha256.Sum256([]byte(p.seen.Get("code_verifier")))
 	if b64(sum[:]) != q.Get("code_challenge") {

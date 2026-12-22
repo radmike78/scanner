@@ -26,6 +26,10 @@ type Session struct {
 	// identity provider, which Provider then names.
 	Source   string
 	Provider string
+	// Groups and Email are what the provider last said about the person.
+	// They decide which groups here the person is in.
+	Groups []string
+	Email  string
 	// MustChange holds the session to changing its password and nothing
 	// else.
 	MustChange bool
@@ -143,6 +147,49 @@ func (s *Sessions) Changed(id string) {
 	if v := s.m[key(id)]; v != nil {
 		v.MustChange = false
 	}
+}
+
+// SetLimits changes how long sessions last, for those already signed in too.
+func (s *Sessions) SetLimits(idle, longest time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Idle, s.Longest = idle, longest
+}
+
+// Held is a signed-in session and the name it is kept under, which is not
+// the value the browser holds and cannot be used as it.
+type Held struct {
+	Key string
+	Session
+}
+
+// From lists the sessions of people a provider vouched for.
+func (s *Sessions) From(provider string) []Held {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Held
+	for k, v := range s.m {
+		if v.Source == "provider" && v.Provider == provider {
+			out = append(out, Held{Key: k, Session: *v})
+		}
+	}
+	return out
+}
+
+// Renew records what a provider now says about someone who is signed in.
+func (s *Sessions) Renew(key, display string, groups []string, email string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v := s.m[key]; v != nil {
+		v.Display, v.Groups, v.Email = display, groups, email
+	}
+}
+
+// Drop ends a session by the name it is kept under.
+func (s *Sessions) Drop(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.m, key)
 }
 
 // End signs one browser out.

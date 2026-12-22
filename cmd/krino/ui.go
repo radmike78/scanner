@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -125,6 +126,8 @@ type uiOptions struct {
 	// does, and is trusted to say where a request came from.
 	cert, key string
 	proxied   bool
+	// lockProviders keeps identity providers to the command line.
+	lockProviders bool
 }
 
 type uiServer struct {
@@ -146,11 +149,13 @@ type uiServer struct {
 	sessions *access.Sessions
 	limiter  *access.Limiter
 	activity *access.Activity
-	// The identity providers, by the short name each was given.
-	providers []access.Provider
-	oidc      map[string]*access.OIDC
-	saml      map[string]uiSAML
-	ldap      []uiDirectory
+	// prov is the identity providers as they are set up now. It is
+	// replaced whole when they change, so a request sees one consistent set.
+	prov atomic.Pointer[uiProviders]
+	// base is the console's own address, which providers send people back to.
+	base string
+	// sync is what was last learned from the providers about their groups.
+	sync uiSync
 	// connecting holds the one change to the connections at a time.
 	connecting sync.Mutex
 
@@ -173,6 +178,8 @@ func uiCmd(args []string) error {
 			return uiProviderCmd(args[1:])
 		case "role":
 			return uiRoleCmd(args[1:])
+		case "group":
+			return uiGroupCmd(args[1:])
 		case "permissions":
 			return uiPermissionsCmd()
 		}
@@ -189,13 +196,14 @@ func uiCmd(args []string) error {
 	modelName := fs.String("model", "", "your own AI model connection, to ask about what a report shows (krino integrate add model ...); no model is used unless named")
 	policies := fs.Bool("include-network-policies", false, "when scanning a cluster, also read which network policies select each workload; the credential needs permission to list them")
 	allowRoot := fs.Bool("allow-root", false, "start even as root, and let fixes run as root; not recommended")
+	lock := fs.Bool("lock-providers", false, "let identity providers be set up only from the command line, not from the Administration page")
 	var build multiFlag
 	fs.Var(&build, "build-option", "an extra option for podman build when a fix is run, for unusual networks (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return errors.New("usage: krino ui [--addr 127.0.0.1:PORT] [--model NAME]\n       krino ui user add|list|role|password|disable|enable|remove ...\n       krino ui role add|change|list|remove ...\n       krino ui permissions\n       krino ui provider add|list|show|check|remove ...")
+		return errors.New("usage: krino ui [--addr 127.0.0.1:PORT] [--model NAME]\n       krino ui user add|list|role|password|disable|enable|remove ...\n       krino ui role add|change|list|remove ...\n       krino ui group add|change|list|remove ...\n       krino ui permissions\n       krino ui provider add|list|show|check|remove ...")
 	}
 	if os.Geteuid() == 0 && !*allowRoot {
 		return errors.New("the console does not run as root. Start it as your own user; if a fix needs more privileges, an administrator can run its playbook with krino_become")
@@ -205,7 +213,7 @@ func uiCmd(args []string) error {
 			return fmt.Errorf("--build-option %q is not a single podman option such as --network=host", o)
 		}
 	}
-	opt := uiOptions{file: *path, db: *dbDir, buildOptions: build, allowRoot: *allowRoot, policies: *policies, cert: *cert, key: *key, proxied: *proxied}
+	opt := uiOptions{file: *path, db: *dbDir, buildOptions: build, allowRoot: *allowRoot, policies: *policies, cert: *cert, key: *key, proxied: *proxied, lockProviders: *lock}
 	var err error
 	if opt.dir, err = uiDir(*dir); err != nil {
 		return err
@@ -248,6 +256,7 @@ func uiCmd(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go s.work(ctx)
+	go s.keepInStep(ctx)
 
 	if s.shared {
 		fmt.Fprintf(os.Stderr, "Krino console. People sign in at:\n\n  %s\n\n", url)
@@ -286,7 +295,21 @@ type uiDirectory interface {
 	Name() string
 	SignIn(ctx context.Context, name, password string) (access.Identity, error)
 	Check(ctx context.Context) (int, error)
+	Lookup(ctx context.Context, name string) (access.Identity, bool, error)
+	Groups(ctx context.Context) ([]access.DirectoryGroup, error)
 }
+
+// uiProviders is one set of identity providers, ready to sign people in.
+type uiProviders struct {
+	list []access.Provider
+	oidc map[string]*access.OIDC
+	saml map[string]uiSAML
+	ldap []uiDirectory
+	// broken says why a provider that is set up cannot be used, by name.
+	broken map[string]string
+}
+
+func (s *uiServer) provs() *uiProviders { return s.prov.Load() }
 
 type uiSAML interface {
 	Begin() (addr, binding string, err error)
@@ -302,17 +325,17 @@ type uiSAML interface {
 func (s *uiServer) checkProviders(ctx context.Context, w io.Writer) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	for name, p := range s.oidc {
+	for name, p := range s.provs().oidc {
 		if err := p.Check(ctx); err != nil {
 			fmt.Fprintf(w, "Sign-in through %q is not working yet: %v\n", name, err)
 		}
 	}
-	for _, p := range s.ldap {
+	for _, p := range s.provs().ldap {
 		if _, err := p.Check(ctx); err != nil {
 			fmt.Fprintf(w, "Sign-in through the directory %q is not working yet: %v\n", p.Name(), err)
 		}
 	}
-	for name, p := range s.saml {
+	for name, p := range s.provs().saml {
 		if left := time.Until(p.Expires()); left < 30*24*time.Hour {
 			fmt.Fprintf(w, "The certificate %q signs with runs out on %s. When the provider replaces it, set the provider up again.\n", name, p.Expires().Format("2 January 2006"))
 		}

@@ -46,6 +46,8 @@ func (s *uiServer) people(w http.ResponseWriter, r *http.Request) {
 		Extra      []string `json:"also_allowed"`
 		Disabled   bool     `json:"disabled"`
 		MustChange bool     `json:"must_change"`
+		// Groups are the groups they have been put in.
+		Groups []string `json:"groups"`
 		// Locked says they hold something the person asking does not,
 		// and so cannot be changed by them.
 		Locked bool `json:"locked"`
@@ -81,16 +83,31 @@ func (s *uiServer) people(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, http.StatusInternalServerError, "The accounts could not be read.")
 		return
 	}
+	groups, _ := s.acc.Groups()
 	for _, a := range all {
-		p := person{Name: a.Name, Role: string(a.Role), Extra: []string{}, Disabled: a.Disabled, MustChange: a.MustChange}
+		p := person{Name: a.Name, Role: string(a.Role), Extra: []string{}, Disabled: a.Disabled, MustChange: a.MustChange, Groups: []string{}}
 		for _, e := range a.Extra {
 			p.Extra = append(p.Extra, string(e))
 		}
-		held, _ := s.holds(a.Role, a.Extra)
+		for _, g := range groups {
+			for _, m := range g.Members {
+				if m == a.Name {
+					p.Groups = append(p.Groups, g.Label)
+				}
+			}
+		}
+		// Everything they hold, through groups as well, decides whether
+		// the person asking may change them.
+		held := access.Allowed{}
+		if g, _, ok := s.acc.GrantFor(access.Who{Account: a.Name}); ok {
+			held = g.Allowed
+		} else if own, ok := s.holds(a.Role, a.Extra); ok {
+			held = own
+		}
 		p.Locked = !sess.Allowed.Covers(held)
 		out.Accounts = append(out.Accounts, p)
 	}
-	for _, p := range s.providers {
+	for _, p := range s.provs().list {
 		// What a provider maps is shown; how Krino reaches it is not.
 		view := provider{Name: p.Name, Label: p.Title(), Kind: p.Kind}
 		for _, m := range p.Mapping() {
@@ -146,7 +163,12 @@ func (s *uiServer) mayChange(r *http.Request, name string) (access.Account, erro
 	if !ok {
 		return a, errors.New("there is no account called " + name)
 	}
-	if held, _ := s.holds(a.Role, a.Extra); !who(r).Allowed.Covers(held) {
+	// Everything they hold counts, whether their own or through a group.
+	held, _ := s.holds(a.Role, a.Extra)
+	if g, _, ok := s.acc.GrantFor(access.Who{Account: a.Name}); ok {
+		held = g.Allowed
+	}
+	if !who(r).Allowed.Covers(held) {
 		return a, errBeyond
 	}
 	return a, nil

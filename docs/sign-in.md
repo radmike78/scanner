@@ -13,9 +13,24 @@ krino ui --addr 0.0.0.0:8443 --public-url https://krino.example.com \
 The first command prints a password for Ada's first sign-in. From then on
 the console asks everybody to sign in.
 
+Everything after that first administrator can be done in the browser, on
+the **Administration** tab:
+
+| Under Administration | What is done there | Needs |
+|---|---|---|
+| People | Krino accounts: add, set a role, reset a password, stop, remove | `manage_people` |
+| Groups | Give roles and permissions to many people at once | `manage_people` |
+| Roles | Make your own sets of permissions | `manage_roles` |
+| Identity providers | Let people sign in with what the organisation already uses | `manage_settings` |
+| Integrations | Connect clusters and registries to scan | `connect` |
+| Settings | Sign-in settings, and what this console is running as | `manage_settings` |
+
+Someone sees only the parts they hold the permission for, and does not see
+the tab at all if they hold none.
+
 ## Permissions
 
-Everything the console can do needs one of eleven permissions. A person
+Everything the console can do needs one of twelve permissions. A person
 holds permissions through their role, and an administrator can give one
 person more.
 
@@ -29,12 +44,13 @@ person more.
 | `ask_model` | Ask the connected AI model about a report | yes | yes | |
 | `fix` | Carry out fixes | yes | | |
 | `connect` | Add, check and remove clusters and registries | yes | | |
-| `manage_people` | Add people, set roles, reset passwords | yes | | |
+| `manage_people` | Add people, set roles, reset passwords; make and change groups | yes | | |
 | `manage_roles` | Make, change and remove roles | yes | | |
+| `manage_settings` | Set up identity providers; change sign-in settings | yes | | |
 | `read_activity` | Read the record of who did what | yes | | yes |
 
-`krino ui permissions` prints this list. Four of them, `fix`, `connect`,
-`manage_people` and `manage_roles`, are marked "changes things" wherever
+`krino ui permissions` prints this list. Five of them, `fix`, `connect`,
+`manage_people`, `manage_roles` and `manage_settings`, are marked "changes things" wherever
 they can be given out, so that giving one is a deliberate act.
 
 Permissions are checked by the server on every request. The pages hide what
@@ -46,8 +62,8 @@ refused, and the refusal is recorded.
 Three roles come with Krino and cannot be changed: **Administrator**,
 **User** and **Auditor**, as in the table above.
 
-An administrator makes more, each a chosen set of permissions, on the
-**People** page or from the command line:
+An administrator makes more, each a chosen set of permissions, under
+**Administration**, **Roles**, or from the command line:
 
 ```sh
 krino ui role add remediator --label Remediator \
@@ -60,9 +76,8 @@ krino ui role remove remediator
 
 - Changing a role changes what everyone who has it may do, on their very
   next request. Nobody has to sign in again.
-- A role somebody still has cannot be removed.
-- A role you made can be given to a group at an identity provider, exactly
-  like a built-in one.
+- A role somebody still has, or a group still gives, cannot be removed.
+- A role you made can be given to a group, exactly like a built-in one.
 
 ## One person, a little more
 
@@ -75,14 +90,79 @@ krino ui user allow eve fix
 krino ui user disallow eve fix
 ```
 
+## Groups
+
+A group gives its roles and permissions to everyone in it, so nobody has to
+be set up one at a time. Make one under **Administration**, **Groups**. A
+group has:
+
+- **what it gives**: one or more roles, and any single permissions besides;
+- **Krino accounts in it**, ticked by hand;
+- **groups it follows** at an identity provider. Whoever is in that group
+  there is in this group here.
+
+Someone in several groups holds everything any of them gives, on top of
+their own role. A change to a group, or to who is in it, applies on each
+person's very next request.
+
+People who sign in through an identity provider need no account in Krino at
+all. They are let in because a group they are in gives them a role, and
+they are not let in when none does.
+
+```sh
+krino ui group add platform --label "Platform team" --role admin \
+      --follow corp-ldap="cn=platform,ou=groups,dc=example,dc=com"
+krino ui group add scanners --role user --allow read_activity --member sam,tom
+krino ui group list
+krino ui group remove scanners
+```
+
+### Keeping groups in step with a directory
+
+For an LDAP directory or Active Directory, Krino asks the directory itself:
+
+- **Import from a directory** lists the directory's groups, with how many
+  people are in each. Tick the ones you want; each becomes a group here
+  that follows it. An imported group gives nothing until you choose what it
+  gives.
+- Krino asks the directory again every 15 minutes (a setting), and whenever
+  someone presses **Check now**. For everyone signed in through that
+  directory it reads their groups afresh. Someone moved between groups
+  holds what their new groups give from their next request. Someone the
+  directory no longer has is signed out.
+- If the directory cannot be reached, nothing is taken from anybody. People
+  keep what they had until it answers again, and the page says it could not
+  be asked.
+- Groups are looked for across the directory's whole domain. To look in
+  one place only, give the group base when adding the directory (under
+  More settings), or `--group-base`.
+
+For OpenID Connect and SAML, the provider tells Krino a person's groups
+when they sign in, and only then. So:
+
+- a group here follows a provider group by its name, as the provider sends
+  it. Krino offers the names it has already seen at sign-in, and any other
+  can be typed;
+- a change of group at the provider takes effect the next time the person
+  signs in. A session lasts ten hours at most by default (a setting), so
+  that is the longest a removed person keeps their access. To end it sooner,
+  remove the group's link or the provider; both apply at once.
+
 ## Nobody hands out more than they hold
 
 Someone can be trusted to manage people without being trusted with
 everything. So that this cannot be used to climb:
 
-- nobody gives a person or a role a permission they do not hold themselves;
+- nobody gives a person, a role or a group a permission they do not hold
+  themselves;
 - nobody changes, stops, removes, or resets the password of a person who
   holds a permission they do not;
+- nobody changes or removes a group that gives something they do not hold,
+  or puts themselves in one;
+- nobody sets up an identity provider rule that gives something they do not
+  hold, and nobody changes or removes a provider through which somebody
+  gets more than they hold. Whoever decides where a provider's answers come
+  from decides who is in its groups;
 - nobody changes what they themselves may do.
 
 The command line is not held to this. Whoever can run it already owns the
@@ -104,11 +184,12 @@ krino ui user disable NAME       # or enable, or remove
   whoever added them. They must replace it the first time they sign in, and
   can do nothing else until they have. A password needs at least 12
   characters; there are no other rules, because length is what makes one
-  hard to guess.
+  hard to guess. An administrator can ask for longer under Settings, never
+  shorter.
 - **How they are kept.** Never as typed. Each is stored as a salted hash
   stretched with PBKDF2-HMAC-SHA-256, 600,000 rounds, in a file only the
   account running Krino can read.
-- **Guessing.** After five wrong passwords for a name, that name is locked
+- **Guessing.** After five wrong passwords for a name (a setting), that name is locked
   for a minute, and for longer each time after, up to fifteen minutes. One
   address making many wrong tries is slowed the same way. This covers
   directory passwords too.
@@ -123,6 +204,39 @@ kinds are supported, and several can be set up at once.
 | OpenID Connect | At the provider. Krino never sees the password. | Microsoft Entra ID, Google, Amazon Cognito, Okta, Ping, Keycloak, Dex |
 | SAML 2.0 | At the provider. Krino never sees the password. | AWS IAM Identity Center, Google Workspace, Entra ID, Okta, ADFS, Keycloak |
 | LDAP | On Krino's sign-in page. The directory checks the password; Krino does not keep it. | Active Directory, FreeIPA, Red Hat Directory Server, OpenLDAP |
+
+**The sign-in page offers what has been set up, and nothing else.** With no
+provider there is a name and a password. Add Okta and there is one more
+button, called what you called it. No list of providers Krino could use is
+ever shown to somebody signing in.
+
+### From the Administration page
+
+Under **Administration**, **Identity providers**, press **Add an identity
+provider**, choose what your people sign in with, and fill in the few
+fields that type needs. Then:
+
+- it is in use, and on the sign-in page, as soon as it is saved. Nothing is
+  restarted;
+- the page shows what to register at the provider (the address to send
+  people back to, or Krino's SAML metadata);
+- **Check** tries the settings now and says in words what it found;
+- a secret typed in is kept in a file only Krino's account can read, and is
+  never shown again. A certificate authority is pasted in, and SAML
+  metadata is pasted in or given by its https address. Nothing on the page
+  names a file on the Krino machine.
+
+Give roles there by group, person or email domain, or leave that empty and
+have a group under **Groups** follow one of the provider's groups.
+
+Setting up a provider from a web page means that somebody who gets hold of
+a session that holds `manage_settings` could point sign-in somewhere else.
+Three things stand in the way: the change is refused unless that person
+holds everything anybody gets through the provider, it is written to the
+record before it is made, and a console started with `--lock-providers`
+takes providers from the command line only.
+
+### From the command line
 
 Each is added with `krino ui provider add NAME --type TYPE`. The type fills
 in what is usual for that provider:
@@ -172,7 +286,8 @@ krino ui provider check NAME                                         # try the s
 krino ui provider list
 ```
 
-Restart the console after adding or changing a provider.
+A console that is already running reads a provider added from the command
+line the next time it starts.
 
 ### Who gets which role
 
@@ -184,12 +299,12 @@ decided here, by any of:
 - `--domain example.com=ROLE`: everyone with an address at a domain;
 - `--everyone ROLE`: everyone the provider vouches for.
 
-Someone matched more than once holds every role they matched. Someone
-matched by nothing is not let in, and is told to ask an administrator.
+Or by none of these: a provider can be added with no rule at all, and a
+[group](#groups) that follows one of its groups gives the roles.
 
-Providers are set up from the command line only, by whoever runs Krino. They
-cannot be changed from a web page, so somebody who gets hold of an
-administrator's session cannot point sign-in somewhere else.
+Someone matched more than once holds every role they matched. Someone
+matched by nothing, and in no group that gives a role, is not let in, and
+is told to ask an administrator.
 
 ### OpenID Connect
 
@@ -265,7 +380,12 @@ It still does not run as root, and a port below 1024 needs a proxy or a
 port forward in front, not more privileges for Krino.
 
 A session ends after an hour without use, and after ten hours regardless,
-so a change of group at a provider takes effect within a working day.
+so a change of group at an OpenID Connect or SAML provider takes effect
+within a working day. Both times, the shortest password, the number of
+wrong passwords before a lockout, and how often directory groups are
+checked are under **Administration**, **Settings**, within limits Krino
+keeps: a session never outlasts 72 hours, and a password is never shorter
+than 12 characters. A change applies at once, to people already signed in.
 Sessions are kept in memory: restarting the console signs everyone out.
 
 ## Who a scan or a fix runs as
@@ -275,10 +395,10 @@ whoever pressed the button. That account needs no root. A fix builds the
 fixed image in that account's Podman storage; nothing is published or
 deployed.
 
-## Connections from the page
+## Integrations from the page
 
-Someone with `connect` adds a cluster or registry on the **Connections**
-page, checks that its credential works, and removes it.
+Someone with `connect` adds a cluster or registry under **Administration**,
+**Integrations**, checks that its credential works, and removes it.
 
 The page offers less than `krino integrate add` on purpose. A credential is
 typed in and kept by Krino in a file only its account can read; it cannot be
@@ -294,15 +414,18 @@ apply. Krino never applies it.
 
 Every sign-in (and which provider it came through), sign-out, scan,
 cancelled scan, fix, report opened or downloaded, and every change to
-people, roles and connections is recorded with who did it, what they were
+people, groups, roles, identity providers, settings and integrations is
+recorded, as is what each check of the directory groups changed and who it
+signed out, with who did it, what they were
 at the time, when, and from which address. So is everything that was
 refused, including wrong passwords and attempts to hand out a permission
 not held. Passwords and credentials are never written to it.
 
 Anyone with `read_activity` reads it on the **Activity** page and can
 download it. It is kept in `activity.log` in the console's directory, one
-entry per line, only ever added to. A fix, or a change to a connection, is
-not carried out if the record cannot be written.
+entry per line, only ever added to. A fix, or a change to an integration
+or an identity provider, is not carried out if the record cannot be
+written.
 
 ## What has been tested
 
@@ -327,6 +450,21 @@ real 389 Directory Server:
   make an administrator, reset an administrator's password, or make a role
   that can fix.
 
+- **Set-up from the page, groups and group sync:** starting with one
+  administrator and nothing else, a Keycloak realm and the directory were
+  both added on the Administration page and checked from it. The sign-in
+  page offered nothing but a name and password before, the one Keycloak
+  button after, and no button again once Keycloak was removed. Until a
+  group gave them a role, nobody from either was let in. Two directory
+  groups were imported and given roles, and a third group followed a
+  Keycloak group by name: their members then signed in as Administrator,
+  Auditor and User, and people in no followed group were refused. Then the
+  directory was changed underneath: one person deleted, one moved out of a
+  group, one moved in. After **Check now** the deleted person was signed
+  out, the moved one lost the role, and the new member could sign in.
+  Removing the Keycloak provider signed out the person who had come
+  through it on their next request.
+
 In unit tests, forged SAML statements of the known kinds are refused: an
 unsigned statement slipped in beside a signed one, a signed one hidden
 inside an unsigned one, a changed name or group, another issuer, audience,
@@ -347,10 +485,15 @@ recipient or sign-in, an expired one, and a comment placed inside a name.
 - **SAML:** sign-in must start at Krino; a provider's own "launch" tile
   that posts unasked is refused. Encrypted assertions are not read. Signing
   out of Krino does not sign you out of the provider.
-- **No Kerberos or Windows single sign-on,** and no automatic creation or
-  removal of accounts from a provider (SCIM).
+- **Group sync is by asking, not by being told.** Krino asks an LDAP
+  directory on a schedule. It has no SCIM endpoint, so an OpenID Connect or
+  SAML provider cannot push a change to it: there, a change of group is
+  seen at the person's next sign-in. Groups inside groups are followed in
+  Active Directory only with the filter given above.
+- **No Kerberos or Windows single sign-on.**
 - **Teams.** Everyone who can open reports can open every report. There is
-  no way yet to limit a person to some scans or some connections.
+  no way yet to limit a person or a group to some scans or some
+  integrations.
 - **A tamper-evident record.** The activity file is private and
   append-only, but nothing yet proves it has not been edited by whoever
   runs the machine.

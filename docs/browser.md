@@ -56,7 +56,13 @@ Give people accounts, or connect what your organisation already uses
 (OpenID Connect, SAML or LDAP), and the console asks everyone to sign in and
 lets each do exactly what they have been allowed. Three roles are built in,
 an administrator can make more, and can give one person a little more than
-their role. See [Signing in, and what each person may do](sign-in.md).
+their role. Roles are given to groups as well as to people, and a group can
+follow a group in your directory, so nobody is set up one at a time.
+
+After the first administrator is added from the command line, the rest is
+done on the **Administration** tab: people, groups, roles, identity
+providers, integrations and settings. The sign-in page offers only what has
+been set up there. See [Signing in, and what each person may do](sign-in.md).
 
 ## Who it runs as
 

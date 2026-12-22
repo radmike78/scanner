@@ -236,7 +236,7 @@ func begin(t *testing.T, s *SAML) (request, relay, binding string) {
 }
 
 // through takes one statement all the way: asked for, posted back, claimed.
-func through(t *testing.T, i *idp, s *SAML, change func(*statement), tamper func(string) string) (Identity, error) {
+func through(t *testing.T, i *idp, s *SAML, change func(*statement), tamper func(string) string) (vouched, error) {
 	t.Helper()
 	request, relay, binding := begin(t, s)
 	st := statement{request: request}
@@ -249,9 +249,10 @@ func through(t *testing.T, i *idp, s *SAML, change func(*statement), tamper func
 	}
 	ticket, err := s.Receive(base64.StdEncoding.EncodeToString([]byte(doc)), relay)
 	if err != nil {
-		return Identity{}, err
+		return vouched{}, err
 	}
-	return s.Claim(ticket, binding)
+	id, err := s.Claim(ticket, binding)
+	return roled(s.cfg, id, err)
 }
 
 func TestSigningInWithSAMLGivesTheMappedRoles(t *testing.T) {
@@ -475,7 +476,8 @@ func TestStatementsSignedByARealKeycloakAreAccepted(t *testing.T) {
 			t.Fatal(err)
 		}
 		s.now = func() time.Time { return issued.Add(5 * time.Second) }
-		id, err := s.verify(doc, c.Request)
+		got, err := s.verify(doc, c.Request)
+		id, err := roled(s.cfg, got, err)
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue

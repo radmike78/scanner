@@ -363,7 +363,7 @@ func (s *OIDC) verify(ctx context.Context, m *metadata, raw, nonce string) (Iden
 		id.Name = c.Subject
 	}
 	id.Name = clip(strings.ToLower(strings.TrimSpace(id.Name)))
-	return id, s.cfg.assign(&id)
+	return id, nil
 }
 
 // groups reads the claim that lists a person's groups. A dot in the name
