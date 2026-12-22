@@ -17,11 +17,16 @@ type directory struct {
 	people   map[string]dirPerson // by full name
 	searches []string
 	binds    []string
+	// large makes it a directory with more groups than it lists at once.
+	large bool
 }
 
 type dirPerson struct {
 	uid, password, cn, mail string
 	memberOf                []string
+	// control is userAccountControl, as Active Directory keeps it, and
+	// locked is nsAccountLock, as a 389 or FreeIPA directory does.
+	control, locked string
 }
 
 const (
@@ -129,7 +134,14 @@ func (d *directory) serve(c net.Conn) {
 			case strings.HasSuffix(base, "ou=people,dc=corp,dc=example") && attr == "uid":
 				for dn, p := range d.people {
 					if strings.EqualFold(p.uid, value) || value == "*" { // a directory ignores capitals
-						entry(dn, map[string][]string{"cn": {p.cn}, "mail": {p.mail}, "memberOf": p.memberOf})
+						attrs := map[string][]string{"cn": {p.cn}, "mail": {p.mail}, "memberOf": p.memberOf}
+						if p.control != "" {
+							attrs["userAccountControl"] = []string{p.control}
+						}
+						if p.locked != "" {
+							attrs["nsAccountLock"] = []string{p.locked}
+						}
+						entry(dn, attrs)
 					}
 				}
 			case base == "ou=groups,dc=corp,dc=example" && attr == "objectclass":
@@ -137,6 +149,13 @@ func (d *directory) serve(c net.Conn) {
 				entry("cn=readers,ou=groups,dc=corp,dc=example", map[string][]string{"cn": {"readers"}, "member": {"uid=alan,ou=people,dc=corp,dc=example"}})
 				entry("cn=developers,ou=groups,dc=corp,dc=example", map[string][]string{"cn": {"developers"}, "description": {"People who build things"},
 					"member": {"uid=alan,ou=people,dc=corp,dc=example", "uid=grace,ou=people,dc=corp,dc=example"}})
+				if d.large {
+					// A very large group, handed back a part at a time, and
+					// more groups than the directory gives for one search.
+					entry("cn=everyone,ou=groups,dc=corp,dc=example", map[string][]string{"cn": {"everyone"}, "member;range=0-1": {"uid=alan,ou=people,dc=corp,dc=example", "uid=grace,ou=people,dc=corp,dc=example"}})
+					result(id, 5, ldapSizeLimit)
+					continue
+				}
 			case base == "ou=groups,dc=corp,dc=example" && attr == "member":
 				if strings.HasPrefix(value, "uid=alan,") {
 					entry("cn=developers,ou=groups,dc=corp,dc=example", map[string][]string{"cn": {"developers"}})
@@ -319,10 +338,50 @@ func TestADirectorysGroupsAreListedAndPeopleLookedUpAgain(t *testing.T) {
 	if _, found, err := l.Lookup(ctx, "alan"); found || err != nil {
 		t.Errorf("someone removed from the directory was still found: %v %v", found, err)
 	}
-	groups, err := l.Groups(ctx)
-	if err != nil || len(groups) != 2 || groups[0].Name != "developers" || groups[0].ID != "cn=developers,ou=groups,dc=corp,dc=example" ||
-		groups[0].Count != 2 || len(groups[0].Members) != 2 || groups[0].Members[0] != "alan" {
-		t.Fatalf("%+v %v", groups, err)
+	groups, more, err := l.Groups(ctx)
+	if err != nil || more || len(groups) != 2 || groups[0].Name != "developers" || groups[0].ID != "cn=developers,ou=groups,dc=corp,dc=example" ||
+		groups[0].Count != 2 || len(groups[0].Members) != 2 || groups[0].Members[0] != "alan" || groups[0].AtLeast {
+		t.Fatalf("%+v %v %v", groups, more, err)
+	}
+	// A directory with more groups than it lists says so, and a group too
+	// large to be handed back whole is counted as at least what came.
+	d.large = true
+	groups, more, err = l.Groups(ctx)
+	if err != nil || !more || len(groups) != 3 || groups[1].Name != "everyone" || groups[1].Count != 2 || !groups[1].AtLeast {
+		t.Fatalf("a large directory: %+v %v %v", groups, more, err)
+	}
+	d.large = false
+
+	// An account the directory still has, but has turned off, is not found
+	// again, so whoever is signed in with it does not go on holding what
+	// its groups give. It does not sign in either.
+	for what, off := range map[string]dirPerson{
+		"disabled in Active Directory":         {uid: "grace", password: "grace-directory-pass", cn: "Grace Hopper", control: "514"},
+		"locked in a 389 or FreeIPA directory": {uid: "grace", password: "grace-directory-pass", cn: "Grace Hopper", locked: "TRUE"},
+	} {
+		d.people["uid=grace,ou=people,dc=corp,dc=example"] = off
+		if _, found, err := l.Lookup(ctx, "grace"); found || err != nil {
+			t.Errorf("an account %s was still found: %v %v", what, found, err)
+		}
+		if _, err := l.SignIn(ctx, "grace", "grace-directory-pass"); !errors.Is(err, ErrSignIn) {
+			t.Errorf("an account %s signed in: %v", what, err)
+		}
+	}
+	// An ordinary account in Active Directory carries the same setting
+	// without that bit, and is found.
+	d.people["uid=grace,ou=people,dc=corp,dc=example"] = dirPerson{uid: "grace", password: "grace-directory-pass", cn: "Grace Hopper", control: "512", locked: "false"}
+	if _, found, err := l.Lookup(ctx, "grace"); !found || err != nil {
+		t.Errorf("an account that is not turned off was not found: %v %v", found, err)
+	}
+	// Someone used to Windows types DOMAIN\name. They are found by the name.
+	if id, err := l.SignIn(ctx, `CORP\grace`, "grace-directory-pass"); err != nil || id.Display != "Grace Hopper" {
+		t.Errorf(`signing in as CORP\grace: %+v %v`, id, err)
+	}
+	if _, found, err := l.Lookup(ctx, `corp\grace`); !found || err != nil {
+		t.Errorf(`looking up corp\grace again: %v %v`, found, err)
+	}
+	if _, err := l.SignIn(ctx, `CORP\`, "grace-directory-pass"); !errors.Is(err, ErrSignIn) {
+		t.Errorf("a domain and no name signed in: %v", err)
 	}
 	// With no place for groups given, the whole domain people are in is searched.
 	wide := d.client(t, func(p *Provider) { p.GroupBase, p.GroupFilter = "", "" })

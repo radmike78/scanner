@@ -296,7 +296,7 @@ type uiDirectory interface {
 	SignIn(ctx context.Context, name, password string) (access.Identity, error)
 	Check(ctx context.Context) (int, error)
 	Lookup(ctx context.Context, name string) (access.Identity, bool, error)
-	Groups(ctx context.Context) ([]access.DirectoryGroup, error)
+	Groups(ctx context.Context) (list []access.DirectoryGroup, more bool, err error)
 }
 
 // uiProviders is one set of identity providers, ready to sign people in.

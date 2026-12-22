@@ -285,7 +285,10 @@ details.prov[open] summary{margin-bottom:10px}
  </form></dialog>
 <dialog id="importdlg"><h3>Import groups from a directory</h3>
  <p class="small" style="margin-top:6px">Each one chosen becomes a group here that follows it. It gives nothing until you choose what it gives.</p>
- <form id="importform"><select id="importfrom" aria-label="Directory"></select><div class="checks pick" id="importlist" style="margin-top:10px"></div>
+ <form id="importform"><select id="importfrom" aria-label="Directory"></select>
+  <input type="search" id="importfind" placeholder="Filter by name" aria-label="Filter groups by name" style="margin-top:10px" hidden>
+  <div class="checks pick" id="importlist" style="margin-top:10px"></div>
+  <p class="small" id="importmore" style="margin-top:8px" hidden>This directory has more groups than are listed here. To follow one that is not shown, make a group and type the group&rsquo;s name, or give the directory a narrower place to look for groups.</p>
   <p class="err" id="importerr" role="alert" hidden></p>
   <div class="dlg"><button type="button" class="btn" id="importno">Cancel</button><button type="submit" class="go">Import</button></div>
  </form></dialog>
@@ -495,6 +498,7 @@ var gg=null,groupEdit=null,how={oidc:'OpenID Connect',saml:'SAML',ldap:'Director
 function sourceOf(name){return gg.sources.filter(function(x){return x.name===name;})[0];}
 function knownGroup(src){var s=sourceOf(src.provider),want=src.group.toLowerCase();if(!s)return null;
  return s.groups.filter(function(g){return g.id.toLowerCase()===want||g.name.toLowerCase()===want;})[0]||null;}
+function members(k){return k.count+(k.at_least?' or more':'')+(k.count===1&&!k.at_least?' member':' members');}
 function groupCard(g){var c=el('div','card'),labels={};pp.roles.forEach(function(r){labels[r.role]=r.label;});
  c.appendChild(el('h3','',g.label));
  if(g.summary)c.appendChild(el('div','small',g.summary));
@@ -502,7 +506,7 @@ function groupCard(g){var c=el('div','card'),labels={};pp.roles.forEach(function
  c.appendChild(el('div',gives?'small':'small warnline',gives?'Gives: '+gives+(more?' \u00b7 and '+more+' more permission'+(more>1?'s':''):''):'Gives nothing yet. Choose what it gives.'));
  if((g.members||[]).length)c.appendChild(el('div','small','Put in by hand: '+g.members.join(', ')));
  (g.synced_from||[]).forEach(function(src){var s=sourceOf(src.provider),k=knownGroup(src),line='Follows '+(k?k.name:src.group)+' at '+(s?s.label:src.provider);
-  if(s&&s.listed&&k)line+=' \u00b7 '+k.count+(k.count===1?' person':' people')+(k.members.length?': '+k.members.slice(0,6).join(', ')+(k.count>6?'\u2026':''):'');
+  if(s&&s.listed&&k)line+=' \u00b7 '+members(k)+(k.members.length?': '+k.members.slice(0,6).join(', ')+(k.count>6?'\u2026':''):'');
   var bad=s&&s.listed&&!k&&!s.failed&&gg.synced;c.appendChild(el('div',bad?'small warnline':'small',line+(bad?' \u00b7 not found in the directory':'')));});
  if(!(g.members||[]).length&&!(g.synced_from||[]).length)c.appendChild(el('div','small','Nobody is in it yet.'));
  if(g.locked){c.appendChild(el('div','small','Gives more than you hold, so not yours to change'));return c;}
@@ -539,8 +543,10 @@ function importList(){var s=sourceOf($('importfrom').value),list=$('importlist')
  gg.groups.forEach(function(g){(g.synced_from||[]).forEach(function(x){if(x.provider===s.name)followed[x.group.toLowerCase()]=true;});});
  if(s.failed){list.appendChild(el('span','small warnline',s.failed));return;}
  s.groups.forEach(function(g){var l=el('label'),c=el('input'),has=followed[g.id.toLowerCase()]||followed[g.name.toLowerCase()];c.type='checkbox';c.value=g.id;c.dataset.name=g.name;c.disabled=has;
-  l.appendChild(c);var t=el('span','',g.name+' ');t.appendChild(el('span','small',g.count+(g.count===1?' person':' people')+(has?' \u00b7 already followed':'')+(g.about?' \u00b7 '+g.about:'')));l.appendChild(t);list.appendChild(l);});
- if(!s.groups.length)list.appendChild(el('span','small','No groups were found in this directory.'));}
+  l.appendChild(c);var t=el('span','',g.name+' ');t.appendChild(el('span','small',members(g)+(has?' \u00b7 already followed':'')+(g.about?' \u00b7 '+g.about:'')));l.appendChild(t);l.dataset.find=(g.name+' '+(g.about||'')).toLowerCase();list.appendChild(l);});
+ if(!s.groups.length)list.appendChild(el('span','small','No groups were found in this directory.'));
+ $('importfind').hidden=s.groups.length<=12;$('importfind').value='';$('importmore').hidden=!s.more;}
+$('importfind').addEventListener('input',function(){var q=this.value.trim().toLowerCase();d.querySelectorAll('#importlist label').forEach(function(l){l.hidden=q!==''&&l.dataset.find.indexOf(q)<0&&!l.querySelector('input').checked;});});
 $('importbtn').addEventListener('click',function(){var sel=$('importfrom');sel.textContent='';gg.sources.filter(function(s){return s.listed;}).forEach(function(s){var o=el('option','',s.label);o.value=s.name;sel.appendChild(o);});
  sel.hidden=sel.options.length<2;importList();say('importerr','');$('importdlg').showModal();});
 $('importfrom').addEventListener('change',importList);
@@ -554,7 +560,7 @@ $('importform').addEventListener('submit',function(e){e.preventDefault();var tak
 function syncLine(note){var line=$('syncline'),listed=gg.sources.filter(function(s){return s.listed;});line.hidden=!listed.length;line.textContent='';if(!listed.length)return;
  line.appendChild(d.createTextNode((note?note+' ':'')+'Directory groups '+(gg.synced?'were last checked '+ago(gg.synced):'have not been checked yet')+', and are checked every '+gg.minutes+' minutes. '));
  line.appendChild(btn('Check now',function(e){e.target.disabled=true;post('/api/groups/sync').then(function(res){var j=res.j;
-  loadGroups('Checked: '+j.changed+(j.changed===1?' person\u2019s groups':' people\u2019s groups')+' changed, '+j.signed_out+' signed out.');});}));
+  loadGroups('Checked: groups changed for '+j.changed+(j.changed===1?' person':' people')+' signed in, and '+j.signed_out+(j.signed_out===1?' was':' were')+' signed out.');});}));
  listed.forEach(function(s){if(s.failed)line.appendChild(el('div','warnline',s.label+' could not be asked: '+s.failed));});}
 function loadGroups(note){if(!st.shared||!me.can.manage_people)return;loadPeople().then(function(){return get('/api/groups');}).then(function(j){gg=j;
   var list=$('glist');list.textContent='';j.groups.forEach(function(g){list.appendChild(groupCard(g));});$('gempty').hidden=j.groups.length>0;
@@ -588,6 +594,7 @@ function provCard(p){var li=el('li',p.broken?'failed':'done'),a=el('div','a'),ou
  else if(!p.reach)line.appendChild(el('b','','Nobody gets a role through it yet'));
  else line.appendChild(d.createTextNode('On the sign-in page \u00b7 '+p.reach+(p.reach===1?' rule or group gives':' rules or groups give')+' a role'));
  li.appendChild(line);
+ if(p.warning)li.appendChild(el('div','s warnline',p.warning));
  a.appendChild(btn('Check',function(e){var b=e.target;b.disabled=true;out.hidden=false;out.textContent='Checking\u2026';post('/api/providers/'+p.name+'/check').then(function(res){b.disabled=false;out.textContent=(res.j.ok?'':'Not working. ')+(res.j.said||res.j.error||'');});}));
  a.appendChild(btn('What to register',function(){out.hidden=false;out.textContent=p.register;}));
  if(!pv.locked){a.appendChild(btn('Change',function(){provChange(p);}));

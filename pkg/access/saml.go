@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"compress/flate"
 	"context"
-	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
-	"crypto/sha512"
 	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base64"
@@ -23,6 +21,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/beevik/etree"
+	dsig "github.com/russellhaering/goxmldsig"
+	"github.com/russellhaering/goxmldsig/etreeutils"
+
 	"github.com/radmike78/scanner/internal/fileguard"
 )
 
@@ -35,14 +37,22 @@ import (
 // The statement is believed only when all of this holds:
 //
 //   - it, or the response carrying it, is signed with one of the
-//     certificates recorded when the provider was set up. A certificate
-//     that arrives inside the message is ignored;
-//   - what is read is exactly what was signed. The signed part is written
-//     out in its canonical form, checked, and then that same text is what
-//     the name, groups and conditions are read from. Anything else in the
-//     message is never looked at;
+//     certificates recorded when the provider was set up, and that
+//     certificate is within its dates. A certificate that arrives inside
+//     the message is ignored;
+//   - what is read is exactly what was signed. The signature library hands
+//     back the signed part as it was signed, and that is what the name,
+//     groups and conditions are read from. Anything else in the message
+//     is never looked at;
 //   - it was issued by this provider, for this console, for the sign-in
 //     this browser began, and is within its time limits.
+//
+// The signature itself is checked by github.com/russellhaering/goxmldsig,
+// the library other SAML implementations in Go are built on, and not by
+// code of Krino's own. Krino's part is what goes on around it: deciding
+// which one signature is allowed to count and refusing every shape of
+// message that leaves that in doubt, before the library sees it, and
+// reading only what the library says was signed, after.
 //
 // Only sign-in that starts at Krino is accepted. A statement that arrives
 // without having been asked for is refused.
@@ -62,30 +72,22 @@ const (
 	samlMax = 512 << 10
 )
 
-// signatureAlgs are the signature methods accepted, as the names used for
-// checking. SHA-1 is not among them.
-var signatureAlgs = map[string]string{
-	"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256":   "RS256",
-	"http://www.w3.org/2001/04/xmldsig-more#rsa-sha384":   "RS384",
-	"http://www.w3.org/2001/04/xmldsig-more#rsa-sha512":   "RS512",
-	"http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256": "ES256",
-	"http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384": "ES384",
-	"http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512": "ES512",
+// signatureAlgs are the signature methods accepted. SHA-1 is not among
+// them.
+var signatureAlgs = map[string]bool{
+	"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256":   true,
+	"http://www.w3.org/2001/04/xmldsig-more#rsa-sha384":   true,
+	"http://www.w3.org/2001/04/xmldsig-more#rsa-sha512":   true,
+	"http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256": true,
+	"http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384": true,
+	"http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512": true,
 }
 
-func samlDigest(alg string, data []byte) []byte {
-	switch alg {
-	case "http://www.w3.org/2001/04/xmlenc#sha256":
-		sum := sha256.Sum256(data)
-		return sum[:]
-	case "http://www.w3.org/2001/04/xmldsig-more#sha384":
-		sum := sha512.Sum384(data)
-		return sum[:]
-	case "http://www.w3.org/2001/04/xmlenc#sha512":
-		sum := sha512.Sum512(data)
-		return sum[:]
-	}
-	return nil
+// digestAlgs are the digests accepted. SHA-1 is not among them.
+var digestAlgs = map[string]bool{
+	"http://www.w3.org/2001/04/xmlenc#sha256":       true,
+	"http://www.w3.org/2001/04/xmldsig-more#sha384": true,
+	"http://www.w3.org/2001/04/xmlenc#sha512":       true,
 }
 
 // certificates reads the provider's signing certificates.
@@ -290,98 +292,188 @@ func samlRefused(why string) error {
 	return fmt.Errorf("the provider's statement of who signed in was not accepted: %s", why)
 }
 
-// signedPart checks the signature inside an element and returns that
-// element exactly as it was signed. Everything read afterwards is read
-// from what this returns.
-func (s *SAML) signedPart(root, target *xnode) ([]byte, error) {
-	sig := target.one(nsDS, "Signature")
-	if sig == nil {
+// named reports whether an element has this name in this namespace.
+func named(e *etree.Element, ns, tag string) bool {
+	return e != nil && e.Tag == tag && e.NamespaceURI() == ns
+}
+
+// only returns the one child with this name, or nil when there is none or
+// more than one.
+func only(e *etree.Element, ns, tag string) *etree.Element {
+	var found *etree.Element
+	for _, c := range e.ChildElements() {
+		if named(c, ns, tag) {
+			if found != nil {
+				return nil
+			}
+			found = c
+		}
+	}
+	return found
+}
+
+// every visits an element and everything in it.
+func every(e *etree.Element, visit func(*etree.Element)) {
+	visit(e)
+	for _, c := range e.ChildElements() {
+		every(c, visit)
+	}
+}
+
+// signedPart finds the one part of a response whose signature is allowed to
+// count, has the signature library check it, and returns that part exactly
+// as it was signed. Everything read afterwards is read from what this
+// returns.
+//
+// The library answers one question: is this element signed by this
+// certificate. Which element to ask about, and whether the message leaves
+// any doubt about that, is settled here first, on the same reading of the
+// message the library is then given.
+func (s *SAML) signedPart(doc []byte) ([]byte, error) {
+	tree := etree.NewDocument()
+	tree.ReadSettings = etree.ReadSettings{ValidateInput: true, MaxDepth: xmlDepth}
+	if err := tree.ReadFromBytes(doc); err != nil || !named(tree.Root(), nsSAMLP, "Response") {
+		return nil, samlRefused("it is not a SAML response")
+	}
+	top := tree.Root()
+	assertion := only(top, nsSAML, "Assertion")
+	if assertion == nil {
+		return nil, samlRefused("it does not hold exactly one statement")
+	}
+	// The statement's own signature counts when it has one. Otherwise the
+	// signature on the whole response does.
+	target := top
+	if only(assertion, nsDS, "Signature") != nil {
+		target = assertion
+	}
+	// Exactly one signature anywhere in that part, and in the usual
+	// place: nothing for a second reader to choose differently.
+	sig := only(target, nsDS, "Signature")
+	signatures := 0
+	every(target, func(e *etree.Element) {
+		if e.Tag == "Signature" {
+			signatures++
+		}
+	})
+	switch {
+	case sig == nil && signatures == 0:
+		return nil, samlRefused("it is not signed. Set the provider to sign its assertions")
+	case sig == nil || signatures != 1:
 		return nil, samlRefused("it is not signed in the usual place")
 	}
-	info := sig.one(nsDS, "SignedInfo")
-	if info == nil {
+	info := only(sig, nsDS, "SignedInfo")
+	if info == nil || only(sig, nsDS, "SignatureValue") == nil {
 		return nil, samlRefused("its signature is incomplete")
 	}
-	method := info.one(nsDS, "CanonicalizationMethod")
-	if method == nil || method.attr("Algorithm") != algExclusive {
+	if method := only(info, nsDS, "CanonicalizationMethod"); method == nil || method.SelectAttrValue("Algorithm", "") != algExclusive {
 		return nil, samlRefused("it is written out for signing in a way Krino does not accept")
 	}
-	sigAlg := info.one(nsDS, "SignatureMethod").attrOr("Algorithm")
-	alg, ok := signatureAlgs[sigAlg]
-	if !ok {
+	sigAlg := ""
+	if m := only(info, nsDS, "SignatureMethod"); m != nil {
+		sigAlg = m.SelectAttrValue("Algorithm", "")
+	}
+	if !signatureAlgs[sigAlg] {
 		if strings.HasSuffix(sigAlg, "sha1") {
 			return nil, samlRefused("it is signed with SHA-1, which is no longer safe. Set the provider to sign with SHA-256")
 		}
 		return nil, samlRefused("it is signed in a way Krino does not accept")
 	}
-	ref := info.one(nsDS, "Reference")
-	id := target.attr("ID")
-	if ref == nil || id == "" || ref.attr("URI") != "#"+id {
+	// The signature names what it covers by ID. It has to name this part,
+	// and no other part may carry that ID: the same ID on two elements is
+	// how a signed part is swapped for an unsigned one.
+	id, ids := "", 0
+	for _, a := range target.Attr {
+		if a.Key == "ID" {
+			id, ids = a.Value, ids+1
+			if a.Space != "" {
+				ids++
+			}
+		}
+	}
+	ref := only(info, nsDS, "Reference")
+	if ref == nil || ids != 1 || id == "" || ref.SelectAttrValue("URI", "") != "#"+id {
 		return nil, samlRefused("its signature does not cover it")
 	}
-	// The same ID on two elements is how a signed part is swapped for an
-	// unsigned one.
 	same := 0
-	root.walk(func(n *xnode) {
-		if n.attr("ID") == id {
-			same++
+	every(top, func(e *etree.Element) {
+		for _, a := range e.Attr {
+			if a.Key == "ID" && a.Value == id {
+				same++
+			}
 		}
 	})
 	if same != 1 {
 		return nil, samlRefused("two parts of it carry the same ID")
 	}
-	transforms := ref.one(nsDS, "Transforms")
+	transforms := only(ref, nsDS, "Transforms")
 	if transforms == nil {
 		return nil, samlRefused("its signature is incomplete")
 	}
-	var inclusive []string
-	exclusive := false
-	for _, p := range transforms.parts {
-		t := p.node
-		if t == nil {
-			continue
-		}
+	enveloped, exclusive := false, false
+	for _, t := range transforms.ChildElements() {
 		switch {
-		case !t.is(nsDS, "Transform"):
+		case !named(t, nsDS, "Transform"):
 			return nil, samlRefused("its signature is incomplete")
-		case t.attr("Algorithm") == algEnveloped:
-		case t.attr("Algorithm") == algExclusive:
+		case t.SelectAttrValue("Algorithm", "") == algEnveloped:
+			enveloped = true
+		case t.SelectAttrValue("Algorithm", "") == algExclusive:
 			exclusive = true
-			if in := t.one(nsEC, "InclusiveNamespaces"); in != nil {
-				inclusive = strings.Fields(in.attr("PrefixList"))
-			}
 		default:
 			return nil, samlRefused("it is prepared for signing in a way Krino does not accept")
 		}
 	}
-	if !exclusive {
+	if !enveloped || !exclusive {
 		return nil, samlRefused("it is written out for signing in a way Krino does not accept")
 	}
-	exact := target.canonical(sig, inclusive)
-	want, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(ref.one(nsDS, "DigestValue").text()), ""))
-	got := samlDigest(ref.one(nsDS, "DigestMethod").attrOr("Algorithm"), exact)
-	if got == nil {
+	if m := only(ref, nsDS, "DigestMethod"); m == nil || !digestAlgs[m.SelectAttrValue("Algorithm", "")] {
 		return nil, samlRefused("it is summarised for signing in a way Krino does not accept")
 	}
-	if err != nil || subtle.ConstantTimeCompare(got, want) != 1 {
-		return nil, samlRefused("it was changed after it was signed")
-	}
-	var infoInclusive []string
-	if in := method.one(nsEC, "InclusiveNamespaces"); in != nil {
-		infoInclusive = strings.Fields(in.attr("PrefixList"))
-	}
-	value, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(sig.one(nsDS, "SignatureValue").text()), ""))
+
+	// The part is lifted out with the namespaces it was written under.
+	around, err := etreeutils.NSBuildParentContext(target)
 	if err != nil {
-		return nil, samlRefused("its signature could not be read")
+		return nil, samlRefused("it could not be read")
 	}
-	signedInfo := info.canonical(nil, infoInclusive)
-	for _, cert := range s.certs {
-		var key crypto.PublicKey = cert.PublicKey
-		if signed(key, alg, signedInfo, value) {
-			return exact, nil
+	part, err := etreeutils.NSDetatch(around, target)
+	if err != nil {
+		return nil, samlRefused("it could not be read")
+	}
+	// A certificate inside the message is not part of what is signed and
+	// is never used: only the certificates recorded for the provider are.
+	if own := only(part, nsDS, "Signature"); own != nil {
+		for _, c := range own.ChildElements() {
+			if c.Tag == "KeyInfo" {
+				own.RemoveChild(c)
+			}
 		}
 	}
-	return nil, samlRefused("it is not signed with the provider's certificate. If the provider replaced its certificate, set the provider up again")
+	now, current := s.now(), 0
+	for _, cert := range s.certs {
+		if now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
+			continue
+		}
+		current++
+		check := &dsig.ValidationContext{
+			CertificateStore: &dsig.MemoryX509CertificateStore{Roots: []*x509.Certificate{cert}},
+			IdAttribute:      "ID",
+			Clock:            dsig.NewFakeClockAt(now),
+		}
+		signed, err := check.Validate(part)
+		if err != nil || signed == nil {
+			continue
+		}
+		// What comes back is the signed part and nothing else. It is
+		// written out once more in the one form, for Krino's own reader.
+		exact, err := dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList("").Canonicalize(signed)
+		if err != nil {
+			return nil, samlRefused("it could not be read back")
+		}
+		return exact, nil
+	}
+	if current == 0 {
+		return nil, samlRefused("the provider's signing certificate recorded here has passed its end date. Set the provider up again with its current metadata")
+	}
+	return nil, samlRefused("it was changed after it was signed, or is not signed with the provider's certificate. If the provider replaced its certificate, set the provider up again")
 }
 
 // attrOr is attr for an element that may be missing.
@@ -413,29 +505,28 @@ func (s *SAML) verify(doc []byte, request string) (Identity, error) {
 	if assertion == nil {
 		return Identity{}, samlRefused("it does not hold exactly one statement")
 	}
-	// Either the whole response is signed, or the statement inside it is.
-	var exact []byte
+	// Either the statement is signed, or the whole response carrying it is.
+	exact, err := s.signedPart(doc)
+	if err != nil {
+		return Identity{}, err
+	}
+	signed, err := parseXML(exact)
 	switch {
-	case len(root.all(nsDS, "Signature")) > 0:
-		if exact, err = s.signedPart(root, root); err != nil {
-			return Identity{}, err
+	case err != nil:
+		return Identity{}, samlRefused("it could not be read back")
+	case signed.is(nsSAML, "Assertion"):
+		assertion = signed
+	case signed.is(nsSAMLP, "Response"):
+		// The whole response was signed, so its status is read again
+		// from what was signed.
+		if code := signed.one(nsSAMLP, "Status").one2(nsSAMLP, "StatusCode").attrOr("Value"); code != "urn:oasis:names:tc:SAML:2.0:status:Success" {
+			return Identity{}, errors.New("the provider did not sign the person in")
 		}
-		signedRoot, err := parseXML(exact)
-		if err != nil {
-			return Identity{}, samlRefused("it could not be read back")
-		}
-		if assertion = signedRoot.one(nsSAML, "Assertion"); assertion == nil {
+		if assertion = signed.one(nsSAML, "Assertion"); assertion == nil {
 			return Identity{}, samlRefused("it does not hold exactly one statement")
 		}
-	case len(assertion.all(nsDS, "Signature")) > 0:
-		if exact, err = s.signedPart(root, assertion); err != nil {
-			return Identity{}, err
-		}
-		if assertion, err = parseXML(exact); err != nil || !assertion.is(nsSAML, "Assertion") {
-			return Identity{}, samlRefused("it could not be read back")
-		}
 	default:
-		return Identity{}, samlRefused("it is not signed. Set the provider to sign its assertions")
+		return Identity{}, samlRefused("it could not be read back")
 	}
 
 	// From here on, only the signed statement is read.

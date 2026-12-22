@@ -220,7 +220,11 @@ func cleanPermissions(in []Permission) ([]Permission, bool) {
 // they hold more besides when they do.
 func describe(labels []string, extra int) string {
 	sort.Strings(labels)
+	// Auditor and User; Administrator, Auditor and User.
 	out := strings.Join(labels, " and ")
+	if n := len(labels); n > 2 {
+		out = strings.Join(labels[:n-1], ", ") + " and " + labels[n-1]
+	}
 	switch {
 	case extra == 1:
 		out += ", plus 1 more permission"

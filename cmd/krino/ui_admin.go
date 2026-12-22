@@ -82,8 +82,19 @@ func providerPreset(kind string, extra map[string]string, p *access.Provider) er
 		p.Kind = access.KindLDAP
 	case "active-directory":
 		p.Kind = access.KindLDAP
+		// People sign in as name, name@example.com or DOMAIN\name.
 		if p.UserFilter == "" {
-			p.UserFilter = "(&(objectCategory=person)(objectClass=user)(sAMAccountName=%s))"
+			p.UserFilter = "(&(objectCategory=person)(objectClass=user)(|(sAMAccountName=%s)(userPrincipalName=%s)))"
+		}
+		// In Active Directory groups are put inside groups, and someone in
+		// the inner one is expected to count as in the outer one. A
+		// person's own entry lists only the groups they are in directly,
+		// so the directory is asked to follow the chain.
+		if p.GroupFilter == "" {
+			p.GroupFilter = "(member:1.2.840.113556.1.4.1941:=%s)"
+		}
+		if p.GroupBase == "" {
+			p.GroupBase = access.DomainOf(p.UserBase)
 		}
 		label("your Windows sign-in")
 	default:
@@ -165,12 +176,12 @@ var (
 	ldapFields = []uiField{
 		{Name: "url", Label: "Directory address", Hint: "For example ldaps://directory.example.com"},
 		{Name: "user_base", Label: "Where people are", Hint: "For example ou=people,dc=example,dc=com"},
-		{Name: "bind_dn", Label: "Account Krino looks people up with", Hint: "Its full name in the directory. It needs only to read people and groups"},
+		{Name: "bind_dn", Label: "Account Krino looks people up with", Hint: "Its full name in the directory; in Active Directory, krino@example.com works too. It needs only to read people and groups"},
 		{Name: "bind_password", Label: "That account's password", Hint: "Kept in a file only Krino can read. Leave empty to keep the one already saved", Secret: true},
 		{Name: "start_tls", Label: "Encrypt an ldap:// connection", Hint: "Type yes for a directory reached as ldap:// that supports StartTLS. Not needed for ldaps://", More: true},
 		{Name: "user_filter", Label: "How a person is found", Hint: "A search with %s where the name they typed goes", More: true},
 		{Name: "group_base", Label: "Where groups are", Hint: "Leave empty to look in the whole domain", More: true},
-		{Name: "group_filter", Label: "How a person's groups are found", Hint: "Only where people's entries do not list their groups. %s is the person's entry", More: true},
+		{Name: "group_filter", Label: "How a person's groups are found", Hint: "Only where people's entries do not list their groups. %s is the person's entry. For Active Directory, leave empty: groups inside groups are followed", More: true},
 		fCA,
 	}
 
@@ -252,6 +263,8 @@ func (s *uiServer) providerList(w http.ResponseWriter, r *http.Request) {
 		Rules    []uiRule          `json:"rules"`
 		Register string            `json:"register"`
 		Broken   string            `json:"broken,omitempty"`
+		// Warning is something to see to before it stops people signing in.
+		Warning string `json:"warning,omitempty"`
 		// Reach counts the ways somebody could get a role through it.
 		Reach int `json:"reach"`
 	}
@@ -285,6 +298,16 @@ func (s *uiServer) providerList(w http.ResponseWriter, r *http.Request) {
 		}
 		if p.Kind == access.KindSAML {
 			v.Fields["metadata_saved"] = p.IDPEntity
+			// A statement signed with a certificate past its end date is
+			// not believed, so the date is said before it comes.
+			if c := set.saml[p.Name]; c != nil {
+				switch end := c.Expires(); {
+				case time.Now().After(end):
+					v.Warning = "Its signing certificate ran out on " + end.Format("2 January 2006") + ", so nobody can sign in through it. Renew it at the provider, then press Change and give the provider's new metadata."
+				case time.Until(end) < 30*24*time.Hour:
+					v.Warning = "Its signing certificate runs out on " + end.Format("2 January 2006") + ". Renew it at the provider before then, then press Change and give the provider's new metadata."
+				}
+			}
 		}
 		out.Providers = append(out.Providers, v)
 	}
@@ -566,6 +589,8 @@ type uiSync struct {
 	// one could not be asked.
 	directory map[string][]access.DirectoryGroup
 	failed    map[string]string
+	// more names the directories that have more groups than were listed.
+	more map[string]bool
 	// seen are the groups a provider that cannot be asked for a list has
 	// sent for people who signed in.
 	seen map[string]map[string]bool
@@ -624,9 +649,9 @@ func (s *uiServer) keepInStep(ctx context.Context) {
 func (s *uiServer) syncGroups(ctx context.Context) (changed, gone int) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	listed, failed := map[string][]access.DirectoryGroup{}, map[string]string{}
+	listed, failed, more := map[string][]access.DirectoryGroup{}, map[string]string{}, map[string]bool{}
 	for _, dir := range s.provs().ldap {
-		groups, err := dir.Groups(ctx)
+		groups, rest, err := dir.Groups(ctx)
 		if err != nil {
 			failed[dir.Name()] = upperInitial(err.Error())
 			fmt.Fprintf(s.log, "group sync with %q: %v\n", dir.Name(), err)
@@ -634,29 +659,48 @@ func (s *uiServer) syncGroups(ctx context.Context) (changed, gone int) {
 			// keep what they had until it answers again.
 			continue
 		}
-		listed[dir.Name()] = groups
+		listed[dir.Name()], more[dir.Name()] = groups, rest
+		// Someone signed in on two browsers is one person: asked about
+		// once, counted once, and on record once.
+		type answer struct {
+			id      access.Identity
+			found   bool
+			err     error
+			changed bool
+		}
+		asked := map[string]*answer{}
 		for _, held := range s.sessions.From(dir.Name()) {
-			id, found, err := dir.Lookup(ctx, held.Name)
+			a, again := asked[held.Name]
+			if !again {
+				a = &answer{}
+				a.id, a.found, a.err = dir.Lookup(ctx, held.Name)
+				asked[held.Name] = a
+			}
 			switch {
-			case err != nil:
-			case !found:
+			case a.err != nil:
+				// Not being able to ask about someone is not the same
+				// as being told they have gone.
+			case !a.found:
 				s.sessions.Drop(held.Key)
-				gone++
-				_ = s.activity.Record(access.Event{Who: held.Name, Role: held.Label, Action: "signed out by group sync", Outcome: "ok", Detail: "no longer in " + dir.Name()})
+				if !again {
+					gone++
+					_ = s.activity.Record(access.Event{Who: held.Name, Role: held.Label, Action: "signed out by group sync", Outcome: "ok", Detail: "no longer in " + dir.Name() + ", or turned off there"})
+				}
 			default:
-				before, after := append([]string(nil), held.Groups...), append([]string(nil), id.Groups...)
+				before, after := append([]string(nil), held.Groups...), append([]string(nil), a.id.Groups...)
 				sort.Strings(before)
 				sort.Strings(after)
-				if strings.Join(before, "\x00") != strings.Join(after, "\x00") {
+				if strings.Join(before, "\x00") != strings.Join(after, "\x00") && !a.changed {
+					a.changed = true
 					changed++
 					_ = s.activity.Record(access.Event{Who: held.Name, Action: "groups changed by group sync", Outcome: "ok", Detail: "in " + dir.Name()})
 				}
-				s.sessions.Renew(held.Key, id.Display, id.Groups, id.Email)
+				s.sessions.Renew(held.Key, a.id.Display, a.id.Groups, a.id.Email)
 			}
 		}
 	}
 	s.sync.mu.Lock()
-	s.sync.at, s.sync.directory, s.sync.failed = time.Now(), listed, failed
+	s.sync.at, s.sync.directory, s.sync.failed, s.sync.more = time.Now(), listed, failed, more
 	s.sync.mu.Unlock()
 	return changed, gone
 }
@@ -675,6 +719,7 @@ func (s *uiServer) groups(w http.ResponseWriter, r *http.Request) {
 		Name    string   `json:"name"`
 		About   string   `json:"about,omitempty"`
 		Count   int      `json:"count"`
+		AtLeast bool     `json:"at_least,omitempty"`
 		Members []string `json:"members"`
 	}
 	type source struct {
@@ -684,8 +729,10 @@ func (s *uiServer) groups(w http.ResponseWriter, r *http.Request) {
 		Kind  string `json:"kind"`
 		// Listed says the provider can be asked for its groups; otherwise
 		// the groups offered are those it has sent for people signing in.
-		Listed bool    `json:"listed"`
-		Failed string  `json:"failed,omitempty"`
+		Listed bool   `json:"listed"`
+		Failed string `json:"failed,omitempty"`
+		// More says the directory has more groups than are listed here.
+		More   bool    `json:"more,omitempty"`
 		Groups []known `json:"groups"`
 	}
 	type view struct {
@@ -718,10 +765,10 @@ func (s *uiServer) groups(w http.ResponseWriter, r *http.Request) {
 	}
 	s.sync.mu.Lock()
 	for _, p := range s.provs().list {
-		src := source{Name: p.Name, Label: p.Title(), Kind: p.Kind, Listed: p.Kind == access.KindLDAP, Failed: s.sync.failed[p.Name], Groups: []known{}}
+		src := source{Name: p.Name, Label: p.Title(), Kind: p.Kind, Listed: p.Kind == access.KindLDAP, Failed: s.sync.failed[p.Name], More: s.sync.more[p.Name], Groups: []known{}}
 		if src.Listed {
 			for _, g := range s.sync.directory[p.Name] {
-				src.Groups = append(src.Groups, known{ID: g.ID, Name: g.Name, About: g.About, Count: g.Count, Members: g.Members})
+				src.Groups = append(src.Groups, known{ID: g.ID, Name: g.Name, About: g.About, Count: g.Count, AtLeast: g.AtLeast, Members: g.Members})
 			}
 		} else {
 			for g := range s.sync.seen[p.Name] {

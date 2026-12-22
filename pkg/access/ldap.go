@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -31,6 +32,9 @@ const (
 	ldapStartTLS           = "1.3.6.1.4.1.1466.20037"
 	ldapTimeout            = 15 * time.Second
 	ldapGroups             = 500
+	// ldapListed is how many groups are listed for choosing from. It is
+	// what Active Directory hands back for one search.
+	ldapListed = 1000
 )
 
 // LDAP signs people in against one directory.
@@ -74,6 +78,8 @@ type ldapConn struct {
 	c  net.Conn
 	r  *bufio.Reader
 	id int
+	// more says the last search stopped at its limit with more to give.
+	more bool
 }
 
 type ldapEntry struct {
@@ -239,6 +245,7 @@ func (c *ldapConn) search(base, filter string, attrs []string, limit int) ([]lda
 			if code != ldapSuccess && code != ldapSizeLimit {
 				return nil, fmt.Errorf("the directory refused the search (code %d): %s", code, clip(why))
 			}
+			c.more = code == ldapSizeLimit
 			return out, nil
 		default:
 			return nil, errBER
@@ -305,12 +312,33 @@ func leadingName(dn string) string {
 // find looks a person up by the name they sign in with. Exactly one entry
 // must match, or it is nobody.
 func (l *LDAP) find(svc *ldapConn, name string) (ldapEntry, bool, error) {
+	// People used to Windows type DOMAIN\name. The directory knows them by
+	// the name alone; if that name is two people, neither is found.
+	if _, after, ok := strings.Cut(name, `\`); ok && after != "" {
+		name = after
+	}
 	found, err := svc.search(l.cfg.UserBase, strings.ReplaceAll(l.cfg.UserFilter, "%s", ldapEscape(name)),
-		[]string{"cn", "displayName", "mail", "memberOf"}, 2)
+		[]string{"cn", "displayName", "mail", "memberOf", "userAccountControl", "nsAccountLock"}, 2)
 	if err != nil || len(found) != 1 || found[0].dn == "" {
 		return ldapEntry{}, false, err
 	}
 	return found[0], true, nil
+}
+
+// stopped reports whether the directory still has an entry but has turned
+// the account off: disabled in Active Directory, or locked by an
+// administrator in a 389 or FreeIPA directory. Such a person is still
+// there to be found, and must not go on holding what their groups give.
+func stopped(e ldapEntry) bool {
+	if v := e.attrs["useraccountcontrol"]; len(v) > 0 {
+		if n, err := strconv.ParseInt(strings.TrimSpace(v[0]), 10, 64); err == nil && n&2 != 0 {
+			return true
+		}
+	}
+	if v := e.attrs["nsaccountlock"]; len(v) > 0 && strings.EqualFold(strings.TrimSpace(v[0]), "true") {
+		return true
+	}
+	return false
 }
 
 // identity reads who an entry is, and the groups they are in now.
@@ -377,7 +405,7 @@ func (l *LDAP) SignIn(ctx context.Context, name, password string) (Identity, err
 	if err != nil {
 		return Identity{}, err
 	}
-	if !ok {
+	if !ok || stopped(who) {
 		return Identity{}, ErrSignIn
 	}
 	// The directory decides whether the password is right, on a
@@ -413,7 +441,7 @@ func (l *LDAP) Lookup(ctx context.Context, name string) (Identity, bool, error) 
 	}
 	defer svc.close()
 	who, ok, err := l.find(svc, name)
-	if err != nil || !ok {
+	if err != nil || !ok || stopped(who) {
 		return Identity{}, false, err
 	}
 	id, err := l.identity(svc, name, who)
@@ -427,10 +455,24 @@ type DirectoryGroup struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	About string `json:"about,omitempty"`
-	// Members are the names of some of the people in it, and Count how
-	// many there are.
+	// Members are the names of some of its members, and Count how many
+	// there are. AtLeast says the directory gave only the first part of a
+	// very large group, so there are more than Count.
 	Members []string `json:"members"`
 	Count   int      `json:"count"`
+	AtLeast bool     `json:"at_least,omitempty"`
+}
+
+// DomainOf is the domain a place in a directory belongs to: the dc= parts
+// of its name. It is where groups are looked for unless told otherwise.
+func DomainOf(base string) string {
+	parts := strings.Split(base, ",")
+	for i, p := range parts {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(p)), "dc=") {
+			return strings.TrimSpace(strings.Join(parts[i:], ","))
+		}
+	}
+	return base
 }
 
 // groupBase is where groups are looked for: where the settings say, or
@@ -439,29 +481,25 @@ func (l *LDAP) groupBase() string {
 	if l.cfg.GroupBase != "" {
 		return l.cfg.GroupBase
 	}
-	parts := strings.Split(l.cfg.UserBase, ",")
-	for i, p := range parts {
-		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(p)), "dc=") {
-			return strings.Join(parts[i:], ",")
-		}
-	}
-	return l.cfg.UserBase
+	return DomainOf(l.cfg.UserBase)
 }
 
 // Groups lists the groups in the directory, for choosing which to follow.
-func (l *LDAP) Groups(ctx context.Context) ([]DirectoryGroup, error) {
+// more is true when the directory has more groups than are listed.
+func (l *LDAP) Groups(ctx context.Context) (list []DirectoryGroup, more bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*ldapTimeout)
 	defer cancel()
 	svc, err := l.service(ctx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer svc.close()
 	found, err := svc.search(l.groupBase(), "(|(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=group)(objectClass=posixGroup))",
-		[]string{"cn", "description", "member", "uniqueMember", "memberUid"}, ldapGroups)
+		[]string{"cn", "description", "member", "uniqueMember", "memberUid"}, ldapListed)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
+	more = svc.more
 	out := make([]DirectoryGroup, 0, len(found))
 	for _, e := range found {
 		g := DirectoryGroup{ID: e.dn, Name: leadingName(e.dn), Members: []string{}}
@@ -471,12 +509,19 @@ func (l *LDAP) Groups(ctx context.Context) ([]DirectoryGroup, error) {
 		if v := e.attrs["description"]; len(v) > 0 {
 			g.About = clip(v[0])
 		}
-		for _, attr := range []string{"member", "uniquemember", "memberuid"} {
-			for _, m := range e.attrs[attr] {
+		// Active Directory hands back a very large group a part at a
+		// time, under a name such as member;range=0-1499.
+		for attr, values := range e.attrs {
+			kind, ranged, _ := strings.Cut(attr, ";")
+			if kind != "member" && kind != "uniquemember" && kind != "memberuid" {
+				continue
+			}
+			g.AtLeast = g.AtLeast || strings.HasPrefix(ranged, "range=")
+			for _, m := range values {
 				g.Count++
 				if len(g.Members) < 50 {
 					name := m
-					if attr != "memberuid" {
+					if kind != "memberuid" {
 						name = leadingName(m)
 					}
 					if name != "" {
@@ -485,10 +530,11 @@ func (l *LDAP) Groups(ctx context.Context) ([]DirectoryGroup, error) {
 				}
 			}
 		}
+		sort.Strings(g.Members)
 		out = append(out, g)
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
-	return out, nil
+	return out, more, nil
 }
 
 // compileFilter turns a search filter as people write it, such as

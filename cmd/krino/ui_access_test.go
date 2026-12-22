@@ -945,6 +945,8 @@ type directoryStub struct {
 	down   bool
 	// halfDown lists groups but fails when asked about one person.
 	halfDown bool
+	// more says it has more groups than it lists.
+	more bool
 }
 
 func (d *directoryStub) set(change func()) {
@@ -979,11 +981,11 @@ func (d *directoryStub) Lookup(_ context.Context, name string) (access.Identity,
 	return access.Identity{Name: name, Display: upperInitial(name) + " of Example Corp", Groups: groups}, known, nil
 }
 
-func (d *directoryStub) Groups(context.Context) ([]access.DirectoryGroup, error) {
+func (d *directoryStub) Groups(context.Context) ([]access.DirectoryGroup, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.down {
-		return nil, errors.New("connection refused")
+		return nil, false, errors.New("connection refused")
 	}
 	in := map[string][]string{}
 	for name, groups := range d.people {
@@ -996,7 +998,7 @@ func (d *directoryStub) Groups(context.Context) ([]access.DirectoryGroup, error)
 		slices.Sort(in[id])
 		out = append(out, access.DirectoryGroup{ID: id, Name: strings.TrimPrefix(strings.SplitN(id, ",", 2)[0], "cn="), Members: in[id], Count: len(in[id])})
 	}
-	return out, nil
+	return out, d.more, nil
 }
 
 func TestSigningInWithADirectoryPassword(t *testing.T) {
@@ -1066,10 +1068,19 @@ func TestSigningInWithADirectoryPassword(t *testing.T) {
 
 // samlStub stands in for a SAML provider's answers; checking the signed
 // statement itself is tested where it is done, in pkg/access.
-type samlStub struct{ binding string }
+type samlStub struct {
+	binding string
+	// ends is when its certificate runs out; far off when not set.
+	ends time.Time
+}
 
-func (s *samlStub) Metadata() []byte   { return []byte("<md/>") }
-func (s *samlStub) Expires() time.Time { return time.Now().Add(1000 * time.Hour) }
+func (s *samlStub) Metadata() []byte { return []byte("<md/>") }
+func (s *samlStub) Expires() time.Time {
+	if s.ends.IsZero() {
+		return time.Now().Add(1000 * time.Hour)
+	}
+	return s.ends
+}
 func (s *samlStub) Begin() (string, string, error) {
 	s.binding = "browser-binding"
 	return "https://idp.example.com/sso?SAMLRequest=x&RelayState=relay-1", s.binding, nil
@@ -1143,6 +1154,20 @@ func TestASAMLProviderPostsBackFromItsOwnSite(t *testing.T) {
 	}
 	if code, _ := u.browser().do("GET", "/auth/saml/other/metadata", "", nil); code != 404 {
 		t.Errorf("metadata for a provider that is not set: %d", code)
+	}
+	// A statement signed with a certificate past its end date is not
+	// believed, so the page says when that date is near, and when it has
+	// passed.
+	ada := u.as("ada", adaPass)
+	for what, c := range map[string]struct {
+		ends time.Time
+		want string
+	}{"far off": {time.Now().Add(90 * 24 * time.Hour), ""}, "near": {time.Now().Add(5 * 24 * time.Hour), "Its signing certificate runs out on "}, "passed": {time.Now().Add(-24 * time.Hour), "so nobody can sign in through it"}} {
+		u.stand(func(p *uiProviders) { p.saml["corp"] = &samlStub{ends: c.ends} })
+		_, list := ada.do("GET", "/api/providers", "", nil)
+		if has := strings.Contains(list, `"warning"`); has != (c.want != "") || !strings.Contains(list, c.want) {
+			t.Errorf("a certificate whose end date is %s: %s", what, list)
+		}
 	}
 }
 
@@ -1298,6 +1323,17 @@ func TestAGroupFollowsAGroupInTheDirectory(t *testing.T) {
 	if !strings.Contains(list, `{"id":"`+dirAudit+`","name":"security-audit","count":2,"members":["grace","lin"]}`) || !strings.Contains(list, `"name":"corp-ldap","label":"Example Corp","kind":"ldap","listed":true`) {
 		t.Fatalf("the directory's groups are not offered: %s", list)
 	}
+	// A directory with more groups than it lists is said to have more, so
+	// that nobody takes the list for all there is.
+	if strings.Contains(list, `"more":true`) {
+		t.Errorf("a directory that listed everything is said to have more: %s", list)
+	}
+	dir.set(func() { dir.more = true })
+	ada.do("POST", "/api/groups/sync", `{}`, nil)
+	if _, list := ada.do("GET", "/api/groups", "", nil); !strings.Contains(list, `"more":true`) {
+		t.Errorf("a directory with more groups than it lists is not said to: %s", list)
+	}
+	dir.set(func() { dir.more = false })
 	// Capitals do not matter to a directory, so they do not matter here.
 	follow := `{"name":"auditors","label":"Security audit","roles":["auditor"],"synced_from":[{"provider":"corp-ldap","group":"CN=Security-Audit,OU=Groups,DC=corp,DC=example"}]}`
 	if code, body := ada.do("POST", "/api/groups", follow, nil); code != 200 {
@@ -1339,6 +1375,9 @@ func TestAGroupFollowsAGroupInTheDirectory(t *testing.T) {
 	if me, _ := grace.me(); me.Label != "Auditor and User" {
 		t.Errorf("in two followed groups: %+v", me)
 	}
+	// Each is signed in on a second browser as well: still one person each.
+	graceToo, _ := in("grace")
+	linToo, _ := in("lin")
 	dir.set(func() { dir.people["grace"] = []string{dirStaff}; delete(dir.people, "lin") })
 	// Until Krino asks again, it goes by what it was last told.
 	if me, _ := grace.me(); !me.Can["read_activity"] {
@@ -1352,6 +1391,12 @@ func TestAGroupFollowsAGroupInTheDirectory(t *testing.T) {
 	}
 	if _, code := lin.me(); code != 401 {
 		t.Errorf("someone the directory no longer has is still signed in: %d", code)
+	}
+	if me, _ := graceToo.me(); me.Label != "User" {
+		t.Errorf("the same person's other browser was not brought up to date: %+v", me)
+	}
+	if _, code := linToo.me(); code != 401 {
+		t.Errorf("the other browser of someone the directory no longer has is still signed in: %d", code)
 	}
 	// Taken out of every followed group, a person holds nothing and is out.
 	dir.set(func() { dir.people["grace"] = nil })

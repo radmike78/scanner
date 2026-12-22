@@ -334,15 +334,39 @@ it**, and to send groups as an attribute (`groups`, or name yours with
 Krino believes a statement only when:
 
 - it, or the response carrying it, is signed with a certificate recorded
-  when the provider was added. A certificate inside the message is ignored;
+  when the provider was added, and that certificate is within its dates. A
+  certificate inside the message is ignored;
 - what is read is exactly what was signed: the name, groups and conditions
   are read from the signed text and nothing else in the message;
 - it was issued by this provider, for this console, for the sign-in this
   browser began, and is within its time limits.
 
-A statement signed with SHA-1, an encrypted one, one with a document type
-declaration, and one that arrives without having been asked for are all
-refused. When the provider replaces its certificate, add the provider again.
+**Who checks the signature.** The signature is checked by
+[goxmldsig](https://github.com/russellhaering/goxmldsig), the XML signature
+library that other SAML implementations in Go are built on, and not by code
+of Krino's own. Krino's part is what goes on around it:
+
+- before the library sees a message, Krino decides which one signature is
+  allowed to count and refuses every shape of message that leaves that in
+  doubt: a second signature anywhere in the signed part, a signature that
+  names nothing in particular or names another part, the same ID on two
+  parts, a signature outside the usual place;
+- Krino accepts fewer ways of signing than the library does. SHA-1, for the
+  signature or for the digest, is refused, and so is any way of writing the
+  message out for signing other than the one SAML providers use (exclusive
+  canonical XML, without comments);
+- after the library has checked it, Krino reads only what the library says
+  was signed.
+
+An encrypted statement, one with a document type declaration, and one that
+arrives without having been asked for are refused as well.
+
+**Certificates.** When the provider replaces its certificate, set the
+provider up again with its new metadata; while both are in the metadata,
+both are recorded and either is accepted. A recorded certificate that has
+passed its end date is no longer believed, and people signing in are told
+that this is why: renew it at the provider and set the provider up again
+before that date. `krino ui provider check NAME` shows the date.
 
 ### LDAP and Active Directory
 
@@ -358,8 +382,25 @@ the password they typed. The directory decides.
 - Groups are read from each person's `memberOf`, and matched by the group's
   short name or its full name, whatever the capitals. Where a directory
   does not list groups on the person, give `--group-base`.
-- For groups inside groups in Active Directory, add
-  `--group-filter "(member:1.2.840.113556.1.4.1941:=%s)"`.
+- An account the directory still has but has turned off (disabled in
+  Active Directory, or locked by an administrator in a 389 or FreeIPA
+  directory) cannot sign in, and at the next check of the directory anyone
+  signed in with it is signed out.
+
+With the **Microsoft Active Directory** type, three things are set for you:
+
+- people sign in as `name`, `name@example.com` or `DOMAIN\name`, whichever
+  they are used to;
+- groups inside groups count: someone in a group that is itself in
+  `Krino Admins` is in `Krino Admins`. (The directory is asked to follow
+  the chain; set **How a person's groups are found** yourself to change
+  that.);
+- the account Krino looks people up with can be given as
+  `krino@example.com` instead of its full name in the directory.
+
+A directory with a great many groups lists the first 1,000 for choosing
+from, with a box to filter them by name, and says when there are more. A
+group that is not listed can still be followed by typing its name.
 - A name Krino has an account for is only ever checked against that
   account. Its password is never offered to the directory.
 - An empty password is never accepted, though a directory would say yes.
@@ -450,6 +491,22 @@ real 389 Directory Server:
   make an administrator, reset an administrator's password, or make a role
   that can fix.
 
+- **Active Directory:** against a Samba Active Directory domain controller
+  (Samba 4.25), added on the Administration page with the Microsoft Active
+  Directory type. Unencrypted `ldap://` was refused; `ldaps://` was refused
+  until the domain's certificate authority was pasted in, and then worked,
+  as did `ldap://` with StartTLS. The 44 groups of the domain were listed
+  and three imported. People signed in as `bwayne`, `BWayne`,
+  `bwayne@domain1.sink.test` and `DOMAIN1\bwayne`. Someone in an
+  administrators' group only through another group was an administrator. A
+  disabled account, a wrong password, and people in no followed group were
+  refused. Then, with four people signed in, the directory was changed:
+  one taken out of a group, one disabled, one deleted, one taken out of the
+  inner group. After **Check now** the first three were signed out and the
+  fourth was no longer an administrator.
+- **SAML through the signature library:** signed in through Keycloak three
+  ways: the statement signed (SHA-256), the whole response signed, and
+  both signed (SHA-512).
 - **Set-up from the page, groups and group sync:** starting with one
   administrator and nothing else, a Keycloak realm and the directory were
   both added on the Administration page and checked from it. The sign-in
@@ -468,20 +525,33 @@ real 389 Directory Server:
 In unit tests, forged SAML statements of the known kinds are refused: an
 unsigned statement slipped in beside a signed one, a signed one hidden
 inside an unsigned one, a changed name or group, another issuer, audience,
-recipient or sign-in, an expired one, and a comment placed inside a name.
+recipient or sign-in, an expired one, a comment placed inside a name, a
+second signature planted inside the signed part, a signature that names
+nothing or names another part, SHA-1, and a key or certificate of the
+sender's own placed inside the message. The statements the tests sign are
+written out by a second, separate implementation kept for that purpose, so
+the library and that implementation have to agree for a test to pass. Each
+of Krino's rules has been switched off in turn to confirm that a test
+fails without it.
 
 ## What it does not do yet, and what to know
 
-- **Krino's SAML signature check and LDAP client are its own code,** written
-  without a third-party library, to keep what Krino depends on small. They
-  are narrow on purpose and tested against real servers, but they have not
-  had an independent security review. Have one done before relying on them
-  where it matters.
+- **Sign-in has not had an independent security review.** SAML signatures
+  are checked by an established library, kept at a version with every
+  published advisory fixed; that library has had signature-bypass
+  advisories of its own in the past, which is why Krino's rules around it
+  stay. Krino's LDAP client and its reading of OpenID Connect tokens are
+  still its own code, narrow on purpose and tested against real servers.
+  Have the whole sign-in path reviewed before relying on it where it
+  matters.
 - **Not tested against the cloud providers themselves.** Entra ID, Google,
   AWS IAM Identity Center, Cognito and Okta are reached with the same two
   protocols tested against Keycloak, and the presets only fill in their
-  addresses, but none has been signed in to from here. Active Directory is
-  reached like the LDAP server tested, with its own filter.
+  addresses, but none has been signed in to from here. Active Directory
+  was tested against Samba's implementation of it, not against a Windows
+  domain controller. A very large group, which Windows hands back a part
+  at a time, is handled in code and a unit test but has not been seen for
+  real, and a forest of several domains has not been tried.
 - **SAML:** sign-in must start at Krino; a provider's own "launch" tile
   that posts unasked is refused. Encrypted assertions are not read. Signing
   out of Krino does not sign you out of the provider.

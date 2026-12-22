@@ -6,6 +6,7 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -80,11 +81,18 @@ type idp struct {
 
 func newIDP(t *testing.T) *idp {
 	t.Helper()
+	return newIDPUntil(t, time.Now().Add(24*time.Hour))
+}
+
+// newIDPUntil is a provider whose certificate ends at a time of the test's
+// choosing.
+func newIDPUntil(t *testing.T, end time.Time) *idp {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "idp"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour)}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "idp"}, NotBefore: end.Add(-48 * time.Hour), NotAfter: end}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
@@ -120,11 +128,18 @@ type statement struct {
 	groups                                               []string
 	notOnOrAfter                                         time.Time
 	signResponse, unsigned                               bool
-	sigAlg                                               string
-	key                                                  *rsa.PrivateKey
+	// signBoth signs the statement and then the response around it.
+	signBoth bool
+	sigAlg   string
+	key      *rsa.PrivateKey
+	// advice is put inside the statement before it is signed.
+	advice string
+	// sigEdit changes the signature's own settings before signing, so
+	// that what is signed says something Krino should not accept.
+	sigEdit func(string) string
 }
 
-const sigTemplate = `<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/><ds:SignatureMethod Algorithm="SIGALG"/><ds:Reference URI="#REFID"><ds:Transforms><ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"><ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="xs"/></ds:Transform></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>DIGEST</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>SIGVALUE</ds:SignatureValue></ds:Signature>`
+const sigTemplate = `<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/><ds:SignatureMethod Algorithm="SIGALG"/><ds:Reference URI="#REFID"><ds:Transforms><ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"><ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="xs"/></ds:Transform></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>DIGEST-REFID</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>SIGVALUE-REFID</ds:SignatureValue></ds:Signature>`
 
 // response builds and signs a response the way a provider does.
 func (i *idp) response(st statement) string {
@@ -157,11 +172,20 @@ func (i *idp) response(st statement) string {
 	}
 	sigA, sigR := "", ""
 	if !st.unsigned {
-		if st.signResponse {
-			sigR = strings.ReplaceAll(sigTemplate, "REFID", "resp1")
-		} else {
-			sigA = strings.ReplaceAll(sigTemplate, "REFID", "assert1")
+		tmpl := strings.ReplaceAll(sigTemplate, "SIGALG", st.sigAlg)
+		if st.signResponse || st.signBoth {
+			sigR = strings.Replace(strings.ReplaceAll(tmpl, "REFID", "resp1"), "#resp1", "#REF", 1)
 		}
+		if !st.signResponse || st.signBoth {
+			sigA = strings.Replace(strings.ReplaceAll(tmpl, "REFID", "assert1"), "#assert1", "#REF", 1)
+		}
+		if st.sigEdit != nil {
+			sigA, sigR = st.sigEdit(sigA), st.sigEdit(sigR)
+		}
+		sigA, sigR = strings.Replace(sigA, "#REF", "#assert1", 1), strings.Replace(sigR, "#REF", "#resp1", 1)
+	}
+	if st.advice != "" {
+		st.advice = "<saml:Advice>" + st.advice + "</saml:Advice>"
 	}
 	doc := `<?xml version="1.0" encoding="UTF-8"?>
 <samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="resp1" Version="2.0" IssueInstant="` + stamp(now) + `" Destination="` + st.recipient + `" InResponseTo="` + st.request + `">
@@ -171,7 +195,7 @@ func (i *idp) response(st statement) string {
     <saml:Issuer>` + st.issuer + `</saml:Issuer>` + sigA + `
     <saml:Subject><saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified">` + st.nameID + `</saml:NameID>
       <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData InResponseTo="` + st.request + `" NotOnOrAfter="` + stamp(st.notOnOrAfter) + `" Recipient="` + st.recipient + `"/></saml:SubjectConfirmation></saml:Subject>
-    <saml:Conditions NotBefore="` + stamp(now.Add(-time.Minute)) + `" NotOnOrAfter="` + stamp(st.notOnOrAfter) + `"><saml:AudienceRestriction><saml:Audience>` + st.audience + `</saml:Audience></saml:AudienceRestriction></saml:Conditions>
+    <saml:Conditions NotBefore="` + stamp(now.Add(-time.Minute)) + `" NotOnOrAfter="` + stamp(st.notOnOrAfter) + `"><saml:AudienceRestriction><saml:Audience>` + st.audience + `</saml:Audience></saml:AudienceRestriction></saml:Conditions>` + st.advice + `
     <saml:AuthnStatement AuthnInstant="` + stamp(now) + `"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>
     <saml:AttributeStatement>
       <saml:Attribute Name="displayName"><saml:AttributeValue>Ada Lovelace</saml:AttributeValue></saml:Attribute>
@@ -183,28 +207,68 @@ func (i *idp) response(st statement) string {
 	if st.unsigned {
 		return doc
 	}
-	doc = strings.Replace(doc, "SIGALG", st.sigAlg, 1)
-	find := func(doc string) (root, target, sig *xnode) {
-		root, err := parseXML([]byte(doc))
+	// sign fills in one part's signature: the digest of the part without
+	// its signature, then the signature over that.
+	sign := func(doc, id string, whole bool) string {
+		find := func(doc string) (target, sig *xnode) {
+			root, err := parseXML([]byte(doc))
+			if err != nil {
+				i.t.Fatal(err)
+			}
+			target = root
+			if !whole {
+				target = root.one(nsSAML, "Assertion")
+			}
+			for _, p := range target.parts {
+				if p.node != nil && p.node.local == "Signature" {
+					return target, p.node
+				}
+			}
+			i.t.Fatal("nothing to sign with")
+			return nil, nil
+		}
+		// The signer does what its settings say, weak ones included, so
+		// that a weak setting is refused for being weak and not because
+		// the arithmetic happened not to match.
+		summed := func(weak bool, data []byte) (crypto.Hash, []byte) {
+			if weak {
+				sum := sha1.Sum(data)
+				return crypto.SHA1, sum[:]
+			}
+			sum := sha256.Sum256(data)
+			return crypto.SHA256, sum[:]
+		}
+		target, sig := find(doc)
+		settings := string(sig.canonical(nil, nil))
+		_, digest := summed(strings.Contains(settings, `DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"`), target.canonical(sig, []string{"xs"}))
+		doc = strings.Replace(doc, "DIGEST-"+id, base64.StdEncoding.EncodeToString(digest), 1)
+		_, sig = find(doc)
+		var info *xnode
+		for _, p := range sig.parts {
+			if p.node != nil && p.node.local == "SignedInfo" {
+				info = p.node
+			}
+		}
+		// Written out the older way, every namespace in reach is carried.
+		var carried []string
+		if strings.Contains(settings, "REC-xml-c14n-20010315") {
+			carried = []string{"saml", "samlp"}
+		}
+		hash, sum := summed(strings.HasSuffix(st.sigAlg, "rsa-sha1"), info.canonical(nil, carried))
+		value, err := rsa.SignPKCS1v15(rand.Reader, st.key, hash, sum)
 		if err != nil {
 			i.t.Fatal(err)
 		}
-		target = root
-		if !st.signResponse {
-			target = root.one(nsSAML, "Assertion")
-		}
-		return root, target, target.one(nsDS, "Signature")
+		return strings.Replace(doc, "SIGVALUE-"+id, base64.StdEncoding.EncodeToString(value), 1)
 	}
-	_, target, sig := find(doc)
-	digest := sha256.Sum256(target.canonical(sig, []string{"xs"}))
-	doc = strings.Replace(doc, "DIGEST", base64.StdEncoding.EncodeToString(digest[:]), 1)
-	_, _, sig = find(doc)
-	sum := sha256.Sum256(sig.one(nsDS, "SignedInfo").canonical(nil, nil))
-	value, err := rsa.SignPKCS1v15(rand.Reader, st.key, crypto.SHA256, sum[:])
-	if err != nil {
-		i.t.Fatal(err)
+	// The statement first: the response's signature covers the signed statement.
+	if sigA != "" {
+		doc = sign(doc, "assert1", false)
 	}
-	return strings.Replace(doc, "SIGVALUE", base64.StdEncoding.EncodeToString(value), 1)
+	if sigR != "" {
+		doc = sign(doc, "resp1", true)
+	}
+	return doc
 }
 
 // begin starts a sign-in and returns what the provider would be sent.
@@ -266,6 +330,47 @@ func TestSigningInWithSAMLGivesTheMappedRoles(t *testing.T) {
 			t.Errorf("signed response=%v: %+v", whole, id)
 		}
 	}
+	// A provider set to sign both the statement and the response.
+	if id, err := through(t, i, i.provider(nil), func(st *statement) { st.signBoth = true }, nil); err != nil || id.Name != "ada.l@corp.example" || id.Roles[0] != Admin {
+		t.Errorf("statement and response both signed: %+v %v", id, err)
+	}
+	// A certificate that comes inside the message is not looked at, so
+	// whatever is put there changes nothing about a statement the
+	// provider did sign.
+	for what, inside := range map[string]string{"a name only": `<ds:KeyName>some-key</ds:KeyName>`, "nothing": ``, "something that is not a certificate": `<ds:X509Data><ds:X509Certificate>bm90IGEgY2VydGlmaWNhdGU=</ds:X509Certificate></ds:X509Data>`,
+		"somebody else's certificate": `<ds:X509Data><ds:X509Certificate>` + newIDP(t).cert + `</ds:X509Certificate></ds:X509Data>`} {
+		tamper := func(doc string) string {
+			return strings.Replace(doc, `</ds:SignatureValue>`, `</ds:SignatureValue><ds:KeyInfo>`+inside+`</ds:KeyInfo>`, 1)
+		}
+		if id, err := through(t, i, i.provider(nil), nil, tamper); err != nil || id.Name != "ada.l@corp.example" {
+			t.Errorf("a signed statement carrying %s as its key: %+v %v", what, id, err)
+		}
+	}
+	// A provider that is replacing its certificate has two for a while.
+	// Either signs; a third does not.
+	old, stranger := newIDP(t), newIDP(t)
+	both := i.provider(func(p *Provider) { p.IDPCerts = []string{old.cert, i.cert} })
+	for what, signer := range map[string]*idp{"the new certificate": i, "the old certificate": old} {
+		if id, err := through(t, signer, both, nil, nil); err != nil || id.Name != "ada.l@corp.example" {
+			t.Errorf("two certificates recorded, signed with %s: %+v %v", what, id, err)
+		}
+	}
+	if id, err := through(t, stranger, both, nil, nil); err == nil || id.Name != "" {
+		t.Errorf("two certificates recorded, signed with neither: %+v %v", id, err)
+	}
+	// A certificate past its end date is not believed, and the reason
+	// given is that one, so whoever runs Krino knows what to do.
+	lapsed := newIDPUntil(t, time.Now().Add(-time.Hour))
+	if id, err := through(t, lapsed, lapsed.provider(nil), nil, nil); err == nil || id.Name != "" || !strings.Contains(err.Error(), "end date") {
+		t.Errorf("signed with a certificate past its end date: %+v %v", id, err)
+	}
+	// With one lapsed and one current, the current one still signs people in.
+	if id, err := through(t, i, i.provider(func(p *Provider) { p.IDPCerts = []string{lapsed.cert, i.cert} }), nil, nil); err != nil || id.Name != "ada.l@corp.example" {
+		t.Errorf("a lapsed certificate beside a current one: %+v %v", id, err)
+	}
+	if id, err := through(t, lapsed, i.provider(func(p *Provider) { p.IDPCerts = []string{lapsed.cert, i.cert} }), nil, nil); err == nil || id.Name != "" {
+		t.Errorf("signed with the lapsed one of two certificates: %+v %v", id, err)
+	}
 	// In no mapped group: vouched for, but given nothing.
 	id, err := through(t, i, i.provider(nil), func(st *statement) { st.groups = []string{"sales"} }, nil)
 	if !errors.Is(err, ErrNoRole) || len(id.Roles) != 0 || id.Name != "ada.l@corp.example" {
@@ -325,15 +430,60 @@ func TestASAMLStatementThatCannotBeTrustedSignsNobodyIn(t *testing.T) {
 			forged := strings.Replace(strings.Replace(evil, `ID="evil"`, `ID="assert1"`, 1), `</saml:Assertion>`, doc[sa:se]+`<saml:Advice>`+doc[at:end]+`</saml:Advice></saml:Assertion>`, 1)
 			return doc[:at] + forged + doc[end:]
 		}},
-		"issued by somebody else":        {change: func(st *statement) { st.issuer = "https://elsewhere.example.com" }},
-		"issued for another application": {change: func(st *statement) { st.audience = "https://billing.example.com" }},
-		"sent to another address":        {change: func(st *statement) { st.recipient = "https://evil.example.com/acs" }},
-		"answers a different sign-in":    {change: func(st *statement) { st.request = "_0000000000000000000000000000beef" }},
-		"expired":                        {change: func(st *statement) { st.notOnOrAfter = time.Now().Add(-10 * time.Minute) }},
-		"the provider said no":           {change: func(st *statement) { st.status = "urn:oasis:names:tc:SAML:2.0:status:Responder" }},
-		"a document type":                {tamper: edit(`<samlp:Response`, `<!DOCTYPE r [<!ENTITY x "y">]><samlp:Response`)},
-		"encrypted":                      {tamper: edit(`<samlp:Status>`, `<saml:EncryptedAssertion/><samlp:Status>`)},
-		"not a response":                 {tamper: func(string) string { return "<hello/>" }},
+		"issued by somebody else":                 {change: func(st *statement) { st.issuer = "https://elsewhere.example.com" }},
+		"issued for another application":          {change: func(st *statement) { st.audience = "https://billing.example.com" }},
+		"sent to another address":                 {change: func(st *statement) { st.recipient = "https://evil.example.com/acs" }},
+		"answers a different sign-in":             {change: func(st *statement) { st.request = "_0000000000000000000000000000beef" }},
+		"expired":                                 {change: func(st *statement) { st.notOnOrAfter = time.Now().Add(-10 * time.Minute) }},
+		"the provider said no":                    {change: func(st *statement) { st.status = "urn:oasis:names:tc:SAML:2.0:status:Responder" }},
+		"a document type":                         {tamper: edit(`<samlp:Response`, `<!DOCTYPE r [<!ENTITY x "y">]><samlp:Response`)},
+		"encrypted":                               {tamper: edit(`<samlp:Status>`, `<saml:EncryptedAssertion/><samlp:Status>`)},
+		"not a response":                          {tamper: func(string) string { return "<hello/>" }},
+		"the provider said no, whole response":    {change: func(st *statement) { st.signResponse, st.status = true, "urn:oasis:names:tc:SAML:2.0:status:Responder" }},
+		"signed by somebody else, whole response": {change: func(st *statement) { st.signResponse, st.key = true, other }},
+		"signed by somebody else, with their own certificate inside": {change: func(st *statement) { st.key = other }, tamper: edit(`</ds:SignatureValue>`,
+			`</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>`+selfSigned(t, other)+`</ds:X509Certificate></ds:X509Data></ds:KeyInfo>`)},
+		// What the provider signed is in order, but the message is shaped
+		// so that two readers could disagree about which signature counts,
+		// or what it covers. Krino refuses the shape, whoever signed it.
+		"a second signature inside the signed statement": {change: func(st *statement) {
+			st.advice = strings.ReplaceAll(strings.ReplaceAll(sigTemplate, "REFID", "x"), "SIGALG", "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256")
+		}},
+		"a second signature inside the signed response": {change: func(st *statement) {
+			st.signResponse, st.advice = true, strings.ReplaceAll(strings.ReplaceAll(sigTemplate, "REFID", "x"), "SIGALG", "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256")
+		}},
+		"a signature that names nothing in particular": {change: func(st *statement) {
+			st.sigEdit = func(sig string) string { return strings.Replace(sig, `URI="#REF"`, `URI=""`, 1) }
+		}},
+		"a signature that names another part": {change: func(st *statement) {
+			st.sigEdit = func(sig string) string { return strings.Replace(sig, `URI="#REF"`, `URI="#resp1"`, 1) }
+		}},
+		"written out for signing with comments kept": {change: func(st *statement) {
+			st.sigEdit = func(sig string) string {
+				return strings.Replace(sig, `<ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#">`, `<ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#WithComments">`, 1)
+			}
+		}},
+		"the signature's own settings written out another way": {change: func(st *statement) {
+			st.sigEdit = func(sig string) string {
+				return strings.Replace(sig, `<ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>`, `<ds:CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>`, 1)
+			}
+		}},
+		"summarised with SHA-1": {change: func(st *statement) {
+			st.sigEdit = func(sig string) string {
+				return strings.Replace(sig, `http://www.w3.org/2001/04/xmlenc#sha256`, `http://www.w3.org/2000/09/xmldsig#sha1`, 1)
+			}
+		}},
+		"a signature that does not take itself out": {change: func(st *statement) {
+			st.sigEdit = func(sig string) string {
+				return strings.Replace(sig, `<ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>`, ``, 1)
+			}
+		}},
+		"a signature in a namespace of its own": {change: func(st *statement) {
+			st.sigEdit = func(sig string) string {
+				return strings.Replace(sig, `xmlns:ds="http://www.w3.org/2000/09/xmldsig#"`, `xmlns:ds="http://www.w3.org/2000/09/xmldsig-more#"`, 1)
+			}
+		}},
+		"the same ID on a part outside the signed one": {tamper: edit(`<samlp:Status>`, `<samlp:Extensions><x ID="assert1"/></samlp:Extensions><samlp:Status>`)},
 	} {
 		id, err := through(t, i, i.provider(nil), a.change, a.tamper)
 		if err == nil || errors.Is(err, ErrNoRole) || len(id.Roles) != 0 || id.Name != "" {
@@ -502,4 +652,15 @@ func TestStatementsSignedByARealKeycloakAreAccepted(t *testing.T) {
 			t.Errorf("%s: accepted an hour later", name)
 		}
 	}
+}
+
+// selfSigned is a certificate for a key, as it would be put inside a message.
+func selfSigned(t *testing.T, key *rsa.PrivateKey) string {
+	t.Helper()
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "somebody else"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(der)
 }
