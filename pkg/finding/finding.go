@@ -96,6 +96,10 @@ type Threat struct {
 	// KEV marks presence in the CISA Known Exploited Vulnerabilities catalog.
 	KEV      bool      `json:"kev,omitempty"`
 	KEVDueAt time.Time `json:"kev_due_at,omitempty"`
+	// KEVAddedAt is when CISA listed it; KEVRansomware is set when CISA
+	// records its use in ransomware campaigns.
+	KEVAddedAt    time.Time `json:"kev_added_at,omitempty"`
+	KEVRansomware bool      `json:"kev_ransomware,omitempty"`
 	// CVSSBase is recorded for reporting and for impact weighting only.
 	CVSSBase   float64 `json:"cvss_base,omitempty"`
 	CVSSVector string  `json:"cvss_vector,omitempty"`
@@ -200,6 +204,8 @@ type Finding struct {
 	// text: show them as quoted source material, never as Krino's words.
 	VulnTitle   string `json:"vuln_title,omitempty"`
 	VulnSummary string `json:"vuln_summary,omitempty"`
+	// VulnPublished is when the CVE record was first published.
+	VulnPublished time.Time `json:"vuln_published,omitempty"`
 
 	Asset   string      `json:"asset_id"`
 	Package *PackageRef `json:"package,omitempty"`

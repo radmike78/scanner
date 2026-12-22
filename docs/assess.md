@@ -35,10 +35,25 @@ vulnerability, once, however many packages and images carry it:
 | **How urgent is it?** | The decision, with what makes it urgent and what holds it back |
 | **What should we do?** | The change that fixes it, and what reduces the risk until then |
 
-The explanations combine the published record for the CVE with what is known
-about that kind of flaw and how attackers use it. They say "could", never
-"will". Where nothing is published about how a flaw works, the report says so
-and does not invent an attack.
+Each explanation is built from four things:
+
+- **What the CVE's own record says**: where the mistake is, what sets it off,
+  what the attacker has to supply, and the conditions that narrow who is
+  affected. These are quoted from the record, so two flaws of the same kind
+  read differently.
+- **The exact mistake**, explained with an everyday comparison. About ninety
+  weakness types are covered, so a use-after-free, a counter that wraps round
+  and a missing length check each get their own explanation.
+- **What the flaw's own rating says it can do.** Most memory flaws are rated
+  as able to crash a program and nothing more. The report says that, and
+  keeps talk of data theft and ransomware for the flaws rated to allow it.
+- **What the affected software is for**, which decides how an attacker gets
+  data to it and why a flaw in it matters.
+
+They say "could", never "will". When a record says little, the report still
+explains: what the software does, how software like it is attacked, what such
+flaws usually lead to, and why scarce detail does not mean safe. It never
+invents particulars a record does not give.
 
 ## Finding your way around
 

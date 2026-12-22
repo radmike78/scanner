@@ -122,6 +122,15 @@ article.vuln{background:var(--card);border:1px solid var(--rule);border-top:6px 
 .seg.do{background:var(--sel)}
 details.q summary{margin:6px 0}
 blockquote{margin:10px 0;padding:10px 14px;background:var(--quote);border-left:3px solid var(--rule);font-size:14.5px;border-radius:0 8px 8px 0}
+.facts2{border:1px solid var(--rule);border-left:4px solid var(--accent);border-radius:8px;padding:12px 16px;margin:12px 0}
+.facts2 h5,.rated h5{font-size:14px;margin-bottom:8px}
+.facts2 dl{margin:0;display:grid;grid-template-columns:minmax(120px,190px) minmax(0,1fr);gap:6px 16px;font-size:14.5px}
+.facts2 dt{color:var(--soft)}
+.facts2 dd{margin:0;overflow-wrap:anywhere}
+.rated{background:var(--quote);border-radius:8px;padding:12px 16px;margin:4px 0 12px}
+.rated ul{list-style:none;padding:0}
+.rated li{display:flex;justify-content:space-between;gap:16px;padding:4px 0;border-top:1px solid var(--rule);margin:0;font-size:14.5px}
+.rated li:first-child{border-top:0}
 .eg{font-size:14.5px;border:1px dashed var(--rule);border-radius:8px;padding:10px 14px;margin-top:10px}
 .sides{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 .side{border-radius:8px;padding:10px 14px}
@@ -173,6 +182,8 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
  .glance div{border-right:0;border-bottom:1px solid var(--rule);padding:8px 16px}
  .glance div:last-child{border-bottom:0}
  .sides,.cols{grid-template-columns:minmax(0,1fr)}
+ .facts2 dl{grid-template-columns:minmax(0,1fr);gap:2px}
+ .facts2 dd{margin-bottom:8px}
  .vh,.seg,.spec,.pn{padding-left:16px;padding-right:16px}
  .vh .cve{font-size:19px}
 }
@@ -276,8 +287,10 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
     </div>
 
     <section class="seg"><h4><i>1</i>What is the weakness?</h4><div>
-     {{if .Component}}<p>{{.Component}}</p>{{end}}
+     {{if .Component}}<p>{{.Component}} {{.About}}</p>{{end}}
+     {{if .Mistake}}<p><b>The mistake: {{.Mistake}}.</b></p>{{end}}
      <p>{{.Weakness}}</p>
+     {{if .Specifics}}<div class="facts2"><h5>About this particular flaw</h5><dl>{{range .Specifics}}<dt>{{.Label}}</dt><dd>{{if .Quoted}}“{{.Text}}”{{else}}{{.Text}}{{end}}</dd>{{end}}</dl>{{if .HasQuoted}}<p class="small" style="margin:8px 0 0">Text in quotation marks is taken from the official record.</p>{{end}}</div>{{end}}
      {{if .Published}}<blockquote>{{.QuoteShort}}{{if .QuoteRest}}<details class="q"><summary>Read the rest of the official description</summary>{{.QuoteRest}}</details>{{end}}<span class="small" style="display:block;margin-top:6px">The official description, quoted from {{.PublishedSource}}.</span></blockquote>{{end}}
      {{if .Example}}<p class="eg"><b>The same kind of flaw in the real world:</b> {{.Example}} <span class="small">This shows what this kind of flaw can do. It does not predict what will happen with this one.</span></p>{{end}}
     </div></section>
@@ -295,6 +308,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
 
     <section class="seg"><h4><i>5</i>What could it cost us?</h4><div>
      <p>{{.IfExploited}}</p>
+     {{if .Rated}}<div class="rated"><h5>What its rating says an attack could do</h5><ul>{{range .Rated}}<li><span>{{.What}}</span><b>{{.Level}}</b></li>{{end}}</ul></div>{{end}}
      {{if .Cost}}<p style="margin-bottom:4px">For the organisation, that could mean:</p><ul style="margin-bottom:10px">{{range .Cost}}<li>{{.}}</li>{{end}}</ul>{{end}}
      {{if or .Worse .Limited}}<div class="sides">
       {{if .Worse}}<div class="side up"><h5>Worse here because</h5><ul>{{range .Worse}}<li>{{.}}</li>{{end}}</ul></div>{{end}}

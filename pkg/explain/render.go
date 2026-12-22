@@ -77,6 +77,8 @@ type vulnView struct {
 	// QuoteShort is the start of the official description; QuoteRest is
 	// what follows, kept folded so a long record does not bury the rest.
 	QuoteShort, QuoteRest string
+	// HasQuoted is set when any particular is quoted from the record.
+	HasQuoted bool
 }
 
 type htmlView struct {
@@ -164,6 +166,9 @@ func WriteHTML(w io.Writer, r *Report, planFixes int) error {
 			vv.HereShort = "Not known"
 		}
 		vv.QuoteShort, vv.QuoteRest = splitQuote(x.Published, 380)
+		for _, sp := range x.Specifics {
+			vv.HasQuoted = vv.HasQuoted || sp.Quoted
+		}
 		vv.FixShort = "Yes"
 		if !hasFix {
 			vv.FixShort = "Not yet"
@@ -325,7 +330,23 @@ func WriteText(w io.Writer, r *Report, top int) error {
 		e.printf("\n%s · %s\n", v.ID, v.Title)
 		e.printf("  In plain terms         %s\n", wrap(v.Plain, "                         ", 100))
 		e.printf("  Decision               %s\n", wrap(strings.TrimSpace(v.Label+". "+v.Why), "                         ", 100))
-		e.printf("  The weakness           %s\n", wrap(strings.TrimSpace(v.Component+" "+v.Weakness), "                         ", 100))
+		e.printf("  The software           %s\n", wrap(strings.TrimSpace(v.Component+" "+v.About), "                         ", 100))
+		weak := v.Weakness
+		if v.Mistake != "" {
+			weak = "The mistake: " + v.Mistake + ". " + weak
+		}
+		e.printf("  The weakness           %s\n", wrap(weak, "                         ", 100))
+		for i, sp := range v.Specifics {
+			head := "                      "
+			if i == 0 {
+				head = "  About this one      "
+			}
+			text := sp.Text
+			if sp.Quoted {
+				text = "“" + text + "”"
+			}
+			e.printf("%s - %s\n", head, wrap(sp.Label+": "+text, "                           ", 100))
+		}
 		for i, st := range v.Attack {
 			head := "                      "
 			if i == 0 {

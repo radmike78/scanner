@@ -211,7 +211,7 @@ func TestTextSummary(t *testing.T) {
 	}
 }
 
-// The account for a non-specialist: who could do what, the weakness in
+// The account for a non-specialist: who could do what, the mistake in
 // everyday terms, the attack one stage at a time, and what it could cost.
 func TestTheAttackIsToldInEverydayTerms(t *testing.T) {
 	r := build(t,
@@ -222,20 +222,19 @@ func TestTheAttackIsToldInEverydayTerms(t *testing.T) {
 		}),
 		vuln("CVE-2026-0041", "sudo", "1.9.5-1", "1.9.5-9", func(f *finding.Finding) {
 			f.Weaknesses = []string{"CWE-269"}
-			f.Threat = finding.Threat{CVSSBase: 7.8, CVSSVector: "CVSS:3.1/AV:L/AC:H/PR:L/UI:R/S:U/C:H/I:H/A:H"}
+			f.Threat = finding.Threat{CVSSBase: 7.8, CVSSVector: "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:H"}
 		}),
-		vuln("CVE-2026-0042", "widgetd", "1.0-1", "1.0-2", nil), // nothing published about it
 	)
 
 	v := find(t, r, "CVE-2026-0040")
 	if v.Plain != "Anyone who can reach this software over the network could take over the program, or crash it, without needing a password." {
 		t.Errorf("plain = %q", v.Plain)
 	}
-	if !strings.Contains(v.Component, "encrypt network connections") {
-		t.Errorf("a reader should be told what OpenSSL is: %q", v.Component)
+	if !strings.Contains(v.Component, "encrypt network connections") || !strings.Contains(v.About, "Almost everything that talks over a network") {
+		t.Errorf("a reader should be told what OpenSSL is and why it matters: %q / %q", v.Component, v.About)
 	}
-	if !strings.Contains(v.Weakness, "paper form") {
-		t.Errorf("the weakness should be explained with something familiar: %q", v.Weakness)
+	if v.Mistake != "writing outside its working space" || !strings.Contains(v.Weakness, "paper form") {
+		t.Errorf("the mistake should be named and explained with something familiar: %q / %q", v.Mistake, v.Weakness)
 	}
 	if len(v.Attack) != 4 || v.Attack[0].Title != "Find a way to reach it" || v.Attack[3].Title != "Use what they gained" {
 		t.Fatalf("attack steps = %+v", v.Attack)
@@ -243,11 +242,14 @@ func TestTheAttackIsToldInEverydayTerms(t *testing.T) {
 	if !strings.Contains(v.Attack[0].Text, "scanned on its own") {
 		t.Errorf("with no deployment known, the report should say so: %q", v.Attack[0].Text)
 	}
-	if !strings.Contains(v.Attack[1].Text, "No password") || !strings.Contains(v.Attack[2].Text, "attack code for this flaw is published") {
-		t.Errorf("steps should reflect what the attack needs and that code is public: %q / %q", v.Attack[1].Text, v.Attack[2].Text)
+	if !strings.Contains(v.Attack[1].Text, "connecting to a service that uses it") || !strings.Contains(v.Attack[1].Text, "no password") {
+		t.Errorf("the second step should say how data reaches this kind of software and what is needed: %q", v.Attack[1].Text)
 	}
-	if len(v.Cost) < 3 || !strings.Contains(strings.Join(v.Cost, " "), "Ransomware") || v.Example == "" {
-		t.Errorf("cost %v, example %q", v.Cost, v.Example)
+	if !strings.Contains(v.Attack[2].Text, "attack code for this flaw is published") {
+		t.Errorf("the third step should say attack code is public: %q", v.Attack[2].Text)
+	}
+	if len(v.Cost) < 3 || !strings.Contains(strings.Join(v.Cost, " "), "Ransomware") || v.Example == "" || len(v.Rated) != 3 {
+		t.Errorf("cost %v, example %q, rated %v", v.Cost, v.Example, v.Rated)
 	}
 	if v.AttackHeading != "How an attacker would use it" || len(v.Urgent) == 0 {
 		t.Errorf("heading %q, urgent %v", v.AttackHeading, v.Urgent)
@@ -262,13 +264,6 @@ func TestTheAttackIsToldInEverydayTerms(t *testing.T) {
 	if !strings.Contains(local.Attack[0].Text, "second step of a break-in") || !strings.Contains(local.Attack[2].Text, "does not work every time") {
 		t.Errorf("local attack steps = %+v", local.Attack)
 	}
-
-	// With nothing published, the report says what it does not know rather
-	// than inventing an attack.
-	bare := find(t, r, "CVE-2026-0042")
-	if !strings.Contains(bare.Weakness, "does not say what kind of mistake") || len(bare.Attack) != 4 || bare.Example != "" {
-		t.Errorf("an undescribed flaw must not be given a story: %+v", bare)
-	}
 	for _, v := range r.Vulns {
 		for _, word := range []string{"will be", "definitely", "CWE-", "CVSS"} {
 			if strings.Contains(v.Plain+v.Weakness+strings.Join(v.Cost, " "), word) {
@@ -278,12 +273,154 @@ func TestTheAttackIsToldInEverydayTerms(t *testing.T) {
 	}
 }
 
+// Two flaws of the same kind are not the same flaw. Each is explained from
+// its own record: the exact mistake, where it is, what sets it off, what the
+// attacker has to supply and when it applies.
+func TestTwoFlawsOfTheSameKindAreExplainedDifferently(t *testing.T) {
+	memory := func(id, pkg, cwe, vector, text string) finding.Finding {
+		return vuln(id, pkg, "1.0-1", "1.0-9", func(f *finding.Finding) {
+			f.Weaknesses = []string{cwe}
+			f.Threat = finding.Threat{CVSSBase: 7.5, CVSSVector: vector}
+			f.VulnSummary = text
+			f.VulnPublished = time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+		})
+	}
+	r := build(t,
+		memory("CVE-2026-0060", "libarchive", "CWE-190", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+			"A flaw was found in libarchive. On 32-bit systems, an integer overflow vulnerability exists in the zisofs block pointer allocation logic. A remote attacker can exploit this by providing a specially crafted ISO9660 image, which can lead to a heap buffer overflow."),
+		memory("CVE-2026-0061", "libcurl", "CWE-416", "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:L",
+			"A flaw in libcurl's handling of HTTP/2 Server Push streams, when the parent handle is set to share connections with other handles, can lead to use-after-free in the cleanup process."),
+		memory("CVE-2026-0062", "vim-minimal", "CWE-122", "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H",
+			"Vim is a text editor. Prior to version 9.2.0076, a heap-based buffer overflow exists in build_stl_str_hl() when rendering a statusline with a multi-byte fill character on a very wide terminal. Version 9.2.0076 fixes the issue."),
+	)
+	a, b, c := find(t, r, "CVE-2026-0060"), find(t, r, "CVE-2026-0061"), find(t, r, "CVE-2026-0062")
+
+	// All three are "memory corruption". None reads like another.
+	if a.Weakness == b.Weakness || b.Weakness == c.Weakness || a.Plain == b.Plain || a.Attack[1].Text == b.Attack[1].Text || a.Attack[2].Text == c.Attack[2].Text {
+		t.Fatalf("flaws of the same kind were given the same explanation")
+	}
+	if a.Mistake != "a number growing too big and wrapping around" || !strings.Contains(a.Weakness, "mileage counter") {
+		t.Errorf("an integer overflow should be explained as one: %q / %q", a.Mistake, a.Weakness)
+	}
+	if b.Mistake != "using memory after giving it back" || !strings.Contains(b.Weakness, "hotel room") {
+		t.Errorf("a use-after-free should be explained as one: %q / %q", b.Mistake, b.Weakness)
+	}
+
+	spec := func(v Vuln, label string) string {
+		for _, s := range v.Specifics {
+			if s.Label == label {
+				return s.Text
+			}
+		}
+		return ""
+	}
+	if got := spec(a, "What the attacker supplies"); got != "specially crafted ISO9660 image" {
+		t.Errorf("supplies = %q", got)
+	}
+	if got := spec(a, "When it applies"); !strings.Contains(got, "On 32-bit systems") {
+		t.Errorf("the record's own condition should be shown: %q", got)
+	}
+	if got := spec(a, "Publicly known since"); !strings.Contains(got, "March 2026") {
+		t.Errorf("known since = %q", got)
+	}
+	if !strings.Contains(a.Attack[1].Text, "“specially crafted ISO9660 image”") || !strings.Contains(a.Attack[1].Text, "unpack") {
+		t.Errorf("the attack should use what this record says and what an archive library is: %q", a.Attack[1].Text)
+	}
+	if got := spec(c, "The part of the code involved"); got != "the function build_stl_str_hl()" {
+		t.Errorf("where = %q", got)
+	}
+	if got := spec(c, "What sets it off"); !strings.Contains(got, "when rendering a statusline") {
+		t.Errorf("trigger = %q", got)
+	}
+	if got := spec(c, "Fixed in"); !strings.Contains(got, "9.2.0076") || !strings.Contains(got, "different version number") {
+		t.Errorf("fixed in = %q", got)
+	}
+
+	// What a flaw can do comes from its own rating, not from its kind: a
+	// memory flaw rated as a crash is told as a crash, with no ransomware.
+	if !strings.Contains(b.Plain, "slow the program down or interrupt it") || strings.Contains(strings.Join(b.Cost, " "), "Ransomware") || b.Example != "" {
+		t.Errorf("a flaw rated as an interruption must not be told as a takeover: %q / %v / %q", b.Plain, b.Cost, b.Example)
+	}
+	if !strings.Contains(c.Weakness, "rated as able to stop it and nothing else") || c.Rated[0].Level != "No" || c.Rated[2].Level != "Yes, fully" {
+		t.Errorf("a crash-only memory flaw should say so: %q / %v", c.Weakness, c.Rated)
+	}
+	// "Local" with a person opening a file means the attacker is never on
+	// the system.
+	if !strings.HasPrefix(c.Plain, "Someone who can get a file they prepared opened on this system could crash") || !strings.Contains(c.Attack[0].Text, "never needs to be on the system") {
+		t.Errorf("a file-opening flaw should be told as one: %q / %q", c.Plain, c.Attack[0].Text)
+	}
+	if !strings.Contains(a.Example, "WannaCry") {
+		t.Errorf("a flaw that can take over a program keeps its real-world example: %q", a.Example)
+	}
+}
+
+// When the record says little or nothing, the report still explains: what
+// the software is for, how an attacker gets data to software like it, what
+// such flaws usually lead to, and why scarce detail does not mean safe.
+func TestAThinRecordStillGetsAnExplanation(t *testing.T) {
+	r := build(t,
+		// Nothing published at all.
+		vuln("CVE-2026-0070", "libxml2", "2.9-1", "2.9-9", nil),
+		// Rated, but the kind of mistake is not named.
+		vuln("CVE-2026-0071", "widgetd", "1.0-1", "1.0-2", func(f *finding.Finding) {
+			f.Threat = finding.Threat{CVSSBase: 5.3, CVSSVector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"}
+		}),
+	)
+	bare := find(t, r, "CVE-2026-0070")
+	all := bare.Plain + " " + bare.Weakness + " " + bare.About + " " + bare.Attack[1].Text + " " + bare.Attack[2].Text + " " + bare.Attack[3].Text + " " + strings.Join(bare.Cost, " ")
+	for _, must := range []string{
+		"reads XML documents",              // what it is
+		"open something they prepared",     // how data gets to a parser
+		"most often crash the program",     // what such flaws usually lead to
+		"compare the old and new versions", // why scarce detail does not last
+		"Unrated does not mean harmless",   // why we still care
+	} {
+		if !strings.Contains(bare.Component+" "+all, must) {
+			t.Errorf("a flaw with nothing published should still say %q", must)
+		}
+	}
+	for _, useless := range []string{"does not describe in enough detail", "cannot be described", "judges it by its severity ratings alone"} {
+		if strings.Contains(all+bare.IfExploited, useless) {
+			t.Errorf("%q tells the reader nothing", useless)
+		}
+	}
+	if bare.Example != "" || len(bare.Rated) != 0 {
+		t.Errorf("nothing is invented for an undescribed flaw: example %q, rated %v", bare.Example, bare.Rated)
+	}
+
+	rated := find(t, r, "CVE-2026-0071")
+	if !strings.Contains(rated.Plain, "see a limited amount of information") || !strings.Contains(rated.Weakness, "exposes information, and does not change it") {
+		t.Errorf("an unnamed but rated flaw is explained from its rating: %q / %q", rated.Plain, rated.Weakness)
+	}
+	if !strings.Contains(rated.About, "removing it from the image removes the flaw") {
+		t.Errorf("unknown software is still placed by how it is packaged: %q", rated.About)
+	}
+}
+
+func TestReadingARecord(t *testing.T) {
+	got := readRecord("clnttcp_call() in lib/rpc/clnt_tcp.c in MIT Kerberos 5 (aka krb5) does not free the RPC reply verifier between retries, which allows remote attackers to cause a denial of service (memory leak in GSS-RPC client programs) by injecting RPC replies with mismatched XIDs.")
+	if got.Where != "the function clnttcp_call() in the file lib/rpc/clnt_tcp.c" || !strings.HasPrefix(got.Leads, "to cause a denial of service") {
+		t.Errorf("%+v", got)
+	}
+	got = readRecord("An application that evaluates attacker-controlled JSONPath expressions can be forced into a hang. Applications which never call json_path_query() are not affected.")
+	if got.Supply != "attacker-controlled JSONPath expressions" || len(got.Limits) != 2 || !strings.Contains(got.Limits[1], "are not affected") {
+		t.Errorf("%+v", got)
+	}
+	// Vague text yields nothing rather than something misleading.
+	if got := readRecord("vim is vulnerable to Use of Uninitialized Variable"); !got.empty() {
+		t.Errorf("nothing particular is said here: %+v", got)
+	}
+	if got := readRecord("The affected function in the library may be abused. This issue affects the product."); got.Where != "" {
+		t.Errorf("a vague phrase is not a location: %q", got.Where)
+	}
+}
+
 func TestComponentNames(t *testing.T) {
 	for pkg, want := range map[string]string{
 		"libcurl-minimal": "curl,", "python3-urllib3": "call other services", "python3-libs": "Python,", "zlib1g": "zlib,",
 		"libssl3t64": "OpenSSL,", "krb5-libs": "Kerberos,", "vim-minimal": "Vim,", "javascript-common": "", "node-exporter": "", "widgetd": "",
 	} {
-		got := componentOf([]string{pkg})
+		got := componentOf([]string{pkg}, "rpm").What
 		if (want == "") != (got == "") || !strings.Contains(got, want) {
 			t.Errorf("%s: %q, want something containing %q", pkg, got, want)
 		}

@@ -185,8 +185,18 @@ type Vuln struct {
 	Plain string `json:"in_plain_terms"`
 	// Component says what the affected software is, when Krino knows.
 	Component string `json:"affected_software,omitempty"`
-	// Weakness explains the kind of flaw with something familiar.
+	// About says why flaws in software that does this job matter.
+	About string `json:"why_this_software_matters,omitempty"`
+	// Mistake names the exact mistake in plain words, and Weakness explains
+	// it with something familiar.
+	Mistake  string `json:"the_mistake,omitempty"`
 	Weakness string `json:"the_weakness"`
+	// Specifics are what is particular to this flaw, as distinct from its
+	// kind: what its record says about where it is, what sets it off and
+	// when it applies.
+	Specifics []Specific `json:"about_this_flaw,omitempty"`
+	// Rated is what the flaw's own rating says an attack can do.
+	Rated []Rating `json:"rated_impact,omitempty"`
 	// Attack is what an attacker would do, one stage at a time.
 	AttackHeading string `json:"attack_heading"`
 	Attack        []Step `json:"attack_steps"`
@@ -420,14 +430,17 @@ func Build(in Input) *Report {
 			v.Checks = append(v.Checks, Check{Name: c.Name, Result: c.Result, Detail: c.Detail})
 		}
 		v.IfExploited = baseStory(b.Impact.Story)
+		if strings.Contains(v.IfExploited, "does not describe in enough detail") {
+			v.IfExploited = "What an attacker gains from this flaw has not been published yet."
+		}
 		v.Worse, v.Limited = b.Impact.Amplifiers, b.Impact.Limits
 
 		act := fixOf[f.Key()]
 		v.Label = label(lead.bucket, hasFix)
 		v.Why, v.Urgent, v.Holds = why(lead.bucket, f, b, lead.ex, hasFix)
-		story := tell(f, b, pkgNames, exposureOf(in.Graph, f.Asset))
+		story := tell(f, b, pkgNames, exposureOf(in.Graph, f.Asset), in.Now)
 		v.Plain, v.Weakness, v.Attack, v.Cost, v.Example = story.Plain, story.Weakness, story.Attack, story.Cost, story.Example
-		v.Component = componentSentence(story.Component)
+		v.Component, v.About, v.Mistake, v.Specifics, v.Rated = story.Component, story.About, story.Mistake, story.Specifics, story.Rated
 		v.AttackHeading = attackHeading(v.Exploited)
 		v.WhatToDo, v.Until = whatToDo(lead.bucket, f, b, act, hasFix)
 		if act != nil && lead.bucket != NoAction {

@@ -458,7 +458,7 @@ func Apply(findings []finding.Finding, recs map[string]Record) []finding.Finding
 			a := *r.CISA
 			f.Threat.CISA = &a
 		}
-		f.VulnTitle, f.VulnSummary = r.Title, r.Description
+		f.VulnTitle, f.VulnSummary, f.VulnPublished = r.Title, r.Description, r.Published
 		out[i] = f
 	}
 	return out

@@ -1,7 +1,9 @@
 package explain
 
 import (
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/brief"
@@ -294,177 +296,226 @@ var stories = map[brief.Class]classStory{
 	},
 }
 
-// costByImpact is used when the kind of flaw is not classified: the severity
-// rating still says what is at stake.
-func costByImpact(c *brief.Conditions) []string {
-	if c == nil {
-		return []string{"The published data does not say what an attack achieves, so the cost cannot be described. Treat it as you would any flaw of its severity until more is known."}
-	}
-	var out []string
-	if c.Confidentiality == "high" || c.Confidentiality == "low" {
-		out = append(out, "Exposed information: data this software handles could be read by someone who should not see it.")
-	}
-	if c.Integrity == "high" || c.Integrity == "low" {
-		out = append(out, "Tampering: data or behaviour could be changed without anyone approving it.")
-	}
-	if c.Availability == "high" || c.Availability == "low" {
-		out = append(out, "Downtime: the software could be made to stop working.")
-	}
-	return out
+// Rating is one line of what a flaw's published rating says is at stake.
+type Rating struct {
+	What  string `json:"what"`
+	Level string `json:"level"`
 }
 
-// components says what common software is, for a reader who has never heard
-// its name. A finding about "krb5-libs" means nothing until someone says it
-// is how the system proves identities over a network.
-var components = []struct {
-	match []string
-	what  string
-}{
-	{[]string{"openssl", "libssl", "libcrypto"}, "OpenSSL, the library most software uses to encrypt network connections"},
-	{[]string{"gnutls", "libgnutls"}, "GnuTLS, a library used to encrypt network connections"},
-	{[]string{"curl", "libcurl"}, "curl, a tool and library that programs use to fetch data from other servers"},
-	{[]string{"glibc", "libc6", "libc-bin", "musl"}, "the C library, the foundation that nearly every program on the system is built on"},
-	{[]string{"zlib", "libz"}, "zlib, a compression library built into a great deal of software"},
-	{[]string{"sqlite", "libsqlite"}, "SQLite, a small database engine embedded in many applications"},
-	{[]string{"python", "libpython"}, "Python, a programming language and the software that runs it"},
-	{[]string{"bash"}, "Bash, the command shell used to run commands and scripts"},
-	{[]string{"vim"}, "Vim, a text editor"},
-	{[]string{"tar"}, "tar, the tool that packs and unpacks file archives"},
-	{[]string{"gzip"}, "gzip, a file compression tool"},
-	{[]string{"xz", "liblzma"}, "xz, a compression library and tool"},
-	{[]string{"bzip2", "libbz2"}, "bzip2, a compression library and tool"},
-	{[]string{"libxml2"}, "libxml2, a library that reads XML documents"},
-	{[]string{"expat", "libexpat"}, "Expat, a library that reads XML documents"},
-	{[]string{"krb5", "libkrb5", "libgssapi"}, "Kerberos, the system used to prove identities when logging in over a network"},
-	{[]string{"systemd", "libsystemd", "libudev"}, "systemd, which starts and supervises services on the system"},
-	{[]string{"pam", "libpam"}, "PAM, the system component that handles logins"},
-	{[]string{"openssh", "libssh"}, "SSH, the software used for secure remote login"},
-	{[]string{"sudo"}, "sudo, the tool that lets permitted users run commands as the administrator"},
-	{[]string{"shadow", "passwd", "login"}, "the tools that manage user accounts and passwords"},
-	{[]string{"coreutils"}, "the basic command-line tools every Linux system includes"},
-	{[]string{"util-linux", "libmount", "libblkid", "libuuid", "libsmartcols"}, "util-linux, a set of basic system tools for disks and processes"},
-	{[]string{"ncurses", "libtinfo"}, "ncurses, a library for text-based screens in a terminal"},
-	{[]string{"pcre", "libpcre"}, "PCRE, a library that matches text patterns"},
-	{[]string{"libarchive"}, "libarchive, a library that reads and writes archive files such as zip and tar"},
-	{[]string{"gnupg", "gpg", "libgcrypt"}, "GnuPG, used to encrypt data and check digital signatures"},
-	{[]string{"nghttp2", "libnghttp2"}, "nghttp2, a library that speaks HTTP/2, the protocol behind most web traffic"},
-	{[]string{"openldap", "libldap"}, "OpenLDAP, used to look up users and groups in a company directory"},
-	{[]string{"perl"}, "Perl, a programming language and the software that runs it"},
-	{[]string{"busybox"}, "BusyBox, a single program that provides the basic command-line tools in small images"},
-	{[]string{"apk-tools", "rpm", "dnf", "yum", "apt", "dpkg"}, "the package manager, which installs and updates software"},
-	{[]string{"glib2", "libglib"}, "GLib, a general-purpose library many programs build on"},
-	{[]string{"dbus", "libdbus"}, "D-Bus, which lets programs on the system talk to each other"},
-	{[]string{"libgcc", "libstdc++", "libgomp", "gcc"}, "the compiler's support libraries, which most compiled programs need to run"},
-	{[]string{"gawk", "sed", "grep", "findutils"}, "a basic text-processing tool used by scripts"},
-	{[]string{"git"}, "Git, the version control tool"},
-	{[]string{"nginx"}, "nginx, a web server"},
-	{[]string{"httpd", "apache2"}, "the Apache web server"},
-	{[]string{"nodejs"}, "Node.js, the software that runs JavaScript on servers"},
-	{[]string{"openjdk", "java"}, "Java, a programming language and the software that runs it"},
-	{[]string{"log4j"}, "Log4j, a logging library used by a great many Java applications"},
-	{[]string{"urllib3", "requests"}, "a Python library that applications use to call other services over the web"},
-	{[]string{"pip", "setuptools", "wheel"}, "a Python tool for installing software packages"},
-	{[]string{"numpy"}, "NumPy, a Python library for numerical work, used by most data and AI software"},
-	{[]string{"torch", "pytorch"}, "PyTorch, a framework for building and running AI models"},
-	{[]string{"tensorflow"}, "TensorFlow, a framework for building and running AI models"},
-	{[]string{"transformers"}, "Transformers, a library for running language and other AI models"},
-	{[]string{"onnx"}, "ONNX, a format and runtime for AI models"},
-	{[]string{"pillow"}, "Pillow, a Python library for reading and editing images"},
-	{[]string{"flask", "django", "fastapi", "starlette"}, "a Python web framework that applications are built on"},
-	{[]string{"jinja2"}, "Jinja, a library that builds web pages from templates"},
-	{[]string{"pyyaml", "yaml"}, "a library that reads YAML configuration files"},
-	{[]string{"cryptography"}, "a Python library for encryption"},
-	{[]string{"protobuf", "grpc"}, "a library applications use to exchange data with each other"},
-	{[]string{"libtiff", "libpng", "libjpeg", "libwebp"}, "a library that reads image files"},
-	{[]string{"freetype"}, "FreeType, a library that draws fonts"},
-	{[]string{"ca-certificates"}, "the list of authorities the system trusts to vouch for websites"},
+// Specific is one particular of this flaw, as distinct from its kind.
+type Specific struct {
+	Label string `json:"label"`
+	Text  string `json:"text"`
+	// Quoted marks text copied from the record: third-party words, shown as
+	// a quotation.
+	Quoted bool `json:"quoted,omitempty"`
 }
 
-// componentOf describes the affected software, or returns "".
-func componentOf(pkgs []string) string {
-	for _, p := range pkgs {
-		name := strings.ToLower(p)
-		// A Python library packaged by the distribution is named after the
-		// library, not after Python.
-		for _, prefix := range []string{"python3-", "python-", "py3-"} {
-			if rest := strings.TrimPrefix(name, prefix); rest != name {
-				if what := lookupComponent(rest); what != "" {
-					return what
-				}
-			}
-		}
-		if what := lookupComponent(name); what != "" {
-			return what
-		}
-	}
-	return ""
+// stakes is what a flaw puts at risk, from its own rating.
+//
+// The kind of flaw says how it works; the rating says what this one can do.
+// They are not the same thing. Most memory flaws are rated as able to crash
+// a program and nothing more, and telling a reader that such a flaw "could
+// let an attacker take over the program" because some memory flaws do would
+// be wrong about the one in front of them.
+type stakes struct {
+	Kind  string // takeover, outage, leak, tamper, limited, or "" when unrated
+	Short string
+	After string
+	Cost  []string
+	Rated []Rating
 }
 
-func lookupComponent(name string) string {
-	for _, c := range components {
-		for _, m := range c.match {
-			if startsWithWord(name, m) || startsWithWord(name, "lib"+m) {
-				return c.what
-			}
-		}
-	}
-	return ""
-}
-
-// startsWithWord reports whether name is word, or word followed by something
-// that is not a letter: "curl" matches "curl" and "curl-minimal", "zlib"
-// matches "zlib1g", and "java" does not match "javascript-common".
-func startsWithWord(name, word string) bool {
-	if !strings.HasPrefix(name, word) {
-		return false
-	}
-	if len(name) == len(word) {
+// general is true for kinds of flaw whose outcome varies from one to the
+// next, so the rating decides the consequence.
+func general(c brief.Class) bool {
+	switch c {
+	case brief.ClassMemoryCorruption, brief.ClassCodeExecution, brief.ClassCommandInjection, brief.ClassInjection, brief.ClassPrototype,
+		brief.ClassUnknown, brief.ClassRace, brief.ClassMemoryRead, brief.ClassDenialOfService, brief.ClassInfoDisclosure:
 		return true
 	}
-	next := name[len(word)]
-	return next < 'a' || next > 'z'
+	return false
+}
+
+func level(v string) string {
+	switch v {
+	case "high":
+		return "Yes, fully"
+	case "low":
+		return "Partly"
+	case "none":
+		return "No"
+	}
+	return "Not rated"
+}
+
+func stakesOf(c *brief.Conditions, class brief.Class, s classStory, classified bool) stakes {
+	st := stakes{Short: s.Short, After: s.After, Cost: s.Cost}
+	if c == nil {
+		return st
+	}
+	st.Rated = []Rating{
+		{"Read data they should not", level(c.Confidentiality)},
+		{"Change data or how it behaves", level(c.Integrity)},
+		{"Stop it working", level(c.Availability)},
+	}
+	if c.ScopeChanged {
+		st.Rated = append(st.Rated, Rating{"Reach beyond this program", "Yes: other parts of the system can be affected"})
+	}
+	ci, in, av := c.Confidentiality, c.Integrity, c.Availability
+	switch {
+	case ci == "high" && in == "high":
+		st.Kind = "takeover"
+	case (ci == "none" || ci == "") && (in == "none" || in == "") && av != "none" && av != "":
+		st.Kind = "outage"
+	case ci != "none" && ci != "" && (in == "none" || in == ""):
+		st.Kind = "leak"
+	case in != "none" && in != "" && (ci == "none" || ci == ""):
+		st.Kind = "tamper"
+	default:
+		st.Kind = "limited"
+	}
+	if classified && !general(class) {
+		return st // the kind of flaw already says what it does
+	}
+	switch st.Kind {
+	case "takeover":
+		if st.Short == "" || !s.Control {
+			st.Short = "take over the program"
+			if av != "none" {
+				st.Short = "take over the program, or crash it"
+			}
+		}
+		st.After, st.Cost = afterControl, costControl
+	case "outage":
+		st.Short = "crash the program or make it stop responding"
+		if av == "low" {
+			st.Short = "slow the program down or interrupt it"
+		}
+		st.After = "They repeat it to keep the program down for as long as they like. For this flaw that is the extent of it: its rating says no data is read and none is changed."
+		st.Cost = costOutage
+	case "leak":
+		st.Short = "read data this software handles that they should not see"
+		if ci == "low" {
+			st.Short = "see a limited amount of information they should not"
+		}
+		if av != "none" && av != "" {
+			st.Short += ", and may crash it"
+		}
+		st.After = "They collect what leaks and look through it for passwords, keys and other people's data, then use those to log in as someone else or to plan a more damaging attack."
+		st.Cost = costLeak
+	case "tamper":
+		st.Short = "change data or behaviour they should not be able to"
+		if in == "low" {
+			st.Short = "make limited changes they should not be able to"
+		}
+		st.After = "They alter what the software stores or how it behaves. The damage depends on what relies on that: a changed setting, a forged record, or a check that no longer works."
+		st.Cost = []string{
+			"Data or settings changed without anyone approving it, which the business then relies on.",
+			"Security checks that can be made to give the wrong answer.",
+			"The time it takes to find what was changed and put it right.",
+		}
+	default:
+		st.Short = "read and change a limited part of what this software handles"
+		st.After = "They gain a limited foothold: some information they should not have, some changes they should not be able to make. Limited flaws are usually combined with others to go further."
+		st.Cost = []string{
+			"A limited amount of information exposed or changed.",
+			"A stepping stone: flaws like this are most often used together with another to reach something more valuable.",
+		}
+		if av != "none" && av != "" {
+			st.Cost = append(st.Cost, "Interruptions to the service.")
+		}
+	}
+	return st
 }
 
 // told is the non-specialist account of one vulnerability.
 type told struct {
 	Plain     string
 	Component string
+	About     string
+	Mistake   string
 	Weakness  string
+	Specifics []Specific
 	Attack    []Step
 	Cost      []string
+	Rated     []Rating
 	Example   string
 }
 
-// tell writes the account. exposure is who can reach the workload, and
-// known says whether Krino knows where the image runs at all.
-func tell(f finding.Finding, b brief.Brief, pkgs []string, exposure asset.Exposure) told {
-	s, classified := stories[b.Weakness.Class]
+// tell writes the account of one vulnerability from four things: what the
+// record says about this flaw in particular, the exact mistake it is, what
+// its rating says it can do, and what the affected software is for.
+func tell(f finding.Finding, b brief.Brief, pkgs []string, exposure asset.Exposure, now time.Time) told {
+	class, classified := stories[b.Weakness.Class]
 	c := b.Conditions
-	t := told{Component: componentOf(pkgs), Example: s.Example}
+	pkgType := ""
+	if f.Package != nil {
+		pkgType = f.Package.Type
+	}
+	comp := componentOf(pkgs, pkgType)
+	flaw, _, exact := flawFor(f.Weaknesses)
+	facts := readRecord(recordText(f))
+	st := stakesOf(c, b.Weakness.Class, class, classified)
+	described := exact || classified
 
-	// The weakness, in everyday terms.
-	if classified {
-		t.Weakness = s.Everyday
-	} else {
-		t.Weakness = "The published information does not say what kind of mistake this is, only how serious it is rated. Krino can tell you what an attack needs and what is at stake, but not how the flaw works."
+	t := told{About: comp.Role.Care, Rated: st.Rated}
+	switch {
+	case comp.What != "":
+		t.Component = "This flaw is in " + comp.What + "."
+	case len(pkgs) > 0:
+		t.Component = "This flaw is in " + pkgs[0] + "."
+	}
+
+	// The mistake, as exactly as the record names it.
+	switch {
+	case exact:
+		t.Mistake, t.Weakness = flaw.Name, flaw.Like
+	case classified:
+		t.Weakness = class.Everyday
+		if !strings.HasPrefix(b.Weakness.Name, "flaw ") {
+			t.Mistake = b.Weakness.Name
+		}
+	default:
+		t.Weakness = unnamed(c, f, st)
+	}
+	if described && st.Kind == "outage" && (class.Control || b.Weakness.Class == brief.ClassMemoryRead) {
+		t.Weakness += " Mistakes of this kind sometimes let an attacker do more than crash a program. This one is rated as able to stop it and nothing else."
 	}
 
 	// The one-line risk.
-	short := s.Short
-	if short == "" {
-		short = b.Impact.Gives
+	if st.Short != "" {
+		t.Plain = who(c) + " could " + st.Short + needsWhat(c) + "."
+	} else {
+		t.Plain = "There is a known flaw in this software, but what an attacker could do with it has not been published yet. " + comp.Role.Typical
 	}
-	if short == "" {
-		short = "misuse this software"
-	}
-	t.Plain = who(c) + " could " + short + needsWhat(c) + "."
+
+	// What is particular to this flaw.
+	t.Specifics = specifics(f, facts, pkgType, now)
 
 	// The attack, one stage at a time.
 	t.Attack = append(t.Attack, Step{"Find a way to reach it", reach(c, exposure)})
-	t.Attack = append(t.Attack, Step{"Get past the front door", door(c)})
-	trigger := s.Trigger
-	if trigger == "" {
-		trigger = "They send input built to set the flaw off. How that works for this flaw is not described in the published data."
+
+	deliver := comp.Role.Reach
+	if d := door(c); d != "" {
+		deliver += " " + d
+	}
+	if facts.Supply != "" {
+		deliver += " For this flaw the record names what they supply: “" + facts.Supply + "”."
+	}
+	t.Attack = append(t.Attack, Step{"Get their data to the weak spot", deliver})
+
+	var trigger string
+	switch {
+	case exact:
+		trigger = flaw.How
+	case classified:
+		trigger = class.Trigger
+	default:
+		trigger = "Exactly how this flaw is set off has not been published. That is common early on, and it does not last: once a fix is released, attackers compare the old and new versions to find the mistake for themselves."
+	}
+	if facts.Trigger != "" {
+		trigger += " The record says this one happens “" + facts.Trigger + "”."
 	}
 	switch b.Exploited.Level {
 	case "active":
@@ -478,22 +529,124 @@ func tell(f finding.Finding, b brief.Brief, pkgs []string, exposure asset.Exposu
 		trigger += " It does not work every time: it depends on conditions the attacker cannot fully control."
 	}
 	t.Attack = append(t.Attack, Step{"Set off the flaw", trigger})
-	after := s.After
+
+	after := st.After
 	if after == "" {
-		after = "What they can do next depends on what the flaw gives them, which the published data does not fully describe."
+		after = "What an attacker gains from this one has not been published yet. The section on cost, below, says what flaws in software like this usually lead to."
 	}
-	if s.Control && b.Impact.As != "" {
+	if facts.Leads != "" {
+		after += " The record puts it this way: “" + facts.Leads + "”."
+	}
+	if (st.Kind == "takeover" || (st.Kind == "" && class.Control)) && b.Impact.As != "" {
 		after += " Here the program runs as " + b.Impact.As + "."
 	}
 	t.Attack = append(t.Attack, Step{"Use what they gained", after})
 
 	// The cost, in the organisation's terms.
-	if classified {
-		t.Cost = append(t.Cost, s.Cost...)
-	} else {
-		t.Cost = costByImpact(c)
+	t.Cost = append(t.Cost, st.Cost...)
+	if len(t.Cost) == 0 {
+		t.Cost = []string{
+			"The publisher has not yet said what an attack achieves, so the likely cost is judged from what this software does. " + comp.Role.Typical,
+			"Unrated does not mean harmless. Early records are often incomplete, and are filled in later, sometimes with worse news.",
+		}
+	}
+	// A famous case illustrates a kind of flaw only when this one can do
+	// the same kind of damage.
+	if classified && (st.Kind == "takeover" || st.Kind == "" || !general(b.Weakness.Class) ||
+		(st.Kind == "leak" && b.Weakness.Class == brief.ClassMemoryRead)) {
+		t.Example = class.Example
 	}
 	return t
+}
+
+// unnamed explains a flaw whose record does not say what kind of mistake it
+// is. There is still a good deal to say: what the software is for, what an
+// attack needs, and what the rating says is at stake.
+func unnamed(c *brief.Conditions, f finding.Finding, st stakes) string {
+	s := "The record does not name the exact mistake in the code. That is not unusual, and it does not leave us with nothing: what the software does, what an attack needs and what is at stake are all known."
+	if c == nil {
+		s = "The publisher has not yet described this flaw or rated it. What follows is based on what this software does and how flaws in software like it are normally used."
+		if f.Severity != "" && f.Severity != finding.SeverityUnknown {
+			s += " The vendor rates it " + string(f.Severity) + "."
+		}
+		return s
+	}
+	switch st.Kind {
+	case "takeover":
+		s += " Its rating says a successful attack could read and change everything this software handles, which usually means control of the program."
+	case "outage":
+		s += " Its rating says a successful attack stops the software working, and does not read or change data."
+	case "leak":
+		s += " Its rating says a successful attack exposes information, and does not change it."
+	case "tamper":
+		s += " Its rating says a successful attack changes data or behaviour, and does not expose information."
+	default:
+		s += " Its rating says a successful attack gives limited access to what this software handles."
+	}
+	return s
+}
+
+// specifics lists what is particular to this flaw: what its record says,
+// how long it has been known, and what is known about its use.
+func specifics(f finding.Finding, facts recordFacts, pkgType string, now time.Time) []Specific {
+	var out []Specific
+	add := func(label, text string, quoted bool) {
+		if text != "" {
+			out = append(out, Specific{label, text, quoted})
+		}
+	}
+	add("The part of the code involved", facts.Where, true)
+	add("What sets it off", facts.Trigger, true)
+	add("What the attacker supplies", facts.Supply, true)
+	add("What the record says it leads to", facts.Leads, true)
+	for _, l := range facts.Limits {
+		add("When it applies", l, true)
+	}
+	if facts.FixedIn != "" {
+		note := "version " + facts.FixedIn + " of the original project"
+		if isOS(pkgType) {
+			note += ". Your operating system vendor applies the same fix to its own package, which keeps a different version number"
+		}
+		add("Fixed in", note, false)
+	}
+	if p := f.VulnPublished; !p.IsZero() && p.Before(now) {
+		add("Publicly known since", p.Format("January 2006")+" ("+ago(now.Sub(p))+")", false)
+	}
+	if f.Threat.KEV {
+		s := "Yes, according to CISA"
+		if a := f.Threat.KEVAddedAt; !a.IsZero() {
+			s += ", which listed it in " + a.Format("January 2006")
+		}
+		add("Used in real attacks", s, false)
+		if f.Threat.KEVRansomware {
+			add("Used by ransomware groups", "Yes, according to CISA", false)
+		}
+	}
+	return out
+}
+
+// recordText is the best description available for a finding.
+func recordText(f finding.Finding) string {
+	if f.VulnSummary != "" {
+		return f.VulnSummary
+	}
+	if f.Feed == "redhat-vex" && f.Title != "" {
+		return f.Title
+	}
+	return f.VulnTitle
+}
+
+func ago(d time.Duration) string {
+	days := int(d.Hours() / 24)
+	switch {
+	case days < 2:
+		return "this week"
+	case days < 60:
+		return fmt.Sprintf("%d days ago", days)
+	case days < 730:
+		return fmt.Sprintf("%d months ago", days/30)
+	}
+	return fmt.Sprintf("%d years ago", days/365)
 }
 
 // who names the attacker by what they need to start with.
@@ -513,6 +666,9 @@ func who(c *brief.Conditions) string {
 	case "adjacent":
 		return "Someone on the same local network"
 	case "local":
+		if opensFile(c) {
+			return "Someone who can get a file they prepared opened on this system"
+		}
 		return "Someone who is already on the system"
 	case "physical":
 		return "Someone with physical access to the machine"
@@ -520,9 +676,19 @@ func who(c *brief.Conditions) string {
 	return "An attacker"
 }
 
+// opensFile is the common case of a flaw rated "local" that needs no access
+// at all: the victim, or a program acting for them, opens the attacker's
+// file. The attacker is never on the system.
+func opensFile(c *brief.Conditions) bool {
+	return c != nil && c.AttackVector == "local" && c.PrivilegesRequired == "none" && c.UserInteraction != "" && c.UserInteraction != "none"
+}
+
 // needsWhat is the condition that most limits the attack, for the one-liner.
 func needsWhat(c *brief.Conditions) string {
 	if c == nil {
+		return ""
+	}
+	if opensFile(c) {
 		return ""
 	}
 	if c.UserInteraction != "" && c.UserInteraction != "none" {
@@ -535,51 +701,54 @@ func needsWhat(c *brief.Conditions) string {
 }
 
 func reach(c *brief.Conditions, exposure asset.Exposure) string {
+	where := func() string {
+		switch exposure {
+		case asset.ExposureInternet:
+			return " This workload is reachable from the internet, so it would turn up in those scans."
+		case asset.ExposureCluster:
+			return " This workload is only reachable from inside the cluster, so an attacker would first need a foothold there, for example another application that has already been broken into."
+		case asset.ExposureNone, asset.ExposureLocal:
+			return " Nothing routes outside traffic to this workload, so an attacker would first have to get inside your environment another way."
+		}
+		return " Krino does not know whether this software is reachable from outside, because the image was scanned on its own."
+	}
 	if c == nil {
-		return "The published data does not say how an attacker reaches this flaw."
+		return "How an attacker would reach this flaw has not been published. Until it is, assume the usual way: attackers scan the internet for systems running affected software and try whatever is known against them." + where()
 	}
 	switch c.AttackVector {
 	case "network":
-		s := "Attackers do not pick targets one by one. They run automated scans that sweep the internet for anything running the affected software, and attack whatever answers."
-		switch exposure {
-		case asset.ExposureInternet:
-			s += " This workload is reachable from the internet, so it would turn up in those scans."
-		case asset.ExposureCluster:
-			s += " This workload is only reachable from inside the cluster, so an attacker would first need a foothold there, for example another application that has already been broken into."
-		case asset.ExposureNone, asset.ExposureLocal:
-			s += " Nothing routes outside traffic to this workload, so an attacker would first have to get inside your environment another way."
-		default:
-			s += " Krino does not know whether this software is reachable from outside, because the image was scanned on its own."
-		}
-		return s
+		return "Attackers do not pick targets one by one. They run automated scans that sweep the internet for anything running the affected software, and attack whatever answers." + where()
 	case "adjacent":
 		return "The attacker has to be on the same local network as the system, for example through a compromised machine nearby or a shared wireless network."
 	case "local":
+		if opensFile(c) {
+			return "This flaw is not attacked over the network directly. It is set off when a person, or a program working for them, opens something the attacker prepared: an email attachment, a download, a file in a shared folder or a code repository. The attacker never needs to be on the system."
+		}
 		return "This flaw cannot be used from outside. The attacker first has to get onto the system some other way: a stolen password, another flaw, or software that was already compromised. Flaws like this are the second step of a break-in, not the first."
 	case "physical":
 		return "The attacker has to be physically at the machine."
 	}
-	return "The published data does not say how an attacker reaches this flaw."
+	return "How an attacker would reach this flaw is not stated in its record." + where()
 }
 
 func door(c *brief.Conditions) string {
 	if c == nil {
-		return "The published data does not say whether an account or another person's action is needed."
+		return ""
 	}
 	var s string
 	switch c.PrivilegesRequired {
 	case "none":
-		s = "No password or account is needed."
+		s = "For this flaw no password or account is needed."
 	case "low":
-		s = "They need an ordinary user account first. Stolen and guessed passwords are the usual way to get one."
+		s = "For this flaw they need an ordinary user account first. Stolen and guessed passwords are the usual way to get one."
 	case "high":
-		s = "They need an administrator account first, which limits this to someone who has already broken in deeply, or to an insider."
+		s = "For this flaw they need an administrator account first, which limits it to someone who has already broken in deeply, or to an insider."
 	}
 	switch c.UserInteraction {
 	case "none":
-		s += " Nobody has to click or open anything. The attacker deals with the software directly."
+		s += " Nobody has to click or open anything."
 	case "required", "active", "passive":
-		s += " They need a person, or a program acting for one, to open something they prepared: a file, a link, or a connection to a server they control. This is what phishing emails are for."
+		s += " They also need a person, or a program acting for one, to open what they prepared. This is what phishing emails are for."
 	}
 	return strings.TrimSpace(s)
 }
@@ -594,12 +763,4 @@ func attackHeading(level string) string {
 		return "How an attacker would use it"
 	}
 	return "How an attacker could use it"
-}
-
-// componentSentence introduces the affected software.
-func componentSentence(component string) string {
-	if component == "" {
-		return ""
-	}
-	return "This flaw is in " + component + "."
 }

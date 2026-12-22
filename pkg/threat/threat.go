@@ -70,6 +70,7 @@ type KEVEntry struct {
 	Name       string    `json:"vulnerabilityName"`
 	DueDate    string    `json:"dueDate"`
 	Ransomware string    `json:"knownRansomwareCampaignUse"`
+	DateAdded  string    `json:"dateAdded"`
 	Added      time.Time `json:"-"`
 }
 
@@ -391,6 +392,10 @@ func (in *Intel) Apply(findings []finding.Finding) []finding.Finding {
 			if due, err := time.Parse("2006-01-02", entry.DueDate); err == nil {
 				out[i].Threat.KEVDueAt = due
 			}
+			if added, err := time.Parse("2006-01-02", entry.DateAdded); err == nil {
+				out[i].Threat.KEVAddedAt = added
+			}
+			out[i].Threat.KEVRansomware = strings.EqualFold(entry.Ransomware, "Known")
 			if out[i].Title == "" {
 				out[i].Title = entry.Name
 			}
