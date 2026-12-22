@@ -6,6 +6,8 @@ import (
 	"html/template"
 	"io"
 	"strings"
+
+	"github.com/radmike78/scanner/pkg/model"
 )
 
 //go:embed report.html.tmpl
@@ -91,6 +93,17 @@ type htmlView struct {
 	Targets    []targetView
 	Vulns      []vulnView
 	Truncated  int
+	// Chat is set when the page is served with a model to ask. A page
+	// written to a file never has it.
+	Chat *Chat
+}
+
+// Chat is what a served page needs to offer questions to a model.
+type Chat struct {
+	// Token proves a question came from the page Krino served.
+	Token string
+	model.Description
+	NamesSent bool
 }
 
 // maxChips is how many vulnerabilities a fix names before "and N more".
@@ -106,10 +119,17 @@ const maxChips = 12
 // another is easy to lose your place in; a list beside a single explanation
 // is not. Without scripting the same content is shown in full, in order.
 func WriteHTML(w io.Writer, r *Report, planFixes int) error {
+	return WriteChatHTML(w, r, planFixes, nil)
+}
+
+// WriteChatHTML writes the same page with a box under each vulnerability
+// for asking a model about it. It is only useful served by Krino, which
+// answers the page's questions; chat is nil for an ordinary page.
+func WriteChatHTML(w io.Writer, r *Report, planFixes int, chat *Chat) error {
 	if planFixes <= 0 {
 		planFixes = 40
 	}
-	v := htmlView{Report: r}
+	v := htmlView{Report: r, Chat: chat}
 	for _, b := range Buckets() {
 		v.Tiles = append(v.Tiles, tile{Bucket: b, Label: b.Label(), Meaning: b.Meaning(), N: r.Counts.ByBucket[b]})
 	}

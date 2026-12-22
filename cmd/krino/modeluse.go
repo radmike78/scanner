@@ -102,6 +102,6 @@ func checkModel(ctx context.Context, st integrate.Store, in integrate.Integratio
 	if max == 0 {
 		max = 20
 	}
-	fmt.Fprintf(w, "\nWhen used (--model %s), Krino asks about the %d most urgent vulnerabilities in a report.\nImage and workload names are %s.\nSee what would be sent first: krino assess IMAGE --model %s --model-preview\n", in.Name, max, names, in.Name)
+	fmt.Fprintf(w, "\nUse it with:\n  krino assess IMAGE --model %s --chat            ask it questions in the report; nothing is sent until you ask\n  krino assess IMAGE --model %s --model-explain   save its explanation of the %d most urgent in the report\nImage and workload names are %s.\nSee what would be sent first: add --model-preview\n", in.Name, in.Name, max, names)
 	return nil
 }

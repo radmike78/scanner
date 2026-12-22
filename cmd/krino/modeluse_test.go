@@ -80,7 +80,7 @@ func TestModelCheckAsksOneHarmlessQuestion(t *testing.T) {
 	if err := checkModel(context.Background(), st, in, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, must := range []string{"provider    openai", "model       llama", "answered    yes", "as served", "7 most urgent", "sent as they are"} {
+	for _, must := range []string{"provider    openai", "model       llama", "answered    yes", "as served", "the 7 most urgent", "sent as they are", "--chat"} {
 		if !strings.Contains(out.String(), must) {
 			t.Errorf("the check does not say %q:\n%s", must, out.String())
 		}
@@ -117,7 +117,18 @@ func TestAssessChecksTheModelFirst(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 	start := time.Now()
-	err := assessCmd([]string{"registry.invalid/never/pulled:1", "--model", "nosuch", "--offline"})
+	// A model has to be given a job: nothing is sent just because one is named.
+	if err := assessCmd([]string{"alpine:3.20", "--model", "nosuch"}); err == nil || !strings.Contains(err.Error(), "--chat") {
+		t.Errorf("got %v", err)
+	}
+	if err := assessCmd([]string{"alpine:3.20", "--chat"}); err == nil || !strings.Contains(err.Error(), "--model NAME") {
+		t.Errorf("got %v", err)
+	}
+	// The chat is never served to other machines.
+	if err := assessCmd([]string{"alpine:3.20", "--model", "nosuch", "--chat", "--chat-addr", "0.0.0.0:8080"}); err == nil || !strings.Contains(err.Error(), "this machine only") {
+		t.Errorf("got %v", err)
+	}
+	err := assessCmd([]string{"registry.invalid/never/pulled:1", "--model", "nosuch", "--model-explain", "--offline"})
 	if err == nil || !strings.Contains(err.Error(), "nosuch") {
 		t.Errorf("got %v", err)
 	}

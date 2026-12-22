@@ -150,21 +150,25 @@ func modelGrant(in Integration) string {
 	if in.Setting("send_names") == "true" {
 		names = "Image and workload names ARE sent (send_names=true)."
 	}
-	return `# An AI model is optional. Krino decides what needs fixing without it; a
-# model only adds a plain-language explanation beside Krino's own.
+	return `# An AI model is optional. Krino decides what needs fixing and explains it
+# without one. A model is a second voice a reader can choose to consult.
 #
-# Nothing is sent unless a command names this connection (--model ` + in.Name + `).
+# Nothing is sent unless a command names this connection (--model ` + in.Name + `)
+# with --chat (questions a reader asks in the report) or --model-explain
+# (its explanation of the most urgent, saved in the report).
 #
-# What is sent, for the most urgent vulnerabilities only:
-#   - the CVE identifier and its public description
-#   - the affected package names and versions
-#   - what an attack needs, whether it is being exploited, and Krino's decision
+# What is sent with a question or an explanation request:
+#   - what the report shows about that vulnerability: the CVE identifier and
+#     its public description, the affected package names and versions, what
+#     an attack needs, whether it is being exploited, Krino's explanation
+#     and Krino's decision
 #   - general facts about where it runs (runs as root, reachable from the internet)
+#   - with --chat, the reader's question and the conversation so far
 # ` + names + `
 # Never sent: credentials, secrets, source code, file contents, registry addresses.
 #
 # See exactly what would be sent, without sending it:
-#   krino assess IMAGE --model ` + in.Name + ` --model-preview
+#   krino assess IMAGE --model ` + in.Name + ` --chat --model-preview
 #
 # For the credential, an administrator at the model provider should:
 #   - create a key used only by Krino, so it can be revoked on its own

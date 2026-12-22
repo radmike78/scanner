@@ -45,10 +45,11 @@ Every vulnerability lands in one of five decisions: fix now, fix soon, fix in
 a routine update, watch, or no action needed here. Nothing runs as root. See
 [Assess](docs/assess.md).
 
-No AI model is built in. If your organisation has one, a service you pay for
-or a model you run privately, connect it and Krino will add its explanation
-beside its own. The model explains; it never decides. See
-[Connecting your own AI model](docs/ai-model.md).
+No AI model is built in, and Krino's explanations are written without one. If
+your organisation has a model, a service you pay for or one you run
+privately, connect it and the report gains a box for asking it questions
+about what you are reading. The model can read the report; it cannot change
+it. See [Connecting your own AI model](docs/ai-model.md).
 
 ## Try Krino locally
 
@@ -480,7 +481,7 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [data-sources.md](docs/data-sources.md) | Vulnerability feeds, matching engines, VEX, and the backport problem |
 | [feeds.md](docs/feeds.md) | Keeping the data current: per-source cadence, staleness as a first-class state |
 | [admission.md](docs/admission.md) | **Registry scanning and admission control:** scan registries before images run, and have Kubernetes refuse or warn about the ones that fail |
-| [ai-model.md](docs/ai-model.md) | **Connecting your own AI model:** Claude, OpenAI, Azure OpenAI or a private model, what is sent, and how answers are checked |
+| [ai-model.md](docs/ai-model.md) | **Connecting your own AI model:** ask Claude, OpenAI, Azure OpenAI or a private model about what a report shows, what is sent, and how answers are checked |
 | [integrations.md](docs/integrations.md) | **Connecting clusters and registries:** OpenShift, Rancher, EKS, AKS, GKE, Nutanix, vSphere and any Kubernetes, with read-only grants an administrator applies |
 | [running.md](docs/running.md) | Running it: Podman hosts, any Kubernetes distribution, CI, air-gapped |
 | [remediation.md](docs/remediation.md) | Fix plans: compatibility verdicts, consequences, and proving a fix before it merges |

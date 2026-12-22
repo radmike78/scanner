@@ -365,9 +365,10 @@ registry lets a read-only credential list are in [admission.md](admission.md).
 
 ### AI models (`model`)
 
-Optional. A model your organisation already has can add a plain-language
-explanation beside Krino's own. It never makes a decision, and nothing is
-sent unless a command names it. See [ai-model.md](ai-model.md).
+Optional. A reader can ask a model your organisation already has about
+what a report shows. Krino's own explanation stays as it is, the model
+never makes a decision, and nothing is sent unless a command names it. See
+[ai-model.md](ai-model.md).
 
 ## How much of this has been tested
 

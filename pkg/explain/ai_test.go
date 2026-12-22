@@ -337,7 +337,7 @@ func TestTheReportShowsTheModelsExplanationApartFromKrinos(t *testing.T) {
 	}
 	html := page.String()
 	for _, must := range []string{
-		`class="ai"`, "How your AI model explains it", "test-model-2026", "It did not make or change the decision",
+		`class="ai"`, "A second explanation, from your AI model", "Krino's own explanation is above", "test-model-2026", "It did not make or change the decision",
 		"How the AI model was used", "models.internal:8443", "Not sent. They were replaced with neutral labels.",
 		"&lt;b&gt;bold&lt;/b&gt;", `class="aitag"`,
 	} {
@@ -385,5 +385,185 @@ func TestNamesAreHiddenAsWholeWordsOnly(t *testing.T) {
 	}
 	if got := newHider(r, true).text("pay/api is privileged"); got != "pay/api is privileged" {
 		t.Errorf("send_names changed the text: %q", got)
+	}
+}
+
+func TestAskingSendsWhatThePageShowsAndTheQuestion(t *testing.T) {
+	r := clusterReport(t)
+	fm := &fakeModel{answer: func(model.Request) (string, error) {
+		return "It matters because [workload 2] is privileged.\n\n\n\nIn short: update openssl.", nil
+	}}
+	ans, err := Ask(context.Background(), r, fm, Question{ID: "CVE-2026-0001", Text: "Why is treasury/ledger-api at risk?",
+		Earlier: []Exchange{{Question: "What is this?", Answer: "A flaw in openssl."}}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fm.sent) != 1 || fm.sent[0].Schema != nil || fm.sent[0].System != askSystem {
+		t.Fatalf("sent %d requests: %+v", len(fm.sent), fm.sent)
+	}
+	sent := fm.sent[0].User
+	// Krino's own explanation is what the model reads.
+	v := find(t, r, "CVE-2026-0001")
+	var a struct {
+		Shown struct {
+			Explanation struct {
+				Plain  string `json:"in_plain_terms"`
+				Attack []Step `json:"how_an_attack_would_go"`
+			} `json:"krino_explanation"`
+			Evidence struct {
+				ID       string `json:"id"`
+				Decision struct {
+					Label string `json:"label"`
+				} `json:"decision"`
+			} `json:"evidence"`
+			Fix *struct {
+				Step int `json:"step"`
+			} `json:"fix_that_deals_with_it"`
+		} `json:"what_the_report_shows"`
+		Earlier []Exchange `json:"conversation_so_far"`
+		Asks    string     `json:"reader_asks"`
+	}
+	if err := json.Unmarshal([]byte(sent), &a); err != nil {
+		t.Fatal(err)
+	}
+	if a.Shown.Explanation.Plain != v.Plain || len(a.Shown.Explanation.Attack) != len(v.Attack) || len(v.Attack) == 0 {
+		t.Errorf("Krino's explanation was not sent as the page words it: %+v", a.Shown.Explanation)
+	}
+	if a.Shown.Evidence.ID != "CVE-2026-0001" || a.Shown.Evidence.Decision.Label != "Fix now" || a.Shown.Fix == nil {
+		t.Errorf("the evidence, decision or fix is missing: %+v", a.Shown)
+	}
+	if len(a.Earlier) != 1 || a.Earlier[0].Answer != "A flaw in openssl." {
+		t.Errorf("the conversation so far was not sent: %+v", a.Earlier)
+	}
+	// The reader's own names are hidden on the way out, in the question
+	// too, and put back on the way in.
+	for _, n := range acmeNames {
+		if strings.Contains(sent, n) {
+			t.Errorf("%q was sent to the model", n)
+		}
+	}
+	if !strings.HasPrefix(a.Asks, "Why is [workload ") {
+		t.Errorf("the question was sent as %q", a.Asks)
+	}
+	if strings.Contains(ans.Text, "[workload") || ans.Model != "test-model-2026" {
+		t.Errorf("answer = %+v", ans)
+	}
+	if strings.Contains(ans.Text, "\n\n\n") || !strings.Contains(ans.Text, "In short: update openssl.") {
+		t.Errorf("the answer's paragraphs were not kept tidy: %q", ans.Text)
+	}
+
+	// Asking changes nothing in the report.
+	before, _ := json.Marshal(clusterReport(t))
+	after, _ := json.Marshal(r)
+	if !bytes.Equal(before, after) {
+		t.Error("the report changed after a question was asked")
+	}
+}
+
+func TestAskingAboutTheWholeReport(t *testing.T) {
+	r := clusterReport(t)
+	_, user, err := AskPreview(r, Question{Text: "What should we do first?"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, must := range []string{`"what_to_do_first"`, `"most_urgent_vulnerabilities"`, `"vulnerabilities_by_decision"`, "CVE-2026-0001", `"reader_asks": "What should we do first?"`} {
+		if !strings.Contains(user, must) {
+			t.Errorf("what is sent is missing %s:\n%s", must, user)
+		}
+	}
+	if strings.Contains(user, `"evidence"`) {
+		t.Error("a report question carried one vulnerability's evidence")
+	}
+	for _, n := range acmeNames {
+		if strings.Contains(user, n) {
+			t.Errorf("%q would be sent", n)
+		}
+	}
+}
+
+func TestQuestionsAndAnswersAreBounded(t *testing.T) {
+	r := clusterReport(t)
+	ok := &fakeModel{answer: func(model.Request) (string, error) { return "Fine.", nil }}
+	for name, q := range map[string]Question{
+		"empty":             {ID: "CVE-2026-0001", Text: "   "},
+		"too long":          {ID: "CVE-2026-0001", Text: strings.Repeat("why ", 600)},
+		"not in the report": {ID: "CVE-1999-0001", Text: "What is this?"},
+		"huge history":      {ID: "CVE-2026-0001", Text: "And?", Earlier: []Exchange{{Question: "q", Answer: strings.Repeat("a", maxAnswer+1)}}},
+	} {
+		if _, err := Ask(context.Background(), r, ok, q, false); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if len(ok.sent) != 0 {
+		t.Errorf("%d refused questions were sent to the model anyway", len(ok.sent))
+	}
+	// Only the most recent exchanges are carried forward.
+	var long []Exchange
+	for i := 0; i < 20; i++ {
+		long = append(long, Exchange{Question: "q", Answer: "a"})
+	}
+	if _, err := Ask(context.Background(), r, ok, Question{Text: "And?", Earlier: long}, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(ok.sent[0].User, `"question":"q"`); n != maxEarlier {
+		t.Errorf("%d earlier exchanges sent, want %d", n, maxEarlier)
+	}
+
+	for name, tc := range map[string]struct {
+		text string
+		why  string
+	}{
+		"empty":         {" \n ", "empty"},
+		"essay":         {strings.Repeat("word ", 3000), "longer"},
+		"invented CVE":  {"This is the same as CVE-2019-9999.", "not in the report"},
+		"invented link": {"Download the fix from https://evil.example/fix.sh now.", "link"},
+	} {
+		m := &fakeModel{answer: func(model.Request) (string, error) { return tc.text, nil }}
+		_, err := Ask(context.Background(), r, m, Question{ID: "CVE-2026-0001", Text: "Tell me more"}, false)
+		why, discarded := Discarded(err)
+		if !discarded || !strings.Contains(why, tc.why) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	// A refusal and an outage come back as themselves, not as an answer.
+	declined := &fakeModel{answer: func(model.Request) (string, error) { return "", &model.DeclinedError{} }}
+	if _, err := Ask(context.Background(), r, declined, Question{Text: "How do I attack this?"}, false); !errors.Is(err, model.ErrDeclined) {
+		t.Errorf("got %v", err)
+	}
+	// An answer may quote what the report itself shows.
+	cites := &fakeModel{answer: func(model.Request) (string, error) { return "CVE-2026-0001 is the urgent one.", nil }}
+	if _, err := Ask(context.Background(), r, cites, Question{Text: "Which first?"}, false); err != nil {
+		t.Errorf("an answer naming a vulnerability in the report was refused: %v", err)
+	}
+}
+
+func TestTheChatIsOnlyOnAServedPage(t *testing.T) {
+	r := clusterReport(t)
+	var file, served bytes.Buffer
+	if err := WriteHTML(&file, r, 10); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteChatHTML(&served, r, 10, &Chat{Token: "tok-123", Description: model.Description{Name: "local", Provider: "openai", Model: "granite", Host: "models.internal"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, never := range []string{"X-Krino-Token", "askslot", "data-askjump", "fetch("} {
+		if strings.Contains(file.String(), never) {
+			t.Errorf("a report written to a file contains %q", never)
+		}
+	}
+	if !strings.Contains(file.String(), "--model NAME --chat") {
+		t.Error("a saved report does not say how to ask a model about it")
+	}
+	for _, must := range []string{`"tok-123"`, `data-ask="CVE-2026-0001"`, `data-ask=""`, "data-askjump", "Asking your AI model", "granite", "models.internal"} {
+		if !strings.Contains(served.String(), must) {
+			t.Errorf("the served page is missing %q", must)
+		}
+	}
+	// Krino's explanation is the same on both, and comes before the place
+	// where a model can be asked.
+	page := served.String()
+	art := page[strings.Index(page, `<article class="vuln fix_now" id="CVE-2026-0001">`):]
+	if strings.Index(art, "What is the weakness?") < 0 || strings.Index(art, "What should we do?") > strings.Index(art, `class="askslot"`) {
+		t.Error("the place to ask a model comes before Krino's own explanation")
 	}
 }

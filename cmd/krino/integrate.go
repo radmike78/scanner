@@ -102,7 +102,7 @@ func integrateAdd(args []string) error {
 	}
 	fmt.Printf("added %s (%s) to %s\n", name, kind, st.Path)
 	if kind == integrate.KindModel {
-		fmt.Printf("next: krino integrate grant %s   (what is sent to the model, and how to scope its key)\n      krino integrate check %s   (send one harmless test question)\n      krino assess IMAGE --model %s --model-preview   (see exactly what would be sent)\n", name, name, name)
+		fmt.Printf("next: krino integrate grant %s   (what is sent to the model, and how to scope its key)\n      krino integrate check %s   (send one harmless test question)\n      krino assess IMAGE --model %s --chat   (open the report and ask it questions)\n", name, name, name)
 		return nil
 	}
 	fmt.Printf("next: krino integrate grant %s   (what an administrator applies)\n      krino integrate check %s   (verify the connection and its permissions)\n", name, name)

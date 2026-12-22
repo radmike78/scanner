@@ -212,8 +212,8 @@ Start here:
   krino assess    IMAGE [IMAGE...] | --registry NAME | --cluster NAME
                   scans, decides what needs fixing, and explains every vulnerability
                   in plain language (summary on screen, full report in krino-report.html)
-                  add --model NAME to have your own AI model explain the most urgent as well
-                  (krino integrate add model NAME ...; --model-preview shows what would be sent)
+                  add --model NAME --chat to open the report with a box for asking your own
+                  AI model about what it shows (krino integrate add model NAME ...)
 
 Everything else:
   krino console-state --config PATH preflight

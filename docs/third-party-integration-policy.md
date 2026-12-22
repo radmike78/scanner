@@ -260,8 +260,9 @@ a root NOTICE. Release and distribution review remains separate.
 
 ### Optional AI model connection in the CLI · 2026-12-22
 
-`krino assess --model NAME` can ask a model the customer connects for a
-second explanation. The Claude provider uses Anthropic's own Go client,
+`krino assess --model NAME --chat` lets a reader ask a model the customer
+connects about what a report shows, and `--model-explain` saves that
+model's explanation in the report. The Claude provider uses Anthropic's own Go client,
 [anthropic-sdk-go v2.26.0](https://github.com/anthropics/anthropic-sdk-go/tree/v2.26.0),
 Apache-2.0 from v2.0.0 with an MIT notice kept for earlier code
 (LICENSE and LICENSE-MIT). The OpenAI-compatible and Azure providers use

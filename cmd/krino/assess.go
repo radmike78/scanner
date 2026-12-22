@@ -5,8 +5,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -56,9 +59,12 @@ func assessCmd(args []string) error {
 	authFile := fs.String("auth-file", "", "Docker config.json or Podman auth.json to read credentials from")
 	pullSecret := fs.String("pull-secret", "", "Kubernetes image pull secret to read credentials from")
 	anonymous := fs.Bool("anonymous", false, "ignore stored credentials and pull anonymously")
-	modelName := fs.String("model", "", "also ask this AI model connection to explain the most urgent vulnerabilities (krino integrate add model ...); off unless named")
-	modelMax := fs.Int("model-max", 0, "with --model, how many vulnerabilities to ask about, most urgent first (default: the connection's setting, or 20)")
+	modelName := fs.String("model", "", "your own AI model connection to use with --chat or --model-explain (krino integrate add model ...); no model is used unless named")
+	chat := fs.Bool("chat", false, "with --model, open the report on this machine with a box for asking the model about what it shows; nothing is sent until you ask")
+	modelExplain := fs.Bool("model-explain", false, "with --model, also have the model explain the most urgent vulnerabilities and save that in the report, below Krino's own explanation")
+	modelMax := fs.Int("model-max", 0, "with --model-explain, how many vulnerabilities to ask about, most urgent first (default: the connection's setting, or 20)")
 	modelPreview := fs.Bool("model-preview", false, "with --model, print exactly what would be sent to the model and send nothing")
+	chatAddr := fs.String("chat-addr", "127.0.0.1:0", "with --chat, the address on this machine to serve the report on")
 	nowFlag := fs.String("now", "", "evaluate deadlines at this time (RFC3339), for reports and tests")
 	var skipNS, k8s multiFlag
 	fs.Var(&skipNS, "skip-namespace", "with --cluster, leave out images that only run in this namespace (repeatable)")
@@ -134,8 +140,22 @@ func assessCmd(args []string) error {
 	// A model is used only when one is named. The connection is resolved
 	// before anything is scanned, so a wrong name or an unsafe address is
 	// reported straight away and not after a long scan.
-	if *modelPreview && *modelName == "" {
-		return fmt.Errorf("--model-preview needs --model NAME")
+	if (*modelPreview || *chat || *modelExplain) && *modelName == "" {
+		return fmt.Errorf("--chat, --model-explain and --model-preview need --model NAME (add one with: krino integrate add model NAME ...)")
+	}
+	if *modelName != "" && !*chat && !*modelExplain && !*modelPreview {
+		return fmt.Errorf("say how to use the model: --chat to ask it questions in the report, or --model-explain to save its explanation of the most urgent vulnerabilities in the report (--model-preview shows what would be sent)")
+	}
+	var chatLn net.Listener
+	if *chat {
+		// Opened before the scan, so an address that cannot be used is
+		// reported straight away.
+		ln, err := chatListen(*chatAddr)
+		if err != nil {
+			return err
+		}
+		chatLn = ln
+		defer ln.Close()
 	}
 	var (
 		modelClient model.Client
@@ -319,25 +339,43 @@ func assessCmd(args []string) error {
 	// explanation beside them.
 	if modelClient != nil {
 		client, opt := modelClient, modelOpt
+		d := client.Describe()
 		if *modelPreview {
-			system, user, count, err := plain.Preview(rep, opt)
-			if err != nil {
-				return err
+			line := strings.Repeat("-", 60)
+			fmt.Printf("Nothing has been sent. This is what would go to %s (%s, model %s).\n", d.Host, d.Provider, d.Model)
+			if *modelExplain {
+				system, user, count, err := plain.Preview(rep, opt)
+				if err != nil {
+					return err
+				}
+				fmt.Printf("\n=== --model-explain: %d request(s), one per vulnerability, most urgent first ===\n\n", count)
+				fmt.Printf("PART 1: the standing instruction, the same every time\n%s\n%s\n\n", line, system)
+				fmt.Printf("PART 2: the evidence for one vulnerability (this is the first)\n%s\n%s\n", line, user)
 			}
-			d := client.Describe()
-			fmt.Printf("Nothing has been sent.\n\nWith --model %s, Krino would send %d request(s) to %s (%s, model %s),\none per vulnerability, most urgent first. Each has two parts.\n\n", d.Name, count, d.Host, d.Provider, d.Model)
-			fmt.Printf("PART 1: the standing instruction, the same every time\n%s\n%s\n\n", strings.Repeat("-", 60), system)
-			fmt.Printf("PART 2: the evidence for one vulnerability (this is the first)\n%s\n%s\n", strings.Repeat("-", 60), user)
+			if *chat || !*modelExplain {
+				q := plain.Question{Text: "Explain this more simply"}
+				if len(rep.Vulns) > 0 {
+					q.ID = rep.Vulns[0].ID
+				}
+				system, user, err := plain.AskPreview(rep, q, opt.SendNames)
+				if err != nil {
+					return err
+				}
+				fmt.Printf("\n=== --chat: one request each time you ask a question, and none until you do ===\n\n")
+				fmt.Printf("PART 1: the standing instruction, the same every time\n%s\n%s\n\n", line, system)
+				fmt.Printf("PART 2: what the report shows about the vulnerability you are reading, and your question\n(this example asks \"%s\" about the most urgent one)\n%s\n%s\n", q.Text, line, user)
+			}
 			return nil
 		}
-		d := client.Describe()
-		fmt.Fprintf(log, "\nasking %s (%s at %s) to explain the most urgent vulnerabilities\n", d.Model, d.Provider, d.Host)
-		ctx2, cancel := context.WithTimeout(ctx, 20*time.Minute)
-		use := plain.Enrich(ctx2, rep, client, opt)
-		cancel()
-		fmt.Fprintf(log, "model: %d asked, %d answered, %d declined, %d discarded, %d failed\n", use.Asked, use.Answered, use.Declined, use.Discarded, use.Failed)
-		for _, n := range use.Notes {
-			fmt.Fprintln(log, "  "+n)
+		if *modelExplain {
+			fmt.Fprintf(log, "\nasking %s (%s at %s) to explain the most urgent vulnerabilities\n", d.Model, d.Provider, d.Host)
+			ctx2, cancel := context.WithTimeout(ctx, 20*time.Minute)
+			use := plain.Enrich(ctx2, rep, client, opt)
+			cancel()
+			fmt.Fprintf(log, "model: %d asked, %d answered, %d declined, %d discarded, %d failed\n", use.Asked, use.Answered, use.Declined, use.Discarded, use.Failed)
+			for _, n := range use.Notes {
+				fmt.Fprintln(log, "  "+n)
+			}
 		}
 	}
 
@@ -365,6 +403,15 @@ func assessCmd(args []string) error {
 		}
 		if *reportPath != "" {
 			fmt.Printf("\nFull report, every vulnerability explained: %s\n", *reportPath)
+		}
+	}
+
+	if chatLn != nil {
+		sig, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+		err := serveChatOn(sig, chatLn, rep, modelClient, modelOpt.SendNames, log)
+		stop()
+		if err != nil {
+			return err
 		}
 	}
 
