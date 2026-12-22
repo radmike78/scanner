@@ -15,7 +15,7 @@ func KrinoEngine() consensus.EngineProfile {
 	return consensus.EngineProfile{
 		Name:              "krino",
 		ConsumesVendorVEX: true,
-		Ecosystems:        []string{"deb", "apk", "npm", "python", "golang"},
+		Ecosystems:        []string{"deb", "apk", "npm", "python", "golang", "java"},
 		Notes:             "distro advisories through OSV (Debian, Ubuntu, Alpine) and language advisories; no NVD CPE matching, so it does not produce the backport false positive",
 	}
 }

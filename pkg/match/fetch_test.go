@@ -372,11 +372,11 @@ func TestArchiveContentBindingAndFailures(t *testing.T) {
 		t.Fatal("oversized fetch")
 	}
 	f := &zip.File{FileHeader: zip.FileHeader{UncompressedSize64: maxAdvisoryBytes + 1}}
-	if _, _, err := readAdvisory(f, uint64(maxExpandedBytes)); err == nil {
+	if _, _, _, err := readAdvisory(f, uint64(maxExpandedBytes), nil); err == nil {
 		t.Fatal("oversized record")
 	}
 	f.UncompressedSize64 = 5
-	if _, _, err := readAdvisory(f, 4); err == nil {
+	if _, _, _, err := readAdvisory(f, 4, nil); err == nil {
 		t.Fatal("aggregate expansion limit ignored")
 	}
 }

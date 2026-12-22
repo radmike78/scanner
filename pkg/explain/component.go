@@ -58,6 +58,11 @@ var roles = map[string]role{
 		"Flaws in tools like this matter most as a second step: once an attacker is in, every tool in the image is something they can use or abuse. If the application does not need the tool, removing it from the image removes the flaw and takes a tool away from an intruder.",
 		"Flaws in software like this most often let a prepared file or input crash the tool, or run commands with the rights of whoever ran it.",
 	},
+	"library": {
+		"It is a library the application's own code is built with. An attacker reaches it through the application, by sending input that the application hands to the affected part of the library.",
+		"Applications are mostly made of libraries like this, and a flaw in one is a flaw in every application that uses the affected part of it. Whether yours does is what decides how much this matters.",
+		"Flaws in libraries like this range from a crash to control of the application that uses them.",
+	},
 	"runtime": {
 		"It is the engine that runs the application's own code. An attacker reaches it through the application: by sending input that the application passes to the affected feature.",
 		"A flaw in the engine can affect every application built on it, but only where the application uses the affected feature with data from outside. Knowing whether yours does is what decides how much this matters.",
@@ -145,10 +150,9 @@ var components = []struct {
 	{[]string{"python", "libpython"}, "Python, a programming language and the software that runs it", "runtime"},
 	{[]string{"perl"}, "Perl, a programming language and the software that runs it", "runtime"},
 	{[]string{"nodejs"}, "Node.js, the software that runs JavaScript on servers", "runtime"},
-	{[]string{"openjdk", "java"}, "Java, a programming language and the software that runs it", "runtime"},
+	{[]string{"openjdk", "library"}, "Java, a programming language and the software that runs it", "runtime"},
 	{[]string{"ruby", "libruby"}, "Ruby, a programming language and the software that runs it", "runtime"},
 	{[]string{"golang", "stdlib"}, "Go's standard library, the building blocks every Go program includes", "runtime"},
-	{[]string{"log4j"}, "Log4j, a logging library used by a great many Java applications", "runtime"},
 	{[]string{"krb5", "libkrb5", "libgssapi", "libk5crypto"}, "Kerberos, the system used to prove identities when logging in over a network", "auth"},
 	{[]string{"pam", "libpam"}, "PAM, the system component that handles logins", "auth"},
 	{[]string{"openssh", "libssh"}, "SSH, the software used for secure remote login", "auth"},
@@ -171,6 +175,25 @@ var components = []struct {
 	{[]string{"httpd", "apache2"}, "the Apache web server", "server"},
 	{[]string{"flask", "django", "fastapi", "starlette", "werkzeug", "tornado"}, "a Python web framework that applications are built on", "web"},
 	{[]string{"numpy"}, "NumPy, a Python library for numerical work, used by most data and AI software", "ai"},
+	{[]string{"log4j"}, "Log4j, the logging library most Java applications use to write their log files", "library"},
+	{[]string{"logback", "slf4j"}, "a logging library used by Java applications", "library"},
+	{[]string{"spring-boot"}, "Spring Boot, the framework a great many Java services are built on", "library"},
+	{[]string{"spring-security"}, "Spring Security, which handles logins and permissions in Java applications", "auth"},
+	{[]string{"spring-web", "spring-webmvc", "spring-webflux"}, "Spring's web layer, which receives and answers web requests in Java applications", "web"},
+	{[]string{"spring"}, "the Spring Framework, which Java applications are built on", "library"},
+	{[]string{"tomcat"}, "Apache Tomcat, the web server built into or underneath many Java applications", "server"},
+	{[]string{"jetty", "undertow"}, "a web server built into Java applications", "server"},
+	{[]string{"netty", "reactor-netty"}, "Netty, the networking library Java services use to talk over the network", "server"},
+	{[]string{"jackson"}, "Jackson, the library Java applications use to read and write JSON and similar data", "parser"},
+	{[]string{"snakeyaml"}, "SnakeYAML, which reads YAML configuration and data in Java applications", "parser"},
+	{[]string{"xstream", "gson", "fastjson", "json-smart", "woodstox", "dom4j", "xercesimpl", "xalan"}, "a library Java applications use to read structured data such as JSON or XML", "parser"},
+	{[]string{"commons-collections", "commons-beanutils", "commons-text", "commons-lang", "commons-io", "commons-compress", "commons-fileupload", "commons-codec", "guava"}, "a general-purpose Java library that many others are built on", "library"},
+	{[]string{"hibernate", "mybatis", "h2", "postgresql", "mysql-connector", "mariadb-java-client", "ojdbc", "mssql-jdbc"}, "a library Java applications use to talk to a database", "data"},
+	{[]string{"struts"}, "Apache Struts, a framework for building Java web applications", "web"},
+	{[]string{"bcprov", "bcpkix", "nimbus-jose-jwt", "jjwt", "java-jwt"}, "a Java library for encryption, signatures or login tokens", "crypto"},
+	{[]string{"kafka", "activemq", "rabbitmq", "amqp-client"}, "a messaging library Java services use to pass work to each other", "service"},
+	{[]string{"groovy", "kotlin", "scala"}, "the runtime library of a language that runs on Java", "runtime"},
+	{[]string{"langchain4j", "spring-ai", "djl", "deeplearning4j", "onnxruntime"}, "a Java library for calling or running AI models", "ai"},
 	{[]string{"torch", "pytorch"}, "PyTorch, a framework for building and running AI models", "ai"},
 	{[]string{"tensorflow", "keras"}, "TensorFlow, a framework for building and running AI models", "ai"},
 	{[]string{"transformers", "tokenizers", "safetensors"}, "a library for running language and other AI models", "ai"},
@@ -215,7 +238,7 @@ func componentOf(pkgs []string, pkgType string) component {
 		name = strings.ToLower(pkgs[0])
 	}
 	switch {
-	case pkgType == "pypi" || pkgType == "npm" || pkgType == "golang" || pkgType == "maven" || pkgType == "gem" || pkgType == "cargo" ||
+	case pkgType == "pypi" || pkgType == "python" || pkgType == "npm" || pkgType == "golang" || pkgType == "maven" || pkgType == "java" || pkgType == "gem" || pkgType == "cargo" ||
 		strings.HasPrefix(name, "python3-") || strings.HasPrefix(name, "py3-"):
 		return component{Role: role{
 			"It is a library the application's own code is built with. An attacker reaches it through the application, by sending input that the application hands to the affected part of the library.",
@@ -237,6 +260,11 @@ func componentOf(pkgs []string, pkgType string) component {
 }
 
 func lookupComponent(name string) (component, bool) {
+	// A Java library is named group:artifact. The artifact is the name
+	// people know it by: log4j-core, not org.apache.logging.log4j.
+	if i := strings.LastIndex(name, ":"); i >= 0 {
+		name = name[i+1:]
+	}
 	for _, c := range components {
 		for _, m := range c.match {
 			if startsWithWord(name, m) || startsWithWord(name, "lib"+m) {

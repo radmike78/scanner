@@ -24,6 +24,10 @@ func Compare(pkgType, a, b string) int {
 		return compareApk(a, b)
 	case "rpm":
 		return compareRPM(a, b)
+	case "java", "maven":
+		return compareMaven(a, b)
+	case "python", "pypi":
+		return comparePEP440(a, b)
 	default:
 		return compareGeneric(a, b)
 	}

@@ -52,7 +52,13 @@ type analyser struct {
 // It returns the findings and fills supply-chain and lifecycle data on a.
 func (an *analyser) analyse(ctx context.Context, ref string, a *asset.Asset) ([]finding.Finding, error) {
 	ecos := match.EcosystemsFor(a)
-	db, err := an.db(ctx, ecos)
+	// Ubuntu's advisories for every release it has shipped do not fit in
+	// memory together. This image uses one release; keep that one.
+	var releases map[match.Ecosystem][]string
+	if slices.Contains(ecos, match.EcoUbuntu) && a.Platform.DistroVersion != "" {
+		releases = map[match.Ecosystem][]string{match.EcoUbuntu: {a.Platform.DistroVersion}}
+	}
+	db, err := an.db(ctx, ecos, releases)
 	if err != nil {
 		return nil, err
 	}
@@ -72,6 +78,14 @@ func (an *analyser) analyse(ctx context.Context, ref string, a *asset.Asset) ([]
 		return nil, fmt.Errorf("no advisory data for %v in %s: %s", ecos, an.dbDir, why)
 	}
 	fmt.Fprintf(an.log, "matched against %d advisor(ies) across %v\n", db.Count, db.Loaded)
+	// Advisory data that is not there cannot find anything. Say so, so an
+	// image is not read as clean for a kind of package nobody checked.
+	for _, e := range db.Missing(ecos) {
+		a.Partial = true
+		gap := fmt.Sprintf("no %s advisory data was available, so packages of that kind were not checked for vulnerabilities", e)
+		a.Gaps = append(a.Gaps, gap)
+		fmt.Fprintf(an.log, "  gap: %s\n", gap)
+	}
 
 	matched := db.Match(a)
 	for _, g := range db.Coverage(a) {
@@ -137,7 +151,7 @@ func (an *analyser) analyse(ctx context.Context, ref string, a *asset.Asset) ([]
 
 // db loads (and if needed fetches) the advisory data for a set of
 // ecosystems, once per set.
-func (an *analyser) db(ctx context.Context, ecos []match.Ecosystem) (*match.DB, error) {
+func (an *analyser) db(ctx context.Context, ecos []match.Ecosystem, releases map[match.Ecosystem][]string) (*match.DB, error) {
 	if an.dbs == nil {
 		an.dbs = map[string]*match.DB{}
 		an.fetched = map[match.Ecosystem]bool{}
@@ -148,6 +162,11 @@ func (an *analyser) db(ctx context.Context, ecos []match.Ecosystem) (*match.DB, 
 	}
 	sort.Strings(names)
 	key := strings.Join(names, ",")
+	for _, e := range ecos {
+		if r, ok := releases[e]; ok {
+			key += "|" + string(e) + "=" + strings.Join(r, "+")
+		}
+	}
 	if db, ok := an.dbs[key]; ok {
 		return db, nil
 	}
@@ -166,7 +185,7 @@ func (an *analyser) db(ctx context.Context, ecos []match.Ecosystem) (*match.DB, 
 			return nil, err
 		}
 	}
-	db, err := match.Load(an.dbDir, ecos)
+	db, err := match.LoadFor(an.dbDir, ecos, releases)
 	if err != nil {
 		return nil, err
 	}

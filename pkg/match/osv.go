@@ -12,9 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/radmike78/scanner/pkg/asset"
@@ -340,7 +342,26 @@ type Entry struct {
 
 // Load reads the archives in cacheDir into an index.
 func Load(cacheDir string, ecos []Ecosystem) (*DB, error) {
+	return LoadFor(cacheDir, ecos, nil)
+}
+
+// LoadFor reads the archives in cacheDir into an index, keeping for the
+// ecosystems named in releases only the advisories for those releases.
+//
+// A distribution's archive covers every release it has ever supported.
+// Ubuntu's expands to nearly 10 GiB and would need more memory than most
+// machines have if all of it were kept, while one image uses one release.
+// Every record is still read and checked; what does not apply is dropped.
+func LoadFor(cacheDir string, ecos []Ecosystem, releases map[Ecosystem][]string) (*DB, error) {
 	db := &DB{byPackage: map[string][]Entry{}, Content: map[Ecosystem]string{}}
+	wanted := func(ecosystem string) bool {
+		base, rel, ok := releaseOfEcosystem(ecosystem)
+		if !ok {
+			return false
+		}
+		set, limited := releases[Ecosystem(base)]
+		return !limited || slices.Contains(set, rel)
+	}
 	for _, eco := range ecos {
 		if !ecosystemName.MatchString(string(eco)) {
 			return nil, errors.New("invalid feed ecosystem")
@@ -387,26 +408,129 @@ func Load(cacheDir string, ecos []Ecosystem) (*DB, error) {
 			}
 			remaining := uint64(maxExpandedBytes)
 			ids := map[string]bool{}
-			for _, f := range zr.File {
-				if !strings.HasSuffix(f.Name, ".json") {
-					continue
+			// When only some releases are wanted, a record that never
+			// names one of them is not worth decoding.
+			var relevant func([]byte) bool
+			if set, limited := releases[eco]; limited {
+				var marks [][]byte
+				for _, r := range set {
+					marks = append(marks, []byte(`"`+string(eco)+":"+r))
 				}
-				e, digest, err := readAdvisory(f, remaining)
-				if err != nil {
-					return err
+				relevant = func(raw []byte) bool {
+					for _, m := range marks {
+						if bytes.Contains(raw, m) {
+							return true
+						}
+					}
+					return false
+				}
+			}
+			// index files one decoded record. It runs on one goroutine, in
+			// archive order.
+			index := func(e Entry, digest [32]byte, decoded bool) error {
+				stamps = append(stamps, digest)
+				db.Count++
+				if !decoded {
+					return nil
 				}
 				if ids[e.ID] {
 					return errors.New("duplicate advisory ID")
 				}
 				ids[e.ID] = true
-				remaining -= f.UncompressedSize64
-				stamps = append(stamps, digest)
-				for _, aff := range e.Affected {
+				// Each package keeps the advisory with only its own part of
+				// it. A kernel advisory names hundreds of packages; indexing
+				// the whole of it under every one of them is what made a
+				// distribution's archive too large to hold.
+				byKey := map[string][]int{}
+				var order []string
+				for i := range e.Affected {
+					aff := &e.Affected[i]
+					if !wanted(aff.Package.Ecosystem) {
+						continue
+					}
+					if eco == EcoUbuntu {
+						// Ubuntu repeats its list of built packages inside
+						// every entry. Nothing here reads it.
+						aff.EcosystemSpecific, aff.DatabaseSpecific = nil, nil
+						// Its ranges say everything its list of every
+						// version ever published does, in far less room.
+						if len(aff.Ranges) > 0 {
+							aff.Versions = nil
+						}
+					}
 					key := indexKey(aff.Package.Ecosystem, aff.Package.Name)
-					db.byPackage[key] = append(db.byPackage[key], e)
+					if _, seen := byKey[key]; !seen {
+						order = append(order, key)
+					}
+					byKey[key] = append(byKey[key], i)
+				}
+				if len(order) == 0 {
+					return nil
+				}
+				all := e.Affected
+				for _, key := range order {
+					part := e
+					part.Affected = all[:0:0]
+					for _, i := range byKey[key] {
+						part.Affected = append(part.Affected, all[i])
+					}
+					db.byPackage[key] = append(db.byPackage[key], part)
 				}
 				db.noteBundle(e)
-				db.Count++
+				return nil
+			}
+			// Records are decoded a batch at a time on several cores and
+			// indexed in archive order, so the result does not depend on
+			// how many cores there were. The size budget is charged before
+			// a batch is read.
+			var files []*zip.File
+			for _, f := range zr.File {
+				if strings.HasSuffix(f.Name, ".json") {
+					files = append(files, f)
+				}
+			}
+			type read struct {
+				e       Entry
+				digest  [32]byte
+				decoded bool
+				err     error
+			}
+			const batch = 256
+			workers := min(runtime.NumCPU(), 8)
+			for start := 0; start < len(files); start += batch {
+				chunk := files[start:min(start+batch, len(files))]
+				for _, f := range chunk {
+					if f.UncompressedSize64 > remaining {
+						return errors.New("invalid or oversized advisory")
+					}
+					remaining -= f.UncompressedSize64
+				}
+				out := make([]read, len(chunk))
+				var wg sync.WaitGroup
+				next := make(chan int)
+				for w := 0; w < workers; w++ {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						for i := range next {
+							r := &out[i]
+							r.e, r.digest, r.decoded, r.err = readAdvisory(chunk[i], maxAdvisoryBytes, relevant)
+						}
+					}()
+				}
+				for i := range chunk {
+					next <- i
+				}
+				close(next)
+				wg.Wait()
+				for i := range out {
+					if out[i].err != nil {
+						return out[i].err
+					}
+					if err := index(out[i].e, out[i].digest, out[i].decoded); err != nil {
+						return err
+					}
+				}
 			}
 			return nil
 		}()
@@ -511,7 +635,19 @@ func Reconcile(fetched []feed.State, db *DB, prior []feed.State, now time.Time) 
 // match time rather than at index time.
 func indexKey(ecosystem, name string) string {
 	base, _, _ := strings.Cut(ecosystem, ":")
+	if strings.EqualFold(base, "PyPI") {
+		return "pypi|" + pypiName(name)
+	}
 	return strings.ToLower(base) + "|" + strings.ToLower(name)
+}
+
+// sameName reports whether an advisory's package name is the installed
+// package's, by the rules of the ecosystem.
+func sameName(ecosystem, a, b string) bool {
+	if base, _, _ := strings.Cut(ecosystem, ":"); strings.EqualFold(base, "PyPI") {
+		return pypiName(a) == pypiName(b)
+	}
+	return strings.EqualFold(a, b)
 }
 
 // Match returns the findings for an asset's packages.
@@ -635,6 +771,39 @@ func releaseOf(a *asset.Asset) string {
 	return a.Platform.DistroVersion
 }
 
+// Missing returns the ecosystems that were asked for and are not in the
+// index because their archive was not there to read. Packages of those
+// kinds were matched against nothing, which is not the same as clean.
+func (db *DB) Missing(ecos []Ecosystem) []Ecosystem {
+	var out []Ecosystem
+	for _, e := range ecos {
+		if e == "" || fromRepos(e) || slices.Contains(db.Loaded, e) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// releaseOfEcosystem splits an advisory's ecosystem into the distribution
+// and the release it is written for: "Debian:12" is Debian, 12.
+//
+// Ubuntu writes "Ubuntu:22.04:LTS" for what its ordinary repositories carry,
+// and "Ubuntu:Pro:22.04:LTS" for fixes that reach only machines with an
+// Ubuntu Pro subscription. An image built from the ordinary repositories
+// cannot install those, so they are not counted as fixes it is missing:
+// ok is false for them.
+func releaseOfEcosystem(ecosystem string) (base, release string, ok bool) {
+	base, release, _ = strings.Cut(ecosystem, ":")
+	if !strings.EqualFold(base, "Ubuntu") {
+		return base, release, true
+	}
+	if strings.HasPrefix(release, "Pro:") {
+		return base, "", false
+	}
+	return base, strings.TrimSuffix(release, ":LTS"), true
+}
+
 // distroType reports whether advisories for this package type are keyed by
 // source package.
 func distroType(t string) bool { return t == "deb" || t == "apk" || t == "rpm" }
@@ -644,11 +813,11 @@ func distroType(t string) bool { return t == "deb" || t == "apk" || t == "rpm" }
 // advisory is filed under, which for distro packages is the source's.
 func evaluate(e Entry, p, cmp asset.Package, name string, a *asset.Asset, eco, release string) (finding.Finding, bool) {
 	for _, aff := range e.Affected {
-		if !strings.EqualFold(aff.Package.Name, name) {
+		if !sameName(aff.Package.Ecosystem, aff.Package.Name, name) {
 			continue
 		}
-		base, rel, _ := strings.Cut(aff.Package.Ecosystem, ":")
-		if !strings.EqualFold(base, eco) {
+		base, rel, ok := releaseOfEcosystem(aff.Package.Ecosystem)
+		if !ok || !strings.EqualFold(base, eco) {
 			continue
 		}
 		// An advisory for another release of the same distro does not apply

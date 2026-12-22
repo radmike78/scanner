@@ -17,9 +17,15 @@ import (
 
 // Keep downloaded and expanded content bounded even when the cache is
 // supplied offline. Identifying bytes does not authenticate a publisher.
+//
+// The bounds have to hold the largest archive a publisher really ships.
+// Ubuntu's is close to 1 GiB compressed and expands to nearly 10 GiB, and
+// it grows with every advisory; at the earlier bounds of 1 GiB and 2 GiB no
+// Ubuntu image could be scanned at all. Records are read one at a time and
+// only their index is kept, so the expanded size is time, not memory.
 const (
-	maxArchiveBytes  int64 = 1 << 30
-	maxExpandedBytes int64 = 2 << 30
+	maxArchiveBytes  int64 = 4 << 30
+	maxExpandedBytes int64 = 64 << 30
 	maxAdvisoryBytes       = 16 << 20
 	maxRecords             = 500000
 )
@@ -81,22 +87,33 @@ func copyBounded(dst io.Writer, src io.Reader, limit int64) error {
 
 // Read to EOF so the ZIP checksum is checked even when the JSON decoder
 // would accept an initial object. A bad record invalidates the whole load.
-func readAdvisory(f *zip.File, remaining uint64) (Entry, [32]byte, error) {
+//
+// relevant, when given, is asked about the raw record first. A record it
+// rejects is checked for size, encoding and checksum and counted in the
+// content digest, but not decoded: it is about a release nobody asked for.
+// The returned bool says whether the record was decoded.
+func readAdvisory(f *zip.File, remaining uint64, relevant func([]byte) bool) (Entry, [32]byte, bool, error) {
 	var e Entry
 	var zero [32]byte
 	if !f.Mode().IsRegular() || f.UncompressedSize64 > maxAdvisoryBytes || f.UncompressedSize64 > remaining {
-		return e, zero, errors.New("invalid or oversized advisory")
+		return e, zero, false, errors.New("invalid or oversized advisory")
 	}
 	r, err := f.Open()
 	if err != nil {
-		return e, zero, err
+		return e, zero, false, err
 	}
 	b, err := io.ReadAll(io.LimitReader(r, maxAdvisoryBytes+1))
 	if err = errors.Join(err, r.Close()); err != nil {
-		return e, zero, err
+		return e, zero, false, err
 	}
-	if uint64(len(b)) != f.UncompressedSize64 || !utf8.Valid(b) || json.Unmarshal(b, &e) != nil || e.ID == "" {
-		return e, zero, errors.New("invalid advisory record")
+	if uint64(len(b)) != f.UncompressedSize64 || !utf8.Valid(b) {
+		return e, zero, false, errors.New("invalid advisory record")
 	}
-	return e, sha256.Sum256(b), nil
+	if relevant != nil && !relevant(b) {
+		return e, sha256.Sum256(b), false, nil
+	}
+	if json.Unmarshal(b, &e) != nil || e.ID == "" {
+		return e, zero, false, errors.New("invalid advisory record")
+	}
+	return e, sha256.Sum256(b), true, nil
 }

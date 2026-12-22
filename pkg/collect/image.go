@@ -220,6 +220,7 @@ func inventoryView(a *asset.Asset, v *view) (*asset.Asset, error) {
 	a.Facts = v.facts()
 	goPkgs, bins := v.goInventory()
 	a.Packages = append(a.Packages, goPkgs...)
+	javaInventory(a, v.files, owners)
 	markManaged(a, owners)
 	a.Binaries = bins
 	for _, b := range bins {
@@ -465,6 +466,23 @@ func walkSource(count int, open func(int) (io.ReadCloser, error), maxBytes int64
 					for _, cs := range contentSets(buf) {
 						v.contentSets[cs] = true
 					}
+					continue
+				}
+				if javaArchive(clean) {
+					// Read, inventoried and dropped: only what it holds
+					// is kept. One too large to read is said, not skipped.
+					// What it holds is kept in place of the file, so a later
+					// layer that deletes or replaces the archive removes
+					// what was found in it too.
+					if hdr.Size > maxJarBytes {
+						v.files[clean] = jarFound{Problem: fmt.Sprintf("it is larger than %d MiB", maxJarBytes>>20)}.encode()
+						continue
+					}
+					buf, err := io.ReadAll(io.LimitReader(tr, maxJarBytes))
+					if err != nil {
+						return err
+					}
+					v.files[clean] = readJar(buf, clean).encode()
 					continue
 				}
 				if interesting(clean) {
@@ -743,6 +761,10 @@ func markManaged(a *asset.Asset, owners map[string]string) {
 		}
 		for _, loc := range p.Locations {
 			loc = strings.TrimPrefix(loc, "/")
+			// A library inside an archive belongs to whoever owns the archive.
+			if i := strings.Index(loc, "!/"); i >= 0 {
+				loc = loc[:i]
+			}
 			for _, c := range []string{loc, loc + "/METADATA", loc + "/PKG-INFO", loc + "/package.json"} {
 				if o := owners[c]; o != "" {
 					p.ManagedBy = o

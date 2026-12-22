@@ -49,7 +49,7 @@ func (inv PackageInventory) valid(a workload) bool {
 		}
 	}
 	for _, pkg := range inv.Packages {
-		if !label(pkg.Name) || !label(pkg.Version) || !slices.Contains([]string{"deb", "rpm", "apk", "python", "npm", "golang"}, pkg.Type) {
+		if !label(pkg.Name) || !label(pkg.Version) || !slices.Contains([]string{"deb", "rpm", "apk", "python", "npm", "golang", "java"}, pkg.Type) {
 			return false
 		}
 	}
