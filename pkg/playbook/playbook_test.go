@@ -129,7 +129,8 @@ func TestThePlaybookDoesTheSmallestThingAndProvesIt(t *testing.T) {
 		names = append(names, task["name"].(string))
 	}
 	order := strings.Join(names, " | ")
-	want := []string{"Stop if this was started as root", "Build the candidate image", "Scan the candidate with Krino",
+	want := []string{"Stop if this was started as root", "Stop if Podman does not work, and say what to do", "Build the candidate image",
+		"Stop if the build failed, and say why", "Scan the candidate with Krino",
 		"Stop if an updated package still has a vulnerability with a fix", "Stop if the update brought in a new urgent vulnerability",
 		"Run your own check of the application", "Give the fixed image its name", "Publish the fixed image", "Remove the candidate file"}
 	at := -1
@@ -153,6 +154,37 @@ func TestThePlaybookDoesTheSmallestThingAndProvesIt(t *testing.T) {
 	smoke, _ := find(t, tasks, "Run your own check of the application")["ansible.builtin.command"].(map[string]any)
 	if !strings.Contains(smoke["argv"].(string), "--network=none") {
 		t.Errorf("the application check can reach the network: %v", smoke["argv"])
+	}
+
+	// Everything runs as the person who started it. Escalation is theirs to
+	// turn on, and when they do only the Podman steps use it: the scan and
+	// the files stay theirs.
+	if vars["krino_become"] != false {
+		t.Errorf("escalation is not off by default: %v", vars["krino_become"])
+	}
+	escalates := map[string]bool{}
+	for _, task := range tasks {
+		switch b := task["become"]; b {
+		case nil:
+		case "{{ krino_become | bool }}":
+			escalates[task["name"].(string)] = true
+		default:
+			t.Errorf("task %q escalates without being asked: become = %v", task["name"], b)
+		}
+	}
+	for _, name := range []string{"Check that Podman works", "Build the candidate image", "Save the candidate to a file so it can be checked before it is used",
+		"Hand the candidate file back to you", "Run your own check of the application", "Give the fixed image its name", "Publish the fixed image",
+		"Remove the temporary candidate name"} {
+		if !escalates[name] {
+			t.Errorf("%q cannot escalate when the person allows it", name)
+		}
+		delete(escalates, name)
+	}
+	for name := range escalates {
+		t.Errorf("%q can escalate and has no need to", name)
+	}
+	if when := find(t, tasks, "Hand the candidate file back to you")["when"]; when != "krino_become | bool" {
+		t.Errorf("the file is handed back even when nothing escalated: %v", when)
 	}
 
 	// The build file: the pinned image, one update, nothing else.
@@ -258,8 +290,9 @@ func TestTheReadmeSaysWhatWasLeftForAPerson(t *testing.T) {
 		explain.Fix{Rank: 4, Title: "Rebuild `distroless` | image", Label: "Fix soon"})
 	res := Render(r, now)
 	readme := string(file(t, res, "README.md"))
-	for _, must := range []string{"Krino wrote these files. It has not run them.", "do not run as root", "do not publish", "do not deploy",
-		"ansible-playbook fix-01-web-1.0.yml", "krino_push_to", "## Fixes that need a person", "**2. Update requests to 2.31.4**",
+	for _, must := range []string{"Krino wrote these files. It has not run them.", "stop if started as root", "do not publish", "do not deploy",
+		"ansible-playbook fix-01-web-1.0.yml", "krino_push_to",
+		"do not escalate privileges unless you say so", "-e krino_become=true --ask-become-pass", "Only the Podman steps", "## Fixes that need a person", "**2. Update requests to 2.31.4**",
 		"belongs in the application's source", "At your next build"} {
 		if !strings.Contains(readme, must) {
 			t.Errorf("the README is missing %q", must)

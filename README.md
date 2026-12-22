@@ -48,7 +48,8 @@ a routine update, watch, or no action needed here. Nothing runs as root. See
 Each fix lists the ways to do it, smallest change first, and
 `--ansible DIR` writes Ansible playbooks for the ones Krino can automate:
 update only the affected packages, prove it by scanning the result, and
-publish nothing unless told to. See
+publish nothing unless told to. They run as your normal user, and escalate
+with `become` only for the steps that need it, and only if you turn it on. See
 [Fix options and Ansible playbooks](docs/fix-options.md).
 
 No AI model is built in, and Krino's explanations are written without one. If

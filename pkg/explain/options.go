@@ -175,7 +175,7 @@ func optionsFor(act *plan.Action, a *asset.Asset, fs []finding.Finding, lead *Vu
 					plural(len(patch.Packages), "installed package", "installed packages")),
 				Risk:  "Low. " + line,
 				Lasts: "Until the image is next built from its old base, which would bring the old packages back. Do the rebuild below at the next build so the fix stays.",
-				Needs: []string{"Podman, run as your normal user", "Access to the vendor's package repositories from where you build"}})
+				Needs: []string{"Podman, run as your normal user. If Podman needs escalated privileges on your machine, the playbook can use become for those steps when you allow it", "Access to the vendor's package repositories from where you build"}})
 		}
 		rebuild := FixOption{Kind: "rebuild", Disruption: DisruptSmall, Fixes: true,
 			Title: "Rebuild the application on the patched base image",

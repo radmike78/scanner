@@ -67,8 +67,8 @@ and a `README.md` that explains them. Each playbook:
 
 - **Krino writes playbooks. It never runs them.** A person reads one and
   runs it.
-- It does not run as root and does not use `become`. It stops if started as
-  root. An administrator can allow root with `-e krino_allow_root=true`.
+- It does not escalate privileges unless you tell it to. Everything runs as
+  your normal user, and it stops if started as root.
 - It does not publish the fixed image unless you set `krino_push_to`.
 - It does not deploy anything. Rolling the fixed image out is your decision
   and your process.
@@ -79,11 +79,45 @@ front of you, and needs no inventory and no extra collections.
 
 ## Running one
 
-You need `ansible-core`, Podman, and `krino` on your PATH.
+You need `ansible-core`, Podman, and `krino` on your PATH. Run it as your
+normal user.
 
 ```
 ansible-playbook fixes/fix-01-web-1.0.yml
 ```
+
+## If escalated privileges are needed
+
+By default nothing escalates. The playbook uses Podman as your own user
+(rootless Podman), and the fixed image goes into your own Podman storage.
+
+If Podman cannot work as your user on a machine, the playbook stops before
+changing anything and tells you. You then have two choices:
+
+- Ask an administrator to set up rootless Podman for your user. It needs
+  entries for you in `/etc/subuid` and `/etc/subgid`.
+- If an administrator has allowed you to escalate (with `sudo`, for
+  example), keep running as yourself and turn on Ansible's `become`:
+
+```
+ansible-playbook fixes/fix-01-web-1.0.yml -e krino_become=true --ask-become-pass
+```
+
+With `krino_become=true`:
+
+- Only the Podman steps escalate: build, save, your application check,
+  naming the image, publishing, and clean-up.
+- The scan still runs as you, and every file the playbook writes stays
+  yours and private to you.
+- The fixed image goes into root's Podman storage, not yours. The playbook
+  says which at the end.
+
+Krino never turns this on itself. Whether you may escalate is decided by
+whoever administers the machine, through the usual `sudo` rules.
+
+Starting the whole playbook as root is refused. An administrator who needs
+that, inside a build container for example, can allow it with
+`-e krino_allow_root=true`.
 
 | Setting (`-e`) | What it does |
 |---|---|
@@ -92,6 +126,7 @@ ansible-playbook fixes/fix-01-web-1.0.yml
 | `krino_push_to=REGISTRY/REPO:TAG` | Publish the fixed image there once it has passed |
 | `krino_build_options='["--build-arg","HTTPS_PROXY=http://proxy.example:3128"]'` | Extra options for `podman build`, for example a company proxy |
 | `krino_bin=/path/to/krino` | Where Krino is, if it is not on your PATH |
+| `krino_become=true` | Let the Podman steps escalate privileges. Off unless you set it |
 
 ## After it has run
 
@@ -123,11 +158,25 @@ the result was scanned again separately:
 | Red Hat UBI 9.4 (`dnf`) | 75 updated | 775 vulnerabilities, 2 to fix now | 384, none with a published fix |
 | `python:3.9-slim`, Debian 13 (`apt`) | 31 updated | 151 the fix was for | 0 of them left |
 | `alpine:3.19` (`apk`) | 5 updated | 4 the fix was for | 0 of them left |
+| Red Hat UBI 9.4 minimal (`microdnf`) | 46 updated | 287 the fix was for | 0 of them left |
 
 Every playbook passes `ansible-playbook --syntax-check` and `ansible-lint`
 with no findings, and each one refused to run when started as root.
 
-Not tested: running as an ordinary user. The test machine only had a root
-account, so the runs used the administrator override. `microdnf` and `yum`
-images produce the same playbook with a different command and were not run.
-Publishing with `krino_push_to` was not run.
+The UBI minimal run was done three ways, as an ordinary user created for
+the test:
+
+- **As that user, with no escalation.** Scan, playbook and rootless Podman
+  all ran as the user. The fixed image was in the user's own storage.
+- **As that user, with `krino_become=true`.** Only the Podman steps
+  escalated through `sudo`. The scan ran as the user, the files stayed the
+  user's, and the fixed image was in root's storage.
+- **Started as root.** Refused, with a message saying how to escalate
+  properly.
+
+The first three images in the table were run as root with the
+administrator override, before the ordinary-user test existed.
+
+Not tested: `--ask-become-pass` with a real password (the test used a
+`sudo` rule with no password), `yum` images, and publishing with
+`krino_push_to`.

@@ -299,7 +299,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
       <span class="tags"><span class="tg d">{{.DisruptionLabel}}</span>{{if .Recommended}}<span class="tg r">Recommended</span>{{end}}{{if .Playbook}}<span class="tg p">Ansible playbook</span>{{end}}{{if not .Fixes}}<span class="tg n">Lowers the risk, does not fix it</span>{{end}}{{if .Unconfirmed}}<span class="tg n">Not confirmed available</span>{{end}}</span></summary>
       <p>{{.What}}</p>
       <dl>{{if .Risk}}<dt>Risk of breaking something</dt><dd>{{.Risk}}</dd>{{end}}{{if .Lasts}}<dt>How long it lasts</dt><dd>{{.Lasts}}</dd>{{end}}{{if .Needs}}<dt>What you need</dt><dd>{{range $i,$n := .Needs}}{{if $i}}<br>{{end}}{{$n}}{{end}}</dd>{{end}}</dl>
-      {{if .Playbook}}<p class="small">Krino can write an Ansible playbook that does this, proves it by scanning the result, and publishes nothing unless you tell it to: add <code>--ansible DIR</code> to the command.</p>{{end}}
+      {{if .Playbook}}<p class="small">Krino can write an Ansible playbook that does this as your normal user, proves it by scanning the result, and publishes nothing unless you tell it to: add <code>--ansible DIR</code> to the command.</p>{{end}}
      </details></li>{{end}}</ol></div>{{end}}
    <div class="cves">{{range .Chips}}<a href="#{{.}}">{{.}}</a>{{end}}{{if .More}}<button type="button" data-fix="{{.Rank}}">and {{.More}} more: show all in the list</button>{{end}}</div>
   </div></div>

@@ -97,7 +97,7 @@ func Render(r *explain.Report, now time.Time) Result {
 		b.WriteString("4. It runs your own check of the application, if you give it one.\n")
 		b.WriteString("5. Only then does it give the fixed image its name.\n\n")
 		b.WriteString("## What they will not do\n\n")
-		b.WriteString("- They do not run as root and do not use `become`. They stop if started as root.\n")
+		b.WriteString("- They do not escalate privileges unless you say so. Everything runs as your normal user, and they stop if started as root.\n")
 		b.WriteString("- They do not publish the fixed image unless you set `krino_push_to`.\n")
 		b.WriteString("- They do not deploy anything. Rolling the fixed image out is your decision and your process.\n")
 		b.WriteString("- They do not change the original image.\n\n")
@@ -106,13 +106,19 @@ func Render(r *explain.Report, now time.Time) Result {
 		b.WriteString("Read the playbook first. Then:\n\n```\n")
 		fmt.Fprintf(&b, "ansible-playbook %s\n", done[0].file)
 		b.WriteString("```\n\n")
+		b.WriteString("### If Podman needs escalated privileges\n\n")
+		b.WriteString("Everything runs as you by default. If Podman cannot work as your user on this machine, the playbook stops\nbefore changing anything and says so. If an administrator has allowed you to escalate, run it again like this:\n\n```\n")
+		fmt.Fprintf(&b, "ansible-playbook %s -e krino_become=true --ask-become-pass\n", done[0].file)
+		b.WriteString("```\n\n")
+		b.WriteString("Only the Podman steps (build, save, tag, publish) escalate. The scan, and every file the playbook writes,\nstay yours. The fixed image is then in root's Podman storage, not yours.\n\n")
 		b.WriteString("Useful settings, each given with `-e`:\n\n")
 		b.WriteString("| Setting | What it does |\n|---|---|\n")
 		b.WriteString("| `krino_fixed_image=NAME` | The name to give the fixed image. The default is a local name ending in `-fixed` |\n")
 		b.WriteString("| `krino_smoke_test='[\"/app/bin/server\",\"--version\"]'` | A command to run inside the fixed image. If it fails, the playbook stops |\n")
 		b.WriteString("| `krino_push_to=REGISTRY/REPO:TAG` | Publish the fixed image there once it has passed. Nothing is published without this |\n")
 		b.WriteString("| `krino_build_options='[\"--build-arg\",\"HTTPS_PROXY=http://proxy.example:3128\"]'` | Extra options for `podman build`, for example a company proxy |\n")
-		b.WriteString("| `krino_bin=/path/to/krino` | Where Krino is, if it is not on your PATH |\n\n")
+		b.WriteString("| `krino_bin=/path/to/krino` | Where Krino is, if it is not on your PATH |\n")
+		b.WriteString("| `krino_become=true` | Let the Podman steps escalate privileges. Off unless you set it |\n\n")
 		b.WriteString("## The playbooks, in the order to run them\n\n")
 		for _, e := range done {
 			p := e.fix.Patch
@@ -349,10 +355,13 @@ func one(f explain.Fix, r *explain.Report, now time.Time) (string, error) {
 	b.WriteString("#\n")
 	b.WriteString("# What it does: adds one layer to the exact image that was scanned, scans the result,\n")
 	b.WriteString("# and only if that passes gives the fixed image its name.\n")
-	b.WriteString("# What it does not do: run as root, publish anything (unless krino_push_to is set),\n")
-	b.WriteString("# deploy anything, or change the original image.\n")
+	b.WriteString("# What it does not do: publish anything (unless krino_push_to is set), deploy anything,\n")
+	b.WriteString("# or change the original image.\n")
 	b.WriteString("#\n")
 	b.WriteString("# Run it as your normal user:  ansible-playbook THIS_FILE\n")
+	b.WriteString("# Everything runs as you. If Podman needs escalated privileges on this machine and you\n")
+	b.WriteString("# are allowed to escalate, add:  -e krino_become=true --ask-become-pass\n")
+	b.WriteString("# Only the Podman steps escalate. The scan and the files stay yours.\n")
 	b.WriteString("# Needs: ansible-core, podman, and krino on your PATH.\n")
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "- name: Fix %s by updating only the affected packages\n", yamlName(short))
@@ -378,7 +387,13 @@ func one(f explain.Fix, r *explain.Report, now time.Time) (string, error) {
     # Extra options for podman build, as a list. For example a company
     # proxy: ["--build-arg", "HTTPS_PROXY=http://proxy.example:3128"]
     krino_build_options: []
-    # Set to true only if an administrator has decided this may run as root.
+    # Escalated privileges. Off by default: everything runs as you.
+    # Set to true only if Podman cannot work as your user on this machine
+    # and an administrator has allowed you to escalate. Only the Podman
+    # steps use it. Add --ask-become-pass (-K) if a password is needed.
+    krino_become: false
+    # Set to true only if an administrator has decided the whole playbook
+    # may be started as root, for example inside a build container.
     krino_allow_root: false
     # The installed packages this updates.
     krino_packages:` + empty(pkgList) + `    # The vulnerabilities this is expected to close.
@@ -395,9 +410,34 @@ func one(f explain.Fix, r *explain.Report, now time.Time) (string, error) {
       ansible.builtin.assert:
         that: krino_uid.stdout != "0" or (krino_allow_root | bool)
         fail_msg: >-
-          This playbook does not need root and will not run as root. Run it as
-          your normal user. An administrator can allow root with
+          Start this playbook as your normal user, not as root. If Podman
+          needs escalated privileges here, keep running as yourself and add
+          -e krino_become=true so that only the Podman steps escalate. An
+          administrator can allow the whole playbook to run as root with
           -e krino_allow_root=true.
+        quiet: true
+
+    - name: Check that Podman works
+      ansible.builtin.command:
+        argv: [podman, info]
+      become: "{{ krino_become | bool }}"
+      register: krino_podman
+      changed_when: false
+      failed_when: false
+
+    - name: Stop if Podman does not work, and say what to do
+      ansible.builtin.assert:
+        that: krino_podman.rc == 0
+        fail_msg: >-
+          {{ 'Podman did not work even with escalated privileges. Check that
+          Podman is installed and that you are allowed to escalate (add
+          --ask-become-pass if a password is needed).'
+          if (krino_become | bool) else
+          'Podman did not work as your user. Nothing was changed. Either ask
+          an administrator to set up rootless Podman for you (it needs
+          entries for your user in /etc/subuid and /etc/subgid), or, if you
+          are allowed to escalate, run this again with -e krino_become=true
+          and --ask-become-pass. Only the Podman steps will escalate.' }}
         quiet: true
 
     - name: Make a private working directory
@@ -420,7 +460,28 @@ func one(f explain.Fix, r *explain.Report, now time.Time) (string, error) {
               {{ ['podman', 'build', '--pull=missing'] + krino_build_options
                  + ['--tag', krino_candidate_image,
                     '--file', krino_work_dir + '/Containerfile', krino_work_dir] }}
-          changed_when: true
+          become: "{{ krino_become | bool }}"
+          register: krino_build
+          changed_when: krino_build.rc == 0
+          failed_when: false
+
+        - name: Stop if the build failed, and say why
+          ansible.builtin.assert:
+            that: krino_build.rc == 0
+            fail_msg: >-
+              The build failed. Nothing was named or published. The last lines
+              it printed were:
+              {{ (krino_build.stderr_lines | reject('search', 'level=warning') | select | list)[-5:]
+                 | map('truncate', 300, true) | join(' // ') }}
+              {{ '' if (krino_become | bool) else
+              'If this is about user IDs, namespaces or permissions, rootless
+              Podman is not fully set up for your user: ask an administrator
+              to add your user to /etc/subuid and /etc/subgid, or, if you are
+              allowed to escalate, run this again with -e krino_become=true
+              and --ask-become-pass.' }}
+              If it could not reach the package repositories, give the build
+              your proxy with krino_build_options.
+            quiet: true
 
         - name: Remove any earlier copy of the candidate file
           ansible.builtin.file:
@@ -435,7 +496,18 @@ func one(f explain.Fix, r *explain.Report, now time.Time) (string, error) {
               - --output
               - "{{ krino_work_dir }}/candidate.tar"
               - "{{ krino_candidate_image }}"
+          become: "{{ krino_become | bool }}"
           changed_when: true
+
+        # With escalated privileges the file belongs to root. The scan runs
+        # as you, so the file is handed back to you and to nobody else.
+        - name: Hand the candidate file back to you
+          ansible.builtin.file:
+            path: "{{ krino_work_dir }}/candidate.tar"
+            owner: "{{ krino_uid.stdout }}"
+            mode: "0600"
+          become: "{{ krino_become | bool }}"
+          when: krino_become | bool
 
         - name: Scan the candidate with Krino
           ansible.builtin.command:
@@ -490,17 +562,20 @@ func one(f explain.Fix, r *explain.Report, now time.Time) (string, error) {
         - name: Run your own check of the application
           ansible.builtin.command:
             argv: "{{ ['podman', 'run', '--rm', '--network=none', krino_candidate_image] + krino_smoke_test }}"
+          become: "{{ krino_become | bool }}"
           when: krino_smoke_test | length > 0
           changed_when: false
 
         - name: Give the fixed image its name
           ansible.builtin.command:
             argv: [podman, tag, "{{ krino_candidate_image }}", "{{ krino_fixed_image }}"]
+          become: "{{ krino_become | bool }}"
           changed_when: true
 
         - name: Publish the fixed image
           ansible.builtin.command:
             argv: [podman, push, "{{ krino_fixed_image }}", "{{ krino_push_to }}"]
+          become: "{{ krino_become | bool }}"
           when: krino_push_to | length > 0
           changed_when: true
 
@@ -508,6 +583,9 @@ func one(f explain.Fix, r *explain.Report, now time.Time) (string, error) {
           ansible.builtin.debug:
             msg:
               - "Fixed image: {{ krino_fixed_image }}"
+              - >-
+                {{ 'It is in the Podman storage of the root user, because krino_become was used.'
+                   if (krino_become | bool) else 'It is in your own Podman storage.' }}
               - "Closed {{ krino_closed | length }} of the {{ krino_closes | length }} vulnerabilities this fix was for."
               - >-
                 {{ 'Any that remain are also in a package that has no fix yet.'
@@ -530,6 +608,7 @@ func one(f explain.Fix, r *explain.Report, now time.Time) (string, error) {
         - name: Remove the temporary candidate name
           ansible.builtin.command:
             argv: [podman, rmi, "{{ krino_candidate_image }}"]
+          become: "{{ krino_become | bool }}"
           changed_when: false
           failed_when: false
 `)
