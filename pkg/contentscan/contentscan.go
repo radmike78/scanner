@@ -356,7 +356,7 @@ func notExample(v string) bool {
 
 // realPassword turns down what stands in for a password without being one.
 func realPassword(v string) bool {
-	if strings.ContainsAny(v, "${}<>%") || strings.HasPrefix(v, "$") {
+	if v == "" || strings.ContainsAny(v, "${}<>%") || strings.HasPrefix(v, "$") {
 		return false // a variable, filled in somewhere else
 	}
 	l := strings.ToLower(v)
