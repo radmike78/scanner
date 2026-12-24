@@ -345,16 +345,16 @@ func TestOnlyTheBrowserThatBeganASignInCanFinishIt(t *testing.T) {
 func TestTheClientSecretIsSentOnlyToTheProvider(t *testing.T) {
 	p := newProvider(t)
 	p.token = func(nonce string) string { return p.sign("RS256", "r1", p.claims(nonce)) }
-	t.Setenv("KRINO_TEST_SECRET", "s3cret/with+odd chars")
-	s := p.client(t, Provider{Groups: map[string]Role{"platform": Admin}, ClientSecret: "env:KRINO_TEST_SECRET"})
+	t.Setenv("KRINO_TEST_OIDC", "odd chars: a b+c/d&e=f")
+	s := p.client(t, Provider{Groups: map[string]Role{"platform": Admin}, ClientSecret: "env:KRINO_TEST_OIDC"})
 	if _, err := p.through(t, s); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := url.QueryUnescape(p.basic[1]); p.basic[0] != "krino" || got != "s3cret/with+odd chars" || p.seen.Get("client_secret") != "" {
+	if got, _ := url.QueryUnescape(p.basic[1]); p.basic[0] != "krino" || got != "odd chars: a b+c/d&e=f" || p.seen.Get("client_secret") != "" {
 		t.Errorf("the secret was not sent as the provider expects: %q, form %q", p.basic, p.seen.Get("client_secret"))
 	}
 	addr, _, _ := s.Begin(context.Background())
-	if strings.Contains(addr, "s3cret") {
+	if strings.Contains(addr, "odd chars") {
 		t.Error("the secret was put in an address the browser sees")
 	}
 	if _, err := NewOIDC(Provider{Name: "sso", Kind: KindOIDC, Issuer: p.srv.URL, ClientID: "krino", ClientSecret: "env:KRINO_UNSET_SECRET", Groups: map[string]Role{"a": User}}, "https://k.example.com/r"); err == nil {
