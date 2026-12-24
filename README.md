@@ -501,6 +501,8 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [admission.md](docs/admission.md) | **Registry scanning and admission control:** scan registries before images run, and have Kubernetes refuse or warn about the ones that fail |
 | [java-and-ai.md](docs/java-and-ai.md) | **Java libraries and AI workloads:** libraries inside jars and fat jars, AI software, and model files that can run code |
 | [browser.md](docs/browser.md) | **Krino in your browser:** `krino ui` scans what you name, shows the explained report and carries out a fix when you press the button, as your own user |
+| [releasing.md](docs/releasing.md) | **Releases:** how to check a download is genuine, rebuild it to the same bytes, and how a release is made |
+| [security-review-brief.md](docs/security-review-brief.md) | **For an independent security reviewer:** what to look at first, what has been tested, and where the authors are least sure |
 | [sign-in.md](docs/sign-in.md) | **Signing in and permissions:** Krino accounts, or your identity provider by OpenID Connect, SAML or LDAP (Entra ID, Google, AWS, Okta, Keycloak, Active Directory); built-in and custom roles, groups kept in step with your directory, per-person permissions, and an Administration tab to set it all up |
 | [ai-security.md](docs/ai-security.md) | **AI security and guardrails:** the security review of each AI workload, where each check comes from, and what is left to a person |
 | [fix-options.md](docs/fix-options.md) | **Fix options and Ansible playbooks:** the ways to fix each thing, smallest change first, and playbooks that do the smallest one and prove it |
