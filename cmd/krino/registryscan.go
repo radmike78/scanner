@@ -225,7 +225,8 @@ func policyFlags(fs *flag.FlagSet) func() admission.Policy {
 	unscanned := fs.String("unscanned", def.Unscanned, "an image Krino has not scanned: deny, warn or allow")
 	blockGaps := fs.Bool("block-gaps", false, "also refuse images whose scan could not read everything")
 	maxAge := fs.Duration("max-age", def.MaxAge, "refuse results older than this (0 to disable); krino reeval refreshes them")
+	unread := fs.String("unread-models", def.UnreadModels, "an AI model file that can run code and could not be read: deny, warn or allow")
 	return func() admission.Policy {
-		return admission.Policy{Enforce: *enforce, BlockOn: *blockOn, Unscanned: *unscanned, BlockGaps: *blockGaps, MaxAge: *maxAge}
+		return admission.Policy{Enforce: *enforce, BlockOn: *blockOn, Unscanned: *unscanned, BlockGaps: *blockGaps, MaxAge: *maxAge, UnreadModels: *unread}
 	}
 }

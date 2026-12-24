@@ -10,16 +10,19 @@ left to a person.
 
 ## Where the checks come from
 
-Two bodies publish what "secure" means for an AI system. Krino follows both.
+Three bodies publish what "secure" means for an AI system. Krino follows
+all three.
 
 | Body | What Krino takes from it |
 |---|---|
 | [Open Secure AI Alliance](https://secureaialliance.org/) | The layout of the review. Its SAFE working group (Shared AI Findings Exchange, version 1.0, October 2026) examines an AI incident layer by layer: model, instructions, safeguards, tools, environment, monitoring, human operations, supply chain, serving path, authorization, workflow. Krino's review uses the same layers, and the same rule that missing evidence is "insufficient evidence", not a pass |
 | [Coalition for Secure AI](https://www.coalitionforsecureai.org/) (CoSAI, an OASIS Open project) | The controls themselves: its papers on signing model artifacts, Model Context Protocol security, secure-by-design agentic systems and zero trust for AI systems, and the risks and controls named in its risk map |
 
+| [OWASP](https://genai.owasp.org/) | The risk names in its Top 10 for Agentic Applications 2026 (ASI01 to ASI10), cited beside the checks on MCP servers |
+
 SAFE's layer names are used under its Creative Commons Attribution 4.0
-licence. Krino is not a member of either body and nothing here is endorsed
-by them.
+licence. Krino is not a member of any of these bodies and nothing here is
+endorsed by them.
 
 The Alliance's own summary of the point: an AI agent "is more than a
 language model. It's a software system built from models, the harnesses that
@@ -37,8 +40,10 @@ system, and this review is that part.
 | **Present, not proven** | The control exists, but a scan cannot show that it is used or that it works |
 | **In place** | The evidence supports it |
 
-`--fail-on fix_now` fails on an **Act now** row. The other marks do not fail
-a build: they need a person's judgement.
+`--fail-on fix_now` fails on an **Act now** row. It also fails when a model
+file that can run code could not be read: a part of the image that was not
+checked has not passed. The other marks do not fail a build: they need a
+person's judgement.
 
 ## What is checked
 
@@ -49,6 +54,10 @@ a build: they need a person's judgement.
 | Supply chain | Known vulnerabilities | The rest of the report | An image |
 | Safeguards | Guardrails on prompts and answers | Guardrail software in the image, and, in a cluster, guardrail software in any other image running in the same namespace | An image; better with a cluster |
 | Tools | Tools a model can use | Model Context Protocol libraries, and software that runs code a model writes or lets one drive a browser | An image |
+| Tools | MCP servers a model is given | The settings files that say which MCP servers a model may use: which run commands, which are given the whole filesystem, which run tools without asking a person | An image |
+| Supply chain | Where MCP server code comes from | Whether each server is downloaded when the application starts, and whether it is held to one exact version or digest | An image |
+| Tools | Connections to MCP servers | Whether a server on the network is reached over plain http | An image |
+| Tools | Credentials in MCP settings | Keys written into the settings file, as opposed to a reference to one kept elsewhere | An image |
 | Tools | Access it holds | Secrets given to the workload, whether its service account token is mounted, and what that account can do | A cluster, and the permission rules (`krino integrate grant NAME --include-rbac`) |
 | Environment | Containment | Root, privileged mode, host access, added capabilities | A cluster. From an image alone, only its default user |
 | Environment | Outgoing connections | Whether a network policy that restricts outgoing connections selects the workload | A cluster, `--include-network-policies`, and permission to list network policies |
@@ -59,6 +68,51 @@ administrator chooses to give. Krino's standard reader role includes
 neither, and a scan without them marks those rows "Krino cannot see this".
 A network policy list that is refused or cut short is recorded as a gap and
 is not treated as "no policy".
+
+### MCP servers
+
+An MCP (Model Context Protocol) server gives a model tools: read these
+files, query that database, run this command. AI applications keep the list
+of servers a model may use in a settings file. Krino reads those files, so
+the report says what a model in the image has been handed.
+
+| File | Used by |
+|---|---|
+| `.mcp.json`, `.claude.json` | Claude Code |
+| `claude_desktop_config.json` | Claude Desktop |
+| `.cursor/mcp.json` | Cursor |
+| `.vscode/mcp.json`, `mcp-config.json` | Visual Studio Code and GitHub Copilot |
+| `mcp_config.json` | Windsurf |
+| `cline_mcp_settings.json` | Cline |
+| `.gemini/settings.json` | Gemini CLI |
+| any other `.json` file with `mcp` in its name | read if it has the same layout |
+
+For each server the report says how it is started or reached, and what
+stands out:
+
+- **Not held to a fixed version.** `npx -y some-server`, `uvx some-server`
+  or a container image by tag downloads whatever is current when the
+  application starts. What runs can change while the image stays the same,
+  and Krino has not scanned it. A package pinned to an exact version, or an
+  image pinned to a digest, is not flagged. The report still notes that a
+  pinned package's own dependencies are not pinned by that.
+- **Runs commands**, **given the whole filesystem**, **drives a web
+  browser**. Recognised from the server's name, package and arguments.
+- **Its tools run without a person being asked.** The settings switch
+  approval off (`autoApprove`, `alwaysAllow`, `trust`).
+- **Not encrypted.** A server on another machine reached over `http`.
+- **A credential is written in its settings.** A key in `env` or `headers`
+  given as a value. A reference such as `${TOKEN}` is not flagged. The
+  value is never kept; the report names the variable. It also appears in
+  the [Credentials and harm](credentials-and-harm.md) tab.
+
+What Krino cannot tell from a settings file: what a server's tools really
+do. That is in the server's code. A server Krino did not flag has not been
+shown to be safe. Recognition of "runs commands" and the like is by name,
+so a server called something unrevealing is not caught.
+
+Settings a person adds on their own machine after the image is built are
+not in the image and are not seen.
 
 ### Guardrails
 
@@ -146,8 +200,11 @@ talked around.
 | The same, with the model file swapped after signing | Marked "Act now", named in the report's first line, and `--fail-on fix_now` failed |
 | A local Kubernetes API with two AI agents built on a Red Hat UBI Python image with the real `mcp`, `langchain-core`, `bentoml` and `nemoguardrails` packages installed: one exposed, privileged, with a token that can read Secrets and no guardrail; one locked down with NeMo Guardrails beside it and a default-deny network policy | Every row came out as the configuration warranted: six "Needs attention" on the first, none from the cluster settings on the second, and the guardrail found beside it |
 | The same cluster with permission to list network policies taken away | A gap was recorded and the row said Krino could not see it |
+| An image with two MCP settings files naming six servers (unpinned `npx` and `uvx`, a pinned one that runs commands with approval switched off, an image pinned by digest, one over plain http, one over https), a pickle that runs a command, and a 260 MB PyTorch file | Four MCP rows marked "Needs attention" with the right servers named in each; the pinned and https servers not flagged; the key in the settings named by variable and never shown; the pickle marked "Act now"; the large file reported as not read, and `--fail-on fix_now` failed. Checked in a browser at desktop and phone width |
 
-Not tested: a real OpenShift AI cluster, the OpenShift AI guardrails
+Not tested: MCP settings files written by the tools themselves (the
+layouts were taken from each tool's documentation and are covered by unit
+tests), a real OpenShift AI cluster, the OpenShift AI guardrails
 orchestrator image, a signature made through Sigstore with a real identity
 (the format is covered by a unit test with a generated certificate), and
 any workload on a GPU.

@@ -17,6 +17,7 @@ import (
 	"github.com/radmike78/scanner/pkg/contentscan"
 	"github.com/radmike78/scanner/pkg/correlate"
 	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/modelfile"
 	"github.com/radmike78/scanner/pkg/prioritize"
 	"github.com/radmike78/scanner/pkg/reeval"
 )
@@ -48,12 +49,17 @@ type Policy struct {
 	// a stale result says nothing about CVEs published since. Zero turns
 	// it off; krino reeval refreshes matches without rescanning.
 	MaxAge time.Duration `json:"max_age"`
+	// UnreadModels is what happens to an image holding an AI model file
+	// in a format that can run code when loaded, which Krino could not
+	// read: "deny" (default), "warn" or "allow". What such a file would
+	// do is not known, and not known is not the same as safe.
+	UnreadModels string `json:"unread_models"`
 }
 
 // DefaultPolicy refuses act-now findings and unscanned images when
 // enforcing, and warns about them otherwise.
 func DefaultPolicy() Policy {
-	return Policy{BlockOn: "act", Unscanned: "deny", MaxAge: 7 * 24 * time.Hour}
+	return Policy{BlockOn: "act", Unscanned: "deny", MaxAge: 7 * 24 * time.Hour, UnreadModels: "deny"}
 }
 
 // Verdict is the decision for one image with its reasons.
@@ -69,6 +75,11 @@ type Verdict struct {
 	// no doubt, and SignsOfHarm things with no ordinary reason to be there.
 	Credentials int `json:"credentials,omitempty"`
 	SignsOfHarm int `json:"signs_of_harm,omitempty"`
+	// UnsafeModels counts AI model files that would run commands when
+	// loaded or that differ from what their signature says was signed,
+	// and UnreadModels those that can run code and could not be read.
+	UnsafeModels int `json:"model_files_unsafe,omitempty"`
+	UnreadModels int `json:"model_files_not_checked,omitempty"`
 	// Top names the findings that decided it, most urgent first.
 	Top      []string `json:"top,omitempty"`
 	Decision Decision `json:"decision"`
@@ -177,6 +188,50 @@ func Evaluate(image, digest string, rec *reeval.Record, p Policy, now time.Time)
 		}
 		if v.Credentials > 0 {
 			fail(fmt.Sprintf("%d credential(s) stored in the image, readable by anyone who can pull it: replace and remove them", v.Credentials))
+		}
+	}
+	// AI model files. One that would run commands, or that is not the file
+	// its signature covers, is refused wherever findings are. One that
+	// could run code and was not read is refused unless the policy says
+	// otherwise: a check that passes what it could not read is no check.
+	if f := rec.Asset.Facts; f != nil && len(f.Models) > 0 {
+		var runs, unread []string
+		for _, m := range f.Models {
+			switch {
+			case m.Risk == modelfile.RunsCommands:
+				runs = append(runs, m.Path)
+			case m.Risk == modelfile.CanRunCode && !m.Inspected:
+				unread = append(unread, m.Path)
+			}
+		}
+		var changed []string
+		for name, c := range modelfile.Cover(f.ModelSignatures, f.Models) {
+			if c.State == modelfile.Differs {
+				changed = append(changed, name)
+			}
+		}
+		sort.Strings(changed)
+		v.UnsafeModels, v.UnreadModels = len(runs)+len(changed), len(unread)
+		if p.BlockOn != "none" {
+			if len(runs) > 0 {
+				fail(fmt.Sprintf("%d AI model file(s) would run commands when loaded: %s", len(runs), runs[0]))
+			}
+			if len(changed) > 0 {
+				fail(fmt.Sprintf("%d AI model file(s) differ from what the signature in the image says was signed: %s", len(changed), changed[0]))
+			}
+		}
+		if len(unread) > 0 {
+			why := fmt.Sprintf("%d AI model file(s) can run code when loaded and could not be read, so what they would do is not known: %s", len(unread), unread[0])
+			switch p.UnreadModels {
+			case "allow":
+			case "warn":
+				v.Reasons = append(v.Reasons, why)
+				if v.Decision == Allow {
+					v.Decision = Warn
+				}
+			default:
+				fail(why + " (use a format that cannot carry code, or set --unread-models)")
+			}
 		}
 	}
 	if p.BlockGaps && len(rec.Asset.Gaps) > 0 {

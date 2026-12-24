@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"servers\":{\"\":{\"url\":\"0\",\"heAders\":{\"AuthoriZAtion\":\"\"}}}}")

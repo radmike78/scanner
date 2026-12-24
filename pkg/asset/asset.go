@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/radmike78/scanner/pkg/contentscan"
+	"github.com/radmike78/scanner/pkg/mcpconfig"
 	"github.com/radmike78/scanner/pkg/modelfile"
 )
 
@@ -162,6 +163,10 @@ type Facts struct {
 	// Suspicious are signs that something was put in the image to do
 	// harm. Each is a reason for a person to look, not a verdict.
 	Suspicious []contentscan.Hit `json:"suspicious,omitempty"`
+	// MCP are the Model Context Protocol servers an AI application in the
+	// image is set up to use, read from its settings files. A server gives
+	// a model tools; this is the list of what a model here was handed.
+	MCP []mcpconfig.Server `json:"mcp_servers,omitempty"`
 }
 
 // Binary is one compiled program with readable build information.

@@ -28,6 +28,7 @@ import (
 	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/contentscan"
+	"github.com/radmike78/scanner/pkg/mcpconfig"
 	"github.com/radmike78/scanner/pkg/modelfile"
 	"github.com/radmike78/scanner/pkg/rpmdb"
 )
@@ -659,6 +660,22 @@ func walkSource(count int, open func(int) (io.ReadCloser, error), maxBytes int64
 						return err
 					}
 					v.files[clean] = readJar(buf, clean).encode()
+					continue
+				}
+				if mcpconfig.Candidate(clean) && hdr.Size <= mcpconfig.MaxBytes && !interesting(clean) {
+					// The settings that say which tools an AI model in
+					// this image is given. Read for that, and for
+					// credentials like any other settings file.
+					buf, err := io.ReadAll(io.LimitReader(tr, mcpconfig.MaxBytes))
+					if err != nil {
+						return err
+					}
+					if servers := mcpconfig.Parse(clean, buf); len(servers) > 0 {
+						v.mcp[clean] = servers
+					}
+					if contentscan.Wanted(clean, hdr.Size) {
+						v.note(clean, contentscan.Scan(clean, buf))
+					}
 					continue
 				}
 				if interesting(clean) {

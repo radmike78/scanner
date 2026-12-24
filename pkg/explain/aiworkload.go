@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/mcpconfig"
 	"github.com/radmike78/scanner/pkg/modelfile"
 )
 
@@ -45,6 +46,11 @@ type AIWorkload struct {
 	// CanRunCode counts model files in a format that can carry code, in
 	// which nothing suspicious was seen or which could not be read.
 	CanRunCode int `json:"model_files_that_can_carry_code"`
+	// NotRead counts the ones among those that Krino could not read, so
+	// what they would run when loaded is not known.
+	NotRead int `json:"model_files_not_checked"`
+	// Servers are the MCP servers this image sets up for a model to use.
+	Servers []MCPServer `json:"mcp_servers,omitempty"`
 	// Check are the review's findings that need action, as sentences.
 	Check []string `json:"what_to_check"`
 
@@ -362,13 +368,18 @@ func aiWorkload(a *asset.Asset, t Target, at placed) *AIWorkload {
 		return rank[w.Models[i].Risk] < rank[w.Models[j].Risk]
 	})
 
-	if len(have) == 0 && len(w.Models) == 0 {
+	var servers []mcpconfig.Server
+	if a.Facts != nil {
+		servers = a.Facts.MCP
+	}
+	if len(have) == 0 && len(w.Models) == 0 && len(servers) == 0 {
 		return nil
 	}
+	w.NotRead = notRead
 	for _, k := range []aiKind{aiServe, aiFramework, aiAgent, aiMCP, aiExec, aiGuard, aiVector, aiTool} {
 		w.Software = append(w.Software, have[k]...)
 	}
-	serves, agent := len(have[aiServe]) > 0, len(have[aiAgent]) > 0 || len(have[aiMCP]) > 0 || len(have[aiExec]) > 0
+	serves, agent := len(have[aiServe]) > 0, len(have[aiAgent]) > 0 || len(have[aiMCP]) > 0 || len(have[aiExec]) > 0 || len(servers) > 0
 	switch {
 	case serves:
 		w.What = "This image serves AI models: it answers requests by running a model."
@@ -384,11 +395,16 @@ func aiWorkload(a *asset.Asset, t Target, at placed) *AIWorkload {
 		w.What = "This image works with a vector database, which is how documents are given to an AI model."
 	case len(have[aiTool]) > 0:
 		w.What = "This image contains tools for working with AI models."
+	case len(servers) > 0:
+		w.What = "This image holds the settings of an AI application: they say which tools a model is given."
 	default:
 		w.What = "This image contains AI model files."
 	}
-	if n := len(w.Models); n > 0 && len(have) > 0 {
+	if n := len(w.Models); n > 0 && (len(have) > 0 || len(servers) > 0) {
 		w.What += " It contains " + plural(n, "model file", "model files") + "."
+	}
+	if n := len(servers); n > 0 && len(have) > 0 {
+		w.What += " Its settings give a model " + plural(n, "MCP server", "MCP servers") + " to use."
 	}
 	scanned := len(at.runs) > 0
 	add := func(layer, title string, st AIStatus, finding, do, guidance string) {
@@ -495,10 +511,14 @@ func aiWorkload(a *asset.Asset, t Target, at placed) *AIWorkload {
 		if len(have[aiExec]) > 0 {
 			parts = append(parts, "it contains software that runs code a model writes, or lets one drive a browser ("+sample(names(have[aiExec]), 3)+")")
 		}
+		w.Servers = mcpReview(servers, func(layer, title string, st AIStatus, finding, unnamed, do, guidance string) {
+			add(layer, title, st, finding, do, guidance)
+			w.Review[len(w.Review)-1].unnamed = unnamed
+		})
 		if len(parts) > 0 {
 			add(layerTools, "Tools a model can use", AIAttention,
 				"A model can act through this image: "+strings.Join(parts, ", and ")+". Krino cannot see which tools are switched on or what each is allowed to do.", do, toolGuide)
-		} else {
+		} else if len(servers) == 0 {
 			add(layerTools, "Tools a model can use", AIUnknown,
 				"It is built on a framework that can give a model tools. An image does not show which, if any, are switched on.", do, toolGuide)
 		}

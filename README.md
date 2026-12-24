@@ -55,6 +55,11 @@ in files a later build step deleted, and for signs that something was put
 there to do harm, such as a cryptocurrency miner. See
 [Credentials and signs of harm](docs/credentials-and-harm.md).
 
+An image that sets up MCP servers for an AI model has them reviewed: which
+can run commands, which are downloaded at start without a fixed version,
+and which hold a key in their settings. A model file Krino could not read is
+never counted as a pass.
+
 Each AI workload also gets a security review: guardrails, model signatures,
 what a model could do through it, the access it holds, and how it is
 contained. The review follows the Open Secure AI Alliance's control layers

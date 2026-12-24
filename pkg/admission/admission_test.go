@@ -14,6 +14,7 @@ import (
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/contentscan"
 	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/modelfile"
 	"github.com/radmike78/scanner/pkg/reeval"
 )
 
@@ -66,6 +67,20 @@ func TestEvaluate(t *testing.T) {
 		{"a credential, auditing", withFacts(asset.Facts{Secrets: []contentscan.Hit{{Kind: contentscan.Secret, Confidence: contentscan.Confirmed}}}), DefaultPolicy(), Warn, "readable by anyone who can pull it"},
 		{"something that only reads like a password", withFacts(asset.Facts{Secrets: []contentscan.Hit{{Kind: contentscan.Secret, Confidence: contentscan.Likely}}}), enforce, Allow, ""},
 		{"a sign of harm", withFacts(asset.Facts{Suspicious: []contentscan.Hit{{Kind: contentscan.Suspicious, What: "the address of a cryptocurrency mining pool", Path: "/opt/x/config.json", Confidence: contentscan.Confirmed}}}), enforce, Deny, "mining pool in /opt/x/config.json"},
+		// AI model files: what would run commands is refused, and so is what
+		// could run code and was not read, unless the policy says otherwise.
+		{"a model file that runs commands", withFacts(asset.Facts{Models: []modelfile.File{{Path: "models/bad.pkl", Risk: modelfile.RunsCommands, Inspected: true}}}), enforce, Deny, "would run commands when loaded: models/bad.pkl"},
+		{"a model file that was read and is clean", withFacts(asset.Facts{Models: []modelfile.File{{Path: "models/ok.pkl", Risk: modelfile.CanRunCode, Inspected: true}}}), enforce, Allow, ""},
+		{"a model file that cannot carry code", withFacts(asset.Facts{Models: []modelfile.File{{Path: "models/ok.safetensors", Risk: modelfile.DataOnly}}}), enforce, Allow, ""},
+		{"a model file that could not be read", withFacts(asset.Facts{Models: []modelfile.File{{Path: "models/big.pt", Risk: modelfile.CanRunCode}}}), enforce, Deny, "could not be read, so what they would do is not known: models/big.pt"},
+		{"the same, auditing", withFacts(asset.Facts{Models: []modelfile.File{{Path: "models/big.pt", Risk: modelfile.CanRunCode}}}), DefaultPolicy(), Warn, "could not be read"},
+		{"the same, when the policy only warns", withFacts(asset.Facts{Models: []modelfile.File{{Path: "models/big.pt", Risk: modelfile.CanRunCode}}}), Policy{Enforce: true, BlockOn: "act", UnreadModels: "warn"}, Warn, "could not be read"},
+		{"the same, when the policy allows it", withFacts(asset.Facts{Models: []modelfile.File{{Path: "models/big.pt", Risk: modelfile.CanRunCode}}}), Policy{Enforce: true, BlockOn: "act", UnreadModels: "allow"}, Allow, ""},
+		{"a policy written before the option existed", withFacts(asset.Facts{Models: []modelfile.File{{Path: "models/big.pt", Risk: modelfile.CanRunCode}}}), Policy{Enforce: true, BlockOn: "act"}, Deny, "could not be read"},
+		{"a model file changed since it was signed", withFacts(asset.Facts{
+			Models:          []modelfile.File{{Path: "models/m.safetensors", Risk: modelfile.DataOnly, SHA256: strings.Repeat("a", 64)}},
+			ModelSignatures: []modelfile.Signature{{Path: "models/model.sig", Method: "files", Resources: []modelfile.Resource{{Name: "m.safetensors", Algorithm: "sha256", Digest: strings.Repeat("b", 64)}}}},
+		}), enforce, Deny, "differ from what the signature"},
 		{"a credential, never refusing on findings", withFacts(asset.Facts{Secrets: []contentscan.Hit{{Kind: contentscan.Secret, Confidence: contentscan.Confirmed}}}), Policy{Enforce: true, BlockOn: "none"}, Allow, ""},
 	}
 	for _, c := range cases {

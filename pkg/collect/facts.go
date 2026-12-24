@@ -15,6 +15,7 @@ import (
 
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/contentscan"
+	"github.com/radmike78/scanner/pkg/mcpconfig"
 )
 
 // binDirs are where a shell or a tool would be found on PATH. Facts are
@@ -62,6 +63,8 @@ type view struct {
 	// file is gone from what the image shows and is still in the image.
 	leaks  map[string][]contentscan.Hit
 	buried []contentscan.Hit
+	// mcp are the MCP servers each settings file sets up for a model.
+	mcp map[string][]mcpconfig.Server
 }
 
 // maxLeaks bounds how many hits are carried. An image with more than this
@@ -94,6 +97,7 @@ func newView() *view {
 
 		contentSets: map[string]bool{},
 		leaks:       map[string][]contentscan.Hit{},
+		mcp:         map[string][]mcpconfig.Server{},
 	}
 }
 
@@ -104,6 +108,7 @@ func (v *view) remove(p string) {
 	delete(v.setuid, p)
 	delete(v.caps, p)
 	delete(v.binaries, p)
+	delete(v.mcp, p)
 	if hits, ok := v.leaks[p]; ok {
 		v.bury(hits)
 		delete(v.leaks, p)
@@ -137,6 +142,7 @@ func (v *view) overlay(upper *view, hidden map[string]bool) {
 	overlayIndex(v.setuid, upper.setuid, hidden)
 	overlayIndex(v.caps, upper.caps, hidden)
 	overlayIndex(v.binaries, upper.binaries, hidden)
+	overlayIndex(v.mcp, upper.mcp, hidden)
 	maps.Copy(v.contentSets, upper.contentSets)
 	for name, hits := range v.leaks {
 		if masked(name, hidden) {
@@ -424,6 +430,18 @@ func (v *view) facts() *asset.Facts {
 	// What the image shows first, then what it only hides. A credential
 	// that is still in its file is not said a second time for an earlier
 	// copy of the same file.
+	for _, servers := range v.mcp {
+		for _, s := range servers {
+			s.File = "/" + s.File
+			f.MCP = append(f.MCP, s)
+		}
+	}
+	sort.Slice(f.MCP, func(i, j int) bool {
+		if f.MCP[i].File != f.MCP[j].File {
+			return f.MCP[i].File < f.MCP[j].File
+		}
+		return f.MCP[i].Name < f.MCP[j].Name
+	})
 	shown := map[string]bool{}
 	var all []contentscan.Hit
 	for _, hits := range v.leaks {

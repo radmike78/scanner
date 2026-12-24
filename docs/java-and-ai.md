@@ -95,7 +95,10 @@ would import when loaded. It never loads or runs the file.
 - **Can run code, nothing dangerous seen.** The format allows it, and what
   Krino read looked like ordinary machine-learning code.
 - **Can run code, not checked.** The file was larger than 256 MiB,
-  compressed, or in a layout Krino does not read.
+  compressed, or in a layout Krino does not read. Krino does not treat this
+  as a pass: the summary says so, `--fail-on` fails, and `krino admit`
+  refuses the image unless the policy says otherwise
+  (`--unread-models`, see [admission](admission.md)).
 
 Every model file is also fingerprinted (SHA-256) and compared with any
 model signature shipped in the image. See

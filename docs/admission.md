@@ -114,8 +114,24 @@ without a restart.
 | `--block-on` | `act` | Findings that fail an image: `act` (act now), `schedule` (also schedule), `none` |
 | `--unscanned` | `deny` | An image with no scan, or whose tag cannot be resolved: `deny`, `warn`, `allow` |
 | `--block-gaps` | off | Also fail images whose scan could not read everything |
+| `--unread-models` | `deny` | An AI model file in a format that can run code when loaded, which Krino could not read: `deny`, `warn`, `allow`. See below |
 | `--max-age` | `168h` | Fail results not re-matched for this long: `krino reeval` refreshes them |
 | `--exempt-namespace` | `kube-system` | Admit without checks (repeatable) |
+
+### AI model files
+
+A check that passes what it could not read is no check. So an image is
+refused when it holds an AI model file that:
+
+- would run commands when loaded;
+- is different from what the signature shipped with it says was signed;
+- is in a format that can run code when loaded (Python pickle), and Krino
+  could not read it, usually because it is larger than 256 MiB.
+
+The first two follow `--block-on`. The third has its own switch,
+`--unread-models`, because the way out is different: store the model in a
+format that cannot carry code (safetensors, GGUF or ONNX), or decide that
+you trust where the file came from and set `--unread-models=warn`.
 
 ### Break-glass
 

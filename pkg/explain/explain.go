@@ -145,6 +145,9 @@ type Counts struct {
 	// ChangedModels counts AI model files that differ from what their
 	// signature says they contained when signed.
 	ChangedModels int `json:"model_files_changed_since_signing,omitempty"`
+	// UnreadModels counts AI model files in a format that can run code
+	// which Krino could not read. What they would do is not known.
+	UnreadModels int `json:"model_files_not_checked,omitempty"`
 	// Credentials counts credentials found in images whose form leaves no
 	// doubt, PossibleCredentials values that only read like a password,
 	// and SignsOfHarm things that have no ordinary reason to be there.
@@ -628,6 +631,7 @@ func Build(in Input) *Report {
 				r.AI = append(r.AI, *w)
 				r.Counts.UnsafeModels += w.RunsCommands
 				r.Counts.ChangedModels += w.Changed
+				r.Counts.UnreadModels += w.NotRead
 			}
 			if l := leftBehind(a, t.Name); l != nil {
 				r.Left = append(r.Left, *l)
@@ -663,6 +667,12 @@ func Build(in Input) *Report {
 	if n := r.Counts.ChangedModels; n > 0 {
 		r.Takeaways = append([]string{fmt.Sprintf("%s different from what the signature shipped with %s says was signed. See the AI workloads tab.",
 			plural(n, "AI model file is", "AI model files are"), map[bool]string{true: "it", false: "them"}[n == 1])}, r.Takeaways...)
+	}
+	if n := r.Counts.UnreadModels; n > 0 {
+		// Not read is not the same as safe, and the reader should not
+		// have to open a tab to learn that part was not checked.
+		r.Takeaways = append(r.Takeaways, fmt.Sprintf("%s in a format that can run code when loaded, and Krino could not read %s. What %s would do is not known. See the AI workloads tab.",
+			plural(n, "AI model file is", "AI model files are"), map[bool]string{true: "it", false: "them"}[n == 1], map[bool]string{true: "it", false: "they"}[n == 1]))
 	}
 	r.Takeaways = append(leftTakeaways(r), r.Takeaways...)
 	return r

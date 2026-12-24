@@ -46,7 +46,7 @@ func admitCmd(args []string) error {
 		return fmt.Errorf("usage: krino admit --store DIR --tls-cert FILE --tls-key FILE [--enforce]")
 	}
 	policy := pol()
-	if fs.NArg() != 0 || *reload <= 0 || *resolveTimeout <= 0 || policy.MaxAge < 0 || !slices.Contains([]string{"act", "schedule", "none"}, policy.BlockOn) || !slices.Contains([]string{"warn", "deny", "allow"}, policy.Unscanned) || strings.TrimSpace(*group) != *group || strings.HasPrefix(*group, "system:") || *group == "*" {
+	if fs.NArg() != 0 || *reload <= 0 || *resolveTimeout <= 0 || policy.MaxAge < 0 || !slices.Contains([]string{"act", "schedule", "none"}, policy.BlockOn) || !slices.Contains([]string{"warn", "deny", "allow"}, policy.Unscanned) || !slices.Contains([]string{"warn", "deny", "allow"}, policy.UnreadModels) || strings.TrimSpace(*group) != *group || strings.HasPrefix(*group, "system:") || *group == "*" {
 		return fmt.Errorf("invalid admission policy, durations or break-glass group")
 	}
 	store, err := reeval.NewFileStore(*storeDir)

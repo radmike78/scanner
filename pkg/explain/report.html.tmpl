@@ -550,6 +550,11 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
    <div><p>{{.Finding}}</p>{{if .Do}}<p><b>What to do.</b> {{.Do}}</p>{{end}}
    {{if .Guidance}}<p class="small">{{.Layer}} · {{.Guidance}}.</p>{{end}}</div></details>{{end}}</div>{{end}}
   {{if .Ask}}<details class="fold"><summary>{{len .Ask}} questions a scan cannot answer</summary><p class="small">Put these to whoever runs it.</p><ul class="aicheck">{{range .Ask}}<li>{{.Question}} <span class="small">({{.Layer}})</span></li>{{end}}</ul></details>{{end}}
+  {{if .Servers}}<details class="fold"><summary>MCP servers a model is given ({{len .Servers}})</summary>
+  <div class="scroll"><table><thead><tr><th>Server</th><th>How it is started or reached</th><th style="width:36%">What stands out</th></tr></thead><tbody>
+  {{range .Servers}}<tr><td><b>{{.Name}}</b><br><span class="small mono">{{.File}}</span></td><td>{{.How}}</td><td>{{if .Notes}}{{join .Notes ". "}}.{{else}}<span class="small">Nothing</span>{{end}}</td></tr>
+  {{end}}</tbody></table></div>
+  <p class="small" style="margin:10px 0 0">An MCP server gives a model tools: reading files, querying a database, running a command. This is the list in the image's own settings. What each server does with a request is in its code, which these settings do not show.</p></details>{{end}}
   {{if .Software}}<details class="fold"><summary>AI software found ({{len .Software}})</summary><ul>{{range .Software}}<li>{{.}}</li>{{end}}</ul></details>{{end}}
   {{if .Models}}<details class="fold"{{if or .RunsCommands .Changed}} open{{end}}><summary>Model files ({{len .Models}})</summary>
   <div class="scroll"><table><thead><tr><th>File</th><th>Size</th><th>Format</th><th>Can loading it run code?</th><th>Signed?</th></tr></thead><tbody>
@@ -558,7 +563,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
   <p class="small" style="margin:10px 0 0">A Python pickle is a small program the loader runs, so a model in that format can run anything when it is loaded. Krino reads what it would import, without loading it. Seeing nothing dangerous is not proof a pickle is safe. The full fingerprints are in the JSON output.</p></details>{{end}}
  </div>{{end}}
  <details class="card fold"><summary>What Krino checks here, and what it does not</summary>
-  <p>Krino checks the software in an AI image for known vulnerabilities, like any other image. It checks whether model files can run code, whether they are signed and unchanged, whether guardrail software is present, what a model could do through the workload, and, when it has scanned the cluster, how the workload is contained and what it can reach.</p>
+  <p>Krino checks the software in an AI image for known vulnerabilities, like any other image. It checks whether model files can run code, whether they are signed and unchanged, whether guardrail software is present, what a model could do through the workload, which MCP servers its settings give a model and where their code comes from, and, when it has scanned the cluster, how the workload is contained and what it can reach.</p>
   <p>The review is laid out by the control layers the Open Secure AI Alliance uses to examine AI incidents, and draws on the Coalition for Secure AI's published guidance. A control is marked in place only when Krino has evidence for it. “Present, not proven” means the control exists but a scan cannot show that it is used or that it works.</p>
   <p style="margin:0">Krino does not test how a model behaves: whether it can be talked into something it should not do, what it was trained on, or whether its answers are right. Those need tests against the running model.</p></details>
 </section>

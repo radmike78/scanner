@@ -518,6 +518,11 @@ func assess(args []string, run assessRun) error {
 		if len(rep.Gaps) > 0 {
 			return fmt.Errorf("part of the scan could not be read, so it has not passed: %s", rep.Gaps[0])
 		}
+		if m := rep.Counts.UnreadModels; m > 0 {
+			// A model file that can run code and was not read is a part
+			// of the image that was not checked, like any other gap.
+			return fmt.Errorf("%d AI model file(s) can run code when loaded and could not be read, so the scan has not passed", m)
+		}
 	}
 	if failed > 0 {
 		return fmt.Errorf("%d image(s) could not be scanned; the report lists them", failed)
