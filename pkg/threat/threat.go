@@ -281,6 +281,7 @@ func (in *Intel) loadEPSS(rc *bufio.Reader, m *sourceRead) error {
 		}
 	}
 	cr := csv.NewReader(reader)
+	cr.ReuseRecord = true
 	header := false
 	for {
 		rec, err := cr.Read()
@@ -294,10 +295,12 @@ func (in *Intel) loadEPSS(rc *bufio.Reader, m *sourceRead) error {
 			header = true
 			continue
 		}
-		if len(rec) < 2 || len(rec) > 3 || len(scores) >= 2000000 || !cveID.MatchString(strings.ToUpper(rec[0])) || (!m.issued.IsZero() && !header) {
+		// The file has some four hundred thousand rows, so the number is
+		// checked by hand: the pattern said the same and took longer.
+		id := strings.ToUpper(rec[0])
+		if len(rec) < 2 || len(rec) > 3 || len(scores) >= 2000000 || !isCVE(id) || (!m.issued.IsZero() && !header) {
 			return errors.New("invalid EPSS record")
 		}
-		id := strings.ToUpper(rec[0])
 		score, err := strconv.ParseFloat(rec[1], 64)
 		if _, exists := scores[id]; exists || err != nil || math.IsNaN(score) || score < 0 || score > 1 {
 			return errors.New("invalid EPSS score")
@@ -437,9 +440,18 @@ func (in *Intel) States(now time.Time) []State {
 		}
 		sort.Strings(cves)
 		h := sha256.New()
+		// Written by hand, a line at a time through a buffer. It is the
+		// same text as "%s=%.0f\n" gives, for every one of the scores.
+		w := bufio.NewWriterSize(h, 64<<10)
+		var line []byte
 		for _, cve := range cves {
-			fmt.Fprintf(h, "%s=%.0f\n", cve, in.EPSS[cve]/EPSSStep)
+			line = append(line[:0], cve...)
+			line = append(line, '=')
+			line = strconv.AppendFloat(line, in.EPSS[cve]/EPSSStep, 'f', 0, 64)
+			line = append(line, '\n')
+			_, _ = w.Write(line)
 		}
+		_ = w.Flush()
 		out = append(out, State{
 			SourceID: "epss", Snapshot: fmt.Sprintf("sha256:%x", h.Sum(nil)),
 			LastSuccess: now, LastAttempt: now, Records: len(cves),
@@ -507,4 +519,21 @@ func (in *Intel) PinnedSource(id string) (string, time.Time) {
 		return "", time.Time{}
 	}
 	return m.digest, m.issued
+}
+
+// isCVE reports whether s is a CVE number written in capitals: CVE, a
+// four-digit year, and four to nineteen more digits.
+func isCVE(s string) bool {
+	if len(s) < 13 || len(s) > 28 || s[:4] != "CVE-" || s[8] != '-' {
+		return false
+	}
+	for i := 4; i < len(s); i++ {
+		if i == 8 {
+			continue
+		}
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }

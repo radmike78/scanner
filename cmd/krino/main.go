@@ -555,7 +555,11 @@ func autofixCmd(args []string) error {
 		corr := correlate.Correlate(&graph, nil)
 		intel := threat.LoadWith(ctx, threat.Options{KEV: *kevSrc, EPSS: *epssSrc, EUVD: *euvdSrc, Offline: *offline, Dir: *dbDir})
 		fmt.Fprintln(os.Stderr, intel.Summary())
-		scored := prioritize.Apply(corr.Apply(intel.Apply(db.Match(a))), &graph, prioritize.DefaultPolicy())
+		matched := db.Match(a)
+		if err := db.Err(); err != nil {
+			return nil, nil, nil, fmt.Errorf("advisory data: %w", err)
+		}
+		scored := prioritize.Apply(corr.Apply(intel.Apply(matched)), &graph, prioritize.DefaultPolicy())
 		fmt.Fprintf(os.Stderr, "scanned %s: %d package(s), %d finding(s)\n", ref, len(a.Packages), len(scored))
 		return a, scored, feeds, nil
 	}
@@ -794,7 +798,11 @@ func rebaseCmd(args []string) error {
 		corr := correlate.Correlate(&graph, nil)
 		intel := threat.LoadWith(ctx, threat.Options{KEV: *kevSrc, EPSS: *epssSrc, EUVD: *euvdSrc, Offline: *offline, Dir: *dbDir})
 		fmt.Fprintln(os.Stderr, intel.Summary())
-		scored := prioritize.Apply(corr.Apply(intel.Apply(db.Match(a))), &graph, prioritize.DefaultPolicy())
+		matched := db.Match(a)
+		if err := db.Err(); err != nil {
+			return nil, nil, fmt.Errorf("advisory data: %w", err)
+		}
+		scored := prioritize.Apply(corr.Apply(intel.Apply(matched)), &graph, prioritize.DefaultPolicy())
 		fmt.Fprintf(os.Stderr, "scanned %s: %d package(s), %d finding(s)\n", ref, len(a.Packages), len(scored))
 		return a, scored, nil
 	}
@@ -1104,7 +1112,11 @@ func reevalCmd(args []string) error {
 	rematch := func(a *asset.Asset) ([]finding.Finding, error) {
 		g := asset.Graph{Assets: []asset.Asset{*a}}
 		corr := correlate.Correlate(&g, nil)
-		return prioritize.Apply(corr.Apply(intel.Apply(db.Match(a))), &g, policy), nil
+		matched := db.Match(a)
+		if err := db.Err(); err != nil {
+			return nil, fmt.Errorf("advisory data: %w", err)
+		}
+		return prioritize.Apply(corr.Apply(intel.Apply(matched)), &g, policy), nil
 	}
 
 	res := reeval.Run(records, feeds, rematch, now)

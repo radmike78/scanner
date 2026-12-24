@@ -143,6 +143,8 @@ you run is out of support. See [Fix options and Ansible playbooks](fix-options.m
 
 To scan an image that is not in a registry, save it to a file and scan the
 file: `podman save -o app.tar IMAGE`, then `bin/krino assess docker-archive:app.tar`.
+An image scanned from a file is named in the results by its image ID, the
+number `podman images` shows for it.
 
 ## Java applications and AI workloads
 

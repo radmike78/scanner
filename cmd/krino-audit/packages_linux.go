@@ -78,6 +78,9 @@ func (a subject) execute(ctx context.Context, root, name string, f approval) ([]
 			return nil, invalid
 		}
 		findings := db.Match(a.inventory)
+		if db.Err() != nil {
+			return nil, invalid
+		}
 		if len(findings) > 2000 {
 			return nil, evidencebatch.ErrPartial
 		}

@@ -38,14 +38,15 @@ func TestAnImageSavedToAFileCanBeScanned(t *testing.T) {
 	if err := tarball.WriteToFile(path, tag, img); err != nil {
 		t.Fatal(err)
 	}
-	want, _ := img.Digest()
+	// A saved image is named by its image ID, as "podman images" names it.
+	want, _ := img.ConfigName()
 
 	a, err := Image(context.Background(), ArchivePrefix+path, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if a.Source.Digest != want.String() || a.Source.Collector != asset.CollectorLocalStore || a.Source.Reference != ArchivePrefix+path {
-		t.Errorf("source = %+v, want digest %s read from the file", a.Source, want)
+		t.Errorf("source = %+v, want image ID %s read from the file", a.Source, want)
 	}
 	if a.Kind != asset.KindContainerImage || a.User != "1001" || a.Platform.Distro != "alpine" {
 		t.Errorf("asset = kind %s, user %q, distro %q", a.Kind, a.User, a.Platform.Distro)

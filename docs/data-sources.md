@@ -40,9 +40,29 @@ read the tracker itself, and so now does Krino.
   has reached its end of life, Krino still reads the OSV archive, so an
   old release is never read as clean because the tracker is silent.
 - An online scan of a Debian image contacts
-  `security-tracker.debian.org`. Offline, carry `Debian.tracker.json.gz`
+  `security-tracker.debian.org`. Offline, carry `Debian-tracker.zip`
   from the advisory directory of a machine that has scanned a Debian image
   online. Without it, Krino uses `Debian.zip` as before.
+
+## Reading only what an image needs
+
+An advisory archive holds every advisory an ecosystem has ever had, and an
+image has a few dozen packages. Krino used to read the whole archive on
+every scan, which was most of the time a scan took.
+
+It now reads an archive whole once, when the archive is new, and writes
+down which records speak about which package, in a file beside it ending
+`.index.json.gz`. After that a scan reads that list and only the records
+for the packages it meets.
+
+- The list is tied to its archive by the archive's SHA-256, worked out
+  from the archive's bytes on every scan. A list for another archive, or a
+  damaged one, is not used. It is made again.
+- The list can be deleted at any time. It costs a few seconds to make.
+- If the directory cannot be written to, scans still work, at the old
+  speed.
+- A record that is needed and cannot be read stops the scan. It is never
+  reported as a clean result.
 
 ## Backport blindness
 

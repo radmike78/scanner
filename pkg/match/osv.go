@@ -1,8 +1,6 @@
 package match
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -12,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -290,8 +287,14 @@ func download(ctx context.Context, url, dest string) error {
 // DB is an in-memory index of advisories, keyed by ecosystem and package name.
 type DB struct {
 	byPackage map[string][]Entry
-	Count     int
-	Loaded    []Ecosystem
+	// lazy are the archives whose records are read as packages are
+	// matched, and mu guards them and byPackage. loadErr is the first
+	// record that was needed and could not be read.
+	lazy    []*lazyArchive
+	mu      sync.Mutex
+	loadErr error
+	Count   int
+	Loaded  []Ecosystem
 	// Content is the digest of the advisories actually parsed, per ecosystem.
 	//
 	// This is a different question from the digest of the archive. OSV
@@ -420,7 +423,10 @@ func LoadFor(cacheDir string, ecos []Ecosystem, releases map[Ecosystem][]string)
 				}
 			}
 		}
-		file, err := openFeed(archivePath(cacheDir, eco))
+		// The archive is not read here. What is read is an index of which
+		// of its records speak about which package, and the records for a
+		// package are read when a package of that name is first matched.
+		content, err := db.attach(cacheDir, eco, wanted, covered)
 		if err != nil {
 			if os.IsNotExist(err) {
 				if tracked {
@@ -430,168 +436,14 @@ func LoadFor(cacheDir string, ecos []Ecosystem, releases map[Ecosystem][]string)
 			}
 			return nil, err
 		}
-		var stamps [][32]byte
-		err = func() error {
-			defer file.Close()
-			st, err := file.Stat()
-			if err != nil {
-				return err
-			}
-			zr, err := zip.NewReader(file, st.Size())
-			if err != nil {
-				return err
-			}
-			if len(zr.File) > maxRecords {
-				return errors.New("too many feed entries")
-			}
-			remaining := uint64(maxExpandedBytes)
-			ids := map[string]bool{}
-			// When only some releases are wanted, a record that never
-			// names one of them is not worth decoding.
-			var relevant func([]byte) bool
-			if set, limited := releases[eco]; limited {
-				var marks [][]byte
-				for _, r := range set {
-					marks = append(marks, []byte(`"`+string(eco)+":"+r))
-				}
-				relevant = func(raw []byte) bool {
-					for _, m := range marks {
-						if bytes.Contains(raw, m) {
-							return true
-						}
-					}
-					return false
-				}
-			}
-			// index files one decoded record. It runs on one goroutine, in
-			// archive order.
-			index := func(e Entry, digest [32]byte, decoded bool) error {
-				stamps = append(stamps, digest)
-				db.Count++
-				if !decoded {
-					return nil
-				}
-				if ids[e.ID] {
-					return errors.New("duplicate advisory ID")
-				}
-				ids[e.ID] = true
-				// Each package keeps the advisory with only its own part of
-				// it. A kernel advisory names hundreds of packages; indexing
-				// the whole of it under every one of them is what made a
-				// distribution's archive too large to hold.
-				byKey := map[string][]int{}
-				var order []string
-				for i := range e.Affected {
-					aff := &e.Affected[i]
-					if !wanted(aff.Package.Ecosystem) {
-						continue
-					}
-					if _, rel, _ := strings.Cut(aff.Package.Ecosystem, ":"); covered[rel] {
-						continue
-					}
-					if eco == EcoUbuntu {
-						// Ubuntu repeats its list of built packages inside
-						// every entry. Nothing here reads it.
-						aff.EcosystemSpecific, aff.DatabaseSpecific = nil, nil
-						// Its ranges say everything its list of every
-						// version ever published does, in far less room.
-						if len(aff.Ranges) > 0 {
-							aff.Versions = nil
-						}
-					}
-					key := indexKey(aff.Package.Ecosystem, aff.Package.Name)
-					if _, seen := byKey[key]; !seen {
-						order = append(order, key)
-					}
-					byKey[key] = append(byKey[key], i)
-				}
-				if len(order) == 0 {
-					return nil
-				}
-				all := e.Affected
-				for _, key := range order {
-					part := e
-					part.Affected = all[:0:0]
-					for _, i := range byKey[key] {
-						part.Affected = append(part.Affected, all[i])
-					}
-					db.byPackage[key] = append(db.byPackage[key], part)
-				}
-				db.noteBundle(e)
-				return nil
-			}
-			// Records are decoded a batch at a time on several cores and
-			// indexed in archive order, so the result does not depend on
-			// how many cores there were. The size budget is charged before
-			// a batch is read.
-			var files []*zip.File
-			for _, f := range zr.File {
-				if strings.HasSuffix(f.Name, ".json") {
-					files = append(files, f)
-				}
-			}
-			type read struct {
-				e       Entry
-				digest  [32]byte
-				decoded bool
-				err     error
-			}
-			const batch = 256
-			workers := min(runtime.NumCPU(), 8)
-			for start := 0; start < len(files); start += batch {
-				chunk := files[start:min(start+batch, len(files))]
-				for _, f := range chunk {
-					if f.UncompressedSize64 > remaining {
-						return errors.New("invalid or oversized advisory")
-					}
-					remaining -= f.UncompressedSize64
-				}
-				out := make([]read, len(chunk))
-				var wg sync.WaitGroup
-				next := make(chan int)
-				for w := 0; w < workers; w++ {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
-						for i := range next {
-							r := &out[i]
-							r.e, r.digest, r.decoded, r.err = readAdvisory(chunk[i], maxAdvisoryBytes, relevant)
-						}
-					}()
-				}
-				for i := range chunk {
-					next <- i
-				}
-				close(next)
-				wg.Wait()
-				for i := range out {
-					if out[i].err != nil {
-						return out[i].err
-					}
-					if err := index(out[i].e, out[i].digest, out[i].decoded); err != nil {
-						return err
-					}
-				}
-			}
-			return nil
-		}()
-		if err != nil {
-			return nil, err
-		}
-		// Sorted, because zip iteration order is not a property of the data.
-		if len(stamps) == 0 {
-			return nil, errors.New("archive contains no advisories")
-		}
-		slices.SortFunc(stamps, func(a, b [32]byte) int { return bytes.Compare(a[:], b[:]) })
-		h := sha256.New()
-		for _, st := range stamps {
-			h.Write(st[:])
-		}
 		if tracked {
 			// Both were read, so both decide whether the data moved.
+			h := sha256.New()
+			h.Write([]byte(content))
 			h.Write([]byte(db.Content[eco]))
+			content = fmt.Sprintf("sha256:%x", h.Sum(nil))
 		}
-		db.Content[eco] = fmt.Sprintf("sha256:%x", h.Sum(nil))
+		db.Content[eco] = content
 		db.Loaded = append(db.Loaded, eco)
 		if eco == EcoRedHat {
 			if err := db.loadRepoCPE(cacheDir); err != nil {
@@ -701,6 +553,28 @@ func (db *DB) Match(a *asset.Asset) []finding.Finding {
 	release := releaseOf(a)
 	scopes := db.rpmScopesFor(a)
 
+	// Everything this image will ask about is read in one pass.
+	var keys []string
+	for _, p := range a.Packages {
+		if p.Type == "rpm" {
+			for _, scope := range scopes {
+				keys = append(keys, scope.base+"|"+strings.ToLower(p.Name))
+				if p.SourceName != "" && p.SourceName != p.Name {
+					keys = append(keys, scope.base+"|"+strings.ToLower(p.SourceName))
+				}
+			}
+			continue
+		}
+		if eco := osvEcosystem(p, a); eco != "" && !upstreamSkipped(p) {
+			name := p.Name
+			if distroType(p.Type) && p.SourceName != "" {
+				name = p.SourceName
+			}
+			keys = append(keys, indexKey(eco, name))
+		}
+	}
+	db.ensure(keys)
+
 	for _, p := range a.Packages {
 		if p.Type == "rpm" {
 			out = append(out, db.matchRPM(p, a, scopes)...)
@@ -729,7 +603,7 @@ func (db *DB) Match(a *asset.Asset) []finding.Finding {
 				cmp.Version = p.SourceVersion
 			}
 		}
-		for _, e := range db.byPackage[indexKey(eco, name)] {
+		for _, e := range db.lookup(indexKey(eco, name)) {
 			if f, ok := evaluate(e, p, cmp, name, a, eco, release); ok {
 				out = append(out, f)
 			}

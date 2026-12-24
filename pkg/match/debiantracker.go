@@ -1,10 +1,12 @@
 package match
 
 import (
+	"archive/zip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -43,7 +45,15 @@ var (
 	cveID      = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,19}$`)
 )
 
-func trackerPath(dir string) string { return filepath.Join(dir, "Debian.tracker.json.gz") }
+// The tracker's records are kept in the same form as an OSV archive, one
+// record to a file in a zip, so that a scan reads only the records for the
+// packages it meets, as it does for any other archive.
+func trackerPath(dir string) string      { return filepath.Join(dir, "Debian-tracker.zip") }
+func trackerIndexPath(dir string) string { return filepath.Join(dir, "Debian-tracker.index.json.gz") }
+
+// trackerReleases is the name, inside the kept tracker, of the list of
+// releases it answers for.
+const trackerReleases = "RELEASES"
 
 // fetchDebianTracker refreshes the tracker and stores what it says as
 // advisory records, one per CVE.
@@ -86,11 +96,61 @@ func fetchDebianTracker(ctx context.Context, dir string, maxAge time.Duration, b
 	if err != nil {
 		return fail(err)
 	}
-	if err := writeEntries(path, entries); err != nil {
+	if err := writeTracker(path, entries); err != nil {
 		return fail(err)
 	}
+	// The form an earlier Krino kept it in is no longer read.
+	_ = os.Remove(filepath.Join(dir, "Debian.tracker.json.gz"))
 	st.LastSuccess = st.LastAttempt
 	return done()
+}
+
+// writeTracker keeps the tracker's records. The same records always give
+// the same bytes, so that "the data changed" means it did.
+func writeTracker(path string, entries []repoRecord) error {
+	if len(entries) == 0 || len(entries) > maxRecords {
+		return errors.New("empty or oversized tracker")
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tracker-zip-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	zw := zip.NewWriter(tmp)
+	releases := map[string]bool{}
+	for _, e := range entries {
+		for _, a := range e.Affected {
+			if _, rel, ok := strings.Cut(a.Package.Ecosystem, ":"); ok {
+				releases[rel] = true
+			}
+		}
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: e.ID + ".json", Method: zip.Deflate})
+		if err != nil {
+			return errors.Join(err, tmp.Close())
+		}
+		if err := json.NewEncoder(w).Encode(e); err != nil {
+			return errors.Join(err, tmp.Close())
+		}
+	}
+	list := make([]string, 0, len(releases))
+	for r := range releases {
+		list = append(list, r)
+	}
+	sort.Strings(list)
+	w, err := zw.CreateHeader(&zip.FileHeader{Name: trackerReleases, Method: zip.Deflate})
+	if err != nil {
+		return errors.Join(err, tmp.Close())
+	}
+	if err := json.NewEncoder(w).Encode(list); err != nil {
+		return errors.Join(err, tmp.Close())
+	}
+	if err := zw.Close(); err != nil {
+		return errors.Join(err, tmp.Close())
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // readDebianTracker turns the tracker's file into advisory records. The
@@ -192,46 +252,59 @@ func readDebianTracker(path string) ([]repoRecord, error) {
 	return out, nil
 }
 
-// loadDebianTracker indexes the stored tracker records and returns the
-// releases they answer for. ok is false when there is no tracker file,
-// which leaves Debian to the OSV archive.
+// loadDebianTracker makes the kept tracker ready to be read from, and
+// returns the releases it answers for. ok is false when there is no
+// tracker file, which leaves Debian to the OSV archive.
 func (db *DB) loadDebianTracker(dir string, wanted func(string) bool) (covered map[string]bool, ok bool, err error) {
-	entries, digest, err := readEntries(trackerPath(dir))
+	path := trackerPath(dir)
+	list, err := trackerCovers(path)
 	if os.IsNotExist(err) {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("Debian tracker: %w", err)
 	}
-	covered = map[string]bool{}
-	for _, e := range entries {
-		e.feed = debianTrackerFeed
-		byKey := map[string][]int{}
-		var order []string
-		for i := range e.Affected {
-			aff := &e.Affected[i]
-			_, rel, _ := strings.Cut(aff.Package.Ecosystem, ":")
-			covered[rel] = true
-			if !wanted(aff.Package.Ecosystem) {
-				continue
-			}
-			key := indexKey(aff.Package.Ecosystem, aff.Package.Name)
-			if _, seen := byKey[key]; !seen {
-				order = append(order, key)
-			}
-			byKey[key] = append(byKey[key], i)
-		}
-		all := e.Affected
-		for _, key := range order {
-			part := e
-			part.Affected = all[:0:0]
-			for _, i := range byKey[key] {
-				part.Affected = append(part.Affected, all[i])
-			}
-			db.byPackage[key] = append(db.byPackage[key], part)
-		}
+	content, err := db.attachFile(path, trackerIndexPath(dir), EcoDebian, debianTrackerFeed, wanted, nil)
+	if err != nil {
+		return nil, false, fmt.Errorf("Debian tracker: %w", err)
 	}
-	db.Count += len(entries)
-	db.Content[EcoDebian] = digest
+	db.Content[EcoDebian] = content
+	covered = map[string]bool{}
+	for _, r := range list {
+		covered[r] = true
+	}
 	return covered, true, nil
+}
+
+// trackerCovers reads the list of releases out of the kept tracker.
+func trackerCovers(path string) ([]string, error) {
+	f, err := openFeed(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	zr, err := zip.NewReader(f, st.Size())
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range zr.File {
+		if e.Name != trackerReleases || e.UncompressedSize64 > 1<<16 {
+			continue
+		}
+		r, err := e.Open()
+		if err != nil {
+			return nil, err
+		}
+		var list []string
+		err = json.NewDecoder(io.LimitReader(r, 1<<16)).Decode(&list)
+		if err = errors.Join(err, r.Close()); err != nil {
+			return nil, err
+		}
+		return list, nil
+	}
+	return nil, errors.New("the kept tracker does not say which releases it covers")
 }

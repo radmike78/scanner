@@ -643,9 +643,12 @@ krino scan registry.internal/team/app:1.4 --db ./osv --offline \
   `curl -o redhat-repository-to-cpe.json https://security.access.redhat.com/data/metrics/repository-to-cpe.json`.
   Rocky and AlmaLinux images use the Red Hat archive too.
 - Debian images are matched against Debian's own security tracker, which
-  is converted when downloaded: copy `Debian.tracker.json.gz` from the
+  is converted when downloaded: copy `Debian-tracker.zip` from the
   advisory directory of a machine that has scanned a Debian image online.
   Without it Krino falls back to `Debian.zip`, which runs a little behind.
+- Files ending `.index.json.gz` are lists Krino makes for itself, of which
+  records in an archive speak about which package. They need not be
+  carried: Krino makes them again in a few seconds on the first scan.
 - Amazon Linux, Oracle Linux and Fedora data is converted when downloaded,
   so carry the converted files rather than downloading by hand: copy
   `Amazon-Linux-2023.updateinfo.json.gz`, `Oracle-Linux-9.updateinfo.json.gz`,

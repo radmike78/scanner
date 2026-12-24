@@ -91,7 +91,12 @@ func archiveImage(ref, path string, maxBytes int64) (*asset.Asset, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read image archive %s: %w (save one image per file, for example: podman save -o FILE IMAGE)", path, err)
 	}
-	digest, err := img.Digest()
+	// A saved image is named by its image ID: the digest of its
+	// configuration, which is what "podman images" shows for it. It has no
+	// registry digest of its own. One can be worked out, by compressing
+	// every layer as a registry would hold it, but that took as long as
+	// the rest of the scan and gave a number no other tool agrees on.
+	digest, err := img.ConfigName()
 	if err != nil {
 		return nil, err
 	}

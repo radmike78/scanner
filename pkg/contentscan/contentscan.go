@@ -161,6 +161,65 @@ type rule struct {
 	only func(p string) bool
 }
 
+// need gives each rule, by its place in the list, pieces of plain text one
+// of which a line must hold for the rule to match it. Looking for them
+// first is what keeps a scan fast: almost no line holds any, and the
+// pattern is never run. Each must be something the pattern cannot match
+// without. fold means the pattern ignores case, and the pieces are written
+// in lower case.
+var need = [...]struct {
+	any  []string
+	fold bool
+}{
+	{[]string{"PRIVATE KEY"}, false},
+	{[]string{"PuTTY-User-Key-File-"}, false},
+	{[]string{"AKIA", "ASIA", "AIDA", "AROA"}, false},
+	{[]string{"secret"}, true},
+	{[]string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"}, false},
+	{[]string{"glpat-", "gldt-", "glrt-", "glptt-"}, false},
+	{[]string{"xox"}, false},
+	{[]string{"hooks.slack.com/services/"}, false},
+	{[]string{"sk_live_", "rk_live_"}, false},
+	{[]string{"AIza"}, false},
+	{[]string{`"service_account"`}, false},
+	{[]string{"npm_", ":_authToken"}, false},
+	{[]string{"pypi-AgEIcHlwaS5vcmc"}, false},
+	{[]string{"SG."}, false},
+	{[]string{"sk-ant-"}, false},
+	{[]string{"T3BlbkFJ"}, false},
+	{[]string{"hf_"}, false},
+	{[]string{"AccountKey="}, false},
+	{[]string{`"auth"`}, false},
+	{[]string{"://"}, false},
+	{[]string{"://"}, false},
+	{[]string{"password"}, true},
+	{[]string{"password", "passwd", "pwd", "secret", "key", "token"}, true},
+	{[]string{"define("}, true},
+	{[]string{"stratum"}, true},
+	{[]string{"/dev/tcp/", "/dev/udp/", "/bin/", "exec:"}, false},
+	{[]string{"$_"}, false},
+	{[]string{"curl", "wget"}, false},
+	{[]string{"EICAR-STANDARD-ANTIVIRUS-TEST-FILE"}, false},
+}
+
+func init() {
+	if len(need) != len(rules) {
+		panic("contentscan: every rule needs its pieces of plain text, and need has a different number of entries")
+	}
+	for i := range rules {
+		armed = append(armed, armedRule{&rules[i], need[i].any, need[i].fold})
+	}
+}
+
+// armedRule is a rule with its pieces of plain text.
+type armedRule struct {
+	*rule
+	any  []string
+	fold bool
+}
+
+var armed []armedRule
+
 // The forms below are each provider's own published format. A rule is here
 // only when the form is distinctive enough that a match is not a guess.
 var rules = []rule{
@@ -245,14 +304,68 @@ func Scan(p string, data []byte) []Hit {
 		kind Kind
 	}
 	seen := map[place]bool{}
-	for li, line := range bytes.Split(data, []byte("\n")) {
-		if len(line) > 4096 {
-			line = line[:4096]
+	// Which rules can match anything in this file at all. For nearly
+	// every file the answer is none, and the file is done.
+	ascii := true
+	for _, c := range data {
+		if c >= 0x80 {
+			ascii = false
+			break
 		}
-		text := string(line)
-		for _, r := range rules {
-			if per[r.name] >= 5 || r.only != nil && !r.only(p) {
+	}
+	// A pattern that ignores case also takes letters from outside the
+	// basic alphabet for some of ours: a long s for an s, a Kelvin sign
+	// for a k. Lower-casing the plain letters would miss those, so in a
+	// file with such bytes the rules that ignore case are always run.
+	var lower []byte
+	var active []*armedRule
+	for i := range armed {
+		r := &armed[i]
+		if r.only != nil && !r.only(p) {
+			continue
+		}
+		hay := data
+		if r.fold {
+			if !ascii {
+				active = append(active, r)
 				continue
+			}
+			if lower == nil {
+				lower = lowerASCII(data)
+			}
+			hay = lower
+		}
+		if holdsAny(hay, r.any) {
+			active = append(active, r)
+		}
+	}
+	if len(active) == 0 {
+		return nil
+	}
+	for li, at := 0, 0; at <= len(data); li++ {
+		end := bytes.IndexByte(data[at:], '\n')
+		if end < 0 {
+			end = len(data)
+		} else {
+			end += at
+		}
+		from, to := at, min(end, at+4096)
+		at = end + 1
+		line := data[from:to]
+		text := ""
+		for _, r := range active {
+			if per[r.name] >= 5 {
+				continue
+			}
+			if r.fold {
+				if ascii && !holdsAny(lower[from:to], r.any) {
+					continue
+				}
+			} else if !holdsAny(line, r.any) {
+				continue
+			}
+			if text == "" {
+				text = string(line)
 			}
 			m := r.re.FindStringSubmatch(text)
 			if m == nil {
@@ -292,6 +405,28 @@ func Scan(p string, data []byte) []Hit {
 			per[r.name]++
 			out = append(out, h)
 		}
+	}
+	return out
+}
+
+func holdsAny(hay []byte, pieces []string) bool {
+	for _, piece := range pieces {
+		if bytes.Contains(hay, []byte(piece)) {
+			return true
+		}
+	}
+	return false
+}
+
+// lowerASCII lower-cases the plain letters and leaves every other byte,
+// so that a place in the copy is the same place in the original.
+func lowerASCII(b []byte) []byte {
+	out := make([]byte, len(b))
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		out[i] = c
 	}
 	return out
 }

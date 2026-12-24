@@ -471,9 +471,9 @@ func (db *DB) matchRPM(p asset.Package, a *asset.Asset, scopes []rpmScope) []fin
 	for _, scope := range scopes {
 		best := map[string]finding.Finding{}
 		mentioned := map[string]bool{}
-		candidates := db.byPackage[scope.base+"|"+strings.ToLower(p.Name)]
+		candidates := db.lookup(scope.base + "|" + strings.ToLower(p.Name))
 		if p.SourceName != "" && p.SourceName != p.Name {
-			candidates = append(candidates[:len(candidates):len(candidates)], db.byPackage[scope.base+"|"+strings.ToLower(p.SourceName)]...)
+			candidates = append(candidates[:len(candidates):len(candidates)], db.lookup(scope.base+"|"+strings.ToLower(p.SourceName))...)
 		}
 		for _, e := range candidates {
 			if inScope(e, p, scope) {

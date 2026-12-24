@@ -52,11 +52,15 @@ type analyser struct {
 // It returns the findings and fills supply-chain and lifecycle data on a.
 func (an *analyser) analyse(ctx context.Context, ref string, a *asset.Asset) ([]finding.Finding, error) {
 	ecos := match.EcosystemsFor(a)
-	// Ubuntu's advisories for every release it has shipped do not fit in
-	// memory together. This image uses one release; keep that one.
+	// Naming the release lets the loader leave out what is written for
+	// other releases, and for Debian lets it skip the archive altogether
+	// when Debian's own tracker answers for this one.
 	var releases map[match.Ecosystem][]string
-	if slices.Contains(ecos, match.EcoUbuntu) && a.Platform.DistroVersion != "" {
+	switch {
+	case a.Platform.Distro == "ubuntu" && a.Platform.DistroVersion != "":
 		releases = map[match.Ecosystem][]string{match.EcoUbuntu: {a.Platform.DistroVersion}}
+	case a.Platform.Distro == "debian" && a.Platform.DistroVersion != "":
+		releases = map[match.Ecosystem][]string{match.EcoDebian: {a.Platform.DistroVersion}}
 	}
 	db, err := an.db(ctx, ecos, releases)
 	if err != nil {
@@ -88,6 +92,11 @@ func (an *analyser) analyse(ctx context.Context, ref string, a *asset.Asset) ([]
 	}
 
 	matched := db.Match(a)
+	// An advisory that was needed and could not be read is a scan that
+	// may be missing findings. It stops here and is not reported as clean.
+	if err := db.Err(); err != nil {
+		return nil, fmt.Errorf("advisory data: %w", err)
+	}
 	for _, g := range db.Coverage(a) {
 		a.Gaps = append(a.Gaps, g)
 		fmt.Fprintf(an.log, "  gap: %s\n", g)

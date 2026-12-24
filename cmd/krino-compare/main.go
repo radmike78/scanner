@@ -235,6 +235,9 @@ func (t target) compare(ctx context.Context, token string, db *match.DB, issued,
 				windows[3].start = time.Now()
 				findings := db.Match(t.inventory)
 				windows[3].end = time.Now()
+				if err := db.Err(); err != nil {
+					return nil, err
+				}
 				return json.Marshal(findings)
 			case "clair":
 				defer release()

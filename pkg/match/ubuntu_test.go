@@ -64,11 +64,11 @@ func TestUbuntuAdvisoriesMatchTheImagesRelease(t *testing.T) {
 		t.Errorf("read %d records, want every one of %d", only.Count, len(records))
 	}
 	for _, key := range []string{indexKey("Ubuntu", "zlib")} {
-		if len(only.byPackage[key]) != 0 {
+		if len(only.lookup(key)) != 0 {
 			t.Errorf("an advisory for another release was kept under %s", key)
 		}
 	}
-	for _, e := range only.byPackage[indexKey("Ubuntu", "openssl")] {
+	for _, e := range only.lookup(indexKey("Ubuntu", "openssl")) {
 		for _, aff := range e.Affected {
 			if aff.Package.Ecosystem != "Ubuntu:22.04:LTS" {
 				t.Errorf("%s kept an entry for %s", e.ID, aff.Package.Ecosystem)
@@ -108,7 +108,7 @@ func TestUbuntuAdvisoriesMatchTheImagesRelease(t *testing.T) {
 	if again.Content[EcoUbuntu] != only.Content[EcoUbuntu] || again.Content[EcoUbuntu] != all.Content[EcoUbuntu] || only.Content[EcoUbuntu] == "" {
 		t.Error("the content digest depends on what was kept or on the order records were decoded in")
 	}
-	a, b := only.byPackage[indexKey("Ubuntu", "pkg300")], again.byPackage[indexKey("Ubuntu", "pkg300")]
+	a, b := only.lookup(indexKey("Ubuntu", "pkg300")), again.lookup(indexKey("Ubuntu", "pkg300"))
 	if len(a) != 1 || len(b) != 1 || a[0].ID != b[0].ID {
 		t.Error("two loads of the same archive indexed it differently")
 	}
