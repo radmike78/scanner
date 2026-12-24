@@ -20,6 +20,9 @@ made from what the scan already recorded.
 Next to a finished scan, choose **Download**, then **What is installed,
 as CycloneDX** or **What is installed, as SPDX**.
 
+The same two files are inside the [papers for auditors](auditor-reports.md),
+in the folder `bill-of-materials/`.
+
 ## From a terminal
 
 ```sh

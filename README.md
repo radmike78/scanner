@@ -13,7 +13,8 @@ bin/krino ui          # in your browser: scan, read the report, fix
 |---|---|
 | Scan and fix from a browser | `bin/krino ui`. See [Krino in your browser](docs/browser.md) |
 | Scan one image from a terminal | `bin/krino assess IMAGE`. See [Assess](docs/assess.md) |
-| Fix what it found | [Fix options and Ansible playbooks](docs/fix-options.md) |
+| Fix what it found | `bin/krino fix IMAGE`. See [Fix options and Ansible playbooks](docs/fix-options.md) |
+| Do from a terminal what the browser does, or the other way round | [The console and the command line](docs/console-and-command-line.md) |
 | Hand something to an auditor | [Papers for auditors and regulators](docs/auditor-reports.md) |
 | Give a customer a list of what is in an image | [A software bill of materials](docs/bill-of-materials.md) |
 | Know how accurate it is | [The benchmark](docs/benchmark.md) |
@@ -64,7 +65,8 @@ Each fix lists the ways to do it, smallest change first, and
 update only the affected packages, prove it by scanning the result, and
 publish nothing unless told to. They run as your normal user, and escalate
 with `become` only for the steps that need it, and only if you turn it on. See
-[Fix options and Ansible playbooks](docs/fix-options.md).
+[Fix options and Ansible playbooks](docs/fix-options.md). `krino fix IMAGE
+--step N` runs one for you, as the console's Fix this now does.
 
 For a vulnerable library, `krino fix-libraries` changes the version number
 where the application is built from, in `requirements.txt`, `package.json`
@@ -569,6 +571,7 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [ai-security.md](docs/ai-security.md) | **AI security and guardrails:** the security review of each AI workload, where each check comes from, and what is left to a person |
 | [benchmark.md](docs/benchmark.md) | **How accurate is it:** Krino, Trivy and Grype measured on 22 images against what Debian, Alpine, Canonical, Red Hat, SUSE, Oracle, AlmaLinux and Amazon themselves say, with the method and the limits |
 | [auditor-reports.md](docs/auditor-reports.md) | **Papers for auditors and regulators:** FedRAMP vulnerability reports, EU Cyber Resilience Act draft notices and PCI DSS evidence, written from a scan |
+| [console-and-command-line.md](docs/console-and-command-line.md) | **The console and the command line:** every task both ways, and what is only on one side |
 | [bill-of-materials.md](docs/bill-of-materials.md) | **A software bill of materials:** everything a scan found installed, as CycloneDX 1.6 or SPDX 2.3, from the console or `krino bom` |
 | [fix-options.md](docs/fix-options.md) | **Fix options and Ansible playbooks:** the ways to fix each thing, smallest change first, and playbooks that do the smallest one and prove it |
 | [ai-model.md](docs/ai-model.md) | **Connecting your own AI model:** ask Claude, OpenAI, Azure OpenAI or a private model about what a report shows, what is sent, and how answers are checked |

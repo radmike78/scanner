@@ -755,3 +755,7 @@ func providerClient(in Integration) (*http.Client, error) {
 	tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
 	return &http.Client{Transport: tr, Timeout: 60 * time.Second}, nil
 }
+
+// HTTPClient is an HTTP client for a connection's own API, trusting the
+// system roots plus the connection's CA file when it names one.
+func HTTPClient(in Integration) (*http.Client, error) { return providerClient(in) }

@@ -91,6 +91,11 @@ func integrateAdd(args []string) error {
 			return err
 		}
 	}
+	if kind == integrate.KindGitHub {
+		if _, err := sourceOf(in); err != nil {
+			return err
+		}
+	}
 	var err error
 	if *stdinRole != "" {
 		err = st.PutWithSecret(in, *stdinRole, os.Stdin)
@@ -103,6 +108,10 @@ func integrateAdd(args []string) error {
 	fmt.Printf("added %s (%s) to %s\n", name, kind, st.Path)
 	if kind == integrate.KindModel {
 		fmt.Printf("next: krino integrate grant %s   (what is sent to the model, and how to scope its key)\n      krino integrate check %s   (send one harmless test question)\n      krino assess IMAGE --model %s --chat   (open the report and ask it questions)\n", name, name, name)
+		return nil
+	}
+	if kind == integrate.KindGitHub {
+		fmt.Printf("next: krino integrate grant %s   (what the token should and should not allow)\n      krino integrate check %s   (read the files named, changing nothing)\n      krino fix-libraries --bundle FILE --repository %s   (propose library updates as a pull request)\n", name, name, name)
 		return nil
 	}
 	fmt.Printf("next: krino integrate grant %s   (what an administrator applies)\n      krino integrate check %s   (verify the connection and its permissions)\n", name, name)
@@ -227,6 +236,9 @@ func checkIntegration(ctx context.Context, w io.Writer, st integrate.Store, in i
 	}
 	if in.Kind == integrate.KindModel {
 		return checkModel(ctx, st, in, w)
+	}
+	if in.Kind == integrate.KindGitHub {
+		return checkSource(ctx, w, st, in)
 	}
 	conn, err := integrate.Connect(ctx, in)
 	if err != nil {

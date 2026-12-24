@@ -121,6 +121,7 @@ func (s *uiServer) routes() []uiRoute {
 		{pattern: "GET /api/papers", needs: access.ManageSettings, h: s.papersSettings},
 		{pattern: "POST /api/papers", needs: access.ManageSettings, h: s.putPapersSettings},
 		{pattern: "POST /api/papers/evaluations", needs: access.ManageSettings, h: s.putEvaluations},
+		{pattern: "POST /api/papers/aware", needs: access.ManageSettings, h: s.putAware},
 
 		{pattern: "GET /api/activity", needs: access.ReadActivity, h: s.recent},
 		{pattern: "GET /api/activity.csv", needs: access.ReadActivity, h: s.recent},

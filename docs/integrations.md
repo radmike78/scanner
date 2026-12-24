@@ -370,6 +370,33 @@ what a report shows. Krino's own explanation stays as it is, the model
 never makes a decision, and nothing is sent unless a command names it. See
 [ai-model.md](ai-model.md).
 
+### Source repositories (`github`)
+
+Optional. With the repository an application is built from connected,
+Krino can propose library updates to it as a pull request, with
+`krino fix-libraries --bundle FILE --repository NAME`.
+
+```
+bin/krino integrate add github shop --set repository=acme/shop \
+    --set files=requirements.txt,web/package.json --secret token=env:GITHUB_TOKEN
+bin/krino integrate grant shop     # what the token should and should not allow
+bin/krino integrate check shop     # reads the files named, changes nothing
+```
+
+| Setting | What it is |
+|---|---|
+| `repository` | The repository, as owner/name |
+| `files` | The dependency files in it that Krino may change: `requirements.txt`, `package.json`, `pom.xml` |
+| `base_branch` | The branch pull requests are opened against. Default: the repository's default branch |
+| `draft` | `true` to open pull requests as drafts |
+| `--endpoint` | Only for GitHub Enterprise: its API address. It must be HTTPS, because the token is sent to it |
+
+Use a fine-grained token for that one repository, with Contents and Pull
+requests set to read and write and nothing else. Krino reads the files
+named, makes a branch of its own and opens a pull request. It never
+merges, never pushes to an existing branch and never touches another
+file. Protect the default branch so that a pull request needs a review.
+
 ## How much of this has been tested
 
 - **Generic Kubernetes and RBAC** were tested against a real `kube-apiserver`

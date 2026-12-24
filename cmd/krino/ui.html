@@ -87,6 +87,7 @@ dialog input{width:100%}
 dialog{max-height:92vh;overflow:auto}
 pre.reg{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border-radius:8px;padding:10px 12px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;margin:8px 0 0}
 .warnline{color:var(--now);font-weight:600}
+details.more{margin-top:10px}details.more .fields{margin-bottom:0}.t .with{font-weight:400;color:var(--soft);font-size:14px}
 .often{margin:12px 0 0}.often label{display:inline;font-weight:400}.often select{width:auto;display:inline-block;padding:4px 8px;font-size:14px}
 .checks label{display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:6px 0;font-size:15px}
 .checks input{width:auto;margin-top:4px;flex:none}
@@ -125,6 +126,12 @@ details.prov[open] summary{margin-bottom:10px}
    </div>
    <p class="small or" id="nowhole" hidden></p>
    <p class="small often"><label for="again">How often</label> <select id="again"><option value="">Once, now</option><option value="day">Now, and again every day</option><option value="week">Now, and again every week</option></select></p>
+   <details id="morebox" class="more"><summary>More options</summary><div class="fields">
+    <label>Which build of the image<span>For an image made for several kinds of machine</span><select id="optplat"><option value="">The usual one (linux/amd64)</option><option>linux/arm64</option><option>linux/arm/v7</option><option>linux/ppc64le</option><option>linux/s390x</option></select></label>
+    <label>How much this matters<span>To your organisation, when nothing else says</span><select id="optmat"><option value="">Not said</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <label id="optmaxbox">Scan at most this many images<span>For a cluster or registry. Empty for the usual limit</span><input id="optmax" type="number" min="1" max="5000" inputmode="numeric"></label>
+    <label id="optnsbox">Namespaces to leave out<span>For a cluster. Separate them with commas</span><input id="optns" autocomplete="off" spellcheck="false" placeholder="kube-system, monitoring"></label>
+   </div></details>
    <p class="err" id="err" role="alert" hidden></p>
   </div>
  </div>
@@ -218,10 +225,10 @@ details.prov[open] summary{margin-bottom:10px}
 
  <div class="sub" id="a-integrations" hidden>
  <h2 style="margin-top:6px">Integrations</h2>
- <p class="small">A connected cluster or registry can be scanned as a whole. Krino only ever reads from it. The permissions it needs are granted on the platform, by that platform's administrator: <code>krino integrate grant NAME</code> prints exactly what to apply.</p>
+ <p class="small">A connected cluster or registry can be scanned as a whole. Krino only ever reads from it. A connected GitHub repository is where <code>krino fix-libraries --repository NAME</code> proposes library updates as a pull request; Krino never merges one. The permissions each needs are granted on the platform, by that platform's administrator: <code>krino integrate grant NAME</code> prints exactly what to apply.</p>
  <ul class="list" id="connlist"></ul>
  <p class="empty" id="connempty">Nothing connected yet.</p>
- <h2>Connect a cluster or registry</h2>
+ <h2>Connect a cluster, a registry or a repository</h2>
  <form class="card" id="connform">
   <div class="fields">
    <label class="wide">What it is<select id="ckind"></select></label>
@@ -310,6 +317,15 @@ details.prov[open] summary{margin-bottom:10px}
    <label class="filepick">Filled-in file<input id="papfile" type="file" accept=".json,application/json"></label>
    <button type="button" class="btn" id="papremove" hidden>Remove them</button>
    <p class="err" id="papevalerr" role="alert" hidden></p>
+   <h3 style="margin-top:18px">When you became aware of exploitation</h3>
+   <p class="small">For the European notices. Their deadlines count from the moment you learned that a vulnerability in your product is being exploited, and only you know when that was.</p>
+   <ul class="list" id="papaware"></ul>
+   <div class="fields">
+    <label>Vulnerability<input id="papawid" autocomplete="off" spellcheck="false" maxlength="60" placeholder="CVE-2026-1234"></label>
+    <label>When you became aware<input id="papawat" type="datetime-local"></label>
+   </div>
+   <button type="button" class="btn" id="papawadd">Record it</button>
+   <p class="err" id="papawerr" role="alert" hidden></p>
   </form>
   <h2>About this console</h2>
   <div class="card scroll"><table><tbody id="about"></tbody></table></div>
@@ -406,7 +422,7 @@ window.addEventListener('hashchange',tab);
 /* Scans */
 function row(s){
  var li=el('li',s.state+(s.state==='done'&&(s.fix_now||s.credentials||s.signs_of_harm)?' urgent':'')),a=el('div','a'),line=el('div','s');
- li.appendChild(el('div','t',s.target));
+ li.appendChild(titled(s));
  if(s.state==='queued'){line.textContent='Waiting for the scan before it.';}
  else if(s.state==='running'){line.textContent='Scanning\u2026 '+(s.progress||'');}
  else if(s.state==='failed'){line.textContent='Not scanned. '+(s.error||'');}
@@ -454,6 +470,7 @@ function load(){
   st.registries.forEach(function(c){names.push(['registry',c.name,'Registry: '+c.name]);});
   if(pick.options.length!==names.length){pick.textContent='';names.forEach(function(n){var o=el('option','',n[2]);o.value=n[0]+':'+n[1];pick.appendChild(o);});}
   $('whole').hidden=!names.length;$('nowhole').hidden=!!names.length||!me.can.scan_connected;
+  $('optmaxbox').hidden=!names.length;$('optnsbox').hidden=!names.some(function(n){return n[0]==='cluster';});
   $('whole').className=me.can.scan?'or':'';
   $('nowhole').textContent=me.can.connect?'To scan a whole cluster or registry, connect it first under Administration, Integrations. Krino only ever reads from it.'
    :'To scan a whole cluster or registry, an administrator connects it first. Krino only ever reads from it.';
@@ -466,8 +483,19 @@ function load(){
   if(!load.done){load.done=true;tab();}
   timer=setTimeout(load,busy?2000:15000);
  }).catch(function(e){if(e!==0)$('who').textContent='Krino is not answering. It may have been stopped.';timer=setTimeout(load,15000);});}
-function start(kind,target){say('err','');var every=$('again').value;
- post(every?'/api/repeats':'/api/scans',every?{kind:kind,target:target,every:every}:{kind:kind,target:target}).then(function(res){if(!res.ok){say('err',res.j.error||'The scan could not be started.');return;}$('ref').value='';$('again').value='';load();})
+/* What was chosen under "More options", for the kind of scan it is for. */
+function chosen(kind){var o={},p=$('optplat').value,m=$('optmat').value,n=parseInt($('optmax').value,10),
+ ns=$('optns').value.split(',').map(function(x){return x.trim();}).filter(Boolean);
+ if(p&&kind!=='cluster')o.platform=p;if(m)o.matters=m;if(n>0&&kind!=='image')o.max_images=n;if(ns.length&&kind==='cluster')o.skip_namespaces=ns;
+ return Object.keys(o).length?o:null;}
+function withOptions(o){var said=[];if(!o)return '';if(o.platform)said.push(o.platform);if(o.matters)said.push('matters: '+o.matters);
+ if(o.max_images)said.push('at most '+o.max_images+(o.max_images===1?' image':' images'));if(o.skip_namespaces&&o.skip_namespaces.length)said.push('leaving out '+o.skip_namespaces.join(', '));
+ return said.join(' \u00b7 ');}
+function titled(x){var t=el('div','t',x.target),w=withOptions(x.options);if(w)t.appendChild(el('span','with',' \u00b7 '+w));return t;}
+function start(kind,target){say('err','');var every=$('again').value,body={kind:kind,target:target},o=chosen(kind);
+ if(every)body.every=every;if(o)body.options=o;
+ post(every?'/api/repeats':'/api/scans',body).then(function(res){if(!res.ok){say('err',res.j.error||'The scan could not be started.');return;}
+  $('ref').value='';$('again').value='';$('optplat').value='';$('optmat').value='';$('optmax').value='';$('optns').value='';$('morebox').open=false;load();})
  .catch(function(e){if(e!==0)say('err','Krino is not answering. It may have been stopped.');});}
 $('image').addEventListener('submit',function(e){e.preventDefault();var v=$('ref').value.trim();if(!v){say('err','Type the name of an image first.');return;}start('image',v);});
 $('named').addEventListener('submit',function(e){e.preventDefault();var v=$('pick').value,i=v.indexOf(':');if(i>0)start(v.slice(0,i),v.slice(i+1));});
@@ -475,7 +503,7 @@ $('named').addEventListener('submit',function(e){e.preventDefault();var v=$('pic
 /* Scans that run again by themselves */
 function until(t){var s=(Date.parse(t)-Date.now())/1000;
  return s<90?'in a moment':s<3600?'in '+Math.round(s/60)+' minutes':s<172800?'in '+Math.round(s/3600)+' hours':'in '+Math.round(s/86400)+' days';}
-function repRow(r){var li=el('li',r.stopped?'failed':'done'),a=el('div','a');li.appendChild(el('div','t',r.target));li.appendChild(a);
+function repRow(r){var li=el('li',r.stopped?'failed':'done'),a=el('div','a');li.appendChild(titled(r));li.appendChild(a);
  li.appendChild(el('div','s',(r.stopped?'Stopped. '+r.stopped:'Every '+r.every+' \u00b7 next '+until(r.next))+(st.shared?' \u00b7 set up by '+r.by:'')));
  if(r.can_stop)a.appendChild(btn(r.stopped?'Remove':'Stop',function(){post('/api/repeats/'+r.id+'/remove').then(loadRepeats);}));return li;}
 function loadRepeats(){if(!(me.can.scan||me.can.scan_connected)){$('repbox').hidden=true;return;}
@@ -533,13 +561,13 @@ $('pwform').addEventListener('submit',function(e){e.preventDefault();
  post('/auth/password',{current:$('pwcur').value,'new':$('pwnew').value}).then(function(res){if(!res.ok){say('pwerr',res.j.error);return;}$('pwd').close();});});
 
 /* Connections */
-var names={kubernetes:'Kubernetes cluster',openshift:'Red Hat OpenShift cluster',rancher:'SUSE Rancher cluster',eks:'Amazon EKS cluster',aks:'Azure AKS cluster',gke:'Google GKE cluster',nutanix:'Nutanix cluster',vsphere:'VMware vSphere cluster',registry:'Container registry'};
+var names={kubernetes:'Kubernetes cluster',openshift:'Red Hat OpenShift cluster',rancher:'SUSE Rancher cluster',eks:'Amazon EKS cluster',aks:'Azure AKS cluster',gke:'Google GKE cluster',nutanix:'Nutanix cluster',vsphere:'VMware vSphere cluster',registry:'Container registry',github:'GitHub repository, for library updates'};
 function field(kind,name,meaning,secret){var l=el('label','',name.replace(/_/g,' ').replace(/^./,function(c){return c.toUpperCase();}));l.appendChild(el('span','',meaning));
  var i=el('input');i.type=secret?'password':'text';i.autocomplete=secret?'new-password':'off';i.spellcheck=false;i.dataset[secret?'secret':'setting']=name;l.appendChild(i);return l;}
 function kindForm(){var k=kinds.filter(function(x){return x.kind===$('ckind').value;})[0];if(!k)return;
  var need={};(k.require||[]).forEach(function(g){g.forEach(function(n){need[n]=g.length===1?'Needed':'Needed: one of '+g.join(', ').replace(/_/g,' ');});});
  var main=$('cmain'),more=$('cmore');main.textContent='';more.textContent='';
- $('cendhint').textContent=need.endpoint||'Where it answers, if it has one address';
+ $('cendhint').textContent=k.kind==='github'?'Only for GitHub Enterprise: its API address, for example https://github.example.com/api/v3':need.endpoint||'Where it answers, if it has one address';
  $('cendl').hidden=!need.endpoint&&['eks','aks','gke'].indexOf(k.kind)>=0;
  (k.settings||[]).forEach(function(f){(need[f.name]?main:more).appendChild(field(k,f.name,f.meaning,false));});
  (k.secrets||[]).forEach(function(f){(need[f.name]||k.secrets.length===1?main:more).appendChild(field(k,f.name,f.meaning,true));});
@@ -552,8 +580,9 @@ function connRow(c){var li=el('li','done'),a=el('div','a'),out=el('div','out');o
  a.appendChild(btn('Check',function(e){var b=e.target;b.disabled=true;out.hidden=false;out.textContent='Checking\u2026';
   post('/api/connections/'+c.name+'/check').then(function(res){b.disabled=false;var j=res.j;
    if(j.ok)li.querySelector('.s').textContent=(names[c.kind]||c.kind)+(c.where?' \u00b7 '+c.where:'')+' \u00b7 checked just now';
-   out.textContent=(j.ok?'Ready to scan.\n\n':'Not ready to scan'+(j.error?': '+j.error:'')+'\n\n')+((j.lines||[]).join('\n')||j.error||'');});}));
- a.appendChild(btn('Remove',function(){confirmThen('Remove '+c.name+'?','Krino will no longer be able to scan it. Its credential stays valid on the platform until it is revoked there.','Remove',function(){post('/api/connections/'+c.name+'/remove').then(function(){loadConnections();load();});});},'warn'));
+   var use=c.kind==='github'?'':' to scan';
+   out.textContent=(j.ok?'Ready'+use+'.\n\n':'Not ready'+use+(j.error?': '+j.error:'')+'\n\n')+((j.lines||[]).join('\n')||j.error||'');});}));
+ a.appendChild(btn('Remove',function(){confirmThen('Remove '+c.name+'?','Krino will no longer be able to '+(c.kind==='github'?'propose changes to':'scan')+' it. Its credential stays valid on the platform until it is revoked there.','Remove',function(){post('/api/connections/'+c.name+'/remove').then(function(){loadConnections();load();});});},'warn'));
  li.appendChild(out);return li;}
 subLoad.integrations=function(){loadConnections();};
 function loadConnections(){if(!me.can.connect)return;get('/api/connections').then(function(j){
@@ -764,7 +793,16 @@ subLoad.settings=function(){loadSettings();loadPapers();};
 var papKeys=['fedramp_class','fedramp_package_uri','product','product_version'];
 function showPapers(j){papKeys.forEach(function(k){$('pap_'+k).value=j[k]||'';});
  $('papevals').textContent=j.evaluations?j.evaluations+(j.evaluations===1?' evaluation is':' evaluations are')+' on file, brought in '+ago(j.evaluations_at)+(j.evaluations_by?' by '+j.evaluations_by:'')+'.':'None on file.';
- $('papremove').hidden=!j.evaluations;}
+ $('papremove').hidden=!j.evaluations;
+ var l=$('papaware');l.textContent='';(j.became_aware||[]).forEach(function(a){var li=el('li','done'),act=el('div','a');li.appendChild(el('div','t',a.vulnerability));
+  act.appendChild(btn('Remove',function(){sendAware({vulnerability:a.vulnerability,remove:true});}));li.appendChild(act);
+  li.appendChild(el('div','s','You became aware on '+new Date(a.at).toLocaleString()));l.appendChild(li);});}
+function sendAware(body){say('papawerr','');post('/api/papers/aware',body).then(function(res){if(!res.ok){say('papawerr',res.j.error||'That could not be saved.');return;}
+ $('papawid').value='';$('papawat').value='';showPapers(res.j);});}
+$('papawadd').addEventListener('click',function(){var id=$('papawid').value.trim(),at=$('papawat').value;
+ if(!id||!at){say('papawerr','Name the vulnerability and say when you became aware.');return;}
+ var t=new Date(at);if(isNaN(t)){say('papawerr','Say when you became aware: a date and a time.');return;}
+ sendAware({vulnerability:id,at:t.toISOString().replace(/\.\d+Z$/,'Z')});});
 function loadPapers(){if(!me.can.manage_settings)return;get('/api/papers').then(showPapers);}
 $('papform').addEventListener('submit',function(e){e.preventDefault();say('paperr','');$('papsaid').textContent='';var body={};
  papKeys.forEach(function(k){body[k]=$('pap_'+k).value.trim();});

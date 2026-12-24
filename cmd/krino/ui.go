@@ -74,10 +74,12 @@ type uiScan struct {
 	Target string `json:"target"`
 	Kind   string `json:"kind"` // image, cluster or registry
 	// By is who asked for the scan.
-	By       string    `json:"by,omitempty"`
-	State    string    `json:"state"`
-	Queued   time.Time `json:"queued"`
-	Finished time.Time `json:"finished,omitzero"`
+	By string `json:"by,omitempty"`
+	// Options are what was chosen under "More options", when anything was.
+	Options  *scanOptions `json:"options,omitempty"`
+	State    string       `json:"state"`
+	Queued   time.Time    `json:"queued"`
+	Finished time.Time    `json:"finished,omitzero"`
 	// Progress is the last thing the scan said it was doing.
 	Progress string `json:"progress,omitempty"`
 	Error    string `json:"error,omitempty"`
@@ -95,10 +97,13 @@ type uiScan struct {
 	// was a check before it to compare with.
 	// Accepted counts vulnerabilities left out because someone accepted
 	// the risk for now.
-	Accepted int    `json:"accepted,omitempty"`
-	Repeat   string `json:"repeat,omitempty"`
-	New      int    `json:"new"`
-	Compared bool   `json:"compared,omitempty"`
+	Accepted int `json:"accepted,omitempty"`
+	// Libraries counts the libraries in one image that have a published
+	// fix, which can be proposed where the application is built from.
+	Libraries int    `json:"libraries,omitempty"`
+	Repeat    string `json:"repeat,omitempty"`
+	New       int    `json:"new"`
+	Compared  bool   `json:"compared,omitempty"`
 	// Playbooks are the fixes the console can carry out, by place in the plan.
 	Playbooks map[int]string `json:"playbooks,omitempty"`
 
@@ -206,6 +211,16 @@ func uiCmd(args []string) error {
 			return uiGroupCmd(args[1:])
 		case "permissions":
 			return uiPermissionsCmd()
+		case "settings":
+			return uiSettingsCmd(os.Stdout, args[1:])
+		case "activity":
+			return uiActivityCmd(os.Stdout, args[1:])
+		case "repeat":
+			return uiRepeatCmd(os.Stdout, args[1:])
+		case "papers":
+			return uiPapersCmd(os.Stdout, args[1:])
+		case "scans":
+			return uiScansCmd(os.Stdout, args[1:])
 		}
 	}
 	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
@@ -557,9 +572,12 @@ func (s *uiServer) state(w http.ResponseWriter, r *http.Request) {
 		Clusters   []named   `json:"clusters"`
 		Registries []named   `json:"registries"`
 		CannotFix  string    `json:"cannot_fix,omitempty"`
-		Model      string    `json:"model,omitempty"`
-		Dir        string    `json:"dir,omitempty"`
-		Me         uiMe      `json:"me"`
+		// Repositories are the connected source repositories, for whoever
+		// may propose library updates to them.
+		Repositories []string `json:"repositories"`
+		Model        string   `json:"model,omitempty"`
+		Dir          string   `json:"dir,omitempty"`
+		Me           uiMe     `json:"me"`
 		// Shared says people sign in; otherwise it is one person's own.
 		Shared bool `json:"shared"`
 	}{User: s.user, Scans: []*uiScan{}, Clusters: []named{}, Registries: []named{}, CannotFix: s.cannotFix(), Me: s.me(sess), Shared: s.shared}
@@ -567,13 +585,17 @@ func (s *uiServer) state(w http.ResponseWriter, r *http.Request) {
 		// Where things are kept on the server is for whoever runs it.
 		out.Dir = s.opt.dir
 	}
+	out.Repositories = []string{}
+	if sess.Can(access.Fix) {
+		out.Repositories = s.sources()
+	}
 	if s.opt.client != nil {
 		out.Model = s.opt.client.Describe().Model
 	}
 	if all, err := integrationStore(s.opt.file).List(); err == nil && sess.Can(access.ScanConnected) {
 		for _, in := range all {
 			switch in.Kind {
-			case integrate.KindModel:
+			case integrate.KindModel, integrate.KindGitHub:
 			case integrate.KindRegistry:
 				out.Registries = append(out.Registries, named{in.Name, string(in.Kind)})
 			default:
@@ -595,13 +617,34 @@ func (s *uiServer) state(w http.ResponseWriter, r *http.Request) {
 // option: an image is a validated reference, and a cluster or registry is
 // one an administrator has already added by name.
 func (s *uiServer) target(kind, name string) ([]string, error) {
+	args, err := scanTarget(kind, name, s.opt.file, s.opt.policies)
+	if err != nil {
+		return nil, err
+	}
+	// An image file is read by the account the console runs as, so it is
+	// checked here, where that account is the one looking.
+	if path, ok := collect.ArchivePath(strings.TrimSpace(name)); ok && kind == "image" {
+		if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+			return nil, errors.New(archiveForm)
+		}
+	}
+	return args, nil
+}
+
+const archiveForm = "an image file is named by its full path, for example docker-archive:/home/you/app.tar, and must be a file you can read"
+
+// scanTarget checks that something can be scanned, and returns how to ask
+// krino assess for it. file is the integrations file, policies whether a
+// cluster's network policies are read too.
+func scanTarget(kind, name, file string, policies bool) ([]string, error) {
 	name = strings.TrimSpace(name)
 	switch kind {
 	case "image":
 		if path, ok := collect.ArchivePath(name); ok {
-			info, err := os.Stat(path)
-			if !filepath.IsAbs(path) || err != nil || !info.Mode().IsRegular() {
-				return nil, errors.New("an image file is named by its full path, for example docker-archive:/home/you/app.tar, and must be a file you can read")
+			// Whether the file is there is checked by whoever will read
+			// it: the console, when it scans.
+			if !filepath.IsAbs(path) {
+				return nil, errors.New(archiveForm)
 			}
 			return []string{name}, nil
 		}
@@ -613,19 +656,19 @@ func (s *uiServer) target(kind, name string) ([]string, error) {
 		}
 		return []string{name}, nil
 	case "cluster", "registry":
-		in, err := integrationStore(s.opt.file).Get(name)
+		in, err := integrationStore(file).Get(name)
 		if err != nil {
 			return nil, fmt.Errorf("there is no %s called %q. An administrator adds one with krino integrate add", kind, name)
 		}
 		isRegistry := in.Kind == integrate.KindRegistry
-		if in.Kind == integrate.KindModel || isRegistry != (kind == "registry") {
+		if in.Kind == integrate.KindModel || in.Kind == integrate.KindGitHub || isRegistry != (kind == "registry") {
 			return nil, fmt.Errorf("%q is not a %s", name, kind)
 		}
 		if kind == "registry" {
 			return []string{"--registry", in.Name}, nil
 		}
 		args := []string{"--cluster", in.Name}
-		if s.opt.policies {
+		if policies {
 			args = append(args, "--include-network-policies")
 		}
 		return args, nil
@@ -635,8 +678,9 @@ func (s *uiServer) target(kind, name string) ([]string, error) {
 
 func (s *uiServer) start(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Kind   string `json:"kind"`
-		Target string `json:"target"`
+		Kind    string       `json:"kind"`
+		Target  string       `json:"target"`
+		Options *scanOptions `json:"options"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, uiBody))
 	dec.DisallowUnknownFields()
@@ -659,7 +703,11 @@ func (s *uiServer) start(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, http.StatusBadRequest, upperInitial(err.Error())+".")
 		return
 	}
-	sc, err := s.enqueue(in.Kind, in.Target, sess.Name, "")
+	if err := in.Options.tidy(in.Kind); err != nil {
+		s.refuse(w, http.StatusBadRequest, upperInitial(err.Error())+".")
+		return
+	}
+	sc, err := s.enqueue(in.Kind, in.Target, sess.Name, "", in.Options)
 	switch {
 	case errors.Is(err, errQueueFull):
 		s.refuse(w, http.StatusTooManyRequests, "Too many scans are waiting. Let some finish first.")
@@ -668,7 +716,7 @@ func (s *uiServer) start(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, http.StatusInternalServerError, "Krino could not start the scan.")
 		return
 	}
-	s.note(r, "started a scan", sc.Kind+" "+sc.Target, "ok", "")
+	s.note(r, "started a scan", sc.Kind+" "+sc.Target, "ok", strings.Join(sc.Options.args(), " "))
 	s.reply(w, http.StatusAccepted, map[string]string{"id": sc.ID})
 }
 
@@ -677,12 +725,12 @@ var errQueueFull = errors.New("too many scans are waiting")
 // enqueue puts a scan in the queue. The caller has checked that it may be
 // asked for and that its target is one Krino will scan. repeat names the
 // repeating scan it belongs to, when it does.
-func (s *uiServer) enqueue(kind, target, by, repeat string) (*uiScan, error) {
+func (s *uiServer) enqueue(kind, target, by, repeat string, opts *scanOptions) (*uiScan, error) {
 	raw := make([]byte, 8)
 	if _, err := rand.Read(raw); err != nil {
 		return nil, err
 	}
-	sc := &uiScan{ID: hex.EncodeToString(raw), Target: strings.TrimSpace(target), Kind: kind, By: by, Repeat: repeat, State: "queued", Queued: time.Now().UTC(), fixes: map[int]*fixRun{}}
+	sc := &uiScan{ID: hex.EncodeToString(raw), Target: strings.TrimSpace(target), Kind: kind, By: by, Repeat: repeat, Options: opts.kept(), State: "queued", Queued: time.Now().UTC(), fixes: map[int]*fixRun{}}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	select {
@@ -812,13 +860,24 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 		return
 	}
 	args := append(target, "--report", "", "--db", s.opt.db, "--output", filepath.Join(dir, "bundle.json"))
+	// What was chosen under "More options" was checked when the scan was
+	// asked for, and is checked again here: a scan kept from an earlier
+	// run is read from a file.
+	if err := sc.Options.tidy(sc.Kind); err != nil {
+		fail(err)
+		return
+	}
+	args = append(args, sc.Options.args()...)
 	if s.opt.file != "" {
 		args = append(args, "--file", s.opt.file)
 	}
 	// What somebody has accepted for now is left out of the plan and
 	// listed on its own.
+	// The console names its own list, or none: never another one.
 	if path := s.acceptedStore().Path; fileExists(path) {
 		args = append(args, "--accepted", path)
+	} else {
+		args = append(args, "--accepted", "none")
 	}
 	var rep *plain.Report
 	err = s.run(ctx, args, progress{s, sc}, func(r *plain.Report) error { rep = r; return nil })
@@ -870,6 +929,12 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 	// anything waiting for that work never looks before it has started.
 	s.sending.Add(1)
 	defer s.sending.Done()
+	// Libraries with a published fix can be updated where the application
+	// is built from. One image is one application.
+	libraries := 0
+	if sc.Kind == "image" {
+		libraries = librariesIn(dir)
+	}
 	s.mu.Lock()
 	sc.rep, sc.Playbooks = rep, books
 	sc.State, sc.Finished, sc.Progress = "done", time.Now().UTC(), ""
@@ -880,6 +945,7 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 	}
 	sc.FixNow = rep.Counts.ByBucket[plain.FixNow] + rep.Counts.UnsafeModels + rep.Counts.ChangedModels
 	sc.Gaps = len(rep.Gaps)
+	sc.Libraries = libraries
 	sc.Credentials, sc.Harm = rep.Counts.Credentials, rep.Counts.SignsOfHarm
 	sc.Accepted = rep.Counts.Accepted
 	if sc.Repeat != "" {
@@ -1107,62 +1173,35 @@ var (
 func (s *uiServer) runFix(f *fixRun, path string) {
 	ctx, cancel := context.WithTimeout(context.Background(), uiFixMax)
 	defer cancel()
-	vars := map[string]any{"krino_bin": s.self}
-	if len(s.opt.buildOptions) > 0 {
-		vars["krino_build_options"] = s.opt.buildOptions
-	}
-	if s.opt.allowRoot && os.Geteuid() == 0 {
-		vars["krino_allow_root"] = true
-	}
-	extra, _ := json.Marshal(vars)
-	env := append(os.Environ(), "ANSIBLE_NOCOLOR=1", "ANSIBLE_FORCE_COLOR=0", "ANSIBLE_STDOUT_CALLBACK=default", "ANSIBLE_RETRY_FILES_ENABLED=0", "KRINO_DB="+s.opt.db)
-	cmd, out, err := startPlaybook(ctx, s.opt.ansible, path, string(extra), env)
+	play := fixPlay{ansible: s.opt.ansible, self: s.self, db: s.opt.db, buildOptions: s.opt.buildOptions, allowRoot: s.opt.allowRoot}
 	end := func(state, why string) {
 		s.mu.Lock()
 		f.State, f.Error, f.Finished, f.Step = state, why, time.Now().UTC(), ""
 		s.mu.Unlock()
 	}
-	if err != nil {
-		end("failed", "The playbook could not be started: "+err.Error()+".")
-		return
-	}
-	said, failure := false, ""
-	sc := bufio.NewScanner(out)
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
-	for sc.Scan() {
-		line := strings.TrimRight(sc.Text(), " \t\r")
+	failure, err := play.run(ctx, path, func(line, step, said string) {
 		s.mu.Lock()
+		defer s.mu.Unlock()
 		f.lines = append(f.lines, line)
 		if len(f.lines) > uiLogKeep {
 			f.lines = f.lines[len(f.lines)-uiLogKeep:]
 		}
-		switch m := ansibleTask.FindStringSubmatch(line); {
-		case m != nil:
-			f.Step, said = m[1], m[1] == "Say what happened"
-		case said:
-			if m := ansibleMsg.FindStringSubmatch(line); m != nil {
-				// The playbook speaks to someone running it by hand;
-				// its setting names mean nothing on this page.
-				said := strings.ReplaceAll(m[1], `\"`, `"`)
-				said = strings.TrimSuffix(said, " Set krino_push_to to publish it.")
-				if s.shared {
-					// Nobody reading this owns the storage it is in.
-					said = strings.Replace(said, "in your own Podman storage", "in the Podman storage of "+s.user+", the account Krino runs under", 1)
-				}
-				f.Summary = append(f.Summary, said)
+		if step != "" {
+			f.Step = step
+		}
+		if said != "" {
+			if s.shared {
+				// Nobody reading this owns the storage it is in.
+				said = strings.Replace(said, "in your own Podman storage", "in the Podman storage of "+s.user+", the account Krino runs under", 1)
 			}
-		case strings.HasPrefix(line, "fatal: "):
-			failure = ansibleFailure(line)
+			f.Summary = append(f.Summary, said)
 		}
-		s.mu.Unlock()
+	})
+	if err != nil {
+		end("failed", "The playbook could not be started: "+err.Error()+".")
+		return
 	}
-	if err := cmd.Wait(); err != nil {
-		if ctx.Err() != nil {
-			failure = "It took longer than Krino allows a fix and was stopped."
-		}
-		if failure == "" {
-			failure = "The playbook stopped with an error. The log has the detail."
-		}
+	if failure != "" {
 		s.mu.Lock()
 		f.Summary = nil
 		s.mu.Unlock()
@@ -1170,6 +1209,68 @@ func (s *uiServer) runFix(f *fixRun, path string) {
 		return
 	}
 	end("done", "")
+}
+
+// fixPlay is what a run of one of Krino's playbooks needs, whether the
+// console starts it or someone at a terminal does.
+type fixPlay struct {
+	ansible, self, db string
+	buildOptions      []string
+	allowRoot         bool
+}
+
+// run plays the playbook to its end. Each line Ansible prints is handed
+// on as it comes, with the step it begins, if it begins one, and what the
+// playbook says happened, if it is saying so. It returns why the fix
+// failed, or nothing when it did not; the error is for a playbook that
+// could not be started at all.
+func (p fixPlay) run(ctx context.Context, path string, each func(line, step, said string)) (string, error) {
+	vars := map[string]any{"krino_bin": p.self}
+	if len(p.buildOptions) > 0 {
+		vars["krino_build_options"] = p.buildOptions
+	}
+	if p.allowRoot && os.Geteuid() == 0 {
+		vars["krino_allow_root"] = true
+	}
+	extra, _ := json.Marshal(vars)
+	env := append(os.Environ(), "ANSIBLE_NOCOLOR=1", "ANSIBLE_FORCE_COLOR=0", "ANSIBLE_STDOUT_CALLBACK=default", "ANSIBLE_RETRY_FILES_ENABLED=0", "KRINO_DB="+p.db)
+	cmd, out, err := startPlaybook(ctx, p.ansible, path, string(extra), env)
+	if err != nil {
+		return "", err
+	}
+	saying, failure := false, ""
+	sc := bufio.NewScanner(out)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		line := strings.TrimRight(sc.Text(), " \t\r")
+		step, said := "", ""
+		switch m := ansibleTask.FindStringSubmatch(line); {
+		case m != nil:
+			step, saying = m[1], m[1] == "Say what happened"
+		case saying:
+			if m := ansibleMsg.FindStringSubmatch(line); m != nil {
+				// The playbook speaks to someone running it by hand;
+				// its setting names mean nothing to someone who is not.
+				said = strings.ReplaceAll(m[1], `\"`, `"`)
+				said = strings.TrimSuffix(said, " Set krino_push_to to publish it.")
+			}
+		case strings.HasPrefix(line, "fatal: "):
+			failure = ansibleFailure(line)
+		}
+		each(line, step, said)
+	}
+	if err := cmd.Wait(); err != nil {
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			failure = "It took longer than Krino allows a fix and was stopped."
+		case ctx.Err() != nil:
+			failure = "It was stopped before it finished."
+		case failure == "":
+			failure = "The playbook stopped with an error. The log has the detail."
+		}
+		return failure, nil
+	}
+	return "", nil
 }
 
 // ansibleFailure takes the reason out of the line Ansible prints when a

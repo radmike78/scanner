@@ -48,10 +48,31 @@ What only you know goes in once, under **Administration**, **Settings**,
 | Address of your FedRAMP package overview | Written into each FedRAMP report |
 | Product name and version | Used in the European drafts in place of the image's name |
 | Your evaluations | Fill in `evaluations-to-fill-in.json` from a pack and bring it back with **Filled-in file**. Lines you leave empty stay unevaluated |
+| When you became aware of exploitation | For the European notices: the vulnerability and the moment you learned it is being exploited in your product. Their deadlines count from then |
 
 Every pack downloaded after that uses them. Bringing in a new file of
 evaluations replaces the one before. An evaluation dated after a scan is
-left out of that scan's pack: it was not known then.
+left out of that scan's pack: it was not known then. The same goes for a
+time you became aware.
+
+From a terminal the same settings are `krino ui papers`:
+
+```
+bin/krino ui papers set --fedramp-class c --product "Shop Web"
+bin/krino ui papers evaluations filled-in.json
+bin/krino ui papers aware CVE-2025-27363 2026-12-23T20:00:00Z
+```
+
+`krino evidence` uses what is saved there unless its own options say
+otherwise, and says that it did. `--no-saved` leaves it out.
+
+## What is in the pack
+
+Besides the papers for each framework, the pack has a folder
+`bill-of-materials/` with everything the scan found installed, as
+CycloneDX 1.6 and as SPDX 2.3. The Cyber Resilience Act asks a
+manufacturer to keep one, and an assessor may ask what the findings were
+measured against. See [A software bill of materials](bill-of-materials.md).
 
 ## Keep the history file
 
@@ -156,7 +177,9 @@ bin/krino evidence --bundle scan.json --out papers \
     --aware CVE-2025-27363=2026-12-23T20:00:00Z
 ```
 
-Without `--product`, the draft uses the image's name and says so.
+Without `--product`, the draft uses the image's name and says so. A time
+recorded in the console, or with `krino ui papers aware`, is used without
+`--aware`.
 
 ## PCI DSS
 
@@ -207,12 +230,6 @@ before you rely on it.
 
 ## Not here yet
 
-- **A bill of materials inside the pack.** The Cyber Resilience Act asks
-  for one. Krino writes it as CycloneDX or SPDX, as a separate download:
-  see [A software bill of materials](bill-of-materials.md).
-- **When you became aware, in the console.** The European notices run
-  from the moment you learned of exploitation. The command takes it with
-  `--aware`; the console has no place for it yet.
 - **FedRAMP's Key Security Indicators.** Krino's scans bear on a few of
   them, such as monitoring third-party software for vulnerabilities. It
   does not write that evidence yet.

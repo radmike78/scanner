@@ -257,3 +257,7 @@ func (s *Store) Remove(id string) (Risk, error) {
 	}
 	return Risk{}, os.ErrNotExist
 }
+
+// ValidID says whether a string is in the form of a vulnerability's
+// identifier: a CVE, a GitHub advisory, or a vendor's advisory number.
+func ValidID(id string) bool { return idForm.MatchString(id) }

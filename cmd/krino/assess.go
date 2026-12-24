@@ -60,7 +60,7 @@ func assess(args []string, run assessRun) error {
 	fs := flag.NewFlagSet("assess", flag.ContinueOnError)
 	clusterName := fs.String("cluster", "", "assess every image running in this cluster integration (krino integrate list)")
 	registryName := fs.String("registry", "", "assess the images in this registry integration")
-	acceptedFile := fs.String("accepted", "", "a file of accepted risks, as krino ui keeps them: vulnerabilities somebody has decided to live with until a date")
+	acceptedFile := fs.String("accepted", "", "a file of accepted risks: vulnerabilities somebody has decided to live with until a date (default: the list krino accept and the console keep, when there is one; none to use none)")
 	includePolicies := fs.Bool("include-network-policies", false, "with --cluster, also read which network policies select each workload; the credential needs permission to list them, which the standard reader grant does not include")
 	path := fs.String("file", "", "integrations file")
 	reportPath := fs.String("report", "krino-report.html", "write the full explained report here as one HTML page (empty to skip)")
@@ -80,6 +80,7 @@ func assess(args []string, run assessRun) error {
 	authFile := fs.String("auth-file", "", "Docker config.json or Podman auth.json to read credentials from")
 	pullSecret := fs.String("pull-secret", "", "Kubernetes image pull secret to read credentials from")
 	anonymous := fs.Bool("anonymous", false, "ignore stored credentials and pull anonymously")
+	alert := fs.Bool("alert", false, "afterwards, tell the places alerts go (krino alert list) about what needs someone now, and open the tickets that are not open yet")
 	ansibleDir := fs.String("ansible", "", "also write Ansible playbooks here for the fixes Krino can automate: each updates only the affected packages in an image, proves it, and publishes nothing unless told to")
 	modelName := fs.String("model", "", "your own AI model connection to use with --chat or --model-explain (krino integrate add model ...); no model is used unless named")
 	chat := fs.Bool("chat", false, "with --model, open the report on this machine with a box for asking the model about what it shows; nothing is sent until you ask")
@@ -375,10 +376,13 @@ func assess(args []string, run assessRun) error {
 	// bundle keeps every finding: what was found does not depend on what
 	// was decided about it.
 	var risks []accept.Risk
-	if *acceptedFile != "" {
+	if path, said := acceptedFor(*acceptedFile); path != "" {
 		var err error
-		if risks, err = accept.Read(*acceptedFile); err != nil {
+		if risks, err = accept.Read(path); err != nil {
 			return fmt.Errorf("--accepted: %w", err)
+		}
+		if said != "" {
+			fmt.Fprintln(log, said)
 		}
 	}
 	scored, covered, lapsed := accept.Split(scored, risks, &b.Graph, now)
@@ -495,6 +499,18 @@ func assess(args []string, run assessRun) error {
 		}
 	}
 
+	if *alert {
+		kind := "image"
+		switch {
+		case *clusterName != "":
+			kind = "cluster"
+		case *registryName != "":
+			kind = "registry"
+		}
+		if err := alertAfter(rep, scope, kind, log); err != nil {
+			return err
+		}
+	}
 	if chatLn != nil {
 		sig, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		err := serveChatOn(sig, chatLn, rep, modelClient, modelOpt.SendNames, log)

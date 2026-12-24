@@ -138,6 +138,8 @@ gcloud projects add-iam-policy-binding %s --member=serviceAccount:%s --role=role
 		b.WriteString(registryGrant(in))
 	case KindModel:
 		b.WriteString(modelGrant(in))
+	case KindGitHub:
+		b.WriteString(githubGrant(in))
 	}
 	return b.String()
 }
@@ -177,5 +179,36 @@ func modelGrant(in Integration) string {
 #   - for a private model, prefer an address reachable only from where Krino runs
 #
 # To revoke: delete the key at the provider, then: krino integrate remove ` + in.Name + `
+`
+}
+
+// githubGrant says what connecting a source repository allows and how to
+// keep the token narrow. There is nothing to apply on Krino's side: the
+// token is issued and revoked on GitHub.
+func githubGrant(in Integration) string {
+	repo := in.Setting("repository")
+	return `# A source repository is optional. With one connected, Krino can propose
+# library updates as a pull request:
+#   krino fix-libraries --bundle FILE --repository ` + in.Name + `
+#
+# What Krino does with the token:
+#   - reads the files named in this connection: ` + in.Setting("files") + `
+#   - creates a branch named krino/fix-libraries-..., commits the changed
+#     version numbers to it, and opens a pull request
+# What it never does: merge, push to an existing branch, or touch any
+# other file.
+#
+# Make the token as narrow as that. On GitHub:
+#   Settings > Developer settings > Personal access tokens > Fine-grained tokens
+#   Repository access: Only select repositories > ` + repo + `
+#   Permissions: Contents: Read and write; Pull requests: Read and write
+#   Everything else: No access. Set an expiry.
+# A GitHub App installed on that one repository with the same two
+# permissions works the same way.
+#
+# Protect the default branch so that a pull request needs a review. Then a
+# proposal from Krino is only ever a proposal.
+#
+# Revoke: delete the token on GitHub, then krino integrate remove ` + in.Name + `
 `
 }

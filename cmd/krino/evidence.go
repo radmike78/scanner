@@ -35,6 +35,8 @@ func writeEvidence(args []string, out io.Writer, now time.Time) error {
 	sinceText := fl.String("since", "", "the start of the period to report on, as 2026-12-01 or 2026-12-01T00:00:00Z (default: the last report in --history)")
 	product := fl.String("product", "", "the name your product is sold under, for the European drafts (default: the image's name)")
 	productVersion := fl.String("product-version", "", "the affected version of that product")
+	var saved papersAbout
+	noSaved := fl.Bool("no-saved", false, "do not use what is saved for auditor papers with krino ui papers or in the console's settings")
 	var aware repeated
 	fl.Var(&aware, "aware", "when you became aware that a vulnerability in your product is being exploited, as CVE-2026-1234=2026-12-20T09:30:00Z (repeatable)")
 	if err := fl.Parse(args); err != nil {
@@ -44,6 +46,42 @@ func writeEvidence(args []string, out io.Writer, now time.Time) error {
 		return fmt.Errorf("usage: krino evidence --bundle FILE --out DIR [--history FILE] [--accepted FILE] [--evaluations FILE] [--fedramp-class b|c|d] [--fedramp-package-uri URI]")
 	}
 	in := evidence.Input{Now: now.UTC(), Tool: "Krino " + version, Class: strings.ToLower(*class), PackageURI: *packageURI, Product: *product, ProductVersion: *productVersion}
+	// What only the organisation knows is typed once, in the console or
+	// with krino ui papers, and used here unless something else is given.
+	if !*noSaved {
+		if home, err := uiDir(""); err == nil {
+			if kept, err := readPapersAbout(home); err == nil {
+				saved = kept
+				var used []string
+				use := func(to *string, from, what string) {
+					if *to == "" && from != "" {
+						*to = from
+						used = append(used, what)
+					}
+				}
+				use(&in.Class, saved.Class, "FedRAMP class "+strings.ToUpper(saved.Class))
+				use(&in.PackageURI, saved.PackageURI, "the package address")
+				use(&in.Product, saved.Product, "the product name")
+				use(&in.ProductVersion, saved.ProductVersion, "the product version")
+				if *evalFile == "" && len(saved.Evaluations) > 0 {
+					in.Evaluations = map[string]evidence.Evaluation{}
+					for id, e := range saved.Evaluations {
+						// One made after this report's time was not known then.
+						if !e.At.After(in.Now) {
+							in.Evaluations[id] = e
+						}
+					}
+					used = append(used, count(len(in.Evaluations), "evaluation", "evaluations"))
+				}
+				if n := len(saved.awareBy(in.Now)); n > 0 {
+					used = append(used, count(n, "time you became aware of exploitation", "times you became aware of exploitation"))
+				}
+				if len(used) > 0 {
+					fmt.Fprintf(out, "Using what is saved for auditor papers: %s. (krino ui papers shows it; --no-saved leaves it out.)\n", strings.Join(used, ", "))
+				}
+			}
+		}
+	}
 	if in.PackageURI != "" {
 		if u, err := url.Parse(in.PackageURI); err != nil || u.Scheme == "" {
 			return fmt.Errorf("--fedramp-package-uri: %q is not an address. It looks like https://example.com/fedramp/overview", in.PackageURI)
@@ -72,6 +110,16 @@ func writeEvidence(args []string, out io.Writer, now time.Time) error {
 			in.Aware = map[string]time.Time{}
 		}
 		in.Aware[strings.ToUpper(strings.TrimSpace(id))] = t
+	}
+	// What is saved stands unless this run says otherwise for the same
+	// vulnerability.
+	for id, t := range saved.awareBy(in.Now) {
+		if _, given := in.Aware[id]; !given {
+			if in.Aware == nil {
+				in.Aware = map[string]time.Time{}
+			}
+			in.Aware[id] = t
+		}
 	}
 	b, err := bundle.Load(*bundlePath)
 	if err != nil {

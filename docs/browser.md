@@ -20,6 +20,7 @@ decides changes.
 |---|---|
 | Type an image name and press **Scan** | Krino pulls the image, scans it and lists it under Scans with what it found |
 | Choose a cluster or registry | Krino scans every image in it. An administrator connects each one once, with `krino integrate add`; the page only offers what has been connected |
+| **More options**, under the Scan button | The choices `krino assess` takes on the command line: which build of an image made for several kinds of machine, how much it matters to your organisation, how many images to scan at most, and which namespaces of a cluster to leave out. Closed unless you open it |
 | **Open report** | The full explained report: summary, what to do first, vulnerabilities grouped by kind of flaw, AI workloads |
 | **Download**, beside a finished scan | The report as a web page, the findings for Excel or as CSV or SARIF, everything the scan recorded, [what is installed](bill-of-materials.md) as a CycloneDX or SPDX bill of materials, or [papers for auditors](auditor-reports.md): a FedRAMP vulnerability report, EU Cyber Resilience Act drafts and PCI DSS evidence |
 | **Fix this now**, on a step of the plan | After you confirm, Krino builds an updated copy of the image, scans the copy to prove the fix, and tells you what it closed |
@@ -29,6 +30,10 @@ decides changes.
 | Ask your own AI model | With `krino ui --model NAME`, each report has a box for asking the model about it. See [ai-model.md](ai-model.md) |
 
 Scans run one at a time. A scan can be cancelled while it runs.
+
+Everything on this page can also be done from a terminal, and what is set
+up one way is there the other way. [The console and the command
+line](console-and-command-line.md) lists each task both ways.
 
 ## Scans that repeat
 
@@ -51,11 +56,17 @@ when it runs next and a button to stop it.
   times.
 - Setting one up needs the same permission as starting that scan. Stopping
   someone else's needs `cancel_scans`.
+- From a terminal: `krino ui repeat add IMAGE --every week`, `list` and
+  `remove`. One set up there is run by the console as the account the
+  console runs under, and a console already running picks it up within a
+  minute.
 
 ## Alerts and tickets
 
 Under **Administration**, **Alerts and tickets**, someone who may manage
-integrations (`connect`) adds the places Krino tells:
+integrations (`connect`) adds the places Krino tells. From a terminal the
+same list is `krino alert add`, `list`, `test` and `remove`, and
+`krino assess IMAGE --alert` tells them after a scan made there.
 
 | Place | What Krino does |
 |---|---|
@@ -105,7 +116,8 @@ Every alert sent, ticket opened and failure is in the activity record.
 Some vulnerabilities cannot be fixed this week: the vendor has no fix, or
 the fix breaks something. Under **Administration**, **Accepted risks**,
 someone with the `accept_risks` permission records the decision to live
-with one for now:
+with one for now. From a terminal the same list is `krino accept add`,
+`list` and `remove`, and `krino assess` leaves out what is on it:
 
 | Field | |
 |---|---|
@@ -166,6 +178,10 @@ stays your decision.
 Fixes need Ansible and Podman on the machine. Without them the page still
 scans and explains, says what is missing, and keeps each playbook with its
 scan so you can run it yourself.
+
+From a terminal the same fix is `krino fix IMAGE --step N`, and
+`krino fix IMAGE` lists the fixes there are. It runs the same playbook the
+same way, and is recorded in the same place.
 
 ## Letting other people in
 

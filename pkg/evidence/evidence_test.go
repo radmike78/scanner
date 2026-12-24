@@ -406,3 +406,32 @@ func TestAnEvaluationSheetIsReadAsAPersonFillsItIn(t *testing.T) {
 		t.Errorf("round trip: %v %+v", err, again["KRN-2"])
 	}
 }
+
+// What the findings were measured against goes with them: the list of
+// what is installed, in both standard formats, when the scan recorded one.
+func TestThePackCarriesTheBillOfMaterials(t *testing.T) {
+	in := scan(time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC))
+	in.Graph.Assets[0].Packages = nil
+	files, _ := build(t, in)
+	for name := range files {
+		if strings.HasPrefix(name, "bill-of-materials/") {
+			t.Fatalf("a scan that recorded nothing installed gave %s", name)
+		}
+	}
+	if strings.Contains(files["README.md"], "bill-of-materials") {
+		t.Fatal("the README names a folder that is not there")
+	}
+
+	in.Graph.Assets[0].Packages = []asset.Package{{Name: "openssl", Version: "3.0.11-1", Type: "deb", Arch: "amd64"}}
+	files, _ = build(t, in)
+	cdx, spdx := files["bill-of-materials/bill-of-materials.cdx.json"], files["bill-of-materials/bill-of-materials.spdx.json"]
+	if !strings.Contains(cdx, `"bomFormat": "CycloneDX"`) && !strings.Contains(cdx, `"bomFormat":"CycloneDX"`) {
+		t.Fatalf("the CycloneDX list:\n%.300s", cdx)
+	}
+	if !strings.Contains(spdx, "SPDX-2.3") || !strings.Contains(spdx, "openssl") {
+		t.Fatalf("the SPDX list:\n%.300s", spdx)
+	}
+	if !strings.Contains(files["README.md"], "`bill-of-materials/`") {
+		t.Fatal("the README does not say the list is there")
+	}
+}

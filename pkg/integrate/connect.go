@@ -45,6 +45,8 @@ func Connect(ctx context.Context, in Integration) (*Connection, error) {
 		return nil, fmt.Errorf("%s is a registry, not a cluster", in.Name)
 	case KindModel:
 		return nil, fmt.Errorf("%s is an AI model, not a cluster", in.Name)
+	case KindGitHub:
+		return nil, fmt.Errorf("%s is a source repository, not a cluster", in.Name)
 	default:
 		return nil, fmt.Errorf("unknown kind %q", in.Kind)
 	}

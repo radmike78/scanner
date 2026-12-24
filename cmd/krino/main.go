@@ -172,6 +172,12 @@ func run(args []string) error {
 		return evidenceCmd(args[1:])
 	case "bom":
 		return bomCmd(os.Stdout, args[1:])
+	case "fix":
+		return fixCmd(os.Stdout, args[1:])
+	case "accept":
+		return acceptCmd(os.Stdout, args[1:])
+	case "alert":
+		return alertCmd(os.Stdout, os.Stdin, args[1:])
 	case "rebase-oci":
 		return rebaseOCI(args[1:])
 	case "rebase":
@@ -229,20 +235,24 @@ Start here
                                   Also: krino assess --registry NAME, krino assess --cluster NAME.
 
 Fix
-  krino assess IMAGE --ansible DIR
-                                  Write Ansible playbooks for the fixes Krino can carry out.
+  krino fix IMAGE                 List the fixes Krino can carry out. --step N carries one out:
+                                  a fixed image beside yours, scanned again as proof.
   krino fix-libraries --bundle FILE --dir DIR
                                   Change library versions where the application is built from,
                                   or propose the change as a pull request.
 
+Decide and tell
+  krino accept add ...            Accept a risk until a date. Scans list it apart.
+  krino alert add NAME ...        Where to tell people, or open a ticket, about what needs
+                                  someone now. krino assess IMAGE --alert sends it.
+
 Report
   krino evidence --bundle FILE --out DIR
                                   Papers for auditors: FedRAMP, EU Cyber Resilience Act, PCI DSS.
-  krino bom --bundle FILE         A software bill of materials: everything the scan found
-                                  installed, as CycloneDX or SPDX.
+  krino bom --bundle FILE         Everything the scan found installed, as CycloneDX or SPDX.
 
 Set up
-  krino integrate add KIND NAME   Connect a cluster, a registry or your own AI model.
+  krino integrate add KIND NAME   Connect a cluster, a registry, a repository or an AI model.
   krino ui user add NAME --role ROLE
                                   Let other people sign in to the console.
 
@@ -250,7 +260,8 @@ In a pipeline
   krino scan IMAGE --format sarif Findings for a pipeline, without the explanation.
   krino admit                     Refuse unscanned or vulnerable images at a cluster's door.
 
-Krino needs no root, and publishes and deploys nothing.
+Krino needs no root, and publishes and deploys nothing. Everything the console
+does can be done from here: docs/console-and-command-line.md lists each task both ways.
 
   krino help all                  Every command.
   krino COMMAND --help            The options of one command.
@@ -283,6 +294,27 @@ Start here:
   krino ui group add NAME --role ROLE --member NAME --follow PROVIDER=GROUP
                   give a role to a whole group at once: Krino accounts, and everyone in
                   a group in your directory or identity provider, kept in step with it
+  krino fix       IMAGE [--step N] [--keep DIR] [--log] [--build-option OPT]...
+                  lists the fixes Krino can carry out for an image; with --step N it carries
+                  one out, as "Fix this now" does in the console: a fixed image beside the one
+                  you have, scanned again to prove it. Needs Ansible and Podman; never root
+  krino accept    add --vulnerability ID --reason WHY --owner WHO --until DATE [--where IMAGE] [--package NAME]
+  krino accept    list [--format text|json] | remove ID
+                  risks somebody has decided to live with until a date. krino assess and the
+                  console read the same list, leave them out of the plan and list them apart
+  krino alert     add NAME --kind slack|teams|webhook|jira|servicenow [--address URL] [--project KEY]
+                  [--table NAME] [--user NAME] (--secret-file FILE | --secret-stdin) [--on-urgent] [--on-new]
+  krino alert     list | test NAME | remove NAME
+                  where to tell people about what needs someone now, and where to open
+                  tickets. krino assess ... --alert tells them; so does the console
+  krino ui settings [set --idle-minutes N --session-hours N --min-password N --wrong-tries N --sync-minutes N]
+  krino ui activity [--last N] [--format text|csv|json]
+  krino ui repeat add (IMAGE | --cluster NAME | --registry NAME) [--every day|week] | list | remove ID
+  krino ui papers [set --fedramp-class b|c|d|none --fedramp-package-uri URL --product NAME --product-version V]
+  krino ui papers evaluations FILE | aware CVE-ID WHEN
+  krino ui scans  [--format text|csv|json]
+                  what the console keeps, from a terminal: its sign-in settings, its record of
+                  who did what, the scans that repeat, and what the auditor papers need
 
 Everything else:
   krino console-state --config PATH preflight
@@ -321,10 +353,12 @@ Everything else:
                   [--kev SRC] [--epss SRC] [--euvd SRC]
   krino autofix   IMAGE --candidate IMAGE --containerfile PATH
                   [--write DIR | --github owner/repo [--dry-run]] [--no-proof]
-  krino fix-libraries --bundle FILE (--dir DIR [--write] | --github owner/repo --file PATH... [--dry-run])
-                  [--allow-major]
+  krino fix-libraries --bundle FILE (--dir DIR [--write] | --repository NAME [--dry-run]
+                  | --github owner/repo --file PATH... [--dry-run]) [--allow-major]
+                  (--repository names a connection: krino integrate add github NAME)
   krino evidence  --bundle FILE --out DIR [--history FILE] [--accepted FILE] [--evaluations FILE]
                   [--fedramp-class b|c|d] [--fedramp-package-uri URI] [--product NAME] [--aware CVE=TIME]...
+                  [--no-saved]  (uses what krino ui papers and the console's settings keep, unless told not to)
   krino bom       --bundle FILE [--format cyclonedx|spdx] [--output FILE]
   krino rebase-oci --tenant TEAM --input INPUTDIR --authority ED25519_PUBLIC_HEX [--profile-sha256 HEX] --output NEWDIR
   krino rebase    IMAGE --candidate IMAGE [--list-tags] [flags as for scan]

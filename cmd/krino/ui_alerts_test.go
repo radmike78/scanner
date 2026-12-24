@@ -37,6 +37,15 @@ func (o *outside) got() (paths, bodies []string) {
 
 func withOutside(t *testing.T, u *uiTest) *outside {
 	t.Helper()
+	o, client := standIn(t)
+	u.s.sender = &notify.Sender{Client: client}
+	return o
+}
+
+// standIn starts the stand-in and returns a client that reaches it
+// whatever host is asked for.
+func standIn(t *testing.T) (*outside, *http.Client) {
+	t.Helper()
 	o := &outside{}
 	n := 0
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -62,8 +71,7 @@ func withOutside(t *testing.T, u *uiTest) *outside {
 		return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
 	}
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	u.s.sender = &notify.Sender{Client: client}
-	return o
+	return o, client
 }
 
 // more makes the stand-in scan find a second thing to fix now, and a

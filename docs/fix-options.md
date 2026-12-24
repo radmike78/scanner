@@ -90,6 +90,18 @@ normal user.
 ansible-playbook fixes/fix-01-web-1.0.yml
 ```
 
+Or let Krino run it. `krino fix IMAGE` scans the image and lists the fixes
+it can carry out, and `krino fix IMAGE --step N` carries one out: the same
+playbook, run the same way the console's **Fix this now** runs it. It
+shows each step as it is done and ends with what the playbook says
+happened. `--keep DIR` keeps the playbooks, `--log` shows everything
+Ansible prints, and it does not run as root.
+
+```
+bin/krino fix registry.example.com/shop/web:1.0
+bin/krino fix registry.example.com/shop/web:1.0 --step 1
+```
+
 ## If escalated privileges are needed
 
 By default nothing escalates. The playbook uses Podman as your own user

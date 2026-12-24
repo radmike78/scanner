@@ -118,6 +118,9 @@ func (s *uiServer) connections(w http.ResponseWriter, _ *http.Request) {
 			continue
 		}
 		c := conn{Name: in.Name, Kind: string(in.Kind), Where: in.Endpoint, Holds: []string{}, Added: in.Added, Checked: in.Checked}
+		if in.Kind == integrate.KindGitHub {
+			c.Where = in.Setting("repository")
+		}
 		if c.Where == "" {
 			c.Where = describeTarget(in)
 		}
@@ -194,6 +197,12 @@ func (s *uiServer) connect(w http.ResponseWriter, r *http.Request) {
 		roles = append(roles, role)
 	}
 	sort.Strings(roles)
+	if kind == integrate.KindGitHub {
+		if _, err := sourceOf(it); err != nil {
+			bad(upperInitial(err.Error()) + ".")
+			return
+		}
+	}
 
 	s.connecting.Lock()
 	defer s.connecting.Unlock()

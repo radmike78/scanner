@@ -137,6 +137,20 @@ var specs = map[Kind]spec{
 		Example: "krino integrate add model claude --set provider=anthropic --secret api_key=env:ANTHROPIC_API_KEY\n" +
 			"       krino integrate add model local --endpoint http://localhost:11434/v1 --set model=llama3.3",
 	},
+	KindGitHub: {
+		Summary: "A source repository on GitHub, where Krino proposes library updates as a pull request for people to review. Krino changes version numbers only, and never merges",
+		Require: [][]string{{"repository"}, {"files"}, {"token"}},
+		Settings: map[string]string{
+			"repository":  "the repository, as owner/name",
+			"files":       "the dependency files in it that Krino may change, separated by commas: requirements.txt, package.json, pom.xml",
+			"base_branch": "the branch pull requests are opened against (default: the repository's default branch)",
+			"draft":       "true to open pull requests as drafts",
+			"ca_file":     "PEM CA for a GitHub Enterprise server with a private certificate authority",
+		},
+		Secrets: map[string]string{"token": "token for that one repository and no other (a fine-grained token), with Contents and Pull requests set to read and write"},
+		Example: "krino integrate add github shop --set repository=acme/shop --set files=requirements.txt,web/package.json --secret token=env:GITHUB_TOKEN\n" +
+			"       (GitHub Enterprise: add --endpoint https://github.example.com/api/v3)",
+	},
 }
 
 // Help describes a kind for krino integrate kinds.

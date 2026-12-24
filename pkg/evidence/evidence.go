@@ -21,6 +21,7 @@ import (
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/sbom"
 )
 
 // Input is one scan and what the organisation has recorded about it.
@@ -220,7 +221,36 @@ func Build(in Input) ([]File, *History, error) {
 	for _, f := range pci(in, items, since) {
 		add("pci-dss/"+f.Name, f.Data)
 	}
-	add("README.md", []byte(readme(in, items)))
+	// What the scan found installed, in both standard formats. The Cyber
+	// Resilience Act asks a manufacturer to keep one, and auditors of the
+	// other two ask to see what the findings were measured against.
+	bom, installed := false, 0
+	if in.Graph != nil {
+		for i := range in.Graph.Assets {
+			installed += len(in.Graph.Assets[i].Packages)
+		}
+	}
+	// A scan that recorded nothing installed has no list to give.
+	if installed > 0 {
+		var made time.Time
+		assets := make([]*asset.Asset, 0, len(in.Graph.Assets))
+		for i := range in.Graph.Assets {
+			a := &in.Graph.Assets[i]
+			assets = append(assets, a)
+			if a.CollectedAt.After(made) {
+				made = a.CollectedAt
+			}
+		}
+		for _, f := range [][2]string{{"cyclonedx", "bill-of-materials.cdx.json"}, {"spdx", "bill-of-materials.spdx.json"}} {
+			data, err := sbom.Write(f[0], assets, made, strings.TrimPrefix(in.Tool, "Krino "))
+			if err != nil {
+				return nil, nil, fmt.Errorf("the bill of materials: %w", err)
+			}
+			add("bill-of-materials/"+f[1], data)
+			bom = true
+		}
+	}
+	add("README.md", []byte(readme(in, items, bom)))
 	hist.LastReport = in.Now
 	return files, hist, nil
 }
@@ -442,7 +472,7 @@ func cell(s string) string {
 	return strings.NewReplacer("|", "\\|", "<", "&lt;", ">", "&gt;").Replace(s)
 }
 
-func readme(in Input, items []item) string {
+func readme(in Input, items []item, bom bool) string {
 	open := 0
 	for _, it := range items {
 		if it.open {
@@ -456,7 +486,11 @@ func readme(in Input, items []item) string {
 | ` + "`fedramp/`" + ` | A monthly vulnerability report in FedRAMP's published format, and the same for people to read | A cloud provider holding or seeking a FedRAMP certification |
 | ` + "`eu-cra/`" + ` | Drafts of the notices the Cyber Resilience Act requires for an exploited vulnerability | A manufacturer selling a product with software in the European Union |
 | ` + "`pci-dss/`" + ` | What this scan shows for each PCI DSS requirement it bears on | An organisation preparing for a PCI DSS assessment |
-
+`)
+	if bom {
+		b.WriteString("| `bill-of-materials/` | Everything the scan found installed, as CycloneDX 1.6 and as SPDX 2.3 | Anyone who asks what the findings were measured against; the Cyber Resilience Act asks a manufacturer to keep one |\n")
+	}
+	b.WriteString(`
 ## Read this before sending anything
 
 These are drafts. Krino filled in what a scan can know: what was found, in

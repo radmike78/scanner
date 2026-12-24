@@ -46,10 +46,13 @@ const (
 	// KindModel is an AI model the customer already has, used only to
 	// explain findings. It is never needed and never consulted for a decision.
 	KindModel Kind = "model"
+	// KindGitHub is a source repository where Krino may propose library
+	// updates as pull requests. It never merges one.
+	KindGitHub Kind = "github"
 )
 
 // Kinds lists every kind, for help text and validation.
-var Kinds = []Kind{KindKubernetes, KindOpenShift, KindRancher, KindEKS, KindAKS, KindGKE, KindNutanix, KindVSphere, KindRegistry, KindModel}
+var Kinds = []Kind{KindKubernetes, KindOpenShift, KindRancher, KindEKS, KindAKS, KindGKE, KindNutanix, KindVSphere, KindRegistry, KindModel, KindGitHub}
 
 // Integration is one configured connection.
 type Integration struct {

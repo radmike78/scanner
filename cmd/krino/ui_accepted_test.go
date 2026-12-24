@@ -33,8 +33,10 @@ func TestAcceptingARiskIsRecordedAndAppliesToTheNextScan(t *testing.T) {
 	})
 	u.signIn()
 	u.scan("registry.example/shop/web:1.0")
-	if slices.Contains(asked[0], "--accepted") {
-		t.Error("a scan was told of accepted risks when there were none")
+	// With no list of its own, the console says so: the scan must not go
+	// looking for a list anywhere else.
+	if i := slices.Index(asked[0], "--accepted"); i < 0 || asked[0][i+1] != "none" {
+		t.Errorf("a scan with no accepted risks was not told to use none: %v", asked[0])
 	}
 
 	for what, body := range map[string]string{
