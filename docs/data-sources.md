@@ -10,6 +10,7 @@ weighed.
 | --- | --- | --- |
 | Red Hat CSAF/VEX | RHEL, UBI, OpenShift | Publishes `not_affected`, `fixed`, `fix_deferred` per CVE. Directly solves backport blindness on the platforms this tool targets. |
 | MSRC CVRF/CSAF | Windows, Windows Server | KB-to-CVE-to-build mapping and supersedence. |
+| Debian security tracker | Debian | The Debian security team's own record of which package is affected in which release, including the ones it has decided are not. Read directly. See below. |
 | OSV.dev | language ecosystems | Primary aggregator, GHSA-derived, offline archives available. |
 | Distro advisories | Alpine secdb, Debian/Ubuntu OVAL, SUSE, Amazon ALAS, Wolfi/Chainguard | Vendors know their own backports. |
 | `govulncheck` vulndb | Go | Symbol-level reachability — real reachability, not heuristic. |
@@ -22,6 +23,26 @@ weighed.
 The feed that produced a match is recorded on every finding, and it changes how
 the finding is ranked: an NVD-only match on an OS-vendor package is demoted with
 an explicit caveat, because that is the shape of the classic false positive.
+
+## Debian: the tracker, not a copy of it
+
+Krino used to read Debian's data from OSV's republished copy. The
+[benchmark](benchmark.md) measured that copy against the tracker on the
+same day. The copy still listed CVEs the tracker had since marked as not
+affecting a package, and did not yet have the newest ones. Trivy and Grype
+read the tracker itself, and so now does Krino.
+
+- For the Debian releases the tracker answers for, the tracker is the only
+  source. What it marks as not affecting a release is not reported. What it
+  marks "undetermined" is not reported either: that is Debian saying it
+  does not know.
+- For a release the tracker has stopped answering for, such as one that
+  has reached its end of life, Krino still reads the OSV archive, so an
+  old release is never read as clean because the tracker is silent.
+- An online scan of a Debian image contacts
+  `security-tracker.debian.org`. Offline, carry `Debian.tracker.json.gz`
+  from the advisory directory of a machine that has scanned a Debian image
+  online. Without it, Krino uses `Debian.zip` as before.
 
 ## Backport blindness
 

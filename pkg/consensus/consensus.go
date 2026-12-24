@@ -415,7 +415,7 @@ func rankFeed(f string) int {
 		// Vendor-authored advisories outrank everything: they are the only
 		// sources that know their own backports and servicing state.
 		return 4
-	case "alpine-secdb", "debian-oval", "ubuntu-oval", "suse", "amazon-alas", "wolfi":
+	case "alpine-secdb", "debian-oval", "debian-tracker", "ubuntu-oval", "suse", "amazon-alas", "wolfi":
 		return 3
 	case "osv", "ghsa", "go-vulndb":
 		return 2

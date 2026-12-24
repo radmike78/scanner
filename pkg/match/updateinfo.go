@@ -168,6 +168,9 @@ type repoAffected struct {
 		Name      string `json:"name"`
 	} `json:"package"`
 	Ranges []repoRange `json:"ranges"`
+	// EcosystemSpecific carries what the distribution says about this
+	// package in particular, such as Debian's urgency.
+	EcosystemSpecific map[string]string `json:"ecosystem_specific,omitempty"`
 }
 
 type repoRange struct {

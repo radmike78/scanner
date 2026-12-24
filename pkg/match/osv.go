@@ -179,6 +179,17 @@ func Fetch(ctx context.Context, cacheDir string, ecos []Ecosystem, maxAge time.D
 		states = append(states, state)
 	}
 	for _, eco := range ecos {
+		if eco == EcoDebian {
+			// Debian's own tracker answers for the releases it still
+			// supports. The OSV archive above stays for the rest.
+			var before feed.State
+			for _, s := range prior {
+				if s.SourceID == debianTrackerFeed && s.Scope == string(eco) {
+					before = s
+				}
+			}
+			states = append(states, fetchDebianTracker(ctx, cacheDir, maxAge, before))
+		}
 		if eco == EcoRedHat {
 			states = append(states, fetchAux(ctx, cacheDir, redHatRepoCPEFile, redHatRepoCPEURL, "redhat", "repository-to-cpe", maxAge, prior))
 		}
@@ -338,6 +349,9 @@ type Entry struct {
 		URL  string `json:"url"`
 	} `json:"references"`
 	DatabaseSpecific json.RawMessage `json:"database_specific"`
+
+	// feed names where the record was read from, when that is not OSV.
+	feed string
 }
 
 // Load reads the archives in cacheDir into an index.
@@ -385,9 +399,33 @@ func LoadFor(cacheDir string, ecos []Ecosystem, releases map[Ecosystem][]string)
 			db.Loaded = append(db.Loaded, eco)
 			continue
 		}
+		// covered are the Debian releases the tracker's own data answers
+		// for. Records for them are not also taken from the OSV archive.
+		var covered map[string]bool
+		tracked := false
+		if eco == EcoDebian {
+			var err error
+			if covered, tracked, err = db.loadDebianTracker(cacheDir, wanted); err != nil {
+				return nil, err
+			}
+			if set, limited := releases[eco]; tracked && limited {
+				all := true
+				for _, r := range set {
+					all = all && covered[r]
+				}
+				if all {
+					// Nothing is left for the archive to answer.
+					db.Loaded = append(db.Loaded, eco)
+					continue
+				}
+			}
+		}
 		file, err := openFeed(archivePath(cacheDir, eco))
 		if err != nil {
 			if os.IsNotExist(err) {
+				if tracked {
+					db.Loaded = append(db.Loaded, eco)
+				}
 				continue // Fetch already reported this as a gap.
 			}
 			return nil, err
@@ -446,6 +484,9 @@ func LoadFor(cacheDir string, ecos []Ecosystem, releases map[Ecosystem][]string)
 				for i := range e.Affected {
 					aff := &e.Affected[i]
 					if !wanted(aff.Package.Ecosystem) {
+						continue
+					}
+					if _, rel, _ := strings.Cut(aff.Package.Ecosystem, ":"); covered[rel] {
 						continue
 					}
 					if eco == EcoUbuntu {
@@ -545,6 +586,10 @@ func LoadFor(cacheDir string, ecos []Ecosystem, releases map[Ecosystem][]string)
 		h := sha256.New()
 		for _, st := range stamps {
 			h.Write(st[:])
+		}
+		if tracked {
+			// Both were read, so both decide whether the data moved.
+			h.Write([]byte(db.Content[eco]))
 		}
 		db.Content[eco] = fmt.Sprintf("sha256:%x", h.Sum(nil))
 		db.Loaded = append(db.Loaded, eco)
@@ -976,6 +1021,9 @@ func build(e Entry, p asset.Package, a *asset.Asset, fixedIn string) finding.Fin
 		},
 		Feed:         "osv",
 		FixedVersion: fixedIn,
+	}
+	if e.feed != "" {
+		f.Feed = e.feed
 	}
 	if fixedIn != "" {
 		f.FixState = finding.FixStateFixed

@@ -43,10 +43,18 @@ func fetchNow(t *testing.T, dir string, prior []feed.State) []feed.State {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 {
-		t.Fatalf("got %d states", len(got))
+	// Debian's tracker is asked first and, in these tests, is not there.
+	// What is under test here is the archive.
+	var archive []feed.State
+	for _, s := range got {
+		if s.SourceID == "osv" {
+			archive = append(archive, s)
+		}
 	}
-	return got
+	if len(archive) != 1 {
+		t.Fatalf("got %d states", len(archive))
+	}
+	return archive
 }
 
 // The whole re-evaluation design rests on this: downloading the same bytes

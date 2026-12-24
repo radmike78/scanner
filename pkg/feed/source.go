@@ -99,6 +99,13 @@ func DefaultSources() []Source {
 			Notes: "changes.csv gives a cheap delta; authoritative for RHEL, UBI and OpenShift, including not_affected and fix_deferred",
 		},
 		{
+			ID: "debian-tracker", Name: "Debian security tracker", Kind: KindAdvisory, Authority: AuthorityVendor,
+			URL:     "https://security-tracker.debian.org/tracker/data/json",
+			Cadence: 6 * hour, MaxStaleness: 2 * day,
+			Ecosystems: []string{"deb"},
+			Notes:      "the Debian security team's own record of which package is affected in which release, including the ones it has decided are not; read whole, and authoritative for the releases Debian still supports",
+		},
+		{
 			ID: "msrc", Name: "Microsoft Security Update Guide (CVRF/CSAF)", Kind: KindAdvisory, Authority: AuthorityVendor,
 			URL:     "https://api.msrc.microsoft.com/cvrf/v3.0/",
 			Cadence: 6 * hour, MaxStaleness: 2 * day,

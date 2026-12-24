@@ -1,0 +1,500 @@
+{
+ "images": [
+  {
+   "family": "debian",
+   "image": "debian-12-slim",
+   "of_which_unimportant": 36,
+   "packages": 88,
+   "reference": "docker.io/library/debian@sha256:89752e4ca018819124905ecbc6990f385c0e2aab3b7cf7ccb104d7ad3fc5ab5b",
+   "release": "bookworm",
+   "scanners": {
+    "grype": {
+     "ids_that_are_not_cves": 0,
+     "missed": 1,
+     "missed_list": [
+      "zlib CVE-2023-45853"
+     ],
+     "missed_not_counting_unimportant": 1,
+     "reported": 107,
+     "right": 107,
+     "seconds": 6.9,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "krino": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 108,
+     "right": 108,
+     "seconds": 4.6,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "trivy": {
+     "ids_that_are_not_cves": 15,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 108,
+     "right": 108,
+     "seconds": 0.5,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    }
+   },
+   "vendor_says_not_vulnerable": 745,
+   "vendor_says_vulnerable": 108
+  },
+  {
+   "family": "debian",
+   "image": "debian-11-slim",
+   "of_which_unimportant": 0,
+   "packages": 96,
+   "reference": "docker.io/library/debian@sha256:70509c95d1857a3704c0a5d92ee2e0adac95f612a9386889d70760bfd7c1ebba",
+   "release": "bullseye",
+   "scanners": {
+    "grype": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 111,
+     "right": 0,
+     "seconds": 2.8,
+     "vendor_has_no_answer": 111,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "krino": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 7,
+     "right": 0,
+     "seconds": 4.8,
+     "vendor_has_no_answer": 7,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "trivy": {
+     "ids_that_are_not_cves": 16,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 228,
+     "right": 0,
+     "seconds": 0.2,
+     "vendor_has_no_answer": 228,
+     "wrong": 0,
+     "wrong_list": []
+    }
+   },
+   "vendor_says_not_vulnerable": 0,
+   "vendor_says_vulnerable": 0
+  },
+  {
+   "family": "debian",
+   "image": "nginx-1.25",
+   "of_which_unimportant": 89,
+   "packages": 149,
+   "reference": "docker.io/library/nginx@sha256:a484819eb60211f5299034ac80f6a681b06f89e65866ce91f356ed7c72af059c",
+   "release": "bookworm",
+   "scanners": {
+    "grype": {
+     "ids_that_are_not_cves": 0,
+     "missed": 2,
+     "missed_list": [
+      "krb5 CVE-2026-144715",
+      "zlib CVE-2023-45853"
+     ],
+     "missed_not_counting_unimportant": 2,
+     "reported": 562,
+     "right": 562,
+     "seconds": 4.3,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "krino": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 564,
+     "right": 564,
+     "seconds": 5.6,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "trivy": {
+     "ids_that_are_not_cves": 43,
+     "missed": 8,
+     "missed_list": [
+      "nginx CVE-2009-4487",
+      "nginx CVE-2013-0337",
+      "nginx CVE-2026-137663",
+      "nginx CVE-2026-141128",
+      "nginx CVE-2026-141132",
+      "nginx CVE-2026-141133",
+      "nginx CVE-2026-141135",
+      "nginx CVE-2026-141138"
+     ],
+     "missed_not_counting_unimportant": 6,
+     "reported": 556,
+     "right": 556,
+     "seconds": 0.3,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    }
+   },
+   "vendor_says_not_vulnerable": 2244,
+   "vendor_says_vulnerable": 564
+  },
+  {
+   "family": "debian",
+   "image": "python-3.9-slim",
+   "of_which_unimportant": 27,
+   "packages": 87,
+   "reference": "docker.io/library/python@sha256:2d97f6910b16bd338d3060f261f53f144965f755599aab1acda1e13cf1731b1b",
+   "release": "trixie",
+   "scanners": {
+    "grype": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 247,
+     "right": 247,
+     "seconds": 3.3,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "krino": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 247,
+     "right": 247,
+     "seconds": 10.6,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "trivy": {
+     "ids_that_are_not_cves": 18,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 247,
+     "right": 247,
+     "seconds": 0.2,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    }
+   },
+   "vendor_says_not_vulnerable": 884,
+   "vendor_says_vulnerable": 247
+  },
+  {
+   "family": "debian",
+   "image": "postgres-16",
+   "of_which_unimportant": 50,
+   "packages": 145,
+   "reference": "docker.io/library/postgres@sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
+   "release": "trixie",
+   "scanners": {
+    "grype": {
+     "ids_that_are_not_cves": 0,
+     "missed": 1,
+     "missed_list": [
+      "krb5 CVE-2026-144715"
+     ],
+     "missed_not_counting_unimportant": 1,
+     "reported": 162,
+     "right": 162,
+     "seconds": 4.4,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "krino": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 163,
+     "right": 163,
+     "seconds": 7.9,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "trivy": {
+     "ids_that_are_not_cves": 18,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 163,
+     "right": 163,
+     "seconds": 0.4,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    }
+   },
+   "vendor_says_not_vulnerable": 1589,
+   "vendor_says_vulnerable": 163
+  },
+  {
+   "family": "alpine",
+   "image": "alpine-3.18.0",
+   "of_which_unimportant": 0,
+   "packages": 15,
+   "reference": "docker.io/library/alpine@sha256:02bb6f428431fbc2809c5d1b41eab5a68350194fb508869a33cb1af4444c9b11",
+   "release": "3.18.0",
+   "scanners": {
+    "grype": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 29,
+     "right": 22,
+     "seconds": 2.7,
+     "vendor_has_no_answer": 7,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "krino": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 22,
+     "right": 22,
+     "seconds": 1.2,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "trivy": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 22,
+     "right": 22,
+     "seconds": 0.1,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    }
+   },
+   "vendor_says_not_vulnerable": 74,
+   "vendor_says_vulnerable": 22
+  },
+  {
+   "family": "alpine",
+   "image": "alpine-3.20",
+   "of_which_unimportant": 0,
+   "packages": 14,
+   "reference": "docker.io/library/alpine@sha256:c64c687cbea9300178b30c95835354e34c4e4febc4badfe27102879de0483b5e",
+   "release": "3.20.10",
+   "scanners": {
+    "grype": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 3,
+     "right": 1,
+     "seconds": 2.7,
+     "vendor_has_no_answer": 2,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "krino": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 1,
+     "right": 1,
+     "seconds": 1.2,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "trivy": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 1,
+     "right": 1,
+     "seconds": 0.1,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    }
+   },
+   "vendor_says_not_vulnerable": 122,
+   "vendor_says_vulnerable": 1
+  },
+  {
+   "family": "alpine",
+   "image": "node-20-alpine",
+   "of_which_unimportant": 0,
+   "packages": 18,
+   "reference": "docker.io/library/node@sha256:afdf98210b07b586eb71fa22ba2e432e058e4cd1304d31ed60888755b8c865fb",
+   "release": "3.23.4",
+   "scanners": {
+    "grype": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 61,
+     "right": 46,
+     "seconds": 4.7,
+     "vendor_has_no_answer": 15,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "krino": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 46,
+     "right": 46,
+     "seconds": 2.4,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "trivy": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 46,
+     "right": 46,
+     "seconds": 0.2,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    }
+   },
+   "vendor_says_not_vulnerable": 127,
+   "vendor_says_vulnerable": 46
+  },
+  {
+   "family": "alpine",
+   "image": "redis-7.0-alpine",
+   "of_which_unimportant": 0,
+   "packages": 16,
+   "reference": "docker.io/library/redis@sha256:0a34d7c44fe60c6ba273c0cddc26d1571a5ccd69280623a66b70393231a9eed9",
+   "release": "3.20.3",
+   "scanners": {
+    "grype": {
+     "ids_that_are_not_cves": 0,
+     "missed": 1,
+     "missed_list": [
+      "zlib CVE-2026-22184"
+     ],
+     "missed_not_counting_unimportant": 1,
+     "reported": 31,
+     "right": 29,
+     "seconds": 3.8,
+     "vendor_has_no_answer": 2,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "krino": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 30,
+     "right": 30,
+     "seconds": 2.3,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "trivy": {
+     "ids_that_are_not_cves": 0,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
+     "reported": 30,
+     "right": 30,
+     "seconds": 0.2,
+     "vendor_has_no_answer": 0,
+     "wrong": 0,
+     "wrong_list": []
+    }
+   },
+   "vendor_says_not_vulnerable": 93,
+   "vendor_says_vulnerable": 30
+  }
+ ],
+ "measured_at": "2026-12-24T02:19:37Z",
+ "tools": {
+  "grype": "Version:             [not provided]; Supported DB Schema: 6",
+  "grype_data_built": "2026-12-23T06:20:21Z",
+  "krino": "0.0.1-dev",
+  "trivy": "Version: dev; Vulnerability DB:;   Version: 2;   UpdatedAt: 2026-12-23 19:14:37.767191551 +0000 UTC;   NextUpdate: 2026-12-24 19:14:37.767191151 +0000 UTC;   DownloadedAt: 2026-12-24 01:58:57.684809714 +0000 UTC",
+  "trivy_data_updated": "2026-12-23T19:14:37.767191551Z"
+ },
+ "totals": {
+  "grype": {
+   "found_of_what_the_vendor_lists": 99.6,
+   "missed": 5,
+   "missed_not_counting_unimportant": 5,
+   "right": 1176,
+   "right_of_what_could_be_checked": 100.0,
+   "vendor_has_no_answer": 137,
+   "wrong": 0
+  },
+  "krino": {
+   "found_of_what_the_vendor_lists": 100.0,
+   "missed": 0,
+   "missed_not_counting_unimportant": 0,
+   "right": 1181,
+   "right_of_what_could_be_checked": 100.0,
+   "vendor_has_no_answer": 7,
+   "wrong": 0
+  },
+  "trivy": {
+   "found_of_what_the_vendor_lists": 99.3,
+   "missed": 8,
+   "missed_not_counting_unimportant": 6,
+   "right": 1173,
+   "right_of_what_could_be_checked": 100.0,
+   "vendor_has_no_answer": 228,
+   "wrong": 0
+  }
+ },
+ "vendor_data_sha256": {
+  "https://secdb.alpinelinux.org/v3.18/community.json": "b575386f727a6100e36ed708e779d3d6900f1bd75a51d0117587df194f0e0dc2",
+  "https://secdb.alpinelinux.org/v3.18/main.json": "cca0e9c6cd46712e70725e006d27436fada0678571ec565441248e1958fc901d",
+  "https://secdb.alpinelinux.org/v3.20/community.json": "da5783ab862c06b886e9ea2e5eabeadcda733d7f777e23abfabcd41a164bdbb5",
+  "https://secdb.alpinelinux.org/v3.20/main.json": "006511dfed3e828bcf08fa498f69710102496a03a2a2581466b88fd7323f8fd6",
+  "https://secdb.alpinelinux.org/v3.23/community.json": "f91adad6c5a980191d1b28d19e4af2bfd57818cfcc81139b4b073a1d2e0ae884",
+  "https://secdb.alpinelinux.org/v3.23/main.json": "f566ec6a6e8f207cade118b7823814b50ab26e39ea55cf08d8dc2ef7a3eb228e",
+  "https://security-tracker.debian.org/tracker/data/json": "491db7c2745f431164c77b1dda4e76c3f9517ebfe979bf8771e038f763610e67"
+ }
+}
