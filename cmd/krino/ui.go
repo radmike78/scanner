@@ -865,6 +865,11 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 	// thing did not find.
 	urgent := urgentIn(rep)
 	fresh, compared := s.compare(sc, urgent)
+	// What follows a scan (saving it, recording what it found, telling
+	// people) is counted from before the scan shows as done, so that
+	// anything waiting for that work never looks before it has started.
+	s.sending.Add(1)
+	defer s.sending.Done()
 	s.mu.Lock()
 	sc.rep, sc.Playbooks = rep, books
 	sc.State, sc.Finished, sc.Progress = "done", time.Now().UTC(), ""

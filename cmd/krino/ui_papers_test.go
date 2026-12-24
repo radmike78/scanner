@@ -76,7 +76,10 @@ func TestTheConsoleHandsOverPapersForAuditors(t *testing.T) {
 	u := startUI(t, dir, recording(t))
 	u.signIn()
 	first := u.scan("registry.example/shop/web:1.0")
+	u.s.sending.Wait()
 	second := u.scan("registry.example/shop/web:1.0")
+	// The history is added to just after a scan shows as done.
+	u.s.sending.Wait()
 
 	histPath := filepath.Join(dir, "evidence-history.json")
 	info, err := os.Stat(histPath)
