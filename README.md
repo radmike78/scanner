@@ -78,6 +78,13 @@ where the application is built from, in `requirements.txt`, `package.json`
 or `pom.xml`, and can propose the change as a pull request. It does not
 merge, and does not move a library to a new major version unless asked.
 
+`krino evidence` writes, from a scan, the papers an auditor or a regulator
+asks for: a vulnerability report in FedRAMP's published format, draft
+notices for the EU Cyber Resilience Act, and a summary for a PCI DSS
+assessor. They are drafts: Krino fills in what a scan can know, leaves
+empty what only you can decide, and sends nothing. See
+[Papers for auditors and regulators](docs/auditor-reports.md).
+
 No AI model is built in, and Krino's explanations are written without one. If
 your organisation has a model, a service you pay for or one you run
 privately, connect it and the report gains a box for asking it questions
@@ -521,6 +528,7 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [security-review-brief.md](docs/security-review-brief.md) | **For an independent security reviewer:** what to look at first, what has been tested, and where the authors are least sure |
 | [sign-in.md](docs/sign-in.md) | **Signing in and permissions:** Krino accounts, or your identity provider by OpenID Connect, SAML or LDAP (Entra ID, Google, AWS, Okta, Keycloak, Active Directory); built-in and custom roles, groups kept in step with your directory, per-person permissions, and an Administration tab to set it all up |
 | [ai-security.md](docs/ai-security.md) | **AI security and guardrails:** the security review of each AI workload, where each check comes from, and what is left to a person |
+| [auditor-reports.md](docs/auditor-reports.md) | **Papers for auditors and regulators:** FedRAMP vulnerability reports, EU Cyber Resilience Act draft notices and PCI DSS evidence, written from a scan |
 | [fix-options.md](docs/fix-options.md) | **Fix options and Ansible playbooks:** the ways to fix each thing, smallest change first, and playbooks that do the smallest one and prove it |
 | [ai-model.md](docs/ai-model.md) | **Connecting your own AI model:** ask Claude, OpenAI, Azure OpenAI or a private model about what a report shows, what is sent, and how answers are checked |
 | [integrations.md](docs/integrations.md) | **Connecting clusters and registries:** OpenShift, Rancher, EKS, AKS, GKE, Nutanix, vSphere and any Kubernetes, with read-only grants an administrator applies |

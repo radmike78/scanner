@@ -167,6 +167,8 @@ func run(args []string) error {
 		return autofixCmd(args[1:])
 	case "fix-libraries":
 		return fixLibrariesCmd(args[1:])
+	case "evidence":
+		return evidenceCmd(args[1:])
 	case "rebase-oci":
 		return rebaseOCI(args[1:])
 	case "rebase":
@@ -274,6 +276,8 @@ Everything else:
                   [--write DIR | --github owner/repo [--dry-run]] [--no-proof]
   krino fix-libraries --bundle FILE (--dir DIR [--write] | --github owner/repo --file PATH... [--dry-run])
                   [--allow-major]
+  krino evidence  --bundle FILE --out DIR [--history FILE] [--accepted FILE] [--evaluations FILE]
+                  [--fedramp-class b|c|d] [--fedramp-package-uri URI] [--product NAME] [--aware CVE=TIME]...
   krino rebase-oci --tenant TEAM --input INPUTDIR --authority ED25519_PUBLIC_HEX [--profile-sha256 HEX] --output NEWDIR
   krino rebase    IMAGE --candidate IMAGE [--list-tags] [flags as for scan]
   krino absorb    BUNDLE BUNDLE [BUNDLE...]
