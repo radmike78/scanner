@@ -196,8 +196,6 @@ type uiServer struct {
 	sending sync.WaitGroup
 	// repeats are the scans that run again by themselves.
 	repeats *uiRepeats
-	// proposing lets one pull request be proposed at a time.
-	proposing sync.Mutex
 }
 
 func uiCmd(args []string) error {

@@ -90,7 +90,6 @@ func (s *uiServer) routes() []uiRoute {
 		{pattern: "GET /scan/{id}/download/{file}", needs: access.DownloadReports, h: s.download},
 		{pattern: "POST /scan/{id}/ask", needs: access.AskModel, h: s.ask},
 		{pattern: "POST /scan/{id}/fix", needs: access.Fix, h: s.fix},
-		{pattern: "POST /api/scans/{id}/libraries", needs: access.Fix, h: s.libraries},
 		{pattern: "GET /scan/{id}/fix/{rank}", needs: access.ReadReports, h: s.fixStatus},
 		{pattern: "GET /scan/{id}/fixes", needs: access.ReadReports, h: s.fixStatus},
 

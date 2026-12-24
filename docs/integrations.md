@@ -373,8 +373,7 @@ never makes a decision, and nothing is sent unless a command names it. See
 ### Source repositories (`github`)
 
 Optional. With the repository an application is built from connected,
-Krino can propose library updates to it as a pull request: from the
-console, beside a scan, or with
+Krino can propose library updates to it as a pull request, with
 `krino fix-libraries --bundle FILE --repository NAME`.
 
 ```
