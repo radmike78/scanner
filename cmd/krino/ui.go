@@ -85,6 +85,10 @@ type uiScan struct {
 	Counts   map[string]int `json:"counts,omitempty"`
 	FixNow   int            `json:"fix_now"`
 	Gaps     int            `json:"gaps"`
+	// Credentials and Harm are what was found that is not a vulnerability:
+	// credentials whose form leaves no doubt, and signs of harm.
+	Credentials int `json:"credentials"`
+	Harm        int `json:"signs_of_harm"`
 	// Playbooks are the fixes the console can carry out, by place in the plan.
 	Playbooks map[int]string `json:"playbooks,omitempty"`
 
@@ -823,6 +827,7 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 	}
 	sc.FixNow = rep.Counts.ByBucket[plain.FixNow] + rep.Counts.UnsafeModels + rep.Counts.ChangedModels
 	sc.Gaps = len(rep.Gaps)
+	sc.Credentials, sc.Harm = rep.Counts.Credentials, rep.Counts.SignsOfHarm
 	if s.opt.client != nil {
 		sc.chat = &chatServer{rep: rep, client: s.opt.client, sendNames: s.opt.sendNames, token: s.chatKey,
 			hosts: s.hosts, origins: s.origins, slots: make(chan struct{}, chatAtOnce), log: s.log}

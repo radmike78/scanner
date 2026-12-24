@@ -13,6 +13,10 @@ Two pieces work together:
 An image Krino has not scanned is **unknown, not clean**: by default it is
 refused when enforcing, and warned about when auditing.
 
+An image is also refused when it holds a credential whose form leaves no
+doubt, or a sign that something was put in it to do harm. See
+[Credentials and signs of harm](credentials-and-harm.md).
+
 ```
 krino integrate add registry quay --endpoint quay.io/acme --set username='acme+krino' \
     --set repositories='payments/*' --secret-stdin password

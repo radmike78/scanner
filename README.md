@@ -50,6 +50,11 @@ AI models get their own section, including whether each model file can run
 code when it is loaded. See
 [Java libraries and AI workloads](docs/java-and-ai.md).
 
+Every image is also checked for credentials somebody left in it, including
+in files a later build step deleted, and for signs that something was put
+there to do harm, such as a cryptocurrency miner. See
+[Credentials and signs of harm](docs/credentials-and-harm.md).
+
 Each AI workload also gets a security review: guardrails, model signatures,
 what a model could do through it, the access it holds, and how it is
 contained. The review follows the Open Secure AI Alliance's control layers
@@ -501,6 +506,7 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [admission.md](docs/admission.md) | **Registry scanning and admission control:** scan registries before images run, and have Kubernetes refuse or warn about the ones that fail |
 | [java-and-ai.md](docs/java-and-ai.md) | **Java libraries and AI workloads:** libraries inside jars and fat jars, AI software, and model files that can run code |
 | [browser.md](docs/browser.md) | **Krino in your browser:** `krino ui` scans what you name, shows the explained report and carries out a fix when you press the button, as your own user |
+| [credentials-and-harm.md](docs/credentials-and-harm.md) | **Credentials and signs of harm:** keys and passwords left in an image, files deleted in a later layer, miners and back doors, and what Krino does not look for |
 | [releasing.md](docs/releasing.md) | **Releases:** how to check a download is genuine, rebuild it to the same bytes, and how a release is made |
 | [security-review-brief.md](docs/security-review-brief.md) | **For an independent security reviewer:** what to look at first, what has been tested, and where the authors are least sure |
 | [sign-in.md](docs/sign-in.md) | **Signing in and permissions:** Krino accounts, or your identity provider by OpenID Connect, SAML or LDAP (Entra ID, Google, AWS, Okta, Keycloak, Active Directory); built-in and custom roles, groups kept in step with your directory, per-person permissions, and an Administration tab to set it all up |

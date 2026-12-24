@@ -337,6 +337,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
   <a href="#plan" data-tab="plan">What to do first <span class="n">({{len .Fixes}})</span></a>
   <a href="#vulnerabilities" data-tab="vulnerabilities">Vulnerabilities <span class="n">({{.Counts.Vulnerabilities}})</span></a>
   <a href="#images" data-tab="images">What was scanned <span class="n">({{len .Targets}})</span></a>
+  {{if .Left}}<a href="#left" data-tab="left">Credentials and harm <span class="n">({{.LeftCount}})</span></a>{{end}}
   {{if .AI}}<a href="#ai" data-tab="ai">AI workloads <span class="n">({{len .AI}})</span></a>{{end}}
   <a href="#about" data-tab="about">About this report</a>
  </nav>
@@ -518,6 +519,25 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
  {{end}}</tbody></table></div>
 </section>
 
+{{if .Left}}<section class="panel" id="left">
+ <h2>Credentials and signs of harm</h2>
+ <p class="lead">Things in an image that no version check finds. A credential in an image can be read by everyone who can pull it.</p>
+ {{range .Left}}<div class="card aicard bad">
+  <h3 class="mono">{{.Target}}</h3>
+  {{if .Harm}}<h4>Signs that something was put here to do harm</h4>
+  <div class="rev">{{range .Harm}}<details class="r-act_now" open>
+   <summary><span class="chip">Look now</span><b>{{title .What}}</b></summary>
+   <div><p class="mono">{{.Place}}{{if .Removed}} <span class="small">· removed in a later layer, and still in the image</span>{{end}}</p><p><b>What to do.</b> {{.Do}}</p></div></details>{{end}}</div>{{end}}
+  {{if .Credentials}}<h4>Credentials</h4>
+  <div class="rev">{{range .Credentials}}<details class="r-{{if .Sure}}act_now{{else}}needs_attention{{end}}"{{if .Sure}} open{{end}}>
+   <summary><span class="chip">{{if .Sure}}Replace it{{else}}Check it{{end}}</span><b>{{title .What}}</b></summary>
+   <div><p class="mono">{{.Place}}{{if .Removed}} <span class="small">· removed in a later layer, and still in the image</span>{{end}}</p><p><b>What to do.</b> {{.Do}}</p></div></details>{{end}}</div>{{end}}
+ </div>{{end}}
+ <details class="card fold"><summary>What Krino checks here, and what it does not</summary>
+  <p>Krino reads the settings files, scripts and key files an image adds, its environment, and the record of how it was built. It reports a credential when its form leaves no doubt (a private key, or a provider's own token format), and separately anything that only reads like a password. It does not read files that came with the operating system or with a library, where example keys are common. The value is never shown, here or in any file Krino writes.</p>
+  <p style="margin:0">The signs of harm are a short list of things with no ordinary reason to be in an image: a mining pool's address, a command that hands a shell to another machine, a web page that runs whatever it is sent, a program named after known mining malware. Krino is not an antivirus and does not recognise particular malicious programs by their contents. Finding none of these signs is not proof an image is clean.</p></details>
+</section>
+{{end}}
 {{if .AI}}<section class="panel" id="ai">
  <h2>AI workloads</h2>
  <p class="lead">Images that run, serve or call AI models, and how safely each one is set up.</p>
@@ -592,7 +612,7 @@ var $=function(id){return d.getElementById(id)};
 var tabs=[].slice.call(d.querySelectorAll('.tabs a')),panels=[].slice.call(d.querySelectorAll('.panel'));
 var rowsEl=$('rows'),links=[].slice.call(rowsEl.querySelectorAll('a'));
 var q=$('q'),find=$('find'),img=$('img'),group=$('group'),split=$('split'),chips=[].slice.call($('fchips').querySelectorAll('button'));
-var names={summary:1,plan:1,vulnerabilities:1,images:1,ai:1,about:1},byId={},pick='',fix='',cur=null,visible=links.slice(),openG={};
+var names={summary:1,plan:1,vulnerabilities:1,images:1,left:1,ai:1,about:1},byId={},pick='',fix='',cur=null,visible=links.slice(),openG={};
 var kinds={{.Kinds}},tiles={{.Tiles}},label={k:{},b:{}},meaning={};
 kinds.forEach(function(x){label.k[x.Kind]=x.Label;meaning[x.Kind]=x.Meaning;});tiles.forEach(function(x){label.b[x.Bucket]=x.Label;});
 links.forEach(function(a){byId[a.getAttribute('data-id')]=a;});

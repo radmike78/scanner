@@ -99,6 +99,8 @@ type htmlView struct {
 	// TopPoints are the takeaways shown at once; MorePoints are folded.
 	TopPoints, MorePoints []string
 	GapsTop, GapsMore     []string
+	// LeftCount is how many credentials and signs of harm there are.
+	LeftCount int
 	// Kinds are the kinds of flaw, in the order the list shows them.
 	Kinds   []kindInfo
 	Console *Console
@@ -175,6 +177,9 @@ func WritePage(w io.Writer, r *Report, planFixes int, chat *Chat, console *Conso
 	v.Finding = upperFirst(strings.TrimPrefix(r.Headline, r.Scope+": "))
 	v.TopPoints, v.MorePoints = splitAt(r.Takeaways, 3)
 	v.GapsTop, v.GapsMore = splitAt(r.Gaps, 3)
+	for _, l := range r.Left {
+		v.LeftCount += len(l.Credentials) + len(l.Harm)
+	}
 	for _, b := range Buckets() {
 		v.Tiles = append(v.Tiles, tile{Bucket: b, Label: b.Label(), Meaning: b.Meaning(), N: r.Counts.ByBucket[b]})
 	}
@@ -411,6 +416,28 @@ func WriteText(w io.Writer, r *Report, top int) error {
 				e.printf("    Smallest change that fixes it: %s\n", wrap(how, "    ", 96))
 			}
 		}
+	}
+
+	if len(r.Left) > 0 {
+		e.printf("\nCREDENTIALS AND SIGNS OF HARM\n")
+		for _, l := range r.Left {
+			e.printf("  %s\n", l.Target)
+			for _, c := range l.Harm {
+				e.printf("    [Look now] %s\n      %s\n      %s\n", upperFirst(c.What), c.Place(), wrap(c.Do, "      ", 96))
+			}
+			for _, c := range l.Credentials {
+				label := "Replace it"
+				if !c.Sure {
+					label = "Check it"
+				}
+				where := c.Place()
+				if c.Removed {
+					where += "; removed in a later layer, and still in the image"
+				}
+				e.printf("    [%s] %s\n      %s\n      %s\n", label, upperFirst(c.What), where, wrap(c.Do, "      ", 96))
+			}
+		}
+		e.printf("  A value is never shown, here or in any file Krino writes. Krino looks for a short list of known signs; it is not an antivirus.\n")
 	}
 
 	if len(r.AI) > 0 {

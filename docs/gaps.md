@@ -84,6 +84,12 @@ than the entropy checks and credential validators a dedicated tool runs. Neither
 looks for backdoors or miners. The finding model already has the categories;
 the engines are missing.
 
+Done, within limits that are written down: see
+[credentials-and-harm.md](credentials-and-harm.md). Credentials are found by
+each provider's own key format, in files a later layer deleted, and in the
+image's environment and build history. Signs of harm are a short fixed list,
+not an antivirus.
+
 ### 7. Our own supply chain
 
 In March 2026 the Trivy GitHub Action was compromised: a leaked token, an

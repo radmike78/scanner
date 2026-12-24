@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/contentscan"
 )
 
 // binDirs are where a shell or a tool would be found on PATH. Facts are
@@ -56,6 +57,31 @@ type view struct {
 	// later layer's /root/buildinfo replaces the base image's record of the
 	// repositories its packages came from.
 	contentSets map[string]bool
+	// leaks are the credentials and signs of harm found in each file, and
+	// buried those in files a later layer removed or replaced. A removed
+	// file is gone from what the image shows and is still in the image.
+	leaks  map[string][]contentscan.Hit
+	buried []contentscan.Hit
+}
+
+// maxLeaks bounds how many hits are carried. An image with more than this
+// has one problem, said enough times.
+const maxLeaks = 200
+
+func (v *view) note(p string, hits []contentscan.Hit) {
+	if len(hits) > 0 {
+		v.leaks[p] = append(v.leaks[p], hits...)
+	}
+}
+
+func (v *view) bury(hits []contentscan.Hit) {
+	for _, h := range hits {
+		if len(v.buried) >= maxLeaks {
+			return
+		}
+		h.Buried = true
+		v.buried = append(v.buried, h)
+	}
 }
 
 func newView() *view {
@@ -67,6 +93,7 @@ func newView() *view {
 		binaries: map[string]goBinary{},
 
 		contentSets: map[string]bool{},
+		leaks:       map[string][]contentscan.Hit{},
 	}
 }
 
@@ -77,23 +104,30 @@ func (v *view) remove(p string) {
 	delete(v.setuid, p)
 	delete(v.caps, p)
 	delete(v.binaries, p)
+	if hits, ok := v.leaks[p]; ok {
+		v.bury(hits)
+		delete(v.leaks, p)
+	}
+}
+
+// masked reports whether a whiteout in a later layer hides a path.
+func masked(name string, hidden map[string]bool) bool {
+	if hidden["."] || hidden[name] {
+		return true
+	}
+	for i := 0; i < len(name); i++ {
+		if name[i] == '/' && hidden[name[:i]] {
+			return true
+		}
+	}
+	return false
 }
 
 // Whiteouts affect only the lower filesystem, even when the marker follows
 // a replacement in the tar. Mask whole subtrees without walking the inventory
 // for every deletion. Preserve historical repository origin across layers.
 func overlayIndex[T any](lower, upper map[string]T, hidden map[string]bool) {
-	maps.DeleteFunc(lower, func(name string, _ T) bool {
-		if hidden["."] || hidden[name] {
-			return true
-		}
-		for i := 0; i < len(name); i++ {
-			if name[i] == '/' && hidden[name[:i]] {
-				return true
-			}
-		}
-		return false
-	})
+	maps.DeleteFunc(lower, func(name string, _ T) bool { return masked(name, hidden) })
 	maps.Copy(lower, upper)
 }
 
@@ -104,6 +138,14 @@ func (v *view) overlay(upper *view, hidden map[string]bool) {
 	overlayIndex(v.caps, upper.caps, hidden)
 	overlayIndex(v.binaries, upper.binaries, hidden)
 	maps.Copy(v.contentSets, upper.contentSets)
+	for name, hits := range v.leaks {
+		if masked(name, hidden) {
+			v.bury(hits)
+			delete(v.leaks, name)
+		}
+	}
+	maps.Copy(v.leaks, upper.leaks)
+	v.bury(upper.buried)
 }
 
 // toolKind classifies a path in a bin directory.
@@ -378,6 +420,43 @@ func (v *view) facts() *asset.Facts {
 	}
 	for _, s := range [][]string{f.Shells, f.PackageManagers, f.NetworkTools, f.Setuid, f.FileCapabilities} {
 		sort.Strings(s)
+	}
+	// What the image shows first, then what it only hides. A credential
+	// that is still in its file is not said a second time for an earlier
+	// copy of the same file.
+	shown := map[string]bool{}
+	var all []contentscan.Hit
+	for _, hits := range v.leaks {
+		for _, h := range hits {
+			shown[h.Path+"\x00"+h.Rule] = true
+			all = append(all, h)
+		}
+	}
+	seen := map[string]bool{}
+	for _, h := range v.buried {
+		key := h.Path + "\x00" + h.Rule
+		if !shown[key] && !seen[key] {
+			seen[key] = true
+			all = append(all, h)
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].Buried != all[j].Buried {
+			return !all[i].Buried
+		}
+		if all[i].Path != all[j].Path {
+			return all[i].Path < all[j].Path
+		}
+		return all[i].Line < all[j].Line
+	})
+	for _, h := range all {
+		h.Path = "/" + h.Path
+		switch {
+		case h.Kind == contentscan.Secret && len(f.Secrets) < maxLeaks:
+			f.Secrets = append(f.Secrets, h)
+		case h.Kind == contentscan.Suspicious && len(f.Suspicious) < maxLeaks:
+			f.Suspicious = append(f.Suspicious, h)
+		}
 	}
 	return f
 }

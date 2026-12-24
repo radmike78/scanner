@@ -113,6 +113,7 @@ jobs:
       - run: go test ./pkg/rpmdb -run '^$' -fuzz '^FuzzRecordColumns$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/rpmdb -run '^$' -fuzz '^FuzzRead$' -fuzztime 15s
       - run: go test ./pkg/collect -run '^$' -fuzz '^FuzzFunctionTableHeader$' -fuzztime 15s
+      - run: go test ./pkg/contentscan -run '^$' -fuzz '^FuzzScan$' -fuzztime 15s -parallel 2
       - run: git diff --exit-code -- go.mod go.sum
       - name: Retain SBOM and unsigned build statement for private main builds
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.private

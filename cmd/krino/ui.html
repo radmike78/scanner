@@ -335,14 +335,19 @@ window.addEventListener('hashchange',tab);
 
 /* Scans */
 function row(s){
- var li=el('li',s.state+(s.state==='done'&&s.fix_now?' urgent':'')),a=el('div','a'),line=el('div','s');
+ var li=el('li',s.state+(s.state==='done'&&(s.fix_now||s.credentials||s.signs_of_harm)?' urgent':'')),a=el('div','a'),line=el('div','s');
  li.appendChild(el('div','t',s.target));
  if(s.state==='queued'){line.textContent='Waiting for the scan before it.';}
  else if(s.state==='running'){line.textContent='Scanning\u2026 '+(s.progress||'');}
  else if(s.state==='failed'){line.textContent='Not scanned. '+(s.error||'');}
  else{
   line.appendChild(d.createTextNode(s.headline+' \u00b7 '));
-  if(s.fix_now){line.appendChild(el('b','',s.fix_now+' to fix now'));}else{line.appendChild(d.createTextNode('nothing to fix now'));}
+  var said=[];
+  if(s.signs_of_harm)said.push(el('b','',s.signs_of_harm+(s.signs_of_harm===1?' sign':' signs')+' of harm'));
+  if(s.credentials)said.push(el('b','',s.credentials+(s.credentials===1?' credential':' credentials')+' to replace'));
+  if(s.fix_now)said.push(el('b','',s.fix_now+' to fix now'));
+  if(!said.length)said.push(d.createTextNode('nothing to fix now'));
+  said.forEach(function(x,i){if(i)line.appendChild(d.createTextNode(' \u00b7 '));line.appendChild(x);});
   if(s.gaps)line.appendChild(d.createTextNode(' \u00b7 part of it could not be read'));
   line.appendChild(d.createTextNode(' \u00b7 '+ago(s.finished)));
  }

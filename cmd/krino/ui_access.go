@@ -816,7 +816,7 @@ func sendFile(w http.ResponseWriter, name, kind string, data []byte) {
 func (s *uiServer) scansCSV(w http.ResponseWriter, r *http.Request) {
 	var b bytes.Buffer
 	c := csv.NewWriter(&b)
-	_ = c.Write([]string{"scanned", "kind", "state", "asked_by", "asked_at", "finished_at", "result", "fix_now", "fix_soon", "routine", "watch", "no_action", "parts_not_read"})
+	_ = c.Write([]string{"scanned", "kind", "state", "asked_by", "asked_at", "finished_at", "result", "fix_now", "fix_soon", "routine", "watch", "no_action", "parts_not_read", "credentials", "signs_of_harm"})
 	s.mu.Lock()
 	for _, id := range s.order {
 		sc := s.scans[id]
@@ -834,11 +834,11 @@ func (s *uiServer) scansCSV(w http.ResponseWriter, r *http.Request) {
 			}
 			return strconv.Itoa(sc.Counts[k])
 		}
-		gaps := ""
+		gaps, creds, harm := "", "", ""
 		if sc.State == "done" {
-			gaps = strconv.Itoa(sc.Gaps)
+			gaps, creds, harm = strconv.Itoa(sc.Gaps), strconv.Itoa(sc.Credentials), strconv.Itoa(sc.Harm)
 		}
-		_ = c.Write(cells(sc.Target, sc.Kind, sc.State, sc.By, sc.Queued.Format(time.RFC3339), done, result, n("fix_now"), n("fix_soon"), n("routine"), n("watch"), n("no_action"), gaps))
+		_ = c.Write(cells(sc.Target, sc.Kind, sc.State, sc.By, sc.Queued.Format(time.RFC3339), done, result, n("fix_now"), n("fix_soon"), n("routine"), n("watch"), n("no_action"), gaps, creds, harm))
 	}
 	s.mu.Unlock()
 	c.Flush()

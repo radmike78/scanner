@@ -27,6 +27,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/contentscan"
 	"github.com/radmike78/scanner/pkg/modelfile"
 	"github.com/radmike78/scanner/pkg/rpmdb"
 )
@@ -232,6 +233,10 @@ func inventoryView(a *asset.Asset, v *view) (*asset.Asset, error) {
 		return nil, err
 	}
 	a.Facts = v.facts()
+	if a.Config != nil {
+		a.Facts.Secrets = append(a.Config.Secrets, a.Facts.Secrets...)
+		a.Config.Secrets = nil
+	}
 	goPkgs, bins := v.goInventory()
 	a.Packages = append(a.Packages, goPkgs...)
 	javaInventory(a, v.files, owners)
@@ -300,7 +305,56 @@ func imageConfig(cfg *v1.ConfigFile) *asset.ImageConfig {
 		c.ExposedPorts = append(c.ExposedPorts, p)
 	}
 	sort.Strings(c.ExposedPorts)
+	c.Secrets = configSecrets(cfg)
 	return c
+}
+
+// configSecrets looks for credentials in the two places an image keeps
+// values that are not files: its environment, and the record of the
+// commands that built it, where a build argument stays readable for good.
+// Only where each was found is kept.
+func configSecrets(cfg *v1.ConfigFile) []contentscan.Hit {
+	var out []contentscan.Hit
+	add := func(where, name, value string) {
+		if len(out) < maxLeaks {
+			out = append(out, contentscan.Value(where, name, value)...)
+		}
+	}
+	// A value set with ENV is in the environment and in the history. It is
+	// one thing, said once, where it takes effect.
+	inEnv := map[string]bool{}
+	for _, kv := range cfg.Config.Env {
+		if name, value, ok := strings.Cut(kv, "="); ok {
+			before := len(out)
+			add("the image's environment", name, value)
+			inEnv[name] = len(out) > before
+		}
+	}
+	for _, h := range cfg.History {
+		line := h.CreatedBy
+		if len(line) > 16<<10 {
+			line = line[:16<<10]
+		}
+		// A build records each step as text. Values given as NAME=value
+		// are read by name; the whole line is read for anything with a
+		// form of its own.
+		named := false
+		for _, word := range strings.Fields(line) {
+			if name, value, ok := strings.Cut(strings.Trim(word, `"'`), "="); ok && name != "" {
+				if inEnv[strings.TrimLeft(name, "-|")] {
+					named = true
+					continue
+				}
+				before := len(out)
+				add("the image's build history", strings.TrimLeft(name, "-|"), strings.Trim(value, `"'`))
+				named = named || len(out) > before
+			}
+		}
+		if !named {
+			add("the image's build history", "", line)
+		}
+	}
+	return out
 }
 
 // transport builds the HTTP transport, honouring an internal certificate
@@ -510,6 +564,9 @@ func walkSource(count int, open func(int) (io.ReadCloser, error), maxBytes int64
 				if hdr.Typeflag != tar.TypeReg {
 					continue
 				}
+				if h, ok := contentscan.Name(clean); ok {
+					v.note(clean, []contentscan.Hit{h})
+				}
 				if hdr.Mode&0o6000 != 0 && hdr.Mode&0o111 != 0 {
 					v.setuid[clean] = true
 				}
@@ -613,6 +670,19 @@ func walkSource(count int, open func(int) (io.ReadCloser, error), maxBytes int64
 						return err
 					}
 					v.files[clean] = buf
+					if contentscan.Wanted(clean, hdr.Size) {
+						v.note(clean, contentscan.Scan(clean, buf))
+					}
+					continue
+				}
+				if contentscan.Wanted(clean, hdr.Size) {
+					// Read for credentials and for signs of harm, and
+					// dropped: only where each was found is kept.
+					buf, err := io.ReadAll(io.LimitReader(tr, contentscan.MaxBytes))
+					if err != nil {
+						return err
+					}
+					v.note(clean, contentscan.Scan(clean, buf))
 					continue
 				}
 				if hdr.Mode&0o111 != 0 {

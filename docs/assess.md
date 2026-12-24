@@ -154,6 +154,14 @@ signatures, what a model could do through it, and how it is contained. See
 [Java libraries and AI workloads](java-and-ai.md) and
 [AI security and guardrails](ai-security.md).
 
+## Credentials and signs of harm
+
+Every image is checked for keys and passwords somebody left in it, and for
+a short list of things with no ordinary reason to be there, such as the
+address of a mining pool. They are in the **Credentials and harm** tab and
+lead the summary. A value is never shown. See
+[Credentials and signs of harm](credentials-and-harm.md).
+
 ## What it will not tell you
 
 - **Unknown is not safe.** Anything the scan could not read is listed at the
@@ -176,7 +184,7 @@ signatures, what a model could do through it, and how it is contained. See
 | `--output FILE` | Also write the scan bundle, for `krino plan`, `brief` and `verify` |
 | `--mission low\|medium\|high` | How much these workloads matter when nothing says |
 | `--top N` | How many fixes and vulnerabilities the printed summary explains |
-| `--fail-on fix_now\|fix_soon` | Exit non-zero for CI when anything is that urgent, or when the scan has gaps. An AI model file that would run commands, or that differs from its signature, counts as fix now |
+| `--fail-on fix_now\|fix_soon` | Exit non-zero for CI when anything is that urgent, or when the scan has gaps. An AI model file that would run commands, or that differs from its signature, counts as fix now. So does a credential stored in the image, or a sign that something was put there to do harm |
 | `--include-network-policies` | With `--cluster`, also read which network policies select each workload. The credential needs permission to list them, which the standard reader role does not include |
 | `--max-images N` | Limit how many images are assessed (a registry defaults to 20) |
 | `--offline` | Use only advisory data already downloaded |

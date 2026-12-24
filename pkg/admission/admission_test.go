@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/contentscan"
 	"github.com/radmike78/scanner/pkg/finding"
 	"github.com/radmike78/scanner/pkg/reeval"
 )
@@ -26,6 +27,13 @@ func record(digest string, fs ...finding.Finding) *reeval.Record {
 		fs[i].Category = finding.CategoryVulnerability
 	}
 	return &reeval.Record{Asset: a, Findings: fs, MatchedAt: t0.Add(-time.Hour)}
+}
+
+// withFacts is a stored scan with no findings and these facts about the image.
+func withFacts(f asset.Facts) *reeval.Record {
+	r := record("sha256:facts")
+	r.Asset.Facts = &f
+	return r
 }
 
 // exploited is a finding the planner always acts on: listed in CISA KEV.
@@ -53,6 +61,12 @@ func TestEvaluate(t *testing.T) {
 		{"unscanned, enforcing", nil, enforce, Deny, "not the same as none"},
 		{"unscanned allowed", nil, Policy{Enforce: true, Unscanned: "allow"}, Allow, ""},
 		{"block on none", bad, Policy{Enforce: true, BlockOn: "none"}, Allow, ""},
+		// Not CVEs, and both reasons not to run an image.
+		{"a credential in the image", withFacts(asset.Facts{Secrets: []contentscan.Hit{{Kind: contentscan.Secret, What: "a private key", Path: "/root/.ssh/id_rsa", Confidence: contentscan.Confirmed}}}), enforce, Deny, "1 credential(s) stored in the image"},
+		{"a credential, auditing", withFacts(asset.Facts{Secrets: []contentscan.Hit{{Kind: contentscan.Secret, Confidence: contentscan.Confirmed}}}), DefaultPolicy(), Warn, "readable by anyone who can pull it"},
+		{"something that only reads like a password", withFacts(asset.Facts{Secrets: []contentscan.Hit{{Kind: contentscan.Secret, Confidence: contentscan.Likely}}}), enforce, Allow, ""},
+		{"a sign of harm", withFacts(asset.Facts{Suspicious: []contentscan.Hit{{Kind: contentscan.Suspicious, What: "the address of a cryptocurrency mining pool", Path: "/opt/x/config.json", Confidence: contentscan.Confirmed}}}), enforce, Deny, "mining pool in /opt/x/config.json"},
+		{"a credential, never refusing on findings", withFacts(asset.Facts{Secrets: []contentscan.Hit{{Kind: contentscan.Secret, Confidence: contentscan.Confirmed}}}), Policy{Enforce: true, BlockOn: "none"}, Allow, ""},
 	}
 	for _, c := range cases {
 		v := Evaluate("img", "d", c.rec, c.p, t0)

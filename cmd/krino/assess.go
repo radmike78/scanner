@@ -492,7 +492,7 @@ func assess(args []string, run assessRun) error {
 	if threshold != "" {
 		// A model file that would run commands is as urgent as anything
 		// with a CVE number.
-		n := rep.Counts.ByBucket[plain.FixNow] + rep.Counts.UnsafeModels + rep.Counts.ChangedModels
+		n := rep.Counts.ByBucket[plain.FixNow] + rep.Counts.UnsafeModels + rep.Counts.ChangedModels + rep.Counts.Credentials + rep.Counts.SignsOfHarm
 		if threshold == plain.FixSoon {
 			n += rep.Counts.ByBucket[plain.FixSoon]
 		}
@@ -502,6 +502,12 @@ func assess(args []string, run assessRun) error {
 		}
 		if m := rep.Counts.ChangedModels; m > 0 {
 			models = append(models, fmt.Sprintf("%d AI model file(s) that differ from what their signature says was signed", m))
+		}
+		if m := rep.Counts.SignsOfHarm; m > 0 {
+			models = append(models, fmt.Sprintf("%d sign(s) that something was put in an image to do harm", m))
+		}
+		if m := rep.Counts.Credentials; m > 0 {
+			models = append(models, fmt.Sprintf("%d credential(s) stored in an image", m))
 		}
 		if len(models) > 0 {
 			return fmt.Errorf("%d item(s) at or above %q, including %s", n, threshold.Label(), strings.Join(models, " and "))

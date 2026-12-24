@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/radmike78/scanner/pkg/contentscan"
 	"github.com/radmike78/scanner/pkg/modelfile"
 )
 
@@ -125,6 +126,10 @@ type ImageConfig struct {
 	Entrypoint   []string `json:"entrypoint,omitempty"`
 	Cmd          []string `json:"cmd,omitempty"`
 	WorkingDir   string   `json:"working_dir,omitempty"`
+	// Secrets are credentials found in the image's environment and build
+	// history while it was being read. They are moved to Facts with the
+	// ones found in files; the values themselves are never kept.
+	Secrets []contentscan.Hit `json:"-"`
 }
 
 // Facts are post-exploitation properties of a filesystem.
@@ -150,6 +155,13 @@ type Facts struct {
 	// ModelSignatures are the model signature files in the image: what
 	// each says its model's files contained when it was signed.
 	ModelSignatures []modelfile.Signature `json:"model_signatures,omitempty"`
+	// Secrets are credentials left in the image: where each is and what
+	// kind of thing it is, never its value. One that a later layer removed
+	// is still listed, because it can still be read out of the image.
+	Secrets []contentscan.Hit `json:"secrets,omitempty"`
+	// Suspicious are signs that something was put in the image to do
+	// harm. Each is a reason for a person to look, not a verdict.
+	Suspicious []contentscan.Hit `json:"suspicious,omitempty"`
 }
 
 // Binary is one compiled program with readable build information.

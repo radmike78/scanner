@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/radmike78/scanner/pkg/asset"
+	"github.com/radmike78/scanner/pkg/contentscan"
 	"github.com/radmike78/scanner/pkg/correlate"
 	"github.com/radmike78/scanner/pkg/finding"
 	"github.com/radmike78/scanner/pkg/prioritize"
@@ -64,6 +65,10 @@ type Verdict struct {
 	Act       int       `json:"act"`
 	Schedule  int       `json:"schedule"`
 	Gaps      int       `json:"gaps"`
+	// Credentials counts credentials found in the image whose form leaves
+	// no doubt, and SignsOfHarm things with no ordinary reason to be there.
+	Credentials int `json:"credentials,omitempty"`
+	SignsOfHarm int `json:"signs_of_harm,omitempty"`
 	// Top names the findings that decided it, most urgent first.
 	Top      []string `json:"top,omitempty"`
 	Decision Decision `json:"decision"`
@@ -155,6 +160,23 @@ func Evaluate(image, digest string, rec *reeval.Record, p Policy, now time.Time)
 	default:
 		if len(act) > 0 {
 			fail(fmt.Sprintf("%d finding(s) to act on now: %s", len(act), strings.Join(v.Top, "; ")))
+		}
+	}
+	// Neither of these is a CVE, and both are reasons not to run an image:
+	// a credential anyone who pulls it can read, and a sign that something
+	// was put there to do harm. They are refused wherever findings are.
+	if f := rec.Asset.Facts; f != nil && p.BlockOn != "none" {
+		for _, h := range f.Secrets {
+			if h.Confidence == contentscan.Confirmed {
+				v.Credentials++
+			}
+		}
+		v.SignsOfHarm = len(f.Suspicious)
+		if v.SignsOfHarm > 0 {
+			fail(fmt.Sprintf("%d sign(s) that something was put in the image to do harm: %s in %s", v.SignsOfHarm, f.Suspicious[0].What, f.Suspicious[0].Path))
+		}
+		if v.Credentials > 0 {
+			fail(fmt.Sprintf("%d credential(s) stored in the image, readable by anyone who can pull it: replace and remove them", v.Credentials))
 		}
 	}
 	if p.BlockGaps && len(rec.Asset.Gaps) > 0 {

@@ -116,6 +116,9 @@ type Report struct {
 	// AI describes the targets that are AI workloads: what makes each one
 	// so, and what is in its model files.
 	AI []AIWorkload `json:"ai_workloads,omitempty"`
+	// Left is what images hold that is not a vulnerability: credentials
+	// left in them, and signs that something was put there to do harm.
+	Left []LeftBehind `json:"left_in_images,omitempty"`
 	// Model says which AI model was used and how it went. Nil when none
 	// was connected, which is the default.
 	Model *ModelUse `json:"ai_model,omitempty"`
@@ -142,6 +145,12 @@ type Counts struct {
 	// ChangedModels counts AI model files that differ from what their
 	// signature says they contained when signed.
 	ChangedModels int `json:"model_files_changed_since_signing,omitempty"`
+	// Credentials counts credentials found in images whose form leaves no
+	// doubt, PossibleCredentials values that only read like a password,
+	// and SignsOfHarm things that have no ordinary reason to be there.
+	Credentials         int `json:"credentials_in_images,omitempty"`
+	PossibleCredentials int `json:"possible_credentials_in_images,omitempty"`
+	SignsOfHarm         int `json:"signs_of_harm,omitempty"`
 }
 
 // Target is one thing that was scanned.
@@ -620,6 +629,12 @@ func Build(in Input) *Report {
 				r.Counts.UnsafeModels += w.RunsCommands
 				r.Counts.ChangedModels += w.Changed
 			}
+			if l := leftBehind(a, t.Name); l != nil {
+				r.Left = append(r.Left, *l)
+				r.Counts.Credentials += l.Sure
+				r.Counts.PossibleCredentials += len(l.Credentials) - l.Sure
+				r.Counts.SignsOfHarm += len(l.Harm)
+			}
 			r.Targets = append(r.Targets, t)
 		}
 		finishAI(r.AI)
@@ -649,6 +664,7 @@ func Build(in Input) *Report {
 		r.Takeaways = append([]string{fmt.Sprintf("%s different from what the signature shipped with %s says was signed. See the AI workloads tab.",
 			plural(n, "AI model file is", "AI model files are"), map[bool]string{true: "it", false: "them"}[n == 1])}, r.Takeaways...)
 	}
+	r.Takeaways = append(leftTakeaways(r), r.Takeaways...)
 	return r
 }
 
