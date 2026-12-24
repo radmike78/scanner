@@ -22,9 +22,81 @@ decides changes.
 | Choose a cluster or registry | Krino scans every image in it. An administrator connects each one once, with `krino integrate add`; the page only offers what has been connected |
 | **Open report** | The full explained report: summary, what to do first, vulnerabilities grouped by kind of flaw, AI workloads |
 | **Fix this now**, on a step of the plan | After you confirm, Krino builds an updated copy of the image, scans the copy to prove the fix, and tells you what it closed |
+| Choose **Now, and again every day** (or week) before scanning | Krino scans it again by itself. See [Scans that repeat](#scans-that-repeat) |
+| **Administration**, **Alerts and tickets** | Tell a Slack or Teams channel, or open Jira or ServiceNow tickets, when a scan finds something that needs someone. See [Alerts and tickets](#alerts-and-tickets) |
 | Ask your own AI model | With `krino ui --model NAME`, each report has a box for asking the model about it. See [ai-model.md](ai-model.md) |
 
 Scans run one at a time. A scan can be cancelled while it runs.
+
+## Scans that repeat
+
+Next to the Scan button, **How often** offers once, every day or every
+week. A repeating scan is listed under **Scanned again by itself**, with
+when it runs next and a button to stop it.
+
+- The first check is compared with nothing. Each one after it is compared
+  with the one before, and its row says "2 new since the last check" or
+  "nothing new since the last check".
+- "New" means a fix marked fix now, a credential, a sign of harm or an
+  unsafe model file that the check before did not find. It is matched on
+  the software and what is wrong with it, not on the image's digest, so a
+  rebuilt image with the same flaw is not new.
+- It runs for as long as whoever set it up could still start that scan
+  themselves. When their account is turned off or their role changes, it
+  stops, says why, and the stop is recorded.
+- It runs only while `krino ui` is running. A console that was stopped for
+  a week runs each repeating scan once when it starts again, not seven
+  times.
+- Setting one up needs the same permission as starting that scan. Stopping
+  someone else's needs `cancel_scans`.
+
+## Alerts and tickets
+
+Under **Administration**, **Alerts and tickets**, someone who may manage
+integrations (`connect`) adds the places Krino tells:
+
+| Place | What Krino does |
+|---|---|
+| A Slack channel | Posts a message to the channel's incoming webhook |
+| A Microsoft Teams channel | Posts a card to the channel's workflow webhook |
+| Jira | Opens an issue in the project you name, with a due date |
+| ServiceNow | Creates a record in the table you name (`incident` unless you say otherwise) |
+| Another system | Posts a short JSON document to an address you give |
+
+**When.** A channel is told when a scan finds something to fix now, when a
+repeating scan finds something new, or both: you choose. After its first
+check a repeating scan speaks only when something is new. Saying the same
+thing every morning is how alerts come to be ignored.
+
+**Tickets.** Krino opens one ticket for each thing that needs someone now:
+a fix marked fix now, a credential to replace, a sign of harm. At most ten
+for one scan. It remembers which it has opened and does not open the same
+one twice, however many times the same thing is found. It does not close
+tickets or read them.
+
+**What is sent.** What was scanned, how many things need someone now, the
+first five by name, and a link to the report in the console. A ticket also
+carries why, the vulnerability numbers, the due date and the steps. The
+values of credentials are never sent, because Krino never keeps them. If
+image names or file paths must not leave your network, do not add a place
+outside it.
+
+**Where it will not send.** Only to `https://` addresses. Never to the
+machine Krino runs on, or to link-local addresses, which is where cloud
+platforms serve a machine's own credentials. Redirects are not followed.
+Addresses on your private network are allowed, because that is where Jira
+and ServiceNow often are.
+
+**Secrets.** A webhook address is itself a credential, so it is kept like
+one: in a file under `secrets/` that only the account Krino runs as can
+read. The page shows the host and nothing more. The same goes for a Jira
+token or a ServiceNow password.
+
+**Send a test** posts a message that says it is a test. For Jira and
+ServiceNow the button is **Open a test ticket**, and it opens a real one
+that says it is safe to close.
+
+Every alert sent, ticket opened and failure is in the activity record.
 
 ## What a fix does, and does not do
 
@@ -90,6 +162,9 @@ been set up there. See [Signing in, and what each person may do](sign-in.md).
 
 Each scan is kept in `~/.local/state/krino/console/`, readable only by you:
 the scan's data, the report as you saw it, and the playbooks for its fixes.
+The same directory holds `repeats.json` (the scans that repeat),
+`alerts.json` (where alerts go and which tickets were opened) and
+`secrets/`.
 Scans are still listed the next time you start `krino ui`. Asking a model
 about an earlier scan needs a fresh scan.
 
@@ -127,6 +202,16 @@ Run as a non-root user, in a real browser:
   fixed image was in that user's own Podman storage. Nothing was published.
 - A name beginning with a dash was refused as not an image name.
 - A scan that could not reach the registry said why.
+
+- Set a scan to repeat, saw it listed with its next run, and stopped it.
+- Added a Slack place and a Jira place from the page, at desktop and phone
+  width. An address on the machine itself was refused. **Send a test** to
+  an address that does not exist said "it could not be reached", without
+  showing the address, and the failure was in the activity record.
+
+Not tested: sending to the real Slack, Teams, Jira or ServiceNow. The
+messages and tickets are tested against a stand-in server that checks their
+form, which was written from each service's documentation.
 
 Not tested: scanning a cluster or registry from the page (the same scan is
 tested from the command line), a fix that fails its proof on a real image,

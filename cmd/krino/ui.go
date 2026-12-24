@@ -35,6 +35,7 @@ import (
 	plain "github.com/radmike78/scanner/pkg/explain"
 	"github.com/radmike78/scanner/pkg/integrate"
 	"github.com/radmike78/scanner/pkg/model"
+	"github.com/radmike78/scanner/pkg/notify"
 	"github.com/radmike78/scanner/pkg/playbook"
 	"github.com/radmike78/scanner/pkg/verify"
 )
@@ -89,6 +90,12 @@ type uiScan struct {
 	// credentials whose form leaves no doubt, and signs of harm.
 	Credentials int `json:"credentials"`
 	Harm        int `json:"signs_of_harm"`
+	// Repeat names the repeating scan this one belongs to, and New counts
+	// what it found that the check before it did not. Compared says there
+	// was a check before it to compare with.
+	Repeat   string `json:"repeat,omitempty"`
+	New      int    `json:"new"`
+	Compared bool   `json:"compared,omitempty"`
 	// Playbooks are the fixes the console can carry out, by place in the plan.
 	Playbooks map[int]string `json:"playbooks,omitempty"`
 
@@ -171,6 +178,14 @@ type uiServer struct {
 	fixing chan struct{}
 	// run carries out a scan. It is assess, replaced in tests.
 	run func(ctx context.Context, args []string, log io.Writer, done func(*plain.Report) error) error
+
+	// alerts are where to tell people about what a scan found, sender is
+	// what tells them, and sending counts the announcements under way.
+	alerts  *notify.Store
+	sender  *notify.Sender
+	sending sync.WaitGroup
+	// repeats are the scans that run again by themselves.
+	repeats *uiRepeats
 }
 
 func uiCmd(args []string) error {
@@ -261,6 +276,7 @@ func uiCmd(args []string) error {
 	defer stop()
 	go s.work(ctx)
 	go s.keepInStep(ctx)
+	go s.keepRepeating(ctx)
 
 	if s.shared {
 		fmt.Fprintf(os.Stderr, "Krino console. People sign in at:\n\n  %s\n\n", url)
@@ -443,6 +459,9 @@ func newUIServer(opt uiOptions, ln net.Listener, log io.Writer) (*uiServer, stri
 		return nil, "", err
 	}
 	s.load()
+	s.alerts = &notify.Store{Path: filepath.Join(opt.dir, "alerts.json")}
+	s.sender = &notify.Sender{}
+	s.repeats = loadRepeats(filepath.Join(opt.dir, "repeats.json"))
 	if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
 		host = "[" + host + "]"
 	}
@@ -635,19 +654,36 @@ func (s *uiServer) start(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, http.StatusBadRequest, upperInitial(err.Error())+".")
 		return
 	}
-	raw := make([]byte, 8)
-	if _, err := rand.Read(raw); err != nil {
+	sc, err := s.enqueue(in.Kind, in.Target, sess.Name, "")
+	switch {
+	case errors.Is(err, errQueueFull):
+		s.refuse(w, http.StatusTooManyRequests, "Too many scans are waiting. Let some finish first.")
+		return
+	case err != nil:
 		s.refuse(w, http.StatusInternalServerError, "Krino could not start the scan.")
 		return
 	}
-	sc := &uiScan{ID: hex.EncodeToString(raw), Target: strings.TrimSpace(in.Target), Kind: in.Kind, By: sess.Name, State: "queued", Queued: time.Now().UTC(), fixes: map[int]*fixRun{}}
+	s.note(r, "started a scan", sc.Kind+" "+sc.Target, "ok", "")
+	s.reply(w, http.StatusAccepted, map[string]string{"id": sc.ID})
+}
+
+var errQueueFull = errors.New("too many scans are waiting")
+
+// enqueue puts a scan in the queue. The caller has checked that it may be
+// asked for and that its target is one Krino will scan. repeat names the
+// repeating scan it belongs to, when it does.
+func (s *uiServer) enqueue(kind, target, by, repeat string) (*uiScan, error) {
+	raw := make([]byte, 8)
+	if _, err := rand.Read(raw); err != nil {
+		return nil, err
+	}
+	sc := &uiScan{ID: hex.EncodeToString(raw), Target: strings.TrimSpace(target), Kind: kind, By: by, Repeat: repeat, State: "queued", Queued: time.Now().UTC(), fixes: map[int]*fixRun{}}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	select {
 	case s.queue <- sc:
 	default:
-		s.mu.Unlock()
-		s.refuse(w, http.StatusTooManyRequests, "Too many scans are waiting. Let some finish first.")
-		return
+		return nil, errQueueFull
 	}
 	s.scans[sc.ID] = sc
 	s.order = append([]string{sc.ID}, s.order...)
@@ -657,9 +693,7 @@ func (s *uiServer) start(w http.ResponseWriter, r *http.Request) {
 		}
 		s.order = s.order[:uiKept]
 	}
-	s.mu.Unlock()
-	s.note(r, "started a scan", sc.Kind+" "+sc.Target, "ok", "")
-	s.reply(w, http.StatusAccepted, map[string]string{"id": sc.ID})
+	return sc, nil
 }
 
 func (s *uiServer) find(r *http.Request) *uiScan {
@@ -817,6 +851,10 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 		return
 	}
 	pages[2] = []byte(alone.String())
+	// What needs someone now, and what of it the last check of the same
+	// thing did not find.
+	urgent := urgentIn(rep)
+	fresh, compared := s.compare(sc, urgent)
 	s.mu.Lock()
 	sc.rep, sc.Playbooks = rep, books
 	sc.State, sc.Finished, sc.Progress = "done", time.Now().UTC(), ""
@@ -828,6 +866,9 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 	sc.FixNow = rep.Counts.ByBucket[plain.FixNow] + rep.Counts.UnsafeModels + rep.Counts.ChangedModels
 	sc.Gaps = len(rep.Gaps)
 	sc.Credentials, sc.Harm = rep.Counts.Credentials, rep.Counts.SignsOfHarm
+	if sc.Repeat != "" {
+		sc.New, sc.Compared = len(fresh), compared
+	}
 	if s.opt.client != nil {
 		sc.chat = &chatServer{rep: rep, client: s.opt.client, sendNames: s.opt.sendNames, token: s.chatKey,
 			hosts: s.hosts, origins: s.origins, slots: make(chan struct{}, chatAtOnce), log: s.log}
@@ -835,6 +876,7 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 	s.mu.Unlock()
 	s.save(sc, pages[:])
 	fmt.Fprintf(s.log, "scan of %s: finished\n", sc.Kind)
+	s.announce(sc, urgent, fresh, compared)
 }
 
 // uiPages are the names a scan's three saved pages are kept under.

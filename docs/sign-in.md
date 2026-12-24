@@ -38,12 +38,12 @@ person more.
 |---|---|:-:|:-:|:-:|
 | `read_reports` | Open reports | yes | yes | yes |
 | `download_reports` | Download reports and the list of scans | yes | yes | yes |
-| `scan` | Scan an image by name; cancel your own scans | yes | yes | |
-| `scan_connected` | Scan a whole connected cluster or registry | yes | yes | |
-| `cancel_scans` | Cancel other people's scans | yes | | |
+| `scan` | Scan an image by name, once or on a repeat; cancel your own scans | yes | yes | |
+| `scan_connected` | Scan a whole connected cluster or registry, once or on a repeat | yes | yes | |
+| `cancel_scans` | Cancel other people's scans, and stop their repeating scans | yes | | |
 | `ask_model` | Ask the connected AI model about a report | yes | yes | |
 | `fix` | Carry out fixes | yes | | |
-| `connect` | Add, check and remove clusters and registries | yes | | |
+| `connect` | Add, check and remove clusters and registries, and the places alerts and tickets go | yes | | |
 | `manage_people` | Add people, set roles, reset passwords; make and change groups | yes | | |
 | `manage_roles` | Make, change and remove roles | yes | | |
 | `manage_settings` | Set up identity providers; change sign-in settings | yes | | |

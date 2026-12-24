@@ -15,6 +15,7 @@ import (
 	"time"
 
 	plain "github.com/radmike78/scanner/pkg/explain"
+	"github.com/radmike78/scanner/pkg/notify"
 )
 
 const uiDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -32,6 +33,13 @@ func uiReport() *plain.Report {
 		{Rank: 2, Title: "Upgrade the application's own library.", Label: "Fix in a routine update", Bucket: plain.Routine, Closes: 1},
 	}
 	return r
+}
+
+// noNetwork refuses every request.
+type noNetwork struct{}
+
+func (noNetwork) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("tests do not use the network")
 }
 
 type uiTest struct {
@@ -68,6 +76,9 @@ func startUI(t *testing.T, dir string, run func(ctx context.Context, args []stri
 	if run != nil {
 		s.run = run
 	}
+	// No test sends anything off this machine. The ones that test sending
+	// put a stand-in here.
+	s.sender = &notify.Sender{Client: &http.Client{Transport: noNetwork{}}}
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() { s.work(ctx); close(stopped) }()

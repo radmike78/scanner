@@ -85,6 +85,7 @@ dialog input{width:100%}
 dialog{max-height:92vh;overflow:auto}
 pre.reg{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border-radius:8px;padding:10px 12px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;margin:8px 0 0}
 .warnline{color:var(--now);font-weight:600}
+.often{margin:12px 0 0}.often label{display:inline;font-weight:400}.often select{width:auto;display:inline-block;padding:4px 8px;font-size:14px}
 .checks label{display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:6px 0;font-size:15px}
 .checks input{width:auto;margin-top:4px;flex:none}
 .checks .ch{color:var(--now);font-size:13px}
@@ -121,6 +122,7 @@ details.prov[open] summary{margin-bottom:10px}
     <form class="row" id="named"><select id="pick" aria-label="Cluster or registry to scan"></select><button class="go" type="submit">Scan it</button></form>
    </div>
    <p class="small or" id="nowhole" hidden></p>
+   <p class="small often"><label for="again">How often</label> <select id="again"><option value="">Once, now</option><option value="day">Now, and again every day</option><option value="week">Now, and again every week</option></select></p>
    <p class="err" id="err" role="alert" hidden></p>
   </div>
  </div>
@@ -128,6 +130,9 @@ details.prov[open] summary{margin-bottom:10px}
  <div class="head"><h2 id="scansh">Scans</h2><a class="btn" id="listcsv" href="/api/scans.csv" download hidden>Download this list</a></div>
  <ul class="list" id="scanlist"></ul>
  <p class="empty" id="empty">Nothing scanned yet.</p>
+ <div id="repbox" hidden><h2>Scanned again by itself</h2>
+  <p class="small">Each of these is scanned again without being asked. After the first check, alerts are sent only for what is new.</p>
+  <ul class="list" id="replist"></ul></div>
  <details><summary>What this console does, and what it will not do</summary>
   <p style="margin-top:8px">It scans what is named, explains what it finds in plain terms, and can carry out a fix when someone allowed to asks it to. A fix builds an updated copy of an image and scans it to prove the fix worked.</p>
   <p id="runsas"></p>
@@ -146,6 +151,7 @@ details.prov[open] summary{margin-bottom:10px}
   <a href="#admin/roles" data-sub="roles" data-can="manage_roles manage_people">Roles</a>
   <a href="#admin/providers" data-sub="providers" data-can="manage_settings">Identity providers</a>
   <a href="#admin/integrations" data-sub="integrations" data-can="connect">Integrations</a>
+  <a href="#admin/alerts" data-sub="alerts" data-can="connect">Alerts and tickets</a>
   <a href="#admin/settings" data-sub="settings" data-can="manage_settings">Settings</a>
  </div>
  <p class="card" id="solo" hidden>This console was started for one person and nobody signs in. To let other people use it, whoever runs Krino adds the first administrator and restarts it:<br><code>krino ui user add NAME --role admin</code></p>
@@ -226,6 +232,29 @@ details.prov[open] summary{margin-bottom:10px}
   <p class="err" id="cerr" role="alert" hidden></p>
  </form>
 </div>
+
+ <div class="sub" id="a-alerts" hidden>
+ <h2 style="margin-top:6px">Alerts and tickets</h2>
+ <p class="small">Tell people about what a scan found, where they already work. What is sent is short: what was scanned, how many things need someone now, and the first few by name, with a link back to the report here. It goes only to the places listed below.</p>
+ <ul class="list" id="alertlist"></ul>
+ <p class="empty" id="alertempty">Nowhere yet.</p>
+ <h2>Add a place</h2>
+ <form class="card" id="alform">
+  <div class="fields">
+   <label class="wide">Where<select id="alkind"><option value="slack">A Slack channel</option><option value="teams">A Microsoft Teams channel</option><option value="jira">Jira, as tickets</option><option value="servicenow">ServiceNow, as tickets</option><option value="webhook">Another system, by webhook</option></select></label>
+   <label>Name here<span>Lowercase letters, digits and dashes</span><input id="alname" autocomplete="off" spellcheck="false" required pattern="[a-z0-9][a-z0-9\-]*" maxlength="40"></label>
+  </div>
+  <div class="fields" id="alfields"></div>
+  <div class="checks" id="alwhen">
+   <label><input type="checkbox" id="alurgent" checked> When a scan finds something to fix now</label>
+   <label><input type="checkbox" id="alnew" checked> When a repeating scan finds something that was not there the time before</label>
+  </div>
+  <p class="small" id="alticket" hidden>Krino opens one ticket for each thing that needs someone now: a fix marked fix now, a credential to replace, a sign of harm. At most ten for one scan, and never the same one twice.</p>
+  <p class="small">An address or password typed here is kept in a file only the account Krino runs as can read. It is never shown again.</p>
+  <button class="go" type="submit">Add</button>
+  <p class="err" id="alerr" role="alert" hidden></p>
+ </form>
+ </div>
 
  <div class="sub" id="a-settings" hidden>
   <h2 style="margin-top:6px">Settings</h2>
@@ -343,6 +372,7 @@ function row(s){
  else{
   line.appendChild(d.createTextNode(s.headline+' \u00b7 '));
   var said=[];
+  if(s.compared)said.push(s['new']?el('b','',s['new']+' new since the last check'):d.createTextNode('nothing new since the last check'));
   if(s.signs_of_harm)said.push(el('b','',s.signs_of_harm+(s.signs_of_harm===1?' sign':' signs')+' of harm'));
   if(s.credentials)said.push(el('b','',s.credentials+(s.credentials===1?' credential':' credentials')+' to replace'));
   if(s.fix_now)said.push(el('b','',s.fix_now+' to fix now'));
@@ -380,16 +410,55 @@ function load(){
   $('whole').className=me.can.scan?'or':'';
   $('nowhole').textContent=me.can.connect?'To scan a whole cluster or registry, connect it first under Administration, Integrations. Krino only ever reads from it.'
    :'To scan a whole cluster or registry, an administrator connects it first. Krino only ever reads from it.';
+  loadRepeats();
   var list=$('scanlist'),busy=false;list.textContent='';
   st.scans.forEach(function(s){list.appendChild(row(s));if(s.state==='queued'||s.state==='running')busy=true;});
   $('empty').hidden=st.scans.length>0;
   if(!load.done){load.done=true;tab();}
   timer=setTimeout(load,busy?2000:15000);
  }).catch(function(e){if(e!==0)$('who').textContent='Krino is not answering. It may have been stopped.';timer=setTimeout(load,15000);});}
-function start(kind,target){say('err','');post('/api/scans',{kind:kind,target:target}).then(function(res){if(!res.ok){say('err',res.j.error||'The scan could not be started.');return;}$('ref').value='';load();})
+function start(kind,target){say('err','');var every=$('again').value;
+ post(every?'/api/repeats':'/api/scans',every?{kind:kind,target:target,every:every}:{kind:kind,target:target}).then(function(res){if(!res.ok){say('err',res.j.error||'The scan could not be started.');return;}$('ref').value='';$('again').value='';load();})
  .catch(function(e){if(e!==0)say('err','Krino is not answering. It may have been stopped.');});}
 $('image').addEventListener('submit',function(e){e.preventDefault();var v=$('ref').value.trim();if(!v){say('err','Type the name of an image first.');return;}start('image',v);});
 $('named').addEventListener('submit',function(e){e.preventDefault();var v=$('pick').value,i=v.indexOf(':');if(i>0)start(v.slice(0,i),v.slice(i+1));});
+
+/* Scans that run again by themselves */
+function until(t){var s=(Date.parse(t)-Date.now())/1000;
+ return s<90?'in a moment':s<3600?'in '+Math.round(s/60)+' minutes':s<172800?'in '+Math.round(s/3600)+' hours':'in '+Math.round(s/86400)+' days';}
+function repRow(r){var li=el('li',r.stopped?'failed':'done'),a=el('div','a');li.appendChild(el('div','t',r.target));li.appendChild(a);
+ li.appendChild(el('div','s',(r.stopped?'Stopped. '+r.stopped:'Every '+r.every+' \u00b7 next '+until(r.next))+(st.shared?' \u00b7 set up by '+r.by:'')));
+ if(r.can_stop)a.appendChild(btn(r.stopped?'Remove':'Stop',function(){post('/api/repeats/'+r.id+'/remove').then(loadRepeats);}));return li;}
+function loadRepeats(){if(!(me.can.scan||me.can.scan_connected)){$('repbox').hidden=true;return;}
+ get('/api/repeats').then(function(j){var l=$('replist');l.textContent='';j.repeats.forEach(function(r){l.appendChild(repRow(r));});$('repbox').hidden=!j.repeats.length;});}
+
+/* Alerts and tickets */
+var alFields={slack:[['secret','Webhook address','In Slack: add an incoming webhook to the channel, and paste its address',1]],
+ teams:[['secret','Webhook address','In Teams: the channel\u2019s Workflows, \u201cPost to a channel when a webhook request is received\u201d',1]],
+ webhook:[['secret','Address','Krino posts a short JSON document to it',1]],
+ jira:[['address','Jira address','For example https://yourcompany.atlassian.net'],['project','Project key','For example SEC'],['issue_type','Kind of issue','Task, unless you say otherwise'],['user','Sign in as','An email address. Leave empty to use a personal access token'],['secret','API token','From your Jira account\u2019s security settings',1]],
+ servicenow:[['address','ServiceNow address','For example https://yourcompany.service-now.com'],['table','Table','incident, unless you say otherwise'],['user','Sign in as','An account that may create records in that table'],['secret','Password','',1]]};
+function alForm(){var k=$('alkind').value,box=$('alfields');box.textContent='';
+ alFields[k].forEach(function(f){var l=el('label',f[0]==='secret'||f[0]==='address'?'wide':'',f[1]);l.appendChild(el('span','',f[2]));
+  var i=el('input');i.type=f[3]?'password':'text';i.autocomplete=f[3]?'new-password':'off';i.spellcheck=false;i.dataset.al=f[0];l.appendChild(i);box.appendChild(l);});
+ var ticket=k==='jira'||k==='servicenow';$('alwhen').hidden=ticket;$('alticket').hidden=!ticket;}
+function alRow(a){var li=el('li',a.last_error?'failed':'done'),act=el('div','a'),out=el('div','out');out.hidden=true;
+ li.appendChild(el('div','t',a.name));li.appendChild(act);
+ var when=a.ticket?'a ticket for each thing that needs someone now':[a.on_urgent?'when a scan finds something to fix now':'',a.on_new?'when a repeating scan finds something new':''].filter(Boolean).join(', and ');
+ li.appendChild(el('div','s',a.label+' \u00b7 '+a.host+' \u00b7 '+when+(a.last_error?' \u00b7 the last try failed: '+a.last_error:(a.last_sent&&a.last_sent.indexOf('0001')!==0?' \u00b7 last used '+ago(a.last_sent):''))));
+ if(a.tickets&&a.tickets.length){var t=el('div','s','Latest tickets: ');a.tickets.forEach(function(o,i){if(i)t.appendChild(d.createTextNode(', '));
+   if(o.link&&o.link.indexOf('https://')===0){var x=el('a','',o.ref);x.href=o.link;x.rel='noopener noreferrer';x.target='_blank';t.appendChild(x);}else t.appendChild(d.createTextNode(o.ref));});li.appendChild(t);}
+ act.appendChild(btn(a.ticket?'Open a test ticket':'Send a test',function(e){var b=e.target;b.disabled=true;out.hidden=false;out.textContent='Sending\u2026';
+  post('/api/alerts/'+a.name+'/test').then(function(res){b.disabled=false;out.textContent=res.ok?res.j.said:res.j.error;});}));
+ act.appendChild(btn('Remove',function(){confirmThen('Remove '+a.name+'?','Krino will stop sending there. Tickets it has already opened stay where they are.','Remove',function(){post('/api/alerts/'+a.name+'/remove').then(loadAlerts);});}));
+ li.appendChild(out);return li;}
+subLoad.alerts=function(){loadAlerts();};
+function loadAlerts(){if(!me.can.connect)return;get('/api/alerts').then(function(j){var list=$('alertlist');list.textContent='';j.alerts.forEach(function(a){list.appendChild(alRow(a));});$('alertempty').hidden=j.alerts.length>0;});}
+$('alkind').addEventListener('change',alForm);alForm();
+$('alform').addEventListener('submit',function(e){e.preventDefault();say('alerr','');
+ var body={kind:$('alkind').value,name:$('alname').value.trim(),on_urgent:$('alurgent').checked,on_new:$('alnew').checked};
+ d.querySelectorAll('#alform [data-al]').forEach(function(i){if(i.value.trim())body[i.dataset.al]=i.value.trim();});
+ post('/api/alerts',body).then(function(res){if(!res.ok){say('alerr',res.j.error);return;}$('alform').reset();alForm();loadAlerts();});});
 
 /* Signing out and changing a password */
 $('outbtn').addEventListener('click',function(){post('/auth/sign-out').then(function(){location.replace('/sign-in');});});
