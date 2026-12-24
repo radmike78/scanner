@@ -38,6 +38,7 @@ button{font:inherit;cursor:pointer}
 .go[disabled]{opacity:.5;cursor:not-allowed}
 .btn{border:1px solid var(--rule);background:var(--bg);border-radius:8px;padding:6px 12px;font-weight:600;font-size:14.5px;color:var(--accent);text-decoration:none;display:inline-block}
 .btn.warn{color:var(--now)}
+select.dl{width:auto;max-width:11.5em;cursor:pointer}
 .small{font-size:14px;color:var(--soft)}
 .or{margin-top:14px;padding-top:14px;border-top:1px solid var(--rule)}
 .err{color:var(--now);font-weight:600;margin:10px 0 0}
@@ -404,6 +405,12 @@ function row(s){
  }
  if(st.shared&&s.by)line.appendChild(d.createTextNode(' \u00b7 asked for by '+s.by));
  if(s.state==='done'&&me.can.read_reports){var open=el('a','btn','Open report');open.href='/scan/'+s.id+'/';a.appendChild(open);}
+ if(s.state==='done'&&me.can.download_reports){
+  var dl=el('select','btn dl');dl.setAttribute('aria-label','Download from the scan of '+s.target);
+  [['','Download\u2026'],['report.html','The report, as a web page'],['findings.xlsx','Findings, for Excel'],['findings.csv','Findings, as CSV'],['findings.sarif','Findings, as SARIF'],['scan.json','Everything the scan recorded'],['auditor-papers.zip','Papers for auditors']]
+   .forEach(function(o){var op=el('option','',o[1]);op.value=o[0];dl.appendChild(op);});
+  dl.onchange=function(){if(dl.value){location.href='/scan/'+s.id+'/download/'+dl.value;}dl.selectedIndex=0;};
+  a.appendChild(dl);}
  if((s.state==='queued'||s.state==='running')&&(me.can.cancel_scans||(s.by===me.name&&(me.can.scan||me.can.scan_connected)))){
   a.appendChild(btn('Cancel',function(){post('/api/scans/'+s.id+'/cancel').then(load);}));}
  li.appendChild(a);li.appendChild(line);return li;}
@@ -432,8 +439,10 @@ function load(){
   $('nowhole').textContent=me.can.connect?'To scan a whole cluster or registry, connect it first under Administration, Integrations. Krino only ever reads from it.'
    :'To scan a whole cluster or registry, an administrator connects it first. Krino only ever reads from it.';
   loadRepeats();
-  var list=$('scanlist'),busy=false;list.textContent='';
-  st.scans.forEach(function(s){list.appendChild(row(s));if(s.state==='queued'||s.state==='running')busy=true;});
+  var list=$('scanlist'),busy=false;
+  st.scans.forEach(function(s){if(s.state==='queued'||s.state==='running')busy=true;});
+  /* The list is not redrawn under someone who has a download menu open. */
+  if(!(d.activeElement&&d.activeElement.className==='btn dl')){list.textContent='';st.scans.forEach(function(s){list.appendChild(row(s));});}
   $('empty').hidden=st.scans.length>0;
   if(!load.done){load.done=true;tab();}
   timer=setTimeout(load,busy?2000:15000);

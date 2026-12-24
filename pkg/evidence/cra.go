@@ -214,7 +214,7 @@ about the vulnerability and what they can do (Article 14(8)).
 				b.WriteString("  - " + dl + "\n")
 			}
 		} else {
-			b.WriteString("- No time of becoming aware is recorded, so no deadline is worked out. If your assessment finds it is being exploited in your product, run again with `--aware " + id + "=TIME`.\n")
+			b.WriteString("- No time of becoming aware is recorded, so no deadline is worked out. If your assessment finds it is being exploited in your product, `krino evidence --aware " + id + "=TIME` works them out.\n")
 		}
 		b.WriteString("\n| Field | Needed for | Draft |\n|---|---|---|\n")
 		for _, f := range d.Fields {

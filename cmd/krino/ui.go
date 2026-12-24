@@ -173,10 +173,12 @@ type uiServer struct {
 	// connecting holds the one change to the connections at a time.
 	connecting sync.Mutex
 
-	mu    sync.Mutex
-	scans map[string]*uiScan
-	order []string // newest first
-	queue chan *uiScan
+	// papersMu guards the history of what was found.
+	papersMu sync.Mutex
+	mu       sync.Mutex
+	scans    map[string]*uiScan
+	order    []string // newest first
+	queue    chan *uiScan
 	// fixing holds the one fix allowed to run at a time: each builds an image.
 	fixing chan struct{}
 	// run carries out a scan. It is assess, replaced in tests.
@@ -884,6 +886,7 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 	}
 	s.mu.Unlock()
 	s.save(sc, pages[:])
+	s.observe(sc)
 	fmt.Fprintf(s.log, "scan of %s: finished\n", sc.Kind)
 	s.announce(sc, urgent, fresh, compared)
 }

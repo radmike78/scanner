@@ -1,30 +1,22 @@
 # Krino
 
-[Choose a demo or engineering evaluation](docs/evaluation-readiness.md) · Run `./quickstart.sh doctor` on Linux before starting.
+Krino finds what is wrong in your container images, tells you in plain
+language which of it matters, and helps you fix it. It needs no root, and
+it publishes and deploys nothing.
 
-[Run a controlled application trial](docs/application-trials.md) · Optional offline worker and separate reviewer login.
+```sh
+make build
+bin/krino ui          # in your browser: scan, read the report, fix
+```
 
-[Prepare an offline console](docs/offline-console.md) · [Build and compare a held application](docs/project-build.md)
-
-[Evaluation changes and operator guides](docs/evaluation-notes.md) · [Verify the package and test your installation](docs/evaluation-distribution.md)
-
-[Review a dependency change](docs/project-review.md) · [Feature status and limitations](docs/feature-completion.md) · [Signed assessment reports](docs/signed-assessments.md)
-
-Krino brings workload findings together, explains what to fix first and
-shows the evidence behind each recommendation. Development focuses on
-Kubernetes, OCI containers and AI workloads. See the [current scope and
-open release gates](docs/release-readiness.md#kubernetes-product-sequence)
-and [saved scanner selection](docs/unified-reporting.md#select-expected-scanners).
-[Scan approved images](docs/approved-images.md) from the local analyst console. Choose local archives or separately authorized, digest-pinned OCI transfers from a lab registry. Queue a batch now or later, then run selected engines together, sequentially or with adaptive scheduling. Saved report import remains available without the optional worker. The [transfer policy](docs/approved-images.md#larger-images-and-blob-storage) covers bounded Docker schema 2 and OCI transfers, optional index pinning and private blob storage. Check [qualification limits](docs/release-readiness.md#transfer-and-intelligence-qualification) before evaluating a registry.
-Live four-engine scanning of arbitrary selected images remains open.
-
-[Browse registry inventory and save scanner profiles](docs/registry-profiles.md)
-under **Integrations**. Registry connections read metadata. Profiles control
-which saved reports are expected and how workers process them.
-Open a repository and choose **Inspect** beside a tag to
-[follow a saved assessment to its remediation task](docs/registry-profiles.md#follow-a-finding).
-You can review coverage and disagreements before recording a decision.
-Review [plain-language consequences and approved intelligence](docs/intelligence-explanations.md) without an AI service. [Compare Debian and upstream package advisories and replay signed fleet evidence](docs/intelligence-explanations.md#compare-advisory-versions-and-watch-renewals) with PostgreSQL schema 9.
+| You want to | Do this |
+|---|---|
+| Scan and fix from a browser | `bin/krino ui`. See [Krino in your browser](docs/browser.md) |
+| Scan one image from a terminal | `bin/krino assess IMAGE`. See [Assess](docs/assess.md) |
+| Fix what it found | [Fix options and Ansible playbooks](docs/fix-options.md) |
+| Hand something to an auditor | [Papers for auditors and regulators](docs/auditor-reports.md) |
+| Know how accurate it is | [The benchmark](docs/benchmark.md) |
+| See the commands | `bin/krino help` |
 
 ## Start here: scan and get an explanation
 
@@ -96,6 +88,39 @@ your organisation has a model, a service you pay for or one you run
 privately, connect it and the report gains a box for asking it questions
 about what you are reading. The model can read the report; it cannot change
 it. See [Connecting your own AI model](docs/ai-model.md).
+
+## The evaluation console
+
+The repository also holds a second, larger console, started with
+`./quickstart.sh`. It is built for reviewing evidence under separate
+approvals, and it is separate from `krino ui`. Most people want `krino ui`.
+[How the two relate](docs/browser.md#how-this-relates-to-the-evaluation-console).
+
+[Choose a demo or engineering evaluation](docs/evaluation-readiness.md) · Run `./quickstart.sh doctor` on Linux before starting.
+
+[Run a controlled application trial](docs/application-trials.md) · Optional offline worker and separate reviewer login.
+
+[Prepare an offline console](docs/offline-console.md) · [Build and compare a held application](docs/project-build.md)
+
+[Evaluation changes and operator guides](docs/evaluation-notes.md) · [Verify the package and test your installation](docs/evaluation-distribution.md)
+
+[Review a dependency change](docs/project-review.md) · [Feature status and limitations](docs/feature-completion.md) · [Signed assessment reports](docs/signed-assessments.md)
+
+Krino brings workload findings together, explains what to fix first and
+shows the evidence behind each recommendation. Development focuses on
+Kubernetes, OCI containers and AI workloads. See the [current scope and
+open release gates](docs/release-readiness.md#kubernetes-product-sequence)
+and [saved scanner selection](docs/unified-reporting.md#select-expected-scanners).
+[Scan approved images](docs/approved-images.md) from the local analyst console. Choose local archives or separately authorized, digest-pinned OCI transfers from a lab registry. Queue a batch now or later, then run selected engines together, sequentially or with adaptive scheduling. Saved report import remains available without the optional worker. The [transfer policy](docs/approved-images.md#larger-images-and-blob-storage) covers bounded Docker schema 2 and OCI transfers, optional index pinning and private blob storage. Check [qualification limits](docs/release-readiness.md#transfer-and-intelligence-qualification) before evaluating a registry.
+Live four-engine scanning of arbitrary selected images remains open.
+
+[Browse registry inventory and save scanner profiles](docs/registry-profiles.md)
+under **Integrations**. Registry connections read metadata. Profiles control
+which saved reports are expected and how workers process them.
+Open a repository and choose **Inspect** beside a tag to
+[follow a saved assessment to its remediation task](docs/registry-profiles.md#follow-a-finding).
+You can review coverage and disagreements before recording a decision.
+Review [plain-language consequences and approved intelligence](docs/intelligence-explanations.md) without an AI service. [Compare Debian and upstream package advisories and replay signed fleet evidence](docs/intelligence-explanations.md#compare-advisory-versions-and-watch-renewals) with PostgreSQL schema 9.
 
 ## Try Krino locally
 

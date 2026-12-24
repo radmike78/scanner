@@ -21,6 +21,7 @@ decides changes.
 | Type an image name and press **Scan** | Krino pulls the image, scans it and lists it under Scans with what it found |
 | Choose a cluster or registry | Krino scans every image in it. An administrator connects each one once, with `krino integrate add`; the page only offers what has been connected |
 | **Open report** | The full explained report: summary, what to do first, vulnerabilities grouped by kind of flaw, AI workloads |
+| **Download**, beside a finished scan | The report as a web page, the findings for Excel or as CSV or SARIF, everything the scan recorded, or [papers for auditors](auditor-reports.md): a FedRAMP vulnerability report, EU Cyber Resilience Act drafts and PCI DSS evidence |
 | **Fix this now**, on a step of the plan | After you confirm, Krino builds an updated copy of the image, scans the copy to prove the fix, and tells you what it closed |
 | Choose **Now, and again every day** (or week) before scanning | Krino scans it again by itself. See [Scans that repeat](#scans-that-repeat) |
 | **Administration**, **Alerts and tickets** | Tell a Slack or Teams channel, or open Jira or ServiceNow tickets, when a scan finds something that needs someone. See [Alerts and tickets](#alerts-and-tickets) |
@@ -208,8 +209,9 @@ Each scan is kept in `~/.local/state/krino/console/`, readable only by you:
 the scan's data, the report as you saw it, and the playbooks for its fixes.
 The same directory holds `accepted.json` (accepted risks),
 `repeats.json` (the scans that repeat),
-`alerts.json` (where alerts go and which tickets were opened) and
-`secrets/`.
+`alerts.json` (where alerts go and which tickets were opened),
+`evidence-history.json` (when each vulnerability was first found, for the
+auditor papers) and `secrets/`.
 Scans are still listed the next time you start `krino ui`. Asking a model
 about an earlier scan needs a fresh scan.
 
@@ -267,3 +269,8 @@ form, which was written from each service's documentation.
 Not tested: scanning a cluster or registry from the page (the same scan is
 tested from the command line), a fix that fails its proof on a real image,
 and asking a live AI model.
+
+The Download menu was used in a real browser against a real scan: the
+auditor papers, the CSV and the Excel file were each saved, and the papers
+and the CSV opened and read, on a
+desktop and a phone-sized screen, with no errors on the page.

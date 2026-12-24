@@ -191,6 +191,14 @@ func Build(in Input) ([]File, *History, error) {
 	return files, hist, nil
 }
 
+// Observe records what one scan found, and returns the history to keep. It
+// writes no papers. A console calls it as each scan finishes, so that the
+// papers it later writes for any scan have the dates to draw on.
+func Observe(in Input) *History {
+	_, hist := collect(in)
+	return hist
+}
+
 // collect lines up this scan with what earlier scans found.
 func collect(in Input) ([]item, *History) {
 	hist := &History{Version: 1, Items: map[string]*Seen{}}
@@ -253,18 +261,19 @@ func collect(in Input) ([]item, *History) {
 	// is no longer detected. An image this scan did not look at says
 	// nothing either way.
 	for id, s := range hist.Items {
-		if byID[id] != nil || !scanned[s.Where] {
+		if byID[id] != nil {
 			continue
 		}
-		if s.GoneAt.IsZero() {
+		// A report on an earlier scan knows nothing of what a later
+		// scan found or was still finding.
+		if s.DetectedAt.After(in.Now) || s.LastSeen.After(in.Now) {
+			continue
+		}
+		if scanned[s.Where] && s.GoneAt.IsZero() {
 			s.GoneAt = in.Now
 		}
-	}
-	for id, s := range hist.Items {
-		if byID[id] == nil {
-			byID[id] = &item{id: id, seen: *s, eval: in.Evaluations[id]}
-			order = append(order, id)
-		}
+		byID[id] = &item{id: id, seen: *s, eval: in.Evaluations[id]}
+		order = append(order, id)
 	}
 	sort.Strings(order)
 	out := make([]item, 0, len(order))

@@ -244,15 +244,15 @@ func fedrampText(in Input, open, gone []item, accepted []acceptedInfo, since tim
 	said := false
 	if in.PackageURI == "" {
 		said = true
-		b.WriteString("- **The reports do not yet name your certification package.** Each JSON file carries a placeholder where the address of your Certification Package Overview goes. Run again with `--fedramp-package-uri`.\n")
+		b.WriteString("- **The reports do not yet name your certification package.** Each JSON file carries a placeholder where the address of your Certification Package Overview goes. `krino evidence --fedramp-package-uri ADDRESS` fills it in.\n")
 	}
 	if in.Class == "" {
 		said = true
-		b.WriteString("- **No certification class was given**, so nothing here is measured against a timeframe. Run again with `--fedramp-class b`, `c` or `d`.\n")
+		b.WriteString("- **No certification class was given**, so nothing here is measured against a timeframe. `krino evidence --fedramp-class` takes `b`, `c` or `d`.\n")
 	}
 	if n := len(unevaluated); n > 0 {
 		said = true
-		fmt.Fprintf(&b, "- **%s not evaluated.** FedRAMP asks the provider to decide, for each one, whether it is likely exploitable (VER-EVA-ELX), whether it is reachable from the internet (VER-EVA-EIR), and how much it could harm an agency (VER-EVA-EPA). Krino does not decide these. Record them in `evaluations-to-fill-in.json` and run again with `--evaluations`.", plural(n, "vulnerability is", "vulnerabilities are"))
+		fmt.Fprintf(&b, "- **%s not evaluated.** FedRAMP asks the provider to decide, for each one, whether it is likely exploitable (VER-EVA-ELX), whether it is reachable from the internet (VER-EVA-EIR), and how much it could harm an agency (VER-EVA-EPA). Krino does not decide these. Record them in `evaluations-to-fill-in.json` and give the file to `krino evidence --evaluations`.", plural(n, "vulnerability is", "vulnerabilities are"))
 		if in.Class != "" {
 			fmt.Fprintf(&b, " A Class %s provider should evaluate within %d days of detection (VER-TFR-EVU).", strings.ToUpper(in.Class), int(evaluate[in.Class].Hours()/24))
 		}

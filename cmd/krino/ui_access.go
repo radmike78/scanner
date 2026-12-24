@@ -892,6 +892,9 @@ func (s *uiServer) download(w http.ResponseWriter, r *http.Request) {
 		var b bytes.Buffer
 		err = reportCmd(&b, []string{"--bundle", bundle, "--format", format})
 		data = b.Bytes()
+	case "auditor-papers.zip":
+		kind, name = "application/zip", name+"-auditor-papers.zip"
+		data, err = s.papers(sc, dir)
 	default:
 		http.NotFound(w, r)
 		return

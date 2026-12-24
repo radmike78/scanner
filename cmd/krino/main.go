@@ -199,6 +199,10 @@ func run(args []string) error {
 		fmt.Println(version)
 		return nil
 	case "-h", "--help", "help":
+		if len(args) > 1 && args[1] == "all" {
+			writeUsage(os.Stderr)
+			return nil
+		}
 		usage()
 		return nil
 	default:
@@ -208,7 +212,45 @@ func run(args []string) error {
 }
 
 func usage() {
-	writeUsage(os.Stderr)
+	writeShortUsage(os.Stderr)
+}
+
+// writeShortUsage is what a person sees first: the few commands most
+// people need, each with what it is for. The full list is one command away.
+func writeShortUsage(w io.Writer) {
+	fmt.Fprint(w, `krino finds what is wrong in container images, says what matters, and fixes it.
+
+Start here
+  krino ui                        Everything below, in your browser: scan, read the report, fix.
+  krino assess IMAGE              Scan an image and explain what was found, in plain language.
+                                  Also: krino assess --registry NAME, krino assess --cluster NAME.
+
+Fix
+  krino assess IMAGE --ansible DIR
+                                  Write Ansible playbooks for the fixes Krino can carry out.
+  krino fix-libraries --bundle FILE --dir DIR
+                                  Change library versions where the application is built from,
+                                  or propose the change as a pull request.
+
+Report
+  krino evidence --bundle FILE --out DIR
+                                  Papers for auditors: FedRAMP, EU Cyber Resilience Act, PCI DSS.
+
+Set up
+  krino integrate add KIND NAME   Connect a cluster, a registry or your own AI model.
+  krino ui user add NAME --role ROLE
+                                  Let other people sign in to the console.
+
+In a pipeline
+  krino scan IMAGE --format sarif Findings for a pipeline, without the explanation.
+  krino admit                     Refuse unscanned or vulnerable images at a cluster's door.
+
+Krino needs no root, and publishes and deploys nothing.
+
+  krino help all                  Every command.
+  krino COMMAND --help            The options of one command.
+  docs/guide.md                   The guide.
+`)
 }
 
 func writeUsage(w io.Writer) {

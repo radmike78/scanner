@@ -29,6 +29,16 @@ bin/krino evidence --bundle scan.json --out papers --history krino-history.json
 - **The papers are private.** They are written so that only the person who
   ran the command can read them.
 
+## From the console
+
+In `krino ui`, each finished scan has a **Download** menu. **Papers for
+auditors** gives the same pack as a zip file, to anyone allowed to
+download reports.
+
+The console keeps the history itself, as each scan finishes, so the dates
+are right without anyone managing a file. The pack covers the 31 days up
+to the scan, and takes its accepted risks from the console's own list.
+
 ## Keep the history file
 
 `--history FILE` is a small file Krino keeps between runs. It holds when
@@ -183,7 +193,9 @@ before you rely on it.
 
 ## Not here yet
 
-- **The console does not offer the pack yet.** It is a command for now.
+- **Your class, your package address and your evaluations in the
+  console.** The console's pack is written without them. Use the command
+  for a report measured against FedRAMP's timeframes.
 - **A software bill of materials in a standard format.** The Cyber
   Resilience Act asks for one. The scan file lists every component, but
   not as SPDX or CycloneDX.
