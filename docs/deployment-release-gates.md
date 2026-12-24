@@ -29,6 +29,17 @@ make test
 go test -race ./...
 ```
 
+`scripts/check_secrets.sh` checks twice. The files as they are now are
+checked with no exceptions at all. The history is checked against
+`scripts/secrets-reviewed.txt`, which lists, one exact place at a time and
+each with its reason, findings in past commits that a person has looked at
+and found harmless. History cannot be edited once published, so that list
+is the only way such a finding stops failing the check. Adding to it is a
+decision for the owner.
+
+`scripts/dependency_checks.sh` refuses a Go vulnerability database that the
+Go team last changed more than fourteen days ago.
+
 The history check uses pinned Gitleaks default rules on commits reachable
 from HEAD. Tool logs stay private and temporary. Treat a failure as blocking.
 Investigate locally with a redacted report under access control. Revoke any

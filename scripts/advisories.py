@@ -27,7 +27,11 @@ def unpack(archive, target):
     modified = json.loads((target / "index/db.json").read_bytes())["modified"]
     updated = datetime.fromisoformat(modified.replace("Z", "+00:00"))
     age = datetime.now(timezone.utc) - updated
-    if age < timedelta(0) or age > timedelta(days=7):
+    # The date is when the Go team last changed the database, not when it was
+    # fetched. They can go more than a week without a change, as over a
+    # holiday, and a check nobody here can fix teaches people to ignore it.
+    # Fourteen days still catches a copy that has stopped moving.
+    if age < timedelta(0) or age > timedelta(days=14):
         raise ValueError("advisory index timestamp is stale or in the future")
     for name in ("modules", "vulns"):
         if not json.loads((target / f"index/{name}.json").read_bytes()):
