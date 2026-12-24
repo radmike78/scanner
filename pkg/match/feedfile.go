@@ -23,10 +23,14 @@ import (
 // it grows with every advisory; at the earlier bounds of 1 GiB and 2 GiB no
 // Ubuntu image could be scanned at all. Records are read one at a time and
 // only their index is kept, so the expanded size is time, not memory.
+//
+// The same goes for one record. SUSE publishes updates that list every
+// package of a service pack: one from 2026 is 19 MiB, and at the earlier
+// bound of 16 MiB that one record stopped every SUSE scan.
 const (
 	maxArchiveBytes  int64 = 4 << 30
 	maxExpandedBytes int64 = 64 << 30
-	maxAdvisoryBytes       = 16 << 20
+	maxAdvisoryBytes       = 64 << 20
 	maxRecords             = 500000
 )
 

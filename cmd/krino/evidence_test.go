@@ -52,12 +52,7 @@ func TestEvidenceWritesAPrivatePackAndKeepsItsHistory(t *testing.T) {
 		}
 	}
 	sheet[id]["evaluated_at"], sheet[id]["likely_exploitable"], sheet[id]["internet_reachable"], sheet[id]["rating"] = "2026-12-02T10:00:00Z", false, false, 2
-	// The other lines are left as they came, with nothing filled in.
-	for k := range sheet {
-		if k != id {
-			delete(sheet[k], "evaluated_at")
-		}
-	}
+	// The other lines are left exactly as they came, empty date and all.
 	filled, _ := json.Marshal(sheet)
 	evals := filepath.Join(dir, "evaluations.json")
 	if err := os.WriteFile(evals, filled, 0o600); err != nil {

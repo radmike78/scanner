@@ -3,6 +3,7 @@ package match
 import (
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -217,5 +218,23 @@ func TestMatchingAtTheSameTime(t *testing.T) {
 	wg.Wait()
 	if err := db.Err(); err != nil {
 		t.Error(err)
+	}
+}
+
+// A record the publisher has withdrawn is kept in the archive, marked. It
+// must not be reported: Canonical withdraws a record when it finds a
+// release is not affected after all.
+func TestAWithdrawnRecordIsNotReported(t *testing.T) {
+	dir := t.TempDir()
+	live := pypi("GHSA-live", "urllib3", "1.26.19")
+	gone := strings.Replace(pypi("GHSA-gone", "urllib3", "1.26.19"), `"modified"`, `"withdrawn":"2026-11-12T20:46:52Z","modified"`, 1)
+	writeArchive(t, dir, EcoPyPI, map[string]string{"GHSA-live.json": live, "GHSA-gone.json": gone})
+	db, err := Load(dir, []Ecosystem{EcoPyPI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := found(t, db, "urllib3", "1.26.0")
+	if len(got) != 1 || !strings.Contains(got[0], "GHSA-live") {
+		t.Fatalf("found %v, want only the record that still stands", got)
 	}
 }

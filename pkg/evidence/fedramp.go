@@ -252,7 +252,7 @@ func fedrampText(in Input, open, gone []item, accepted []acceptedInfo, since tim
 	}
 	if n := len(unevaluated); n > 0 {
 		said = true
-		fmt.Fprintf(&b, "- **%s not evaluated.** FedRAMP asks the provider to decide, for each one, whether it is likely exploitable (VER-EVA-ELX), whether it is reachable from the internet (VER-EVA-EIR), and how much it could harm an agency (VER-EVA-EPA). Krino does not decide these. Record them in `evaluations-to-fill-in.json` and give the file to `krino evidence --evaluations`.", plural(n, "vulnerability is", "vulnerabilities are"))
+		fmt.Fprintf(&b, "- **%s not evaluated.** FedRAMP asks the provider to decide, for each one, whether it is likely exploitable (VER-EVA-ELX), whether it is reachable from the internet (VER-EVA-EIR), and how much it could harm an agency (VER-EVA-EPA). Krino does not decide these. Record them in `evaluations-to-fill-in.json` and give the file to `krino evidence --evaluations`, or upload it in the console under Administration, Settings.", plural(n, "vulnerability is", "vulnerabilities are"))
 		if in.Class != "" {
 			fmt.Fprintf(&b, " A Class %s provider should evaluate within %d days of detection (VER-TFR-EVU).", strings.ToUpper(in.Class), int(evaluate[in.Class].Hours()/24))
 		}

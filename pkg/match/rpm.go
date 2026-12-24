@@ -6,6 +6,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/radmike78/scanner/pkg/asset"
@@ -319,19 +322,65 @@ func (db *DB) Coverage(a *asset.Asset) []string {
 // ALSA, SUSE-SU), each fixing several CVEs; findings are per CVE because
 // that is what exploitation data, CVE records and people speak about.
 //
-// An advisory may list only the package named after the source rpm: Red
-// Hat's RHSA-2026:2786 names glibc but not glibc-common, built from the
-// same source at the same version. So the advisory is matched by binary
-// name first and, failing that, by source name; every binary from one
-// source build shares its version, which is what is compared.
+// Most rpm distributions name every binary an update ships, and some name
+// only the source: so an advisory is matched by binary name first and,
+// failing that, by source name; every binary from one source build shares
+// its version, which is what is compared.
+//
+// Red Hat is the exception. It names the binaries a flaw is in and leaves
+// out the ones built from the same source that do not have it: its fix
+// for a flaw in vim's runtime files names vim-common and vim-enhanced, not
+// vim-minimal. For Red Hat the binary name alone decides, as it does in
+// Red Hat's own definitions.
 func evaluateRPM(e Entry, p asset.Package, a *asset.Asset, scope rpmScope) []finding.Finding {
 	if f := evaluateRPMAs(e, p, a, scope, p.Name); f != nil {
 		return f
 	}
-	if p.SourceName != "" && p.SourceName != p.Name {
-		return evaluateRPMAs(e, p, a, scope, p.SourceName)
+	if strings.EqualFold(scope.base, string(EcoRedHat)) {
+		return nil
+	}
+	for _, source := range sourceNames(p, scope.base) {
+		if f := evaluateRPMAs(e, p, a, scope, source); f != nil {
+			return f
+		}
 	}
 	return nil
+}
+
+// gccSource matches the source of one of SUSE's numbered compilers.
+var gccSource = regexp.MustCompile(`^gcc([0-9]{1,2})$`)
+
+// sourceNames returns the source packages an advisory may name for this
+// package, besides the package's own name: the source it was built from,
+// and for SUSE's compiler runtime the compilers that came after.
+//
+// SUSE ships a numbered source for each compiler (gcc14, gcc15, gcc16) and
+// builds the shared runtime (libgcc_s1, libstdc++6) only from the newest.
+// A flaw fixed in gcc16 is fixed, for a system whose libgcc_s1 came from
+// gcc14, by the libgcc_s1 that gcc16 builds; SUSE's advisory names gcc16
+// and nothing else. Packages that carry the compiler's number in their
+// name (gcc14, cpp14) are that compiler's own and are left to its own
+// advisories.
+func sourceNames(p asset.Package, base string) []string {
+	if p.SourceName == "" {
+		return nil
+	}
+	var out []string
+	if p.SourceName != p.Name {
+		out = append(out, p.SourceName)
+	}
+	if !strings.EqualFold(base, string(EcoSUSE)) && !strings.EqualFold(base, string(EcoOpenSUSE)) {
+		return out
+	}
+	m := gccSource.FindStringSubmatch(p.SourceName)
+	if m == nil || strings.Contains(p.Name, m[1]) {
+		return out
+	}
+	n, _ := strconv.Atoi(m[1])
+	for later := n + 1; later <= n+12; later++ {
+		out = append(out, "gcc"+strconv.Itoa(later))
+	}
+	return out
 }
 
 func evaluateRPMAs(e Entry, p asset.Package, a *asset.Asset, scope rpmScope, name string) []finding.Finding {
@@ -350,7 +399,7 @@ func evaluateRPMAs(e Entry, p asset.Package, a *asset.Asset, scope rpmScope, nam
 		if !affected {
 			continue
 		}
-		if !namedInTitle(e, p) {
+		if !namedInTitle(e, p, name) {
 			// A package shipped alongside the subject of an update (brotli
 			// rebuilt in "Security update for curl") does not have the
 			// subject's flaws.
@@ -429,7 +478,7 @@ func securityAdvisory(id string) bool {
 // shipped with it, not fixed by it. A title that does not list package
 // names ("Security update for the Linux Kernel") filters nothing, and
 // other vendors' titles are not read.
-func namedInTitle(e Entry, p asset.Package) bool {
+func namedInTitle(e Entry, p asset.Package, matched string) bool {
 	if !strings.HasPrefix(e.ID, "SUSE-") && !strings.HasPrefix(e.ID, "openSUSE-") {
 		return true
 	}
@@ -451,7 +500,7 @@ func namedInTitle(e Entry, p asset.Package) bool {
 	}
 	for _, n := range names {
 		n = strings.ToLower(n)
-		for _, have := range []string{strings.ToLower(p.Name), strings.ToLower(p.SourceName)} {
+		for _, have := range []string{strings.ToLower(p.Name), strings.ToLower(p.SourceName), strings.ToLower(matched)} {
 			// Titles use the family name; the source may extend it
 			// ("boost" built as boost-base, "rpm" as rpm-ndb).
 			if have != "" && (have == n || strings.HasPrefix(have, n+"-")) {
@@ -472,8 +521,8 @@ func (db *DB) matchRPM(p asset.Package, a *asset.Asset, scopes []rpmScope) []fin
 		best := map[string]finding.Finding{}
 		mentioned := map[string]bool{}
 		candidates := db.lookup(scope.base + "|" + strings.ToLower(p.Name))
-		if p.SourceName != "" && p.SourceName != p.Name {
-			candidates = append(candidates[:len(candidates):len(candidates)], db.lookup(scope.base+"|"+strings.ToLower(p.SourceName))...)
+		for _, source := range sourceNames(p, scope.base) {
+			candidates = append(candidates[:len(candidates):len(candidates)], db.lookup(scope.base+"|"+strings.ToLower(source))...)
 		}
 		for _, e := range candidates {
 			if inScope(e, p, scope) {
@@ -508,8 +557,9 @@ func (db *DB) matchRPM(p asset.Package, a *asset.Asset, scopes []rpmScope) []fin
 // affected: a distribution advisory that says "fixed in a version you
 // already have" settles the CVE for later scopes too.
 func inScope(e Entry, p asset.Package, scope rpmScope) bool {
+	names := append([]string{p.Name}, sourceNames(p, scope.base)...)
 	for _, aff := range e.Affected {
-		if !strings.EqualFold(aff.Package.Name, p.Name) && !strings.EqualFold(aff.Package.Name, p.SourceName) {
+		if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(aff.Package.Name, n) }) {
 			continue
 		}
 		base, q, _ := strings.Cut(aff.Package.Ecosystem, ":")

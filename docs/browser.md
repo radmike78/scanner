@@ -21,7 +21,7 @@ decides changes.
 | Type an image name and press **Scan** | Krino pulls the image, scans it and lists it under Scans with what it found |
 | Choose a cluster or registry | Krino scans every image in it. An administrator connects each one once, with `krino integrate add`; the page only offers what has been connected |
 | **Open report** | The full explained report: summary, what to do first, vulnerabilities grouped by kind of flaw, AI workloads |
-| **Download**, beside a finished scan | The report as a web page, the findings for Excel or as CSV or SARIF, everything the scan recorded, or [papers for auditors](auditor-reports.md): a FedRAMP vulnerability report, EU Cyber Resilience Act drafts and PCI DSS evidence |
+| **Download**, beside a finished scan | The report as a web page, the findings for Excel or as CSV or SARIF, everything the scan recorded, [what is installed](bill-of-materials.md) as a CycloneDX or SPDX bill of materials, or [papers for auditors](auditor-reports.md): a FedRAMP vulnerability report, EU Cyber Resilience Act drafts and PCI DSS evidence |
 | **Fix this now**, on a step of the plan | After you confirm, Krino builds an updated copy of the image, scans the copy to prove the fix, and tells you what it closed |
 | Choose **Now, and again every day** (or week) before scanning | Krino scans it again by itself. See [Scans that repeat](#scans-that-repeat) |
 | **Administration**, **Alerts and tickets** | Tell a Slack or Teams channel, or open Jira or ServiceNow tickets, when a scan finds something that needs someone. See [Alerts and tickets](#alerts-and-tickets) |

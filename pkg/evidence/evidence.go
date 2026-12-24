@@ -103,6 +103,40 @@ type Evaluation struct {
 	Note        string `json:"note,omitempty"`
 }
 
+// UnmarshalJSON reads an evaluation the way a person fills one in. The
+// sheet the papers hand out has an empty date on every line; a line left
+// that way has no date, and is not a mistake. A date may be given with or
+// without a time.
+func (e *Evaluation) UnmarshalJSON(b []byte) error {
+	type plain Evaluation
+	raw := struct {
+		*plain
+		At     string `json:"evaluated_at"`
+		NextAt string `json:"next_reduction_at"`
+	}{plain: (*plain)(e)}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	for _, d := range []struct {
+		name, text string
+		into       *time.Time
+	}{{"evaluated_at", raw.At, &e.At}, {"next_reduction_at", raw.NextAt, &e.NextAt}} {
+		*d.into = time.Time{}
+		text := strings.TrimSpace(d.text)
+		if text == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, text)
+		if err != nil {
+			if t, err = time.Parse("2006-01-02", text); err != nil {
+				return fmt.Errorf("%s %q is not a date. It is written as 2026-12-02 or 2026-12-02T10:00:00Z", d.name, text)
+			}
+		}
+		*d.into = t.UTC()
+	}
+	return nil
+}
+
 // Done reports whether enough has been decided to count as evaluated.
 func (e Evaluation) Done() bool {
 	return !e.At.IsZero() && e.LikelyExploitable != nil && e.InternetReachable != nil && e.Rating != nil

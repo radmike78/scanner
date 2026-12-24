@@ -1,8 +1,9 @@
 # How accurate is it? A measured comparison
 
-Krino, Trivy and Grype were given the same nine images and asked which
+Krino, Trivy and Grype were given the same 22 images and asked which
 operating system packages are vulnerable. Each answer was checked against
-what the image's own vendor says. This page gives the numbers, how they
+what the image's own vendor says: Debian, Alpine, Canonical, Red Hat,
+SUSE, Oracle, AlmaLinux and Amazon. This page gives the numbers, how they
 were made, and what they do not show.
 
 Measured on 24 December 2026 with Trivy 0.76.2, Grype 0.122.0 and Krino at
@@ -10,141 +11,291 @@ the commit that added this page. Anyone can [run it again](../bench/README.md).
 
 ## The result
 
-Across eight images on releases their vendor still answers for, the
-vendors list 1,181 vulnerable package and CVE pairs.
+Vendors publish their answers in different forms, so there are three
+tables. They count different things and are not added together.
+
+**Debian and Alpine, package by package.** Eight images. The vendors list
+1,181 vulnerable package and CVE pairs.
 
 | | Found, of the 1,181 | Missed | Reported, and the vendor says it is not vulnerable |
 |---|---|---|---|
 | **Krino** | 1,181 (100%) | 0 | 0 |
-| **Grype** | 1,176 (99.6%) | 5 | 0 |
+| **Grype** | 1,178 (99.7%) | 3 | 0 |
 | **Trivy** | 1,173 (99.3%) | 8 | 0 |
 
-All three agree with the vendors to within one percent, and none reported
-something the vendor says is fixed or never applied.
+**Red Hat, Ubuntu, SUSE, Oracle and AlmaLinux, CVE by CVE.** Ten images.
+The vendors' definitions say these images are vulnerable to 2,845 CVEs.
 
-**Read this before quoting it.** The gap between the three is small, and
-it is not a ranking:
+| | Found, of the 2,845 | Missed | Reported, and the vendor says it is not vulnerable |
+|---|---|---|---|
+| **Krino** | 2,842 (99.9%) | 3 | 2 |
+| **Grype** | 2,811 (98.8%) | 34 | 132 |
+| **Trivy** | 2,792 (98.1%) | 53 | 0 |
 
-- The three did not have data of the same hour. Krino reads Debian's
-  tracker directly and fetched it sixteen minutes after the benchmark did.
-  Trivy's and Grype's data is built by their projects and was from the day
-  before (19:14 and 06:20 UTC on 23 December). A CVE Debian added in
-  between is a miss for them here and would not be a day later.
-- Two of Grype's five misses are one krb5 CVE, in two images, that Trivy's
-  later data has. That is what a newly added CVE looks like. The other
-  three are zlib CVEs.
-- Trivy's eight are all in nginx. Grype's older data has all eight, so
-  those are not timing. Two of them Debian marks unimportant.
+**Amazon Linux, by its own package manager.** One image. Amazon's
+repositories list fixes for 374 CVEs that the image does not have.
+
+| | Found, of the 374 | Missed |
+|---|---|---|
+| **Krino** | 374 | 0 |
+| **Grype** | 374 | 0 |
+| **Trivy** | 373 | 1 |
+
+Two more images were scanned and are left out of these tables, for
+reasons given [below](#images-that-could-not-be-judged): Rocky Linux and
+openSUSE Leap. So is `debian:11-slim`, which is past its end of life.
+
+**Read this before quoting it.**
+
+- **Krino was changed by this benchmark, and the others were not.** Every
+  place Krino disagreed with a vendor was looked into and, where Krino
+  was wrong, fixed. The table shows Krino after that. The first run is
+  [below](#what-the-benchmark-changed). Trivy and Grype are shown as
+  their projects ship them.
+- **The three did not have data of the same hour.** Krino's was fetched
+  on the afternoon of the run. Trivy's was built at 19:14 UTC the day
+  before and Grype's at 06:22 UTC that morning, the newest each project
+  had published. A CVE a vendor added in between is a miss for them here
+  and would not be a day later.
+- **It measures agreement with the vendor, not truth.** Where a vendor's
+  two publications disagree with each other, which happens, a scanner
+  that follows the other one is marked down.
 - A run on another day will give slightly different numbers.
+
+## By distribution
+
+How many of what the vendor lists each scanner found, with the number it
+reported that the vendor says is not vulnerable in brackets where there
+were any.
+
+| Built on | Images | Vendor lists | Krino | Trivy | Grype |
+|---|---|---|---|---|---|
+| Debian | 4 | 1,082 | 1,082 | 1,074 | 1,080 |
+| Alpine | 4 | 99 | 99 | 99 | 98 |
+| Ubuntu | 3 | 362 | 362 | 319 | 359 |
+| Red Hat (UBI) | 3 | 1,659 | 1,656 (2 wrong) | 1,659 | 1,628 (20 wrong) |
+| SUSE Linux Enterprise | 2 | 473 | 473 | 467 | 473 (31 wrong) |
+| AlmaLinux | 1 | 344 | 344 | 340 | 344 |
+| Oracle Linux | 1 | 7 | 7 | 7 | 7 (81 wrong) |
+| Amazon Linux | 1 | 374 | 374 | 373 | 374 |
+
+What is behind the larger gaps:
+
+- **Trivy on Ubuntu, 43 missed.** 17 on each Ubuntu 22.04 image and 9 on
+  24.04. Canonical's definitions list each as affecting the release.
+  Some are old and have no fix, such as CVE-2016-2781 in coreutils, and
+  some are from this month. The benchmark does not show why Trivy leaves
+  them out.
+- **Grype on Red Hat, 20 wrong.** One cause: Red Hat's fix for a group of
+  vim flaws names `vim-common` and `vim-enhanced` and leaves out
+  `vim-minimal`, and Grype reports them on `vim-minimal`. Krino did the
+  same until this benchmark.
+- **Grype on Oracle Linux, 81 wrong.** It reports CVEs on packages for
+  which Oracle's own fix is already installed.
+- **Grype on SUSE, 31 wrong.** It reports CVEs that SUSE's definitions
+  say the image does not have.
+- **Trivy on SUSE.** Trivy names SUSE findings by SUSE's advisory, not by
+  CVE. The benchmark turns each advisory into the CVEs SUSE says it
+  fixes, for every scanner alike, so that Trivy is given credit for them.
+
+## Krino's own misses and wrong answers
+
+All five are on Red Hat, and all come from Red Hat's two publications not
+agreeing with each other. Krino reads Red Hat's advisories and its VEX
+files. The benchmark checks against Red Hat's definitions (OVAL).
+
+- **One CVE missed, on all three images.** CVE-2026-155100, in libsolv.
+  Red Hat's definitions list it as affecting RHEL with no fix yet. Red Hat
+  has published no VEX file for it, so Krino does not know of it. Grype
+  misses it too.
+- **Two CVEs reported on the RHEL 8 image that Red Hat's definitions say
+  are not there.** CVE-2021-28861 and CVE-2026-4786 are flaws in Python.
+  Red Hat's VEX files say the source packages `python-six`,
+  `python-requests` and others are affected in RHEL 8. Its definitions
+  say so only for the Python 3.8 and 3.9 module streams, which the image
+  does not have. The definitions are the more exact of the two, and Krino
+  is wrong to report them.
+
+Reading Red Hat's definitions as well would close both. It is not done
+yet.
 
 ## What the benchmark changed
 
-The first run, an hour earlier, did not look like this:
+The benchmark is run to find where Krino is wrong. Each extension of it
+has found something.
 
-| Krino, first run | Found | Missed | Reported, and the vendor says not vulnerable |
+**On Debian**, the first run had 5 missed and 9 wrong, all from one
+cause: Krino read Debian's data from a republished copy that ran behind
+the original. Krino now reads
+[Debian's tracker itself](data-sources.md#debian-the-tracker-not-a-copy-of-it).
+
+**On the other distributions**, the first runs found these, all fixed,
+and described in
+[the rules that came from the vendors' own answers](data-sources.md#rules-that-came-from-the-vendors-own-answers):
+
+| Found on | What was wrong | Before | After |
 |---|---|---|---|
-| Before | 1,176 of 1,181 | 5 | 9 |
-| After | 1,181 of 1,181 | 0 | 0 |
+| Ubuntu | Advisories Canonical had withdrawn were still reported | 26 reports on a current image that Canonical says are not problems | 1 |
+| Ubuntu | A notice was reported beside the CVEs it is made of | 54 extra reports on an older image | 15, all for notices that name no CVE |
+| Red Hat | An advisory was extended to packages Red Hat left out of it | 20 wrong on one image | 0 |
+| SUSE | A fix published under a newer compiler's name was not applied to the shared runtime | 5 missed on one image | 0 |
+| SUSE | One 19 MiB record was over Krino's limit for a record | Every SUSE scan stopped | Scans run |
+| Every image | A saved image named by a relative path was refused | `krino scan docker-archive:image.tar` failed | Works |
 
-Every one of those fourteen was on Debian, and all had one cause. Krino
-was reading Debian's data from a republished copy, and the copy ran behind
-the original: it still listed CVEs Debian had since marked as not
-affecting a package, and did not yet have the newest ones. A further 40
-reports were for CVEs that Debian's tracker gave no answer for, most of
-them no longer listed for that package at all.
-
-Krino now reads [Debian's tracker itself](data-sources.md#debian-the-tracker-not-a-copy-of-it),
-as Trivy and Grype do. Both runs are kept in `bench/results/`.
-
-That is what the benchmark is for. It is run to find where Krino is wrong.
+The benchmark's own script was wrong twice as well, both times against
+another scanner, and was corrected before anything was published: it
+counted Trivy's SUSE findings as nothing because they are named by
+advisory, and it called a report wrong when a vendor that publishes only
+its fixes had said nothing about that package.
 
 ## Each image
 
 | Image | Release | Vendor lists | Krino | Trivy | Grype |
 |---|---|---|---|---|---|
 | debian 12 slim | Debian 12 | 108 | 108 | 108 | 107 |
-| nginx 1.25 | Debian 12 | 564 | 564 | 556 | 562 |
+| nginx 1.25 | Debian 12 | 564 | 564 | 556 | 563 |
 | python 3.9 slim | Debian 13 | 247 | 247 | 247 | 247 |
-| postgres 16 | Debian 13 | 163 | 163 | 163 | 162 |
+| postgres 16 | Debian 13 | 163 | 163 | 163 | 163 |
 | alpine 3.18.0 | Alpine 3.18 | 22 | 22 | 22 | 22 |
 | alpine 3.20 | Alpine 3.20 | 1 | 1 | 1 | 1 |
 | node 20 alpine | Alpine 3.23 | 46 | 46 | 46 | 46 |
 | redis 7.0 alpine | Alpine 3.20 | 30 | 30 | 30 | 29 |
+| ubuntu 22.04, January 2024 | Ubuntu 22.04 | 263 | 263 | 246 | 262 |
+| ubuntu 22.04 | Ubuntu 22.04 | 57 | 57 | 40 | 56 |
+| ubuntu 24.04 | Ubuntu 24.04 | 42 | 42 | 33 | 41 |
+| ubi 9.4 | RHEL 9.4 | 758 | 757 | 758 | 746 |
+| ubi 9 | RHEL 9.9 | 425 | 424 | 425 | 415 |
+| ubi 8 | RHEL 8.10 | 476 | 475 | 476 | 467 |
+| oraclelinux 9 | Oracle Linux 9.9 | 7 | 7 | 7 | 7 |
+| almalinux 9.3 | AlmaLinux 9.3 | 344 | 344 | 340 | 344 |
+| SLE BCI 15.6 | SLES 15 SP6 | 244 | 244 | 239 | 244 |
+| SLE BCI 15.5 | SLES 15 SP5 | 229 | 229 | 228 | 229 |
+| amazonlinux 2023.5 | Amazon Linux 2023 | 374 | 374 | 373 | 374 |
 
 Each image is pinned to a digest in `bench/images.txt`, so a later run
 measures the same bytes. Some are old on purpose: an image with nothing to
 find proves little.
 
-## The ninth image: a release nobody answers for
+The full results, with every miss and wrong answer by name, are in
+`bench/results/2026-12-24-all-distributions.json`. The two earlier runs,
+of Debian and Alpine only, are kept beside it.
 
-`debian:11-slim` is past its end of life, and Debian's tracker no longer
-says anything about it. There is nothing to check an answer against, so it
-is left out of the totals.
+## Images that could not be judged
 
-The three scanners disagree widely on it: Trivy reported 228, Grype 111
-and Krino 7. None of those can be called right or wrong here. Krino does
-say plainly that the release stopped receiving security fixes on 31 August
-2026, which is the finding that matters for that image.
+Three images were scanned and are in the results file, and are in no
+total.
+
+**Rocky Linux 9.3.** Rocky publishes no definitions. Its package manager
+lists 432 CVEs as having fixes the image lacks, of which Krino reported
+404, Grype 402 and Trivy 427. That list is not a fair judge: Rocky's
+notices name old CVEs again on later builds. Its notice for curl
+7.76.1-43 lists a CVE from 2022 that curl 7.76.1-14 fixed, and the image
+has 7.76.1-26. Of the 28 Krino did not report, 25 are CVEs for which the
+image already has the build Red Hat fixed them in, and for the other 3
+Red Hat has no fix on record for any package in the image.
+
+**openSUSE Leap 15.5.** openSUSE's definitions ask for packages signed
+with one key, and no package in the official Leap image is signed with
+it. Those definitions can never say "vulnerable" about that image, so
+they are no answer. Krino reported 4 CVEs, each with a fix SUSE has
+published and the image does not have; Trivy reported the same 4 and
+Grype none.
+
+**Debian 11.** It is past its end of life, and Debian's tracker no longer
+says anything about it. Trivy reported 228, Grype 111 and Krino none.
+None of those can be called right or wrong here. Krino does say plainly
+that the release stopped receiving security fixes on 31 August 2026,
+which is the finding that matters for that image.
 
 ## Reports the vendor has no answer for
 
-Some reports are for a CVE the vendor's data says nothing about, for that
-package in that release. They are counted for nobody.
+Some reports are for a CVE the vendor's data says nothing about. They are
+counted for nobody.
 
-| | Reports with no vendor answer, in the eight images |
-|---|---|
-| Krino | 0 |
-| Trivy | 0 |
-| Grype | 26 |
+| | Debian and Alpine | Red Hat, Ubuntu, SUSE, Oracle, AlmaLinux |
+|---|---|---|
+| Krino | 0 | 483 |
+| Trivy | 0 | 72 |
+| Grype | 26 | 683 |
 
-Grype's are on Alpine, where it also reports CVEs that Alpine's security
-database, which lists fixes, does not carry. They may be real
-vulnerabilities with no fix yet. This benchmark cannot tell.
+Nearly all of Krino's 483 are on the AlmaLinux image (471). AlmaLinux
+publishes its fixes only. For a flaw with no fix yet, Krino and Grype
+report what Red Hat says about the same package in RHEL, and AlmaLinux
+has no statement to check that against. Grype's are on AlmaLinux (460)
+and SUSE (220).
 
 ## Speed
 
-Krino was the slowest of the three on every image.
+Time to scan one image that is already on the machine, with each
+scanner's data already downloaded:
 
-| | Fastest image | Slowest image |
+| | Fastest image | Typical | Slowest image |
+|---|---|---|---|
+| Trivy | 0.1 s | 0.25 s | 0.5 s |
+| Krino | 0.8 s | 1.4 s | 3.1 s |
+| Grype | 2.8 s | 4.2 s | 5.8 s |
+
+Krino used to be the slowest of the three on every image, taking up to
+10.6 seconds. Four things made it slow, and none of them was the
+matching itself:
+
+| What took the time | On one image | What was done |
 |---|---|---|
-| Trivy | 0.1 s | 0.5 s |
-| Grype | 2.7 s | 6.9 s |
-| Krino | 1.2 s | 10.6 s |
+| Reading every file for credentials, with about 30 patterns tried on every line | 4.5 s | A pattern is tried on a line only if a word it needs is there |
+| Reading a whole advisory archive on every scan, for the few packages an image has | 3.5 s | Krino keeps a list of which record is about which package, and reads only those |
+| Compressing every layer of a saved image to give it a registry digest | 0.9 s | A saved image is named by its image ID, which needs no work |
+| Reading the whole of Debian's tracker, and all of the EPSS scores | 1.7 s | The tracker is kept so that one package's part can be read; the scores are parsed more plainly |
 
-Krino does more in a scan than match packages: it reads every file for
-credentials and signs of harm, and looks inside application archives. That
-is not an excuse for a user who only wants the list. It is the next thing
-to measure and improve.
+Four images measured before and after went from between 3.1 and 10.9
+seconds to between 0.9 and 2.5, and find the same things: every finding
+was compared before and after. Trivy is still the faster. It matches packages and does nothing else, while a Krino scan
+also reads every file for credentials and signs of harm and looks inside
+application archives. Details are in
+[reading only what an image needs](data-sources.md#reading-only-what-an-image-needs).
 
 ## How it decides who is right
 
-Nothing in the benchmark uses Krino's code.
+Nothing in the benchmark uses Krino's code or Krino's data.
 
-- What is installed is read from the image's own package database.
-- What is vulnerable is the vendor's own data: Debian's security tracker
-  and Alpine's security database.
+- What is installed is asked of the image's own package manager.
+- What is vulnerable is the vendor's own data: Debian's security tracker,
+  Alpine's security database, the definitions Red Hat, Canonical, SUSE,
+  Oracle and AlmaLinux publish, and Amazon's own repositories.
 - Whether an installed version is older than a fix is asked of the
-  vendor's own tool, `dpkg` or `apk`, running inside the image.
+  vendor's own tool, `dpkg`, `apk` or `rpm`, running inside the image.
 
-A scanner's report is **right** when the vendor says that package is
-vulnerable to that CVE in that release, and **wrong** when the vendor says
-the installed version is fixed or was never affected.
+A scanner's report is **right** when the vendor says the image is
+vulnerable to that CVE (for Debian and Alpine: in that package), and
+**wrong** when the vendor says the installed version is fixed or was
+never affected.
+
+The vendors' definitions are evaluated by a small reader written for the
+benchmark, because the standard one, OpenSCAP, fails on Canonical's files
+and misreads the signatures on Red Hat's newer packages. Where OpenSCAP
+does work, the two were compared: on three Red Hat images, 99,016
+definitions in all, they agreed on every one. The method, and how to run
+that comparison, are in [the benchmark's notes](../bench/README.md).
 
 ## What this does not show
 
-- **It is not proof that the vendor is right.** It measures agreement with
-  the vendor. Krino now reads the same Debian file the benchmark checks
-  against, so 100% shows that Krino reads it, maps packages and compares
-  versions correctly. It does not show the file is complete.
-- **Only Debian and Alpine.** Red Hat, Ubuntu, SUSE, Amazon and Oracle
-  images are not measured here yet. Earlier comparisons on those are in
-  [the scanning notes](scanning.md), and are not of this standard.
+- **It is not proof that the vendor is right.** It measures agreement
+  with the vendor.
 - **Only operating system packages.** Libraries from Python, Java, Node
-  and Go have no vendor whose answer settles the question, so they are not
-  measured.
-- **For Alpine, only vulnerabilities with a fix.** Alpine's security
-  database lists fixes. A vulnerability with no fix yet is not in it.
-- **Nine images, one day.** It is a sample.
+  and Go have no vendor whose answer settles the question, so they are
+  not measured. On one Node image Krino, Trivy and Grype reported the
+  same 59 vulnerabilities in Node packages; that is agreement between
+  scanners, and not a check against anything.
+- **For Red Hat, Ubuntu and the others, CVE by CVE.** A scanner that
+  reports the right CVE on the wrong package is counted right there.
+  Debian and Alpine are judged package by package.
+- **For Alpine, AlmaLinux, Oracle and Amazon, only vulnerabilities with a
+  fix.** Those vendors list fixes. A vulnerability with no fix yet is not
+  in their answer.
+- **Not the kernel.** An image has no kernel running, and Canonical's
+  kernel definitions ask about the running one. They are left out.
+- **Few images of some distributions.** One each for Oracle, AlmaLinux
+  and Amazon, and the Oracle image had only 7 CVEs to find.
+- **Twenty-two images, one day.** It is a sample.
 - **Whether a vulnerability matters.** This counts what is present. Which
   of them needs fixing is the rest of what Krino does, and no benchmark
   here measures that.

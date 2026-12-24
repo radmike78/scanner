@@ -325,7 +325,10 @@ type Entry struct {
 	Summary  string   `json:"summary"`
 	Details  string   `json:"details"`
 	Modified string   `json:"modified"`
-	Severity []struct {
+	// Withdrawn is set when the publisher has taken the record back: the
+	// vulnerability was a mistake, or does not affect what it said.
+	Withdrawn string `json:"withdrawn"`
+	Severity  []struct {
 		Type  string `json:"type"`
 		Score string `json:"score"`
 	} `json:"severity"`
@@ -559,8 +562,8 @@ func (db *DB) Match(a *asset.Asset) []finding.Finding {
 		if p.Type == "rpm" {
 			for _, scope := range scopes {
 				keys = append(keys, scope.base+"|"+strings.ToLower(p.Name))
-				if p.SourceName != "" && p.SourceName != p.Name {
-					keys = append(keys, scope.base+"|"+strings.ToLower(p.SourceName))
+				for _, source := range sourceNames(p, scope.base) {
+					keys = append(keys, scope.base+"|"+strings.ToLower(source))
 				}
 			}
 			continue
@@ -613,14 +616,20 @@ func (db *DB) Match(a *asset.Asset) []finding.Finding {
 	return dropBundles(dedupe(out), db)
 }
 
-// dropBundles removes distro advisories (Debian DSA and DLA records) whose
-// every CVE is already reported against the same package.
+// dropBundles removes distro advisories (Debian DSA and DLA records, Ubuntu
+// notices) that repeat CVEs already reported against the same package.
 //
-// Debian publishes each flaw twice: once per CVE, and again inside the
-// security advisory that shipped the fix for several of them. Reporting both
-// counts one flaw two or three times. The per-CVE record is kept, because it
-// is what KEV, EPSS and the CVE record speak about; the bundle is kept only
-// when it covers something no per-CVE record did.
+// A distribution publishes each flaw twice: once per CVE, and again inside
+// the security advisory that shipped the fix for several of them. Reporting
+// both counts one flaw two or three times. The per-CVE record is kept,
+// because it is what KEV, EPSS and the CVE record speak about.
+//
+// A Debian advisory is kept when it covers a CVE no per-CVE record did. An
+// Ubuntu notice is one text for every release it was issued for, so it
+// names CVEs that do not apply to the release at hand; Canonical's per-CVE
+// records say which do. Such a notice is dropped as soon as one of its
+// CVEs is reported for the package: what is left of it is the CVEs that
+// Canonical says do not apply here.
 func dropBundles(in []finding.Finding, db *DB) []finding.Finding {
 	have := map[string]bool{}
 	for _, f := range in {
@@ -631,13 +640,18 @@ func dropBundles(in []finding.Finding, db *DB) []finding.Finding {
 	out := in[:0]
 	for _, f := range in {
 		if f.Package != nil && db.bundles[f.ID] != nil {
-			covered := true
+			all, any := true, false
 			for _, c := range db.bundles[f.ID] {
-				if strings.HasPrefix(c, "CVE-") && !have[f.Package.PackageID+"|"+c] {
-					covered = false
+				if !strings.HasPrefix(c, "CVE-") {
+					continue
+				}
+				if have[f.Package.PackageID+"|"+c] {
+					any = true
+				} else {
+					all = false
 				}
 			}
-			if covered {
+			if all || any && strings.HasPrefix(f.ID, "USN-") {
 				continue
 			}
 		}

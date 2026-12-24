@@ -368,3 +368,41 @@ func TestPublishedTextCannotBreakThePapers(t *testing.T) {
 		}
 	}
 }
+
+// The sheet the papers hand out has an empty date on every line. Lines a
+// person did not get to keep it, and the file must still be read.
+func TestAnEvaluationSheetIsReadAsAPersonFillsItIn(t *testing.T) {
+	sheet := `{
+	 "KRN-1": {"vulnerability":"CVE-2026-0001","where":"web","evaluated_at":"","likely_exploitable":null,"internet_reachable":null,"rating":null,"potential_agency_impact":"","note":""},
+	 "KRN-2": {"evaluated_at":"2026-12-02","likely_exploitable":false,"internet_reachable":true,"rating":2,"next_reduction_at":"2026-12-20T09:30:00+01:00"},
+	 "KRN-3": {"evaluated_at":" 2026-12-02T10:00:00Z ","rating":0}
+	}`
+	var got map[string]Evaluation
+	if err := json.Unmarshal([]byte(sheet), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got["KRN-1"].At.IsZero() || got["KRN-1"].Rating != nil {
+		t.Errorf("an untouched line: %+v", got["KRN-1"])
+	}
+	two := got["KRN-2"]
+	if !two.At.Equal(time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)) || two.LikelyExploitable == nil || *two.LikelyExploitable || two.InternetReachable == nil || !*two.InternetReachable ||
+		two.Rating == nil || *two.Rating != 2 || !two.NextAt.Equal(time.Date(2026, 12, 20, 8, 30, 0, 0, time.UTC)) {
+		t.Errorf("a filled-in line: %+v", two)
+	}
+	if !got["KRN-3"].At.Equal(time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)) || *got["KRN-3"].Rating != 0 {
+		t.Errorf("a date with a time: %+v", got["KRN-3"])
+	}
+	var bad map[string]Evaluation
+	if err := json.Unmarshal([]byte(`{"KRN-1":{"evaluated_at":"next Tuesday"}}`), &bad); err == nil || !strings.Contains(err.Error(), "is not a date") {
+		t.Errorf("a date that is not one: %v", err)
+	}
+	// Written out and read back, an evaluation is unchanged.
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again map[string]Evaluation
+	if err := json.Unmarshal(b, &again); err != nil || !again["KRN-2"].At.Equal(two.At) || !again["KRN-2"].NextAt.Equal(two.NextAt) || *again["KRN-2"].Rating != 2 {
+		t.Errorf("round trip: %v %+v", err, again["KRN-2"])
+	}
+}

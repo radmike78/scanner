@@ -150,3 +150,31 @@ func TestASecurityAdvisoryDoesNotCountItsCVEsTwice(t *testing.T) {
 		t.Errorf("findings = %v, want %s: DSA-5611-1 only repeats CVEs already reported", ids, want)
 	}
 }
+
+// An Ubuntu notice is written once for every release it was issued for, so
+// it names CVEs that do not apply to the release at hand. Canonical's
+// per-CVE records say which do, and the notice adds nothing to them. A
+// notice that names no CVE is an advisory in its own right and is kept.
+func TestAnUbuntuNoticeDoesNotRepeatItsCVEs(t *testing.T) {
+	rec := func(id, upstream string) Entry {
+		return entry(t, `{"id":"`+id+`","upstream":[`+upstream+`],"affected":[{"package":{"name":"perl","ecosystem":"Ubuntu:22.04:LTS"},
+		  "ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"5.34.0-3ubuntu1.12"}]}]}]}`)
+	}
+	a := &asset.Asset{ID: "img", Platform: asset.Platform{OS: "linux", Distro: "ubuntu", DistroVersion: "22.04"},
+		Packages: []asset.Package{{ID: "deb:perl-base", Name: "perl-base", Version: "5.34.0-3ubuntu1.11", Type: "deb", SourceName: "perl"}}}
+	got := index(t,
+		rec("UBUNTU-CVE-2026-148636", `"CVE-2026-148636"`),
+		// Names a CVE Canonical has no record of for this release.
+		rec("USN-9806-1", `"CVE-2025-15649","CVE-2026-148636","UBUNTU-CVE-2026-148636"`),
+		rec("USN-7412-2", ``),
+		// None of its CVEs is reported here, so it is all there is.
+		rec("USN-1111-1", `"CVE-2020-0001"`),
+	).Match(a)
+	var ids []string
+	for _, f := range got {
+		ids = append(ids, f.RuleID)
+	}
+	if want := "CVE-2026-148636,USN-1111-1,USN-7412-2"; strings.Join(ids, ",") != want {
+		t.Errorf("findings = %v, want %s", ids, want)
+	}
+}

@@ -432,6 +432,89 @@ func interesting(p string) bool {
 	return false
 }
 
+// maxNodeManifest bounds one installed package's manifest. Real ones are a
+// few kilobytes; an image can hold tens of thousands of them.
+const maxNodeManifest = 1 << 20
+
+// nodeModule reports whether a path is the manifest of an installed npm
+// package: node_modules/NAME/package.json or node_modules/@SCOPE/NAME/package.json.
+//
+// A lockfile says what a project asked for. This is what is there: the
+// packages npm itself is made of, a tool installed with npm install -g, an
+// application copied into the image without its lockfile.
+func nodeModule(p string) bool {
+	_, ok := nodeModuleName(p)
+	return ok
+}
+
+func nodeModuleName(p string) (string, bool) {
+	dir, ok := strings.CutSuffix(p, "/package.json")
+	if !ok {
+		return "", false
+	}
+	i := strings.LastIndex(dir, "node_modules/")
+	if i < 0 || i > 0 && dir[i-1] != '/' {
+		return "", false
+	}
+	name := dir[i+len("node_modules/"):]
+	scope, rest, scoped := strings.Cut(name, "/")
+	switch {
+	case name == "" || strings.HasPrefix(name, "."):
+		return "", false
+	case !scoped:
+		return name, !strings.HasPrefix(name, "@")
+	case strings.HasPrefix(scope, "@") && len(scope) > 1 && rest != "" && !strings.Contains(rest, "/"):
+		return name, true
+	}
+	return "", false
+}
+
+// nodeManifest reads an installed npm package's name and version. The name
+// has to be the one its folder has: a manifest that says otherwise is a
+// fixture or a workspace link, not an installed package of that name.
+func nodeManifest(b []byte, at string) (asset.Package, bool) {
+	var m struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	want, _ := nodeModuleName(at)
+	if json.Unmarshal(b, &m) != nil || m.Name != want || m.Version == "" || len(m.Version) > 128 || strings.ContainsAny(m.Version, " \t\r\n") {
+		return asset.Package{}, false
+	}
+	p := asset.Package{
+		Name: m.Name, Version: m.Version, Type: "npm", Origin: asset.OriginImage,
+		PURL:      "pkg:npm/" + m.Name + "@" + m.Version,
+		Locations: []string{at},
+	}
+	p.ID = p.Type + ":" + m.Name + ":" + m.Version
+	return p, true
+}
+
+// mergeNode keeps one entry for each npm package and version, with every
+// place it was found. A package is commonly both in a lockfile and
+// installed, and installed more than once in nested folders.
+func mergeNode(pkgs []asset.Package) []asset.Package {
+	first := map[string]int{}
+	out := pkgs[:0]
+	for _, p := range pkgs {
+		if p.Type != "npm" {
+			out = append(out, p)
+			continue
+		}
+		if i, ok := first[p.ID]; ok {
+			for _, at := range p.Locations {
+				if !slices.Contains(out[i].Locations, at) {
+					out[i].Locations = append(out[i].Locations, at)
+				}
+			}
+			continue
+		}
+		first[p.ID] = len(out)
+		out = append(out, p)
+	}
+	return out
+}
+
 // rpmDirs are where rpm keeps its database, in order of preference: the
 // current home (Fedora 36+, SUSE, RHEL 10), the traditional one, and
 // rpm-ostree's (RHEL CoreOS, Fedora CoreOS).
@@ -683,7 +766,7 @@ func walkSource(count int, open func(int) (io.ReadCloser, error), maxBytes int64
 					}
 					continue
 				}
-				if interesting(clean) {
+				if interesting(clean) || nodeModule(clean) && hdr.Size <= maxNodeManifest {
 					if hdr.Size > maxKeptBytes {
 						return fmt.Errorf("%s is larger than Krino will read into memory", clean)
 					}
@@ -773,6 +856,12 @@ func inventoryOwners(a *asset.Asset, files map[string][]byte) (ownersOut map[str
 				continue
 			}
 			a.Packages = append(a.Packages, pkgs...)
+		case nodeModule(p):
+			// A manifest that cannot be read is not a gap: plenty of
+			// packages ship broken ones as test data.
+			if pkg, ok := nodeManifest(b, p); ok {
+				a.Packages = append(a.Packages, pkg)
+			}
 		case strings.HasSuffix(p, ".dist-info/METADATA"), strings.HasSuffix(p, ".egg-info/PKG-INFO"):
 			pkgs, err := pythonMetadata(strings.NewReader(string(b)), p)
 			if err != nil {
@@ -783,6 +872,8 @@ func inventoryOwners(a *asset.Asset, files map[string][]byte) (ownersOut map[str
 			a.Packages = append(a.Packages, pkgs...)
 		}
 	}
+
+	a.Packages = mergeNode(a.Packages)
 
 	rpm, owners := readRPM(a, files)
 	for _, p := range paths {

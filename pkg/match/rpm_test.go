@@ -162,11 +162,30 @@ func TestManagedLanguagePackagesAreLeftToTheDistro(t *testing.T) {
 	}
 }
 
-// An advisory that names only the source package's namesake still covers
-// the other binaries built from that source.
-func TestAdvisoriesNamingOnlyTheSourcePackage(t *testing.T) {
+// Red Hat names the binaries a flaw is in. A binary built from the same
+// source that Red Hat left out is not reported, as it is not in Red Hat's
+// own definitions.
+func TestRedHatAdvisoriesCoverTheBinariesTheyName(t *testing.T) {
 	db := index(t, entry(t, rhsa("RHSA-2026:2786", "Red Hat:enterprise_linux:9::baseos", "glibc", "0:2.34-231.el9_7.10", "CVE-2025-15281")))
 	a := rpmAsset("rhel", "9.4", nil,
+		asset.Package{Name: "glibc", Version: "2.34-100.el9", SourceName: "glibc"},
+		asset.Package{Name: "glibc-common", Version: "2.34-100.el9", SourceName: "glibc"})
+	if got := rules(db.Match(a)); got != "CVE-2025-15281@glibc→0:2.34-231.el9_7.10" {
+		t.Fatal(got)
+	}
+	// vim-minimal alone, from the source an advisory names: not reported.
+	db = index(t, entry(t, rhsa("RHSA-2026:66366", "Red Hat:enterprise_linux:9::baseos", "vim", "2:8.2.2637-26.el9_8.21", "CVE-2026-28420")))
+	a = rpmAsset("rhel", "9.4", nil, asset.Package{Name: "vim-minimal", Version: "2:8.2.2637-20.el9_1", SourceName: "vim"})
+	if got := rules(db.Match(a)); got != "" {
+		t.Fatal(got)
+	}
+}
+
+// A distribution that names only the source in an advisory still has its
+// other binaries from that source covered.
+func TestAdvisoriesNamingOnlyTheSourcePackage(t *testing.T) {
+	db := index(t, entry(t, rhsa("ALSA-2026:2786", "AlmaLinux:9", "glibc", "0:2.34-231.el9_7.10", "CVE-2025-15281")))
+	a := rpmAsset("almalinux", "9.4", nil,
 		asset.Package{Name: "glibc", Version: "2.34-100.el9", SourceName: "glibc"},
 		asset.Package{Name: "glibc-common", Version: "2.34-100.el9", SourceName: "glibc"},
 		asset.Package{Name: "glibc-common", Version: "2.34-240.el9_9", SourceName: "glibc"})
@@ -184,8 +203,31 @@ func TestRebuildsFallBackToRedHatForCVEsTheirFeedLacks(t *testing.T) {
 		entry(t, rhsa("RHSA-1", "Red Hat:enterprise_linux:9::baseos", "curl", "7.76.1-29.el9_4", "CVE-A", "CVE-B")),
 		entry(t, rhsa("RHSA-2", "Red Hat:openshift:4.16::el9", "curl", "7.76.1-99.el9", "CVE-C")),
 	)
-	a := rpmAsset("rocky", "9.3", nil, asset.Package{Name: "curl-minimal", SourceName: "curl", Version: "7.76.1-26.el9_3.2.0.1"})
-	if got := rules(db.Match(a)); got != "CVE-B@curl-minimal→7.76.1-29.el9_4" {
+	a := rpmAsset("rocky", "9.3", nil, asset.Package{Name: "curl", SourceName: "curl", Version: "7.76.1-26.el9_3.2.0.1"})
+	if got := rules(db.Match(a)); got != "CVE-B@curl→7.76.1-29.el9_4" {
+		t.Fatal(got)
+	}
+}
+
+// SUSE builds the shared compiler runtime from its newest compiler only,
+// and names that compiler in the advisory. A runtime built from an older
+// compiler is fixed by it; that older compiler's own packages are not.
+func TestSUSECompilerRuntimeIsFixedByALaterCompiler(t *testing.T) {
+	gcc16 := entry(t, `{"id":"SUSE-SU-2026:5694-1","summary":"Security update for gcc16","upstream":["CVE-2026-114690"],"affected":[
+		{"package":{"name":"gcc16","ecosystem":"SUSE:Linux Enterprise Server 15 SP5"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"16.2.0+git9497-150000.1.6.1"}]}]}]}`)
+	db := index(t, gcc16)
+	a := rpmAsset("sles", "15.5", nil,
+		asset.Package{Name: "libgcc_s1", SourceName: "gcc14", Version: "14.2.0+git10526-150000.1.6.1"},
+		asset.Package{Name: "gcc14", SourceName: "gcc14", Version: "14.2.0+git10526-150000.1.6.1"},
+		asset.Package{Name: "cpp14", SourceName: "gcc14", Version: "14.2.0+git10526-150000.1.6.1"},
+		asset.Package{Name: "libstdc++6", SourceName: "gcc16", Version: "16.2.0+git9497-150000.1.6.1"},
+		asset.Package{Name: "libz1", SourceName: "zlib", Version: "1.2.13-150500.4.3.1"})
+	if got := rules(db.Match(a)); got != "CVE-2026-114690@libgcc_s1→16.2.0+git9497-150000.1.6.1" {
+		t.Fatal(got)
+	}
+	// Other distributions do not build their runtime this way.
+	a = rpmAsset("rhel", "9.4", nil, asset.Package{Name: "libgcc", SourceName: "gcc14", Version: "14.2.0-1.el9"})
+	if got := sourceNames(a.Packages[0], string(EcoRedHat)); len(got) != 1 || got[0] != "gcc14" {
 		t.Fatal(got)
 	}
 }

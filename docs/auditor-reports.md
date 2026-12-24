@@ -39,6 +39,20 @@ The console keeps the history itself, as each scan finishes, so the dates
 are right without anyone managing a file. The pack covers the 31 days up
 to the scan, and takes its accepted risks from the console's own list.
 
+What only you know goes in once, under **Administration**, **Settings**,
+**Papers for auditors**, by anyone allowed to change settings:
+
+| Setting | What it does |
+|---|---|
+| FedRAMP class | B, C or D. Without it nothing is measured against a timeframe |
+| Address of your FedRAMP package overview | Written into each FedRAMP report |
+| Product name and version | Used in the European drafts in place of the image's name |
+| Your evaluations | Fill in `evaluations-to-fill-in.json` from a pack and bring it back with **Filled-in file**. Lines you leave empty stay unevaluated |
+
+Every pack downloaded after that uses them. Bringing in a new file of
+evaluations replaces the one before. An evaluation dated after a scan is
+left out of that scan's pack: it was not known then.
+
 ## Keep the history file
 
 `--history FILE` is a small file Krino keeps between runs. It holds when
@@ -193,12 +207,12 @@ before you rely on it.
 
 ## Not here yet
 
-- **Your class, your package address and your evaluations in the
-  console.** The console's pack is written without them. Use the command
-  for a report measured against FedRAMP's timeframes.
-- **A software bill of materials in a standard format.** The Cyber
-  Resilience Act asks for one. The scan file lists every component, but
-  not as SPDX or CycloneDX.
+- **A bill of materials inside the pack.** The Cyber Resilience Act asks
+  for one. Krino writes it as CycloneDX or SPDX, as a separate download:
+  see [A software bill of materials](bill-of-materials.md).
+- **When you became aware, in the console.** The European notices run
+  from the moment you learned of exploitation. The command takes it with
+  `--aware`; the console has no place for it yet.
 - **FedRAMP's Key Security Indicators.** Krino's scans bear on a few of
   them, such as monitoring third-party software for vulnerabilities. It
   does not write that evidence yet.

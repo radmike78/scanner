@@ -61,6 +61,7 @@ ul.list li.running,ul.list li.queued{border-left-color:var(--accent)}
 .roles .card{padding:12px 14px}
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 14px;margin:12px 0}
 .fields label{display:block;font-size:14px;font-weight:600}
+.filepick{display:block;font-size:14px;font-weight:600;margin:8px 0}.filepick input{display:block;margin-top:4px;font-weight:400}
 .fields label span{display:block;font-weight:400;color:var(--soft);font-size:13px;margin-bottom:3px}
 .fields input,.fields select{width:100%}
 .wide{grid-column:1/-1}
@@ -292,6 +293,24 @@ details.prov[open] summary{margin-bottom:10px}
    <button class="go" type="submit">Save</button> <span class="small" id="setsaid"></span>
    <p class="err" id="seterr" role="alert" hidden></p>
   </form>
+  <form class="card" id="papform">
+   <h3>Papers for auditors</h3>
+   <p class="small">What only you know about your organisation. It goes into the papers you download with a scan.</p>
+   <div class="fields">
+    <label>FedRAMP class<select id="pap_fedramp_class"><option value="">Not set: nothing is measured against a timeframe</option><option value="b">Class B</option><option value="c">Class C</option><option value="d">Class D</option></select></label>
+    <label>Address of your FedRAMP package overview<input id="pap_fedramp_package_uri" type="url" maxlength="2000" placeholder="https://example.com/fedramp/overview"></label>
+    <label>Product name, for the European drafts<input id="pap_product" maxlength="200" placeholder="The image’s name, unless you say otherwise"></label>
+    <label>Product version<input id="pap_product_version" maxlength="100"></label>
+   </div>
+   <button class="go" type="submit">Save</button> <span class="small" id="papsaid"></span>
+   <p class="err" id="paperr" role="alert" hidden></p>
+   <h3 style="margin-top:18px">Your evaluations</h3>
+   <p class="small">The papers include a file, <b>evaluations-to-fill-in.json</b>, for your own decision on each vulnerability. Fill it in and bring it back here.</p>
+   <p id="papevals" class="small"></p>
+   <label class="filepick">Filled-in file<input id="papfile" type="file" accept=".json,application/json"></label>
+   <button type="button" class="btn" id="papremove" hidden>Remove them</button>
+   <p class="err" id="papevalerr" role="alert" hidden></p>
+  </form>
   <h2>About this console</h2>
   <div class="card scroll"><table><tbody id="about"></tbody></table></div>
  </div>
@@ -407,7 +426,7 @@ function row(s){
  if(s.state==='done'&&me.can.read_reports){var open=el('a','btn','Open report');open.href='/scan/'+s.id+'/';a.appendChild(open);}
  if(s.state==='done'&&me.can.download_reports){
   var dl=el('select','btn dl');dl.setAttribute('aria-label','Download from the scan of '+s.target);
-  [['','Download\u2026'],['report.html','The report, as a web page'],['findings.xlsx','Findings, for Excel'],['findings.csv','Findings, as CSV'],['findings.sarif','Findings, as SARIF'],['scan.json','Everything the scan recorded'],['auditor-papers.zip','Papers for auditors']]
+  [['','Download\u2026'],['report.html','The report, as a web page'],['findings.xlsx','Findings, for Excel'],['findings.csv','Findings, as CSV'],['findings.sarif','Findings, as SARIF'],['scan.json','Everything the scan recorded'],['bill-of-materials.cdx.json','What is installed, as CycloneDX'],['bill-of-materials.spdx.json','What is installed, as SPDX'],['auditor-papers.zip','Papers for auditors']]
    .forEach(function(o){var op=el('option','',o[1]);op.value=o[0];dl.appendChild(op);});
   dl.onchange=function(){if(dl.value){location.href='/scan/'+s.id+'/download/'+dl.value;}dl.selectedIndex=0;};
   a.appendChild(dl);}
@@ -740,7 +759,24 @@ $('provform').addEventListener('submit',function(e){e.preventDefault();say('pver
 function loadSettings(){if(!me.can.manage_settings)return;get('/api/settings').then(function(j){
   $('setform').hidden=!j.shared;Object.keys(j.settings).forEach(function(k){var i=$('set_'+k);if(i)i.value=j.settings[k];});
   var t=$('about');t.textContent='';j.about.forEach(function(row){var tr=el('tr');tr.appendChild(el('th','',row[0]));tr.appendChild(el('td','',row[1]));t.appendChild(tr);});});}
-subLoad.settings=loadSettings;
+subLoad.settings=function(){loadSettings();loadPapers();};
+/* Papers for auditors: what only the organisation knows */
+var papKeys=['fedramp_class','fedramp_package_uri','product','product_version'];
+function showPapers(j){papKeys.forEach(function(k){$('pap_'+k).value=j[k]||'';});
+ $('papevals').textContent=j.evaluations?j.evaluations+(j.evaluations===1?' evaluation is':' evaluations are')+' on file, brought in '+ago(j.evaluations_at)+(j.evaluations_by?' by '+j.evaluations_by:'')+'.':'None on file.';
+ $('papremove').hidden=!j.evaluations;}
+function loadPapers(){if(!me.can.manage_settings)return;get('/api/papers').then(showPapers);}
+$('papform').addEventListener('submit',function(e){e.preventDefault();say('paperr','');$('papsaid').textContent='';var body={};
+ papKeys.forEach(function(k){body[k]=$('pap_'+k).value.trim();});
+ post('/api/papers',body).then(function(res){if(!res.ok){say('paperr',res.j.error);return;}showPapers(res.j);$('papsaid').textContent='Saved. The next papers you download use it.';});});
+function sendEvaluations(text){say('papevalerr','');
+ fetch('/api/papers/evaluations',{method:'POST',headers:{'Content-Type':'application/json','X-Krino-Console':'1'},body:text})
+  .then(function(r){return r.json().then(function(j){if(!r.ok){say('papevalerr',j.error||'That file could not be taken.');return;}showPapers(j);});})
+  .catch(function(){say('papevalerr','That file could not be sent.');});}
+$('papfile').addEventListener('change',function(){var f=this.files[0];this.value='';if(!f)return;
+ if(f.size>4*1024*1024){say('papevalerr','That file is larger than Krino takes for evaluations.');return;}
+ f.text().then(sendEvaluations);});
+$('papremove').addEventListener('click',function(){sendEvaluations('{}');});
 $('setform').addEventListener('submit',function(e){e.preventDefault();say('seterr','');$('setsaid').textContent='';var body={};
  ['idle_minutes','session_hours','min_password','wrong_tries','sync_minutes'].forEach(function(k){body[k]=parseInt($('set_'+k).value,10)||0;});
  post('/api/settings',body).then(function(res){if(!res.ok){say('seterr',res.j.error);return;}$('setsaid').textContent='Saved. It applies now, to people already signed in too.';});});

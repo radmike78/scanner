@@ -12,3 +12,20 @@ alpine-3.18.0          docker.io/library/alpine@sha256:02bb6f428431fbc2809c5d1b4
 alpine-3.20            docker.io/library/alpine@sha256:c64c687cbea9300178b30c95835354e34c4e4febc4badfe27102879de0483b5e
 node-20-alpine         docker.io/library/node@sha256:afdf98210b07b586eb71fa22ba2e432e058e4cd1304d31ed60888755b8c865fb
 redis-7.0-alpine       docker.io/library/redis@sha256:0a34d7c44fe60c6ba273c0cddc26d1571a5ccd69280623a66b70393231a9eed9
+ubuntu-22.04-2024-01   docker.io/library/ubuntu@sha256:cb2af41f42b9c9bc9bcdc7cf1735e3c4b3d95b2137be86fd940373471a34c8b0
+ubuntu-22.04           docker.io/library/ubuntu@sha256:9040fa528ca1bf83869d9572c53fa2047335e980ac5606774b369d3363d97591
+ubuntu-24.04           docker.io/library/ubuntu@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
+ubi-9.4                registry.access.redhat.com/ubi9/ubi@sha256:970d60bb110b60c175f5b261596957a6c8ccfbd0b252d6a1d28b1655d25cb3a8
+ubi-9                  registry.access.redhat.com/ubi9/ubi@sha256:7e9e550cff08de263c70e4808b5d93d3cc9efd371e23e5ef2700919896696609
+ubi-8                  registry.access.redhat.com/ubi8/ubi@sha256:b02de79e6e3a700f8b0d11045ef49d5d507906af65254a72f6871567522d9ea4
+oraclelinux-9          docker.io/library/oraclelinux@sha256:2ec150d90cf62d669b70d571dc551eaf1572139192199dc16e8ed90a77a54d78
+almalinux-9.3          docker.io/library/almalinux@sha256:3f0cc7f99b0739908a8d6e4adec37ef47908991dc838dac43d52effe90fec747
+sle-bci-15.6           registry.suse.com/bci/bci-base@sha256:c4bd6f1a43a3d80e9345e75a0e115e9a34daee55120ad4ba2f14d71bd29ba1eb
+sle-bci-15.5           registry.suse.com/bci/bci-base@sha256:b1df9c4c96fea213cf91cd12a1ec9f62427d6418b0c5dccb99a5be6b0fd59479
+amazonlinux-2023.5     docker.io/library/amazonlinux@sha256:63e861647f6a2449cae39e9437aa6aeefe784873cec0f0697e4ba8f2f91be4f1
+# Rocky publishes no definitions, and its advisory list names old CVEs
+# again on later builds. It is measured, and reported apart (see README).
+rockylinux-9.3         docker.io/library/rockylinux@sha256:d644d203142cd5b54ad2a83a203e1dee68af2229f8fe32f52a30c6e1d3c3a9e0
+# openSUSE's definitions ask for a signing key the official images do not
+# carry, so this one is scanned and reported as not judged.
+opensuse-leap-15.5     docker.io/opensuse/leap@sha256:9bd49bd34edb6cc81a47133201f5e7720db3e95ad86eccc4b05afcd83e49dd89

@@ -64,6 +64,39 @@ for the packages it meets.
 - A record that is needed and cannot be read stops the scan. It is never
   reported as a clean result.
 
+## Rules that came from the vendors' own answers
+
+The [benchmark](benchmark.md) checks Krino against what each vendor says
+about its own images. Each rule here is a place where Krino disagreed
+with a vendor, and the vendor was right.
+
+- **A withdrawn advisory says nothing.** Publishers keep a record they
+  have taken back, marked as withdrawn, so that those who saw it can
+  tell. Canonical withdraws one when it finds a release is not affected
+  after all. Krino used to report them: 26 on a current Ubuntu 22.04
+  image, each one something Canonical says is not a problem.
+- **For Red Hat, the binary package named is the one affected.** Most
+  distributions name every package an update ships. Red Hat names the
+  binaries a flaw is in and leaves out the rest: its fix for a flaw in
+  vim's runtime files names `vim-common` and `vim-enhanced`, not
+  `vim-minimal`. Krino used to extend an advisory to every package built
+  from the same source, and reported 20 CVEs on `vim-minimal` that Red
+  Hat's own definitions say it does not have.
+- **SUSE's newest compiler provides the shared runtime.** SUSE ships a
+  source for each compiler (`gcc14`, `gcc15`, `gcc16`) and builds
+  `libgcc_s1` and `libstdc++6` only from the newest. A fix published for
+  `gcc16` is the fix for a `libgcc_s1` built from `gcc14`. Krino used to
+  miss those.
+- **An Ubuntu notice is not a second finding.** A notice (USN) is one
+  text for every release it was issued for, and names CVEs that do not
+  apply to the release at hand. Canonical's record for each CVE says
+  which do. When one of a notice's CVEs is reported for a package, the
+  notice itself is not reported again.
+- **One record can be large.** SUSE publishes updates that list every
+  package of a service pack; one is 19 MiB. Krino's limit for a single
+  record was 16 MiB, and that one record stopped every SUSE scan. The
+  limit is now 64 MiB.
+
 ## Backport blindness
 
 A distro backports a security fix into an old version without bumping it. A CPE

@@ -200,6 +200,12 @@ func (db *DB) read(a *lazyArchive, keys []string) error {
 
 // file puts one advisory under each package it speaks about.
 func (db *DB) file(a *lazyArchive, e Entry) {
+	// A record its publisher has withdrawn says nothing any more. The
+	// archives keep such records, marked, so that those who saw them can
+	// tell they were taken back.
+	if strings.TrimSpace(e.Withdrawn) != "" {
+		return
+	}
 	if a.feed != "" {
 		e.feed = a.feed
 	}

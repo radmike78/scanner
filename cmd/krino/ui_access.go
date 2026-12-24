@@ -20,6 +20,7 @@ import (
 
 	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/access"
+	"github.com/radmike78/scanner/pkg/bundle"
 )
 
 // Who may do what in the console.
@@ -117,6 +118,9 @@ func (s *uiServer) routes() []uiRoute {
 		{pattern: "POST /api/providers/{name}/remove", needs: access.ManageSettings, h: s.removeProvider},
 		{pattern: "GET /api/settings", needs: access.ManageSettings, h: s.settings},
 		{pattern: "POST /api/settings", needs: access.ManageSettings, h: s.putSettings},
+		{pattern: "GET /api/papers", needs: access.ManageSettings, h: s.papersSettings},
+		{pattern: "POST /api/papers", needs: access.ManageSettings, h: s.putPapersSettings},
+		{pattern: "POST /api/papers/evaluations", needs: access.ManageSettings, h: s.putEvaluations},
 
 		{pattern: "GET /api/activity", needs: access.ReadActivity, h: s.recent},
 		{pattern: "GET /api/activity.csv", needs: access.ReadActivity, h: s.recent},
@@ -892,6 +896,15 @@ func (s *uiServer) download(w http.ResponseWriter, r *http.Request) {
 		var b bytes.Buffer
 		err = reportCmd(&b, []string{"--bundle", bundle, "--format", format})
 		data = b.Bytes()
+	case "bill-of-materials.cdx.json", "bill-of-materials.spdx.json":
+		// The list of what is installed, made from what the scan recorded.
+		format := map[string]string{"bill-of-materials.cdx.json": "cyclonedx", "bill-of-materials.spdx.json": "spdx"}[file]
+		kind = map[string]string{"cyclonedx": "application/vnd.cyclonedx+json", "spdx": "application/spdx+json"}[format]
+		name += "-" + file
+		var b *bundle.Bundle
+		if b, err = bundle.Load(filepath.Join(dir, "bundle.json")); err == nil {
+			data, err = billOfMaterials(b, format)
+		}
 	case "auditor-papers.zip":
 		kind, name = "application/zip", name+"-auditor-papers.zip"
 		data, err = s.papers(sc, dir)

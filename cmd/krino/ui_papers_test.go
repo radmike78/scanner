@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/bundle"
@@ -152,5 +153,108 @@ func TestTheConsoleHandsOverPapersForAuditors(t *testing.T) {
 	}
 	if !found {
 		t.Error("the download is not in the activity record")
+	}
+}
+
+// What only the organisation knows goes in once, in the console, and is
+// in the papers from then on: its FedRAMP class, where its package is, its
+// product's name, and its own evaluations.
+func TestThePapersUseWhatTheOrganisationSaysAboutItself(t *testing.T) {
+	dir := t.TempDir()
+	u := startUI(t, dir, recording(t))
+	u.signIn()
+	id := u.scan("registry.example/shop/web:1.0")
+	u.s.sending.Wait()
+
+	pack := func() map[string]string {
+		code, body := u.do("GET", "/scan/"+id+"/download/auditor-papers.zip", "", nil)
+		if code != 200 {
+			t.Fatalf("download: %d %s", code, body)
+		}
+		return unzip(t, body)
+	}
+	before := pack()["auditor-papers/fedramp/monthly-report.md"]
+	if !strings.Contains(before, "fedramp-class") && !strings.Contains(strings.ToLower(before), "class") {
+		t.Fatalf("with no class set the report should say so:\n%s", before)
+	}
+
+	// What is refused.
+	for _, bad := range []string{
+		`{"fedramp_class":"a"}`,
+		`{"fedramp_class":"b","fedramp_package_uri":"not an address"}`,
+		`{"fedramp_class":"b","fedramp_package_uri":"javascript:alert(1)"}`,
+		`{"product":"two\nlines"}`,
+		`{"fedramp_class":"b","something_else":1}`,
+	} {
+		if code, body := u.do("POST", "/api/papers", bad, nil); code != 400 {
+			t.Errorf("%s was accepted: %d %s", bad, code, body)
+		}
+	}
+	code, body := u.do("POST", "/api/papers", `{"fedramp_class":"C","fedramp_package_uri":"https://example.com/fedramp/overview","product":"Shop API","product_version":"1.4"}`, nil)
+	if code != 200 || !strings.Contains(body, `"fedramp_class":"c"`) {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	if info, err := os.Stat(filepath.Join(dir, "papers-settings.json")); err != nil || info.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("the settings file: %v %v", err, info)
+	}
+	after := pack()
+	report := after["auditor-papers/fedramp/vulnerability-detail-report.json"]
+	if !strings.Contains(report, "https://example.com/fedramp/overview") {
+		t.Errorf("the package address is not in the FedRAMP report")
+	}
+	if after["auditor-papers/fedramp/monthly-report.md"] == before {
+		t.Error("setting the class changed nothing in the monthly report")
+	}
+	// The product name is for the European notices, which are drafted
+	// only when something in the product is being exploited.
+	if code, body := u.do("GET", "/api/papers", "", nil); code != 200 || !strings.Contains(body, `"product":"Shop API"`) || !strings.Contains(body, `"product_version":"1.4"`) {
+		t.Errorf("the product name was not kept: %d %s", code, body)
+	}
+
+	// Evaluations: the file from the papers, filled in.
+	todo := after["auditor-papers/fedramp/evaluations-to-fill-in.json"]
+	var lines map[string]map[string]any
+	if err := json.Unmarshal([]byte(todo), &lines); err != nil || len(lines) == 0 {
+		t.Fatalf("evaluations-to-fill-in.json: %v %q", err, todo)
+	}
+	var one string
+	for k := range lines {
+		one = k
+		break
+	}
+	u.s.mu.Lock()
+	finished := u.s.scans[id].Finished
+	u.s.mu.Unlock()
+	lines[one]["evaluated_at"] = finished.Add(-time.Minute).UTC().Format(time.RFC3339)
+	lines[one]["likely_exploitable"], lines[one]["internet_reachable"], lines[one]["rating"] = false, false, 2
+	filled, _ := json.Marshal(lines)
+	if code, body := u.do("POST", "/api/papers/evaluations", `{"`+one+`":{"rating":9,"evaluated_at":"2026-01-01T00:00:00Z"}}`, nil); code != 400 {
+		t.Errorf("a rating of 9 was accepted: %d %s", code, body)
+	}
+	if code, body := u.do("POST", "/api/papers/evaluations", `[1,2]`, nil); code != 400 {
+		t.Errorf("a file of another shape was accepted: %d %s", code, body)
+	}
+	code, body = u.do("POST", "/api/papers/evaluations", string(filled), nil)
+	if code != 200 || !strings.Contains(body, `"evaluations":1`) {
+		t.Fatalf("upload: %d %s", code, body)
+	}
+	evaluated := pack()
+	var left map[string]any
+	if err := json.Unmarshal([]byte(evaluated["auditor-papers/fedramp/evaluations-to-fill-in.json"]), &left); err == nil && len(left) != len(lines)-1 {
+		t.Errorf("after one evaluation %d are left to fill in, of %d", len(left), len(lines))
+	}
+	// Reading the settings shows how many, and not the evaluations.
+	if code, body := u.do("GET", "/api/papers", "", nil); code != 200 || !strings.Contains(body, `"evaluations":1`) || strings.Contains(body, one) {
+		t.Errorf("reading the settings: %d %s", code, body)
+	}
+	if code, body := u.do("POST", "/api/papers/evaluations", `{}`, nil); code != 200 || !strings.Contains(body, `"evaluations":0`) {
+		t.Errorf("removing them: %d %s", code, body)
+	}
+	seen := map[string]bool{}
+	for _, e := range u.activity() {
+		seen[e.Action] = true
+	}
+	if !seen["changed the settings for auditor papers"] || !seen["uploaded evaluations for auditor papers"] {
+		t.Errorf("the activity record: %v", seen)
 	}
 }

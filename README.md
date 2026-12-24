@@ -15,6 +15,7 @@ bin/krino ui          # in your browser: scan, read the report, fix
 | Scan one image from a terminal | `bin/krino assess IMAGE`. See [Assess](docs/assess.md) |
 | Fix what it found | [Fix options and Ansible playbooks](docs/fix-options.md) |
 | Hand something to an auditor | [Papers for auditors and regulators](docs/auditor-reports.md) |
+| Give a customer a list of what is in an image | [A software bill of materials](docs/bill-of-materials.md) |
 | Know how accurate it is | [The benchmark](docs/benchmark.md) |
 | See the commands | `bin/krino help` |
 
@@ -70,11 +71,18 @@ where the application is built from, in `requirements.txt`, `package.json`
 or `pom.xml`, and can propose the change as a pull request. It does not
 merge, and does not move a library to a new major version unless asked.
 
-How accurate is it? Krino, Trivy and Grype were given the same images and
-checked against what each image's own vendor says. All three agree with
-the vendors to within one percent. The numbers, the method, and what they
-do not show are in [the benchmark](docs/benchmark.md), and anyone can run
-it again.
+How accurate is it? Krino, Trivy and Grype were given the same 22 images,
+built on Debian, Alpine, Ubuntu, Red Hat, SUSE, Oracle, AlmaLinux and
+Amazon Linux, and checked against what each image's own vendor says.
+Krino found all but 3 of what the vendors list, and reported 2 things
+the vendors say are not there. Every place it disagreed with a
+vendor was looked into, and several were faults in Krino that are now
+fixed. The numbers, the method, and what they do not show are in
+[the benchmark](docs/benchmark.md), and anyone can run it again.
+
+`krino bom` writes what a scan found installed as a software bill of
+materials, in CycloneDX or SPDX. See
+[A software bill of materials](docs/bill-of-materials.md).
 
 `krino evidence` writes, from a scan, the papers an auditor or a regulator
 asks for: a vulnerability report in FedRAMP's published format, draft
@@ -559,8 +567,9 @@ sees `qemu`'s syscalls, never the guest's. See [docs/agent.md](docs/agent.md).
 | [security-review-brief.md](docs/security-review-brief.md) | **For an independent security reviewer:** what to look at first, what has been tested, and where the authors are least sure |
 | [sign-in.md](docs/sign-in.md) | **Signing in and permissions:** Krino accounts, or your identity provider by OpenID Connect, SAML or LDAP (Entra ID, Google, AWS, Okta, Keycloak, Active Directory); built-in and custom roles, groups kept in step with your directory, per-person permissions, and an Administration tab to set it all up |
 | [ai-security.md](docs/ai-security.md) | **AI security and guardrails:** the security review of each AI workload, where each check comes from, and what is left to a person |
-| [benchmark.md](docs/benchmark.md) | **How accurate is it:** Krino, Trivy and Grype measured against what Debian and Alpine themselves say, with the method and the limits |
+| [benchmark.md](docs/benchmark.md) | **How accurate is it:** Krino, Trivy and Grype measured on 22 images against what Debian, Alpine, Canonical, Red Hat, SUSE, Oracle, AlmaLinux and Amazon themselves say, with the method and the limits |
 | [auditor-reports.md](docs/auditor-reports.md) | **Papers for auditors and regulators:** FedRAMP vulnerability reports, EU Cyber Resilience Act draft notices and PCI DSS evidence, written from a scan |
+| [bill-of-materials.md](docs/bill-of-materials.md) | **A software bill of materials:** everything a scan found installed, as CycloneDX 1.6 or SPDX 2.3, from the console or `krino bom` |
 | [fix-options.md](docs/fix-options.md) | **Fix options and Ansible playbooks:** the ways to fix each thing, smallest change first, and playbooks that do the smallest one and prove it |
 | [ai-model.md](docs/ai-model.md) | **Connecting your own AI model:** ask Claude, OpenAI, Azure OpenAI or a private model about what a report shows, what is sent, and how answers are checked |
 | [integrations.md](docs/integrations.md) | **Connecting clusters and registries:** OpenShift, Rancher, EKS, AKS, GKE, Nutanix, vSphere and any Kubernetes, with read-only grants an administrator applies |
@@ -589,7 +598,8 @@ bundles you can run.
 `krino scan` works end to end today for Debian, Ubuntu and Alpine images and
 for rpm images (RHEL and UBI, CentOS, Rocky, AlmaLinux, Oracle Linux, Amazon
 Linux 2 and 2023, Fedora, SUSE, openSUSE), plus
-npm and Python packages and Go programs inside them, matched against OSV and
+npm packages (from lockfiles and as installed under `node_modules`), Python
+packages and Go programs inside them, matched against OSV and
 enriched with KEV, EPSS, the EU Vulnerability Database's list of exploited
 vulnerabilities, and CVE records carrying CISA's SSVC assessments.
 `krino plan` turns the result into a plan of attack. `krino scan --cluster`

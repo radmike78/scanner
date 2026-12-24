@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/radmike78/scanner/internal/fileguard"
 	"github.com/radmike78/scanner/pkg/absorb"
 	"github.com/radmike78/scanner/pkg/asset"
@@ -169,6 +170,8 @@ func run(args []string) error {
 		return fixLibrariesCmd(args[1:])
 	case "evidence":
 		return evidenceCmd(args[1:])
+	case "bom":
+		return bomCmd(os.Stdout, args[1:])
 	case "rebase-oci":
 		return rebaseOCI(args[1:])
 	case "rebase":
@@ -235,6 +238,8 @@ Fix
 Report
   krino evidence --bundle FILE --out DIR
                                   Papers for auditors: FedRAMP, EU Cyber Resilience Act, PCI DSS.
+  krino bom --bundle FILE         A software bill of materials: everything the scan found
+                                  installed, as CycloneDX or SPDX.
 
 Set up
   krino integrate add KIND NAME   Connect a cluster, a registry or your own AI model.
@@ -320,6 +325,7 @@ Everything else:
                   [--allow-major]
   krino evidence  --bundle FILE --out DIR [--history FILE] [--accepted FILE] [--evaluations FILE]
                   [--fedramp-class b|c|d] [--fedramp-package-uri URI] [--product NAME] [--aware CVE=TIME]...
+  krino bom       --bundle FILE [--format cyclonedx|spdx] [--output FILE]
   krino rebase-oci --tenant TEAM --input INPUTDIR --authority ED25519_PUBLIC_HEX [--profile-sha256 HEX] --output NEWDIR
   krino rebase    IMAGE --candidate IMAGE [--list-tags] [flags as for scan]
   krino absorb    BUNDLE BUNDLE [BUNDLE...]
@@ -1251,11 +1257,17 @@ func scan(args []string) error {
 	if *skipTLS {
 		return errors.New("certificate verification is required, supply the registry CA")
 	}
-	keychain, order, err := auth.KeychainFor(ref, false)
-	if err != nil {
-		return err
+	// An image saved to a file needs no registry credentials, and its path
+	// is not a registry name to check them against.
+	var keychain authn.Keychain
+	if _, local := collect.ArchivePath(ref); !local {
+		kc, order, err := auth.KeychainFor(ref, false)
+		if err != nil {
+			return err
+		}
+		keychain = kc
+		fmt.Fprintf(os.Stderr, "credentials, in order: %s\n", strings.Join(order, ", "))
 	}
-	fmt.Fprintf(os.Stderr, "credentials, in order: %s\n", strings.Join(order, ", "))
 	started := time.Now()
 	a, err := collect.Image(ctx, ref, collect.Options{
 		Platform:      *platform,

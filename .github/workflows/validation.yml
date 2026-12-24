@@ -115,6 +115,8 @@ jobs:
       - run: go test ./pkg/collect -run '^$' -fuzz '^FuzzFunctionTableHeader$' -fuzztime 15s
       - run: go test ./pkg/contentscan -run '^$' -fuzz '^FuzzScan$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/contentscan -run '^$' -fuzz '^FuzzValue$' -fuzztime 15s -parallel 2
+      - run: go test ./pkg/contentscan -run '^$' -fuzz '^FuzzFastScanMatchesPlain$' -fuzztime 15s -parallel 2
+      - run: go test ./pkg/threat -run '^$' -fuzz '^FuzzCVENumber$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/mcpconfig -run '^$' -fuzz '^FuzzParse$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/depfix -run '^$' -fuzz '^FuzzApply$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/match -run '^$' -fuzz '^FuzzDebianTracker$' -fuzztime 15s -parallel 2

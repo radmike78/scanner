@@ -4,3 +4,6 @@
 
 # A binary built in the repository root by go build ./cmd/krino
 /krino
+
+# What Python leaves behind
+__pycache__/
