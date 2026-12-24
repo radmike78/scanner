@@ -24,6 +24,7 @@ decides changes.
 | **Open report** | The full explained report: summary, what to do first, vulnerabilities grouped by kind of flaw, AI workloads |
 | **Download**, beside a finished scan | The report as a web page, the findings for Excel or as CSV or SARIF, everything the scan recorded, [what is installed](bill-of-materials.md) as a CycloneDX or SPDX bill of materials, or [papers for auditors](auditor-reports.md): a FedRAMP vulnerability report, EU Cyber Resilience Act drafts and PCI DSS evidence |
 | **Fix this now**, on a step of the plan | After you confirm, Krino builds an updated copy of the image, scans the copy to prove the fix, and tells you what it closed |
+| **Update libraries**, beside the scan of an image with a library that has a fix | Shows what would change where the application is built from, and proposes it as a pull request when you ask. See [Library updates](#library-updates) |
 | Choose **Now, and again every day** (or week) before scanning | Krino scans it again by itself. See [Scans that repeat](#scans-that-repeat) |
 | **Administration**, **Alerts and tickets** | Tell a Slack or Teams channel, or open Jira or ServiceNow tickets, when a scan finds something that needs someone. See [Alerts and tickets](#alerts-and-tickets) |
 | **Administration**, **Accepted risks** | Record that a vulnerability is accepted until a date, with a reason and a name. See [Accepted risks](#accepted-risks) |
@@ -182,6 +183,33 @@ scan so you can run it yourself.
 From a terminal the same fix is `krino fix IMAGE --step N`, and
 `krino fix IMAGE` lists the fixes there are. It runs the same playbook the
 same way, and is recorded in the same place.
+
+## Library updates
+
+A vulnerable library is fixed where the application is built from, not in
+the image. When the scan of one image finds libraries with a published
+fix, its row has **Update libraries**.
+
+1. An administrator connects the GitHub repository the application is
+   built from, once, under **Administration**, **Integrations**: the
+   repository, the dependency files in it that Krino may change, and a
+   token. `krino integrate grant NAME` says what the token should and
+   should not allow.
+2. **Update libraries** reads those files and shows, line by line, what
+   would change and which vulnerabilities each change closes. Nothing has
+   been sent at this point.
+3. **Open a pull request** proposes exactly that, on a branch of its own.
+
+Krino changes version numbers only, in `requirements.txt`, `package.json`
+and `pom.xml`. It does not move a library to a new major version unless
+you tick the box, it never merges, and it never pushes to an existing
+branch. Proposing needs the permission to run fixes; connecting the
+repository needs the permission to connect things. Who proposed what, and
+the address of the pull request, are in the activity record. The token is
+never shown again and never recorded.
+
+From a terminal: `krino fix-libraries --bundle FILE --repository NAME`,
+with `--dry-run` to look first.
 
 ## Letting other people in
 

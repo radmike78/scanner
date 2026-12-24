@@ -51,9 +51,12 @@ console made.
 | See which fixes Krino can carry out | The report: each fix says so | `krino fix IMAGE` |
 | Carry out a fix | The report: Fix this now | `krino fix IMAGE --step N` |
 | Get the playbook to run yourself | The report: the playbook link | `krino assess IMAGE --ansible DIR`, or `krino fix IMAGE --keep DIR` |
+| Update libraries where the application is built from | Scans: Update libraries (a pull request) | `krino fix-libraries --bundle FILE --repository NAME`, or `--dir DIR` |
 
 A fix builds a new image beside the one you have and scans it again.
-Nothing is published and nothing is deployed, either way in.
+Nothing is published and nothing is deployed, either way in. A library
+update is proposed as a pull request for people to review. Krino never
+merges one.
 
 ## Decide and tell
 
@@ -92,11 +95,10 @@ signs in.
 ## Only on the command line
 
 These are for pipelines and for services, where there is no person at a
-page, and for changes to an application's own source.
+page.
 
 | Command | What it is for |
 |---|---|
-| `krino fix-libraries --bundle FILE --repository NAME`, or `--dir DIR` | Update libraries where the application is built from, as a pull request or in a directory. The repository is connected once, in the console or with `krino integrate add github` |
 | `krino scan IMAGE --format sarif` | Findings for a pipeline, without the explanation |
 | `krino triage`, `krino plan --fail-on` | Stop a pipeline on what was found |
 | `krino admit`, `krino operator` | Services that run in a cluster |
