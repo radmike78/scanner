@@ -165,6 +165,12 @@ func toolKind(p string) string {
 		}
 	}
 	if !inBin {
+		// A Python environment keeps its own pip beside its own
+		// libraries, wherever it was made: /opt/app-root/bin/pip,
+		// /opt/venv/bin/pip. It is the pip that manages those libraries.
+		if (base == "pip" || base == "pip3") && strings.HasSuffix(dir, "/bin") {
+			return "package_manager"
+		}
 		return ""
 	}
 	switch {

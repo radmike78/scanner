@@ -165,6 +165,8 @@ func run(args []string) error {
 		return integrateCmd(args[1:])
 	case "autofix":
 		return autofixCmd(args[1:])
+	case "fix-libraries":
+		return fixLibrariesCmd(args[1:])
 	case "rebase-oci":
 		return rebaseOCI(args[1:])
 	case "rebase":
@@ -270,6 +272,8 @@ Everything else:
                   [--kev SRC] [--epss SRC] [--euvd SRC]
   krino autofix   IMAGE --candidate IMAGE --containerfile PATH
                   [--write DIR | --github owner/repo [--dry-run]] [--no-proof]
+  krino fix-libraries --bundle FILE (--dir DIR [--write] | --github owner/repo --file PATH... [--dry-run])
+                  [--allow-major]
   krino rebase-oci --tenant TEAM --input INPUTDIR --authority ED25519_PUBLIC_HEX [--profile-sha256 HEX] --output NEWDIR
   krino rebase    IMAGE --candidate IMAGE [--list-tags] [flags as for scan]
   krino absorb    BUNDLE BUNDLE [BUNDLE...]

@@ -116,6 +116,7 @@ jobs:
       - run: go test ./pkg/contentscan -run '^$' -fuzz '^FuzzScan$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/contentscan -run '^$' -fuzz '^FuzzValue$' -fuzztime 15s -parallel 2
       - run: go test ./pkg/mcpconfig -run '^$' -fuzz '^FuzzParse$' -fuzztime 15s -parallel 2
+      - run: go test ./pkg/depfix -run '^$' -fuzz '^FuzzApply$' -fuzztime 15s -parallel 2
       - run: git diff --exit-code -- go.mod go.sum
       - name: Retain SBOM and unsigned build statement for private main builds
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.private

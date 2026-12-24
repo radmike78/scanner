@@ -152,7 +152,7 @@ func Render(r *explain.Report, now time.Time) Result {
 func whyNot(f explain.Fix) string {
 	for _, o := range f.Options {
 		if o.Kind == "update_library" || o.Kind == "backport" {
-			return "It is a library the application's own build brings in, so the change belongs in the application's source and dependency file."
+			return "It is a library the application's own build brings in, so the change belongs in the application's source and dependency file. `krino fix-libraries` makes that change, or proposes it as a pull request."
 		}
 		if o.Kind == "rebuild" && strings.Contains(o.What, "no package manager") {
 			return "The image has no package manager, so its packages cannot be updated in place. Rebuild it on the current base image."
@@ -219,10 +219,32 @@ func list(in []string, indent string) (string, error) {
 	return b.String(), nil
 }
 
+// pipPath is the only form of program name a library fix will run: the
+// full path of a pip inside the image.
+var pipPath = regexp.MustCompile(`^(/[A-Za-z0-9][A-Za-z0-9._-]*){1,12}/bin/pip3?$`)
+
 // upgrade is the command that updates the named packages and nothing else.
 // The vendor's repository decides the version: the newest build in the
 // release the image already uses, which is where its security fixes are.
-func upgrade(manager string, pkgs []string) (string, error) {
+func upgrade(p *explain.Patch) (string, error) {
+	manager, pkgs := p.Manager, p.Packages
+	if verify.Manager(manager) == verify.ManagerPip {
+		// A library is installed at one exact version: the one the scan
+		// says closes its vulnerabilities. Nothing else is asked for, so
+		// pip changes other libraries only where this one needs it to.
+		if !pipPath.MatchString(p.Tool) {
+			return "", fmt.Errorf("no pip to install with")
+		}
+		var specs []string
+		for _, name := range pkgs {
+			v := p.Versions[name]
+			if err := verify.ValidatePackage(verify.ManagerPip, name, v); err != nil || v == "" {
+				return "", fmt.Errorf("no exact version to install for %s", name)
+			}
+			specs = append(specs, name+"=="+v)
+		}
+		return p.Tool + " install --no-cache-dir --disable-pip-version-check --no-input \\\n      " + strings.Join(specs, " \\\n      "), nil
+	}
 	// One package to a line, so the file reads easily and a change to the
 	// list shows up as one line in a review.
 	names := " \\\n      " + strings.Join(pkgs, " \\\n      ") + " \\\n   "
@@ -281,7 +303,7 @@ func one(f explain.Fix, r *explain.Report, now time.Time) (string, error) {
 	}
 	candidate := "localhost/krino-candidate/" + short + ":" + p.Digest[7:19]
 
-	run, err := upgrade(p.Manager, p.Packages)
+	run, err := upgrade(p)
 	if err != nil {
 		return "", err
 	}
@@ -347,13 +369,43 @@ func one(f explain.Fix, r *explain.Report, now time.Time) (string, error) {
 	if !f.Due.IsZero() {
 		due = ", due " + f.Due.Format("2 January 2006")
 	}
+	// What counts as proof. An operating system update is proved when no
+	// updated package has a fix left to take. A library moved to one exact
+	// version is proved when every vulnerability that version was meant to
+	// close is closed: others in the same library may need a new major
+	// version, and are not this fix's to close.
+	proof := `        - name: Stop if an updated package still has a vulnerability with a fix
+          ansible.builtin.assert:
+            that: krino_unfixed | length == 0
+            fail_msg: >-
+              The update did not fix everything it should have. These packages
+              still have a vulnerability with a published fix:
+              {{ krino_unfixed | join(', ') }}. The package repositories the
+              build used may be out of date. The fixed image was not named.
+            quiet: true`
+	if len(p.Versions) > 0 {
+		proof = `        - name: Stop if a vulnerability this fix was for is still there
+          ansible.builtin.assert:
+            that: (krino_closes | difference(krino_closed)) | length == 0
+            fail_msg: >-
+              The update did not close everything it should have. Still there:
+              {{ krino_closes | difference(krino_closed) | join(', ') }}. The
+              library may be installed somewhere this image's pip does not
+              manage, such as a virtual environment. The fixed image was not
+              named.
+            quiet: true`
+	}
 	var b strings.Builder
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "# Written by Krino on %s. Krino wrote this file. It has not run it.\n", now.UTC().Format("2 January 2006"))
 	b.WriteString("#\n")
 	fmt.Fprintf(&b, "# Image:     %s\n", plainText(p.Image))
 	fmt.Fprintf(&b, "# Decision:  %s%s\n", plainText(f.Label), due)
-	fmt.Fprintf(&b, "# Fix:       update %d installed package(s) to the vendor's fixed builds, in place.\n", len(p.Packages))
+	if len(p.Versions) > 0 {
+		fmt.Fprintf(&b, "# Fix:       install the fixed version of %d Python librar(ies), in place.\n", len(p.Packages))
+	} else {
+		fmt.Fprintf(&b, "# Fix:       update %d installed package(s) to the vendor's fixed builds, in place.\n", len(p.Packages))
+	}
 	fmt.Fprintf(&b, "#            Expected to close %d vulnerabilit(ies).\n", len(closes))
 	b.WriteString("#\n")
 	b.WriteString("# What it does: adds one layer to the exact image that was scanned, scans the result,\n")
@@ -543,15 +595,7 @@ func one(f explain.Fix, r *explain.Report, now time.Time) (string, error) {
               {{ krino_after | selectattr('decision', 'in', ['fix_now', 'fix_soon'])
                  | map(attribute='id') | difference(krino_urgent_before) | sort }}
 
-        - name: Stop if an updated package still has a vulnerability with a fix
-          ansible.builtin.assert:
-            that: krino_unfixed | length == 0
-            fail_msg: >-
-              The update did not fix everything it should have. These packages
-              still have a vulnerability with a published fix:
-              {{ krino_unfixed | join(', ') }}. The package repositories the
-              build used may be out of date. The fixed image was not named.
-            quiet: true
+` + proof + `
 
         - name: Stop if the update brought in a new urgent vulnerability
           ansible.builtin.assert:

@@ -29,12 +29,16 @@ new version to be fixed. That is why these are low risk.
 
 For a library your application's own build brings in (Python, Java, Node, Go):
 
-| Option | How big a change |
-|---|---|
-| **A build of the version you are on, with the fix carried back** | Smallest, where a vendor offers one. Krino says it cannot confirm whether one exists |
-| **Update by a patch release** (2.31.0 to 2.31.4) | Smallest |
-| **Update by a minor release** (2.31 to 2.32) | Small |
-| **Update to a new major version** (2.x to 3.x) | Large. Expect code changes |
+| Option | How big a change | Krino can automate it |
+|---|---|---|
+| **A build of the version you are on, with the fix carried back** | Smallest, where a vendor offers one. Krino says it cannot confirm whether one exists | No |
+| **Update by a patch release** (2.31.0 to 2.31.4) | Smallest | Yes, see [Library fixes](#library-fixes) |
+| **Update by a minor release** (2.31 to 2.32) | Small | Yes |
+| **Stay on the version you are on, and take the fixes it has** (1.26.5 to 1.26.19 when the rest need 2.x) | Small. Closes some of the vulnerabilities, and says which it leaves | Yes |
+| **Update to a new major version** (2.x to 3.x) | Large. Expect code changes | Only when you ask, with `--allow-major` |
+
+When a library has several vulnerabilities, the version Krino names is the
+one that closes all of them, not the first fix it finds.
 
 Krino recommends the smallest option that removes the vulnerability and
 that it knows is available.
@@ -135,10 +139,70 @@ lasts only until the application is next built from its old base image,
 which would bring the old packages back. At your next build, rebuild on the
 current base image so the fix stays.
 
+## Library fixes
+
+A vulnerable library has two places to be fixed, and Krino helps with both.
+
+**In the image you already have.** For a Python library, the playbook adds
+one layer that installs the fixed version with the image's own `pip`, the
+one beside the library, and then scans the result. It is offered when the
+move is a patch or minor release, or stays on the version line in use. It
+stops if a vulnerability the fix was for is still there. Like the package
+playbooks, this lasts until the next build, which would bring the old
+version back.
+
+**In the application's source, which is the lasting fix.** `krino
+fix-libraries` changes the version numbers in the files your build reads:
+
+```
+bin/krino assess IMAGE --output scan.json
+bin/krino fix-libraries --bundle scan.json --dir ./app           # show the change
+bin/krino fix-libraries --bundle scan.json --dir ./app --write   # make it
+```
+
+It changes `requirements*.txt` and `constraints*.txt` (lines such as
+`urllib3==1.26.5`), `package.json`, and `pom.xml`. For each change it
+prints the file and line, the library, the old and new version, the
+vulnerabilities that closes, and any it leaves open and why.
+
+To have it proposed for review instead, name the repository and the files:
+
+```
+bin/krino fix-libraries --bundle scan.json --github OWNER/NAME \
+    --file requirements.txt --file web/package.json --dry-run
+```
+
+Without `--dry-run` it opens one pull request, with all the files in one
+commit on a branch of its own. The token is read from `GITHUB_TOKEN`, or
+from a file named with `--github-token-file`. It needs permission to write
+contents and pull requests in that one repository.
+
+What it will not do:
+
+- **It does not merge.** A person reviews the pull request, lets the tests
+  run, and merges it.
+- **It does not move a library to a new major version** unless you pass
+  `--allow-major`. It stays on the version line in use and lists what that
+  leaves open.
+- **It changes version numbers and nothing else.** Comments, order and
+  spacing stay as they were.
+- **It does not touch lock files.** After a change to `package.json`, run
+  `npm install` so `package-lock.json` matches.
+- **It leaves alone what it cannot be sure of**, and says so: a version
+  held in a variable, a range such as `>=2.0`, a requirement pinned by
+  hash, a Maven version that comes from a parent.
+- **It skips other people's code**: `node_modules`, `vendor`, virtual
+  environments and build output.
+
+A library that no file names is usually brought in by another library. It
+is listed under "Left for a person".
+
 ## What Krino cannot automate yet
 
-- **Library updates** (Python, Java, Node, Go). The change belongs in your
-  application's source and dependency file. The report lists the options.
+- **Library updates in place for Java and Node.** The source change above
+  covers them. The in-place playbook is for Python only.
+- **Other dependency files**: `pyproject.toml`, `poetry.lock`,
+  `build.gradle`, `go.mod`. The report lists the options.
 - **Images with no package manager** (distroless and similar). There is
   nothing to update in place: rebuild on the current base.
 - **Backported library builds**, for example from Red Hat and IBM's
@@ -158,6 +222,12 @@ the result was scanned again separately:
 | Red Hat UBI 9.4 (`dnf`) | 75 updated | 775 vulnerabilities, 2 to fix now | 384, none with a published fix |
 | `python:3.9-slim`, Debian 13 (`apt`) | 31 updated | 151 the fix was for | 0 of them left |
 | `alpine:3.19` (`apk`) | 5 updated | 4 the fix was for | 0 of them left |
+| Red Hat UBI Python 3.12 with `urllib3` 1.26.5 (`pip`) | 1 library, to 1.26.19 | 3 the fix was for | 0 of them left. 7 more need urllib3 2.x, and the playbook says so |
+
+`krino fix-libraries` was run against that scan and a requirements file: it
+moved `urllib3==1.26.5` to `1.26.19` and listed the seven left for 2.x. The
+pull request path is tested against a stand-in for GitHub. It has not been
+run against a real repository.
 | Red Hat UBI 9.4 minimal (`microdnf`) | 46 updated | 287 the fix was for | 0 of them left |
 
 Every playbook passes `ansible-playbook --syntax-check` and `ansible-lint`

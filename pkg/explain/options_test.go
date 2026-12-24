@@ -280,3 +280,118 @@ func TestOptionsReachTheReportTheSummaryAndTheChat(t *testing.T) {
 		t.Error("the image name was sent to the model with the options")
 	}
 }
+
+// One library with several vulnerabilities is moved to the version that
+// closes all of them. An earlier version of this named the fix of whichever
+// vulnerability came last, which could leave another open.
+func TestALibraryIsMovedToTheVersionThatClosesEverything(t *testing.T) {
+	py := func(id, fixed string) finding.Finding {
+		return vuln(id, "urllib3", "1.26.5", fixed, func(f *finding.Finding) {
+			f.Package.Type, f.Package.PackageID = "python", "python:urllib3:1.26.5"
+		})
+	}
+	// The highest fix is in the middle of the list.
+	r := buildOn(t, func(a *asset.Asset) { a.Facts.PackageManagers = []string{"/usr/bin/dnf"} },
+		py("CVE-2026-0201", "1.26.17"), py("CVE-2026-0202", "1.26.19"), py("CVE-2026-0203", "1.26.18"))
+	if len(r.Fixes) != 1 {
+		t.Fatalf("%d fixes", len(r.Fixes))
+	}
+	if o := option(t, r.Fixes[0], "update_library"); !strings.Contains(o.Title, "from 1.26.5 to 1.26.19") {
+		t.Errorf("title = %q", o.Title)
+	}
+	// With no pip in the image there is nothing for a playbook to run.
+	if r.Fixes[0].Patch != nil {
+		t.Errorf("a playbook was offered for an image with no pip: %+v", r.Fixes[0].Patch)
+	}
+	// 1.26.9 sorts after 1.26.19 as text and before it as a version.
+	r = buildOn(t, nil, py("CVE-2026-0201", "1.26.19"), py("CVE-2026-0202", "1.26.9"))
+	if o := option(t, r.Fixes[0], "update_library"); !strings.Contains(o.Title, "to 1.26.19") {
+		t.Errorf("title = %q", o.Title)
+	}
+}
+
+// A Python library the image's own pip can install is fixed the way an
+// operating system package is: in place, with proof.
+func TestAPythonLibraryCanBeFixedInTheImageWhenPipIsThere(t *testing.T) {
+	py := func(pkg, from, fixed string) finding.Finding {
+		return vuln("CVE-2026-0300", pkg, from, fixed, func(f *finding.Finding) {
+			f.Package.Type, f.Package.PackageID = "python", "python:"+pkg+":"+from
+			urgent(f)
+		})
+	}
+	withPip := func(a *asset.Asset) {
+		a.Facts.PackageManagers = []string{"/usr/bin/dnf", "/usr/bin/pip3", "/opt/venv/bin/pip"}
+		// The library is in a virtual environment, as it is in most real
+		// images. The pip that manages it is the one beside it.
+		for _, name := range []string{"urllib3", "urllib3; rm -rf /"} {
+			a.Packages = append(a.Packages, asset.Package{ID: "python:" + name + ":1.26.5", Name: name, Version: "1.26.5", Type: "python",
+				Locations: []string{"opt/venv/lib/python3.12/site-packages/urllib3-1.26.5.dist-info"}})
+		}
+	}
+	r := buildOn(t, withPip, py("urllib3", "1.26.5", "1.26.19"))
+	f := r.Fixes[0]
+	if f.Patch == nil || f.Patch.Manager != "pip" || f.Patch.Tool != "/opt/venv/bin/pip" || f.Patch.Versions["urllib3"] != "1.26.19" || len(f.Patch.Closes) != 1 {
+		t.Fatalf("patch = %+v", f.Patch)
+	}
+	in := option(t, f, "update_in_place")
+	if !in.Playbook || !strings.Contains(in.Title, "Install urllib3 1.26.19 in the image you already have") || !strings.Contains(in.Lasts, "Change the dependency file as well") {
+		t.Errorf("in place = %+v", in)
+	}
+	if kinds(f) != "update_in_place,update_library,contain" && !strings.HasPrefix(kinds(f), "update_in_place,update_library") {
+		t.Errorf("options = %s", kinds(f))
+	}
+	// A new major version is a migration for a person, not a patch for a
+	// playbook.
+	if major := buildOn(t, withPip, py("urllib3", "1.26.5", "2.2.2")).Fixes[0]; major.Patch != nil {
+		t.Errorf("a playbook was offered for a new major version: %+v", major.Patch)
+	}
+	// A name pip would not accept never reaches a build file.
+	if odd := buildOn(t, withPip, py("urllib3; rm -rf /", "1.26.5", "1.26.19")).Fixes[0]; odd.Patch != nil {
+		t.Errorf("a playbook was offered for %q", odd.Patch.Packages)
+	}
+}
+
+// The numbers here are the ones a real scan of urllib3 1.26.5 gave: three
+// of its ten vulnerabilities are fixed inside the 1.26 line and seven only
+// in version 2. Closing them all is a new major version. The step that
+// stays on 1.26 is offered first, for what it is.
+func TestTheStepThatStaysOnTheVersionInUseIsOffered(t *testing.T) {
+	var fs []finding.Finding
+	for id, fixed := range map[string]string{"CVE-2023-43804": "1.26.17", "CVE-2023-45803": "1.26.18", "CVE-2024-37891": "1.26.19",
+		"CVE-2025-50181": "2.5.0", "CVE-2025-66418": "2.6.0", "CVE-2025-66471": "2.6.0", "CVE-2026-21441": "2.6.3",
+		"CVE-2026-44431": "2.7.0", "CVE-2026-97687": "2.8.0", "CVE-2026-97689": "2.8.0"} {
+		fs = append(fs, vuln(id, "urllib3", "1.26.5", fixed, func(f *finding.Finding) {
+			f.Package.Type, f.Package.PackageID = "python", "python:urllib3:1.26.5"
+		}))
+	}
+	r := buildOn(t, func(a *asset.Asset) {
+		a.Facts.PackageManagers = []string{"/usr/bin/pip3"}
+		a.Packages = append(a.Packages, asset.Package{ID: "python:urllib3:1.26.5", Name: "urllib3", Version: "1.26.5", Type: "python",
+			Locations: []string{"usr/lib/python3.12/site-packages/urllib3-1.26.5.dist-info"}})
+	}, fs...)
+	if len(r.Fixes) != 1 {
+		t.Fatalf("%d fixes", len(r.Fixes))
+	}
+	f := r.Fixes[0]
+	whole := option(t, f, "update_library")
+	if !strings.Contains(whole.Title, "from 1.26.5 to 2.8.0") || !whole.Recommended || whole.Partial {
+		t.Errorf("the whole fix = %+v", whole)
+	}
+	stay := option(t, f, "update_within")
+	if stay.Title != "Update urllib3 from 1.26.5 to 1.26.19, staying on 1.x: closes 3 of the 10" || !stay.Partial || stay.Recommended || stay.Disruption != DisruptSmallest ||
+		!strings.Contains(stay.What, "The other 7 vulnerabilities are fixed only in a new major version") {
+		t.Errorf("staying on the line = %+v", stay)
+	}
+	// The small step comes before the large one, and is not called the fix.
+	if stay.Rank > whole.Rank {
+		t.Errorf("ranks: stay %d, whole %d", stay.Rank, whole.Rank)
+	}
+	// The playbook does the small step, and is held to what that closes.
+	if f.Patch == nil || f.Patch.Versions["urllib3"] != "1.26.19" || len(f.Patch.Closes) != 3 {
+		t.Fatalf("patch = %+v", f.Patch)
+	}
+	in := option(t, f, "update_in_place")
+	if !in.Partial || in.Recommended || !strings.Contains(in.What, "closes 3 of the 10 vulnerabilities in it. The rest need a new major version.") {
+		t.Errorf("in place = %+v", in)
+	}
+}

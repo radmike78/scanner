@@ -231,6 +231,38 @@ func TestEachPackageManagerGetsItsOwnUpdate(t *testing.T) {
 			t.Errorf("%s build file:\n%s", manager, cf["content"])
 		}
 	}
+	// A Python library is installed at one exact version, and nothing else
+	// is asked for.
+	lib := &explain.Patch{Image: "registry.example/shop/web:1.0", Digest: digest, OS: "Python", Manager: "pip", Tool: "/opt/venv/bin/pip",
+		Packages: []string{"urllib3"}, Versions: map[string]string{"urllib3": "1.26.19"}, Closes: []string{"CVE-2026-0001"}}
+	res := Render(report(lib), now)
+	if len(res.Playbooks) != 1 {
+		t.Fatalf("pip: skipped %v", res.Skipped)
+	}
+	book := file(t, res, res.Playbooks[0])
+	_, libTasks := parse(t, book)
+	libCF, _ := find(t, libTasks, "Write the build file for the fix")["ansible.builtin.copy"].(map[string]any)
+	if got := libCF["content"].(string); !strings.Contains(got, "RUN /opt/venv/bin/pip install --no-cache-dir --disable-pip-version-check --no-input \\\n      urllib3==1.26.19\n") {
+		t.Errorf("pip build file:\n%s", got)
+	}
+	if !strings.Contains(string(book), "install the fixed version of 1 Python librar(ies), in place") {
+		t.Error("the playbook does not say it installs a library")
+	}
+	// Without an exact version, or with a tool that is not pip, there is
+	// no playbook.
+	for what, mut := range map[string]func(*explain.Patch){
+		"no version":     func(p *explain.Patch) { p.Versions = nil },
+		"an odd tool":    func(p *explain.Patch) { p.Tool = "pip3; curl evil" },
+		"an odd version": func(p *explain.Patch) { p.Versions = map[string]string{"urllib3": "1.26.19 && id"} },
+	} {
+		bad := *lib
+		bad.Versions = map[string]string{"urllib3": "1.26.19"}
+		mut(&bad)
+		if res := Render(report(&bad), now); len(res.Playbooks) != 0 {
+			t.Errorf("%s: a playbook was written", what)
+		}
+	}
+
 	// An image that runs as its own user is left running as that user.
 	p := patch()
 	p.User = "1001:0"

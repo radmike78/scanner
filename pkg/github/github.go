@@ -386,3 +386,105 @@ func firstNonEmpty(vals ...string) string {
 	}
 	return ""
 }
+
+// Change is one file's new contents, in a pull request that changes
+// several.
+type Change struct {
+	Path     string
+	Contents string
+}
+
+// ManyRequest is one pull request that changes several files in one
+// commit.
+type ManyRequest struct {
+	Repo   Repo
+	Branch string
+	// BaseSHA is the commit the changes were worked out against, as
+	// Base returned it. The commit is made on top of exactly that.
+	BaseSHA, BaseBranch string
+	Files               []Change
+	CommitMessage       string
+	Title, Body         string
+	Labels              []string
+	Draft               bool
+}
+
+// Base returns the branch pull requests go to and the commit it is at.
+// Reading files at that commit, and committing on top of it, is what makes
+// a change the change that was reviewed: nothing that arrives in between
+// is overwritten.
+func (c *Client) Base(ctx context.Context, repo Repo, branch string) (name, sha string, err error) {
+	if branch == "" {
+		if branch, err = c.DefaultBranch(ctx, repo); err != nil {
+			return "", "", err
+		}
+	}
+	sha, err = c.refSHA(ctx, repo, branch)
+	return branch, sha, err
+}
+
+// OpenMany commits several files to a new branch in one commit and opens
+// a pull request for it. It is safe to call twice: the second call finds
+// the pull request that is already open.
+func (c *Client) OpenMany(ctx context.Context, req ManyRequest) (*Result, error) {
+	if req.Branch == "" || req.Title == "" || len(req.Files) == 0 || req.BaseSHA == "" || req.BaseBranch == "" {
+		return nil, fmt.Errorf("a branch, a title, a base and at least one file are required")
+	}
+	if existing, err := c.findPullRequest(ctx, req.Repo, req.Branch); err != nil {
+		return nil, err
+	} else if existing != nil {
+		existing.Note = "a pull request for this branch is already open; nothing was changed"
+		return existing, nil
+	}
+	at := fmt.Sprintf("/repos/%s/%s/git", req.Repo.Owner, req.Repo.Name)
+	var base struct {
+		Tree struct {
+			SHA string `json:"sha"`
+		} `json:"tree"`
+	}
+	if err := c.do(ctx, http.MethodGet, at+"/commits/"+url.PathEscape(req.BaseSHA), nil, &base); err != nil {
+		return nil, err
+	}
+	type entry struct {
+		Path    string `json:"path"`
+		Mode    string `json:"mode"`
+		Type    string `json:"type"`
+		Content string `json:"content"`
+	}
+	var entries []entry
+	for _, f := range req.Files {
+		if f.Path == "" || strings.HasPrefix(f.Path, "/") || strings.Contains("/"+f.Path+"/", "/../") {
+			return nil, fmt.Errorf("%q is not a path inside the repository", f.Path)
+		}
+		entries = append(entries, entry{Path: f.Path, Mode: "100644", Type: "blob", Content: f.Contents})
+	}
+	var tree, commit struct {
+		SHA string `json:"sha"`
+	}
+	if err := c.do(ctx, http.MethodPost, at+"/trees", map[string]any{"base_tree": base.Tree.SHA, "tree": entries}, &tree); err != nil {
+		return nil, err
+	}
+	if err := c.do(ctx, http.MethodPost, at+"/commits", map[string]any{"message": req.CommitMessage, "tree": tree.SHA, "parents": []string{req.BaseSHA}}, &commit); err != nil {
+		return nil, err
+	}
+	// The branch is made at the new commit. One that is already there
+	// belongs to somebody else, or to an earlier run whose pull request
+	// was closed: it is not moved.
+	body := map[string]string{"ref": "refs/heads/" + req.Branch, "sha": commit.SHA}
+	if err := c.do(ctx, http.MethodPost, at+"/refs", body, nil); err != nil {
+		if strings.Contains(err.Error(), "Reference already exists") {
+			return nil, fmt.Errorf("the branch %s already exists and has no open pull request. Delete it, or look at what is on it, and run this again", req.Branch)
+		}
+		return nil, err
+	}
+	pr, err := c.createPullRequest(ctx, OpenRequest{Repo: req.Repo, Branch: req.Branch, Title: req.Title, Body: req.Body, Draft: req.Draft}, req.BaseBranch)
+	if err != nil {
+		return nil, err
+	}
+	if len(req.Labels) > 0 {
+		if err := c.addLabels(ctx, req.Repo, pr.Number, req.Labels); err != nil {
+			pr.Note = "pull request opened, but labels could not be applied: " + err.Error()
+		}
+	}
+	return pr, nil
+}

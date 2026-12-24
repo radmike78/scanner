@@ -289,3 +289,100 @@ func TestAMissingTokenIsAClearErrorNotAFailedCall(t *testing.T) {
 		t.Fatalf("error = %v, want it to name where a token comes from", err)
 	}
 }
+
+func manyHandler(w http.ResponseWriter, r *http.Request) bool {
+	switch {
+	case r.Method == "GET" && r.URL.Path == "/repos/acme/app/git/commits/basesha":
+		_, _ = w.Write([]byte(`{"sha":"basesha","tree":{"sha":"basetree"}}`))
+	case r.Method == "POST" && r.URL.Path == "/repos/acme/app/git/trees":
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"sha":"newtree"}`))
+	case r.Method == "POST" && r.URL.Path == "/repos/acme/app/git/commits":
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"sha":"newcommit"}`))
+	default:
+		return false
+	}
+	return true
+}
+
+func many() ManyRequest {
+	repo, _ := ParseRepo("acme/app")
+	return ManyRequest{Repo: repo, Branch: "krino/fix-libraries-1a2b3c4d", BaseSHA: "basesha", BaseBranch: "main",
+		Files:         []Change{{Path: "requirements.txt", Contents: "urllib3==1.26.19\n"}, {Path: "web/package.json", Contents: "{}\n"}},
+		CommitMessage: "Update 2 libraries", Title: "Update 2 libraries to close 5 vulnerabilities", Body: "body", Labels: []string{"krino/fix"}}
+}
+
+// Several files go up as one commit, made on top of exactly the commit the
+// changes were worked out against, on a branch of its own.
+func TestSeveralFilesGoUpAsOneCommit(t *testing.T) {
+	rec := &recorder{handler: manyHandler}
+	c, _ := newServer(t, rec)
+	name, sha, err := c.Base(context.Background(), many().Repo, "")
+	if err != nil || name != "main" || sha != "basesha" {
+		t.Fatalf("base = %s %s %v", name, sha, err)
+	}
+	res, err := c.OpenMany(context.Background(), many())
+	if err != nil || !res.Created || res.Number != 7 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	tree := rec.bodies["POST /repos/acme/app/git/trees"]
+	entries, _ := tree["tree"].([]any)
+	if tree["base_tree"] != "basetree" || len(entries) != 2 {
+		t.Fatalf("tree = %v", tree)
+	}
+	first := entries[0].(map[string]any)
+	if first["path"] != "requirements.txt" || first["mode"] != "100644" || first["type"] != "blob" || first["content"] != "urllib3==1.26.19\n" {
+		t.Errorf("entry = %v", first)
+	}
+	commit := rec.bodies["POST /repos/acme/app/git/commits"]
+	if commit["tree"] != "newtree" || len(commit["parents"].([]any)) != 1 || commit["parents"].([]any)[0] != "basesha" {
+		t.Errorf("commit = %v", commit)
+	}
+	if ref := rec.bodies["POST /repos/acme/app/git/refs"]; ref["ref"] != "refs/heads/krino/fix-libraries-1a2b3c4d" || ref["sha"] != "newcommit" {
+		t.Errorf("ref = %v", ref)
+	}
+	if pr := rec.bodies["POST /repos/acme/app/pulls"]; pr["head"] != "krino/fix-libraries-1a2b3c4d" || pr["base"] != "main" || !strings.Contains(pr["body"].(string), Marker) {
+		t.Errorf("pull request = %v", pr)
+	}
+	// It writes to its own branch and nowhere else, and merges nothing.
+	for _, call := range rec.calls {
+		lower := strings.ToLower(call)
+		if strings.Contains(lower, "/merge") || strings.Contains(lower, "/contents/") && strings.HasPrefix(call, "PUT") || strings.HasPrefix(call, "PATCH") || strings.HasPrefix(call, "DELETE") {
+			t.Errorf("it made a %q call", call)
+		}
+	}
+}
+
+func TestABranchThatIsAlreadyThereIsNotMoved(t *testing.T) {
+	rec := &recorder{handler: func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method == "POST" && r.URL.Path == "/repos/acme/app/git/refs" {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"message":"Reference already exists"}`))
+			return true
+		}
+		return manyHandler(w, r)
+	}}
+	c, _ := newServer(t, rec)
+	if _, err := c.OpenMany(context.Background(), many()); err == nil || !strings.Contains(err.Error(), "already exists and has no open pull request") {
+		t.Fatalf("err = %v", err)
+	}
+	for _, call := range rec.calls {
+		if strings.HasPrefix(call, "PATCH") || strings.HasPrefix(call, "POST /repos/acme/app/pulls") {
+			t.Errorf("it went on after finding the branch taken: %s", call)
+		}
+	}
+	// A path that would leave the repository is refused before anything
+	// is sent.
+	bad := many()
+	bad.Files = []Change{{Path: "../outside", Contents: "x"}}
+	rec.calls = nil
+	if _, err := c.OpenMany(context.Background(), bad); err == nil || !strings.Contains(err.Error(), "not a path inside the repository") {
+		t.Errorf("err = %v", err)
+	}
+	for _, call := range rec.calls {
+		if strings.HasPrefix(call, "POST") {
+			t.Errorf("something was sent: %s", call)
+		}
+	}
+}

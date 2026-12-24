@@ -73,6 +73,11 @@ publish nothing unless told to. They run as your normal user, and escalate
 with `become` only for the steps that need it, and only if you turn it on. See
 [Fix options and Ansible playbooks](docs/fix-options.md).
 
+For a vulnerable library, `krino fix-libraries` changes the version number
+where the application is built from, in `requirements.txt`, `package.json`
+or `pom.xml`, and can propose the change as a pull request. It does not
+merge, and does not move a library to a new major version unless asked.
+
 No AI model is built in, and Krino's explanations are written without one. If
 your organisation has a model, a service you pay for or one you run
 privately, connect it and the report gains a box for asking it questions

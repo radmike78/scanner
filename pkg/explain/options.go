@@ -2,8 +2,8 @@ package explain
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/radmike78/scanner/pkg/asset"
@@ -93,6 +93,9 @@ type FixOption struct {
 	// Playbook is set when Krino can write an Ansible playbook that does it.
 	Playbook    bool `json:"ansible_playbook,omitempty"`
 	Recommended bool `json:"recommended,omitempty"`
+	// Partial is set when the option closes some of the vulnerabilities
+	// and leaves others open, with the numbers in its title.
+	Partial bool `json:"closes_only_some,omitempty"`
 }
 
 // Patch is what a playbook needs to update the affected packages inside an
@@ -111,6 +114,12 @@ type Patch struct {
 	User string `json:"user,omitempty"`
 	// Closes are the vulnerabilities the update is expected to remove.
 	Closes []string `json:"closes"`
+	// Versions gives the exact version to install for each package, for a
+	// library. An operating system package has none: the vendor's
+	// repository decides, within the release the image already uses.
+	Versions map[string]string `json:"versions,omitempty"`
+	// Tool is the program that installs a library: pip or pip3.
+	Tool string `json:"tool,omitempty"`
 }
 
 // optionsFor lists the ways to deal with one planned action, smallest change
@@ -192,7 +201,36 @@ func optionsFor(act *plan.Action, a *asset.Asset, fs []finding.Finding, lead *Vu
 		}
 
 	default:
-		out = append(out, libraryOptions(act, a, fs)...)
+		opts := libraryOptions(act, a, fs)
+		// A library the image's own pip can install is updated the same
+		// way an operating system package is: one layer on the image that
+		// was scanned, and a scan of the result to prove it.
+		if patch = libraryPatch(act, a, fs); patch != nil && len(opts) > 0 {
+			name := patch.Packages[0]
+			// The option it carries out: the whole fix, or the step that
+			// stays on the version line in use.
+			of := opts[0]
+			for _, o := range opts {
+				if o.Kind == "update_within" {
+					of = o
+				}
+			}
+			some := ""
+			if of.Partial {
+				some = fmt.Sprintf(" That closes %d of the %d vulnerabilities in it. The rest need a new major version.", len(patch.Closes), len(act.CVEs))
+			}
+			in := FixOption{Kind: "update_in_place", Disruption: of.Disruption, Fixes: true, Playbook: true, Partial: of.Partial,
+				Title: fmt.Sprintf("Install %s %s in the image you already have", name, patch.Versions[name]),
+				What: fmt.Sprintf("Adds one layer on top of the exact image that was scanned, in which %s installs %s %s.%s Krino then scans the result and keeps it only if those vulnerabilities are gone. This changes a library the application uses, so give the playbook a command that exercises the application (krino_smoke_test) and it will run that too.",
+					patch.Tool, name, patch.Versions[name], some),
+				Risk:  of.Risk,
+				Lasts: "Until the image is next built from its dependency file, which would bring the old version back. Change the dependency file as well, so the fix stays: krino fix-libraries does that.",
+				Needs: []string{"Podman, run as your normal user. If Podman needs escalated privileges on your machine, the playbook can use become for those steps when you allow it", "Access to the Python package index from where you build"}}
+			opts = append([]FixOption{in}, opts...)
+		} else {
+			patch = nil
+		}
+		out = append(out, opts...)
 	}
 
 	// Cover while the fix is prepared, for anything urgent. It never
@@ -210,7 +248,7 @@ func optionsFor(act *plan.Action, a *asset.Asset, fs []finding.Finding, lead *Vu
 	recommended := false
 	for i := range out {
 		out[i].Rank, out[i].DisruptionLabel = i+1, out[i].Disruption.Label()
-		if !recommended && out[i].Fixes && !out[i].Unconfirmed {
+		if !recommended && out[i].Fixes && !out[i].Unconfirmed && !out[i].Partial {
 			out[i].Recommended, recommended = true, true
 		}
 	}
@@ -355,27 +393,138 @@ func moveRelease(a *asset.Asset, osName string) *FixOption {
 	return nil
 }
 
+func highestFix(fs []finding.Finding) (finding.Finding, bool) { return remediate.HighestFix(fs) }
+
+// libraryPatch works out the in-place update of one Python library, or
+// returns nil when there is none to offer: no pip in the image, an image
+// that cannot be named exactly, or a step to a new major version, which is
+// a migration for a person to plan and not a patch for a playbook to apply.
+func libraryPatch(act *plan.Action, a *asset.Asset, fs []finding.Finding) *Patch {
+	if a == nil || a.Kind != asset.KindContainerImage || a.Source.Digest == "" || a.Source.Reference == "" || a.Facts == nil {
+		return nil
+	}
+	if _, local := collect.ArchivePath(a.Source.Reference); local {
+		return nil
+	}
+	if verify.ValidateImageRef(a.Source.Reference) != nil || !strings.HasPrefix(a.Source.Digest, "sha256:") {
+		return nil
+	}
+	lead, ok := highestFix(fs)
+	if !ok {
+		return nil
+	}
+	for _, f := range fs {
+		if f.Package == nil || f.Package.Type != "python" || f.Package.Name != lead.Package.Name || f.Package.Version != lead.Package.Version {
+			return nil
+		}
+	}
+	name, to := lead.Package.Name, lead.FixedVersion
+	closes := map[string]bool{}
+	if d := semverDelta(lead.Package.Version, to); d != remediate.DeltaPatch && d != remediate.DeltaMinor {
+		// The whole fix is a new major version. What a playbook can do is
+		// the step that stays on the line in use, if there is one.
+		w, ids, ok := withinLine(fs)
+		if !ok {
+			return nil
+		}
+		to = w
+		for _, id := range ids {
+			closes[id] = true
+		}
+	}
+	if verify.ValidatePackage(verify.ManagerPip, name, to) != nil {
+		return nil
+	}
+	tool := pipFor(a, lead.Package.PackageID)
+	if tool == "" {
+		return nil
+	}
+	p := &Patch{Image: a.Source.Reference, Digest: a.Source.Digest, OS: "Python", Manager: string(verify.ManagerPip), Tool: tool,
+		Packages: []string{name}, Versions: map[string]string{name: to}}
+	switch a.User {
+	case "", "0", "root", "0:0", "root:root":
+	default:
+		if verify.ValidateUser(a.User) != nil {
+			return nil
+		}
+		p.User = a.User
+	}
+	for _, id := range act.CVEs {
+		if verify.ValidateFindingID(id) == nil && (len(closes) == 0 || closes[id]) {
+			p.Closes = append(p.Closes, id)
+		}
+	}
+	if len(p.Closes) == 0 {
+		return nil
+	}
+	return p
+}
+
+// pipFor finds the pip that manages a Python library: the one in the bin
+// directory beside the site-packages directory the library is in. A
+// library in /opt/venv/lib/python3.12/site-packages is managed by
+// /opt/venv/bin/pip, and no other pip in the image will change it.
+func pipFor(a *asset.Asset, packageID string) string {
+	have := map[string]bool{}
+	for _, m := range a.Facts.PackageManagers {
+		have[m] = true
+	}
+	for _, p := range a.Packages {
+		if p.ID != packageID {
+			continue
+		}
+		for _, loc := range p.Locations {
+			loc = "/" + strings.TrimPrefix(loc, "/")
+			i := strings.Index(loc, "/lib/python")
+			j := strings.Index(loc, "/lib64/python")
+			if i < 0 || j >= 0 && j < i {
+				i = j
+			}
+			if i < 0 || !strings.Contains(loc[i:], "-packages/") {
+				continue
+			}
+			for _, name := range []string{"pip", "pip3"} {
+				if tool := loc[:i] + "/bin/" + name; have[tool] && pipPath.MatchString(tool) {
+					return tool
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// pipPath is what a pip's path may look like to be written into a build
+// file.
+var pipPath = regexp.MustCompile(`^(/[A-Za-z0-9][A-Za-z0-9._-]*){1,12}/bin/pip3?$`)
+
+// countFixable counts the findings that have a fixed version.
+func countFixable(fs []finding.Finding) int {
+	n := 0
+	for _, f := range fs {
+		if f.Package != nil && f.FixedVersion != "" {
+			n++
+		}
+	}
+	return n
+}
+
+func withinLine(fs []finding.Finding) (string, []string, bool) { return remediate.WithinLine(fs) }
+
 // libraryOptions covers a package that the application's own build pulls
 // in: a language library or a Go module.
 func libraryOptions(act *plan.Action, a *asset.Asset, fs []finding.Finding) []FixOption {
 	if len(fs) == 0 {
 		return nil
 	}
-	// The finding that needs the biggest move decides how big the change is.
-	lead, delta := fs[0], remediate.SemverDelta("")
-	for _, f := range fs {
-		if f.Package == nil || f.FixedVersion == "" {
-			continue
-		}
-		d := semverDelta(f.Package.Version, f.FixedVersion)
-		if deltaRank(d) >= deltaRank(delta) {
-			lead, delta = f, d
-		}
-	}
-	if lead.Package == nil || lead.FixedVersion == "" {
+	// One library can have several vulnerabilities, each fixed in a
+	// different version. The version to move to is the highest of them:
+	// anything lower leaves one open.
+	lead, ok := highestFix(fs)
+	if !ok {
 		return nil
 	}
 	name, from, to := lead.Package.Name, lead.Package.Version, lead.FixedVersion
+	delta := semverDelta(from, to)
 
 	// The verdict on how likely the change is to break something comes from
 	// the same rules the rest of Krino uses. Missing evidence is "unknown",
@@ -391,7 +540,7 @@ func libraryOptions(act *plan.Action, a *asset.Asset, fs []finding.Finding) []Fi
 	up := FixOption{Kind: "update_library", Fixes: true, Lasts: "For good.",
 		Title: fmt.Sprintf("Update %s from %s to %s", name, from, to),
 		Risk:  risk,
-		Needs: []string{"The application's source and its dependency file", "A rebuild and the application's tests"}}
+		Needs: []string{"The application's source and its dependency file. krino fix-libraries changes the version there, or proposes it as a pull request", "A rebuild and the application's tests"}}
 	switch delta {
 	case remediate.DeltaPatch:
 		up.Disruption = DisruptSmallest
@@ -407,6 +556,28 @@ func libraryOptions(act *plan.Action, a *asset.Asset, fs []finding.Finding) []Fi
 		up.What = "Krino could not tell from the version numbers how big a step this is. Read the project's release notes before deciding."
 	}
 	out := []FixOption{up}
+	if w, closes, ok := withinLine(fs); ok && delta == remediate.DeltaMajor {
+		// Some of the vulnerabilities are fixed without leaving the
+		// version line in use. That step is small, and it is offered for
+		// what it is: part of the fix.
+		d := semverDelta(from, w)
+		stay := FixOption{Kind: "update_within", Fixes: true, Partial: true, Disruption: DisruptSmallest,
+			Title: fmt.Sprintf("Update %s from %s to %s, staying on %s: closes %d of the %d", name, from, w, majorOf(from), len(closes), countFixable(fs)),
+			What: fmt.Sprintf("The smallest step that closes anything. It stays on the version line you already use, so it is meant to change fixes and not how %s is used. The other %s fixed only in a new major version, so %s open until you move.",
+				name, plural(countFixable(fs)-len(closes), "vulnerability is", "vulnerabilities are"), map[bool]string{true: "it stays", false: "they stay"}[countFixable(fs)-len(closes) == 1]),
+			Lasts: "For the vulnerabilities it closes, for good.",
+			Needs: []string{"The application's source and its dependency file. krino fix-libraries changes the version there, or proposes it as a pull request", "A rebuild and the application's tests"}}
+		if d == remediate.DeltaMinor {
+			stay.Disruption = DisruptSmall
+		}
+		for _, o := range remediate.Plan(lead, a, remediate.Candidate{Version: w, SemverDelta: d}, remediate.Usage{}) {
+			if o.Kind == remediate.KindPackageUpgrade || o.Kind == remediate.KindBaseImage {
+				stay.Risk = riskWords(o.Risk, d)
+				break
+			}
+		}
+		out = append(out, stay)
+	}
 	if delta == remediate.DeltaMajor {
 		// The fix exists only in a new major version. Staying where you
 		// are with the fix carried back is the smaller change, where
@@ -442,51 +613,6 @@ func deltaRank(d remediate.SemverDelta) int {
 	return map[remediate.SemverDelta]int{"": 0, remediate.DeltaPatch: 1, remediate.DeltaMinor: 2, remediate.DeltaMajor: 3}[d]
 }
 
-// semverDelta compares the leading numbers of two versions. It answers only
-// when both look like major.minor.patch; anything else is unknown.
-func semverDelta(from, to string) remediate.SemverDelta {
-	a, okA := leading(from)
-	b, okB := leading(to)
-	if !okA || !okB {
-		return ""
-	}
-	switch {
-	case a[0] != b[0]:
-		return remediate.DeltaMajor
-	case a[1] != b[1]:
-		// Below 1.0 a project may break compatibility in a minor release.
-		if a[0] == 0 {
-			return remediate.DeltaMajor
-		}
-		return remediate.DeltaMinor
-	default:
-		return remediate.DeltaPatch
-	}
-}
+func semverDelta(from, to string) remediate.SemverDelta { return remediate.Delta(from, to) }
 
-func leading(v string) ([3]int, bool) {
-	var out [3]int
-	v = strings.TrimPrefix(strings.TrimPrefix(v, "v"), "go")
-	if i := strings.IndexAny(v, "-+~ "); i >= 0 {
-		v = v[:i]
-	}
-	parts := strings.Split(v, ".")
-	if len(parts) < 2 || len(parts) > 4 {
-		return out, false
-	}
-	for i := 0; i < 3 && i < len(parts); i++ {
-		n, err := strconv.Atoi(parts[i])
-		if err != nil || n < 0 {
-			return out, false
-		}
-		out[i] = n
-	}
-	return out, true
-}
-
-func majorOf(v string) string {
-	if l, ok := leading(v); ok {
-		return strconv.Itoa(l[0]) + ".x"
-	}
-	return v
-}
+func majorOf(v string) string { return remediate.MajorLine(v) }
