@@ -30,7 +30,9 @@ class AdvisoryArchive(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_case("traversal", self.now, "../escape")
         self.assertFalse((self.path / "escape").exists())
+        # Eight days without a change happens over a holiday, and is taken.
+        self.run_case("quiet", self.now - timedelta(days=8))
         with self.assertRaises(ValueError):
-            self.run_case("stale", self.now - timedelta(days=8))
+            self.run_case("stale", self.now - timedelta(days=15))
         with self.assertRaises(ValueError):
             self.run_case("future", self.now + timedelta(days=1))
