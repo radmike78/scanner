@@ -339,6 +339,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
   <a href="#images" data-tab="images">What was scanned <span class="n">({{len .Targets}})</span></a>
   {{if .Left}}<a href="#left" data-tab="left">Credentials and harm <span class="n">({{.LeftCount}})</span></a>{{end}}
   {{if .AI}}<a href="#ai" data-tab="ai">AI workloads <span class="n">({{len .AI}})</span></a>{{end}}
+  {{if or .Accepted .Lapsed}}<a href="#accepted" data-tab="accepted">Accepted risks <span class="n">({{.Counts.Accepted}})</span></a>{{end}}
   <a href="#about" data-tab="about">About this report</a>
  </nav>
 </div></div>
@@ -568,6 +569,19 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
   <p style="margin:0">Krino does not test how a model behaves: whether it can be talked into something it should not do, what it was trained on, or whether its answers are right. Those need tests against the running model.</p></details>
 </section>
 {{end}}
+{{if or .Accepted .Lapsed}}<section class="panel" id="accepted">
+ <h2>Accepted risks</h2>
+ <p class="lead">Vulnerabilities somebody has decided to live with for now. They are left out of the counts and the plan, and listed here with who decided, why, and when the decision ends.</p>
+ {{if .Lapsed}}<div class="card aicard bad"><h3 style="font-size:17px">Ended: these are counted again</h3>
+ <div class="scroll"><table><thead><tr><th>Vulnerability</th><th>Where</th><th>Ended</th><th>Who answers for it</th><th>Why it was accepted</th></tr></thead><tbody>
+ {{range .Lapsed}}<tr><td class="mono">{{.Vulnerability}}{{if .Package}}<br><span class="small">{{.Package}}</span>{{end}}</td><td class="mono small">{{.Image}}</td><td>{{.Until.Format "2 Jan 2006"}}<br><span class="small">{{.Days}} days ago</span></td><td>{{.Owner}}<br><span class="small">recorded by {{.By}}</span></td><td>{{.Reason}}</td></tr>
+ {{end}}</tbody></table></div></div>{{end}}
+ {{if .Accepted}}<div class="card"><div class="scroll"><table><thead><tr><th>Vulnerability</th><th>Where</th><th>Until</th><th>Who answers for it</th><th>Why it is accepted</th></tr></thead><tbody>
+ {{range .Accepted}}<tr><td class="mono">{{.Vulnerability}}{{if .Package}}<br><span class="small">{{.Package}}</span>{{end}}{{if .Exploited}}<br><b class="small" style="color:var(--now)">Used in real attacks</b>{{end}}</td><td class="mono small">{{.Image}}</td><td>{{.Until.Format "2 Jan 2006"}}<br><span class="small">{{.Days}} days left</span></td><td>{{.Owner}}<br><span class="small">recorded by {{.By}}</span></td><td>{{.Reason}}</td></tr>
+ {{end}}</tbody></table></div></div>{{end}}
+ <p class="small">Accepting a risk fixes nothing. On the date shown the vulnerability is counted again without anyone having to remember.</p>
+</section>
+{{end}}
 <section class="panel" id="about">
  <h2>About this report</h2>
  <p class="lead">How the decisions were made, what was assumed, and what data it relied on.</p>
@@ -617,7 +631,7 @@ var $=function(id){return d.getElementById(id)};
 var tabs=[].slice.call(d.querySelectorAll('.tabs a')),panels=[].slice.call(d.querySelectorAll('.panel'));
 var rowsEl=$('rows'),links=[].slice.call(rowsEl.querySelectorAll('a'));
 var q=$('q'),find=$('find'),img=$('img'),group=$('group'),split=$('split'),chips=[].slice.call($('fchips').querySelectorAll('button'));
-var names={summary:1,plan:1,vulnerabilities:1,images:1,left:1,ai:1,about:1},byId={},pick='',fix='',cur=null,visible=links.slice(),openG={};
+var names={summary:1,plan:1,vulnerabilities:1,images:1,left:1,ai:1,accepted:1,about:1},byId={},pick='',fix='',cur=null,visible=links.slice(),openG={};
 var kinds={{.Kinds}},tiles={{.Tiles}},label={k:{},b:{}},meaning={};
 kinds.forEach(function(x){label.k[x.Kind]=x.Label;meaning[x.Kind]=x.Meaning;});tiles.forEach(function(x){label.b[x.Bucket]=x.Label;});
 links.forEach(function(a){byId[a.getAttribute('data-id')]=a;});

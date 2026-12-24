@@ -93,6 +93,9 @@ type uiScan struct {
 	// Repeat names the repeating scan this one belongs to, and New counts
 	// what it found that the check before it did not. Compared says there
 	// was a check before it to compare with.
+	// Accepted counts vulnerabilities left out because someone accepted
+	// the risk for now.
+	Accepted int    `json:"accepted,omitempty"`
 	Repeat   string `json:"repeat,omitempty"`
 	New      int    `json:"new"`
 	Compared bool   `json:"compared,omitempty"`
@@ -810,6 +813,11 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 	if s.opt.file != "" {
 		args = append(args, "--file", s.opt.file)
 	}
+	// What somebody has accepted for now is left out of the plan and
+	// listed on its own.
+	if path := s.acceptedStore().Path; fileExists(path) {
+		args = append(args, "--accepted", path)
+	}
 	var rep *plain.Report
 	err = s.run(ctx, args, progress{s, sc}, func(r *plain.Report) error { rep = r; return nil })
 	if err == nil && rep == nil {
@@ -866,6 +874,7 @@ func (s *uiServer) runScan(parent context.Context, sc *uiScan) {
 	sc.FixNow = rep.Counts.ByBucket[plain.FixNow] + rep.Counts.UnsafeModels + rep.Counts.ChangedModels
 	sc.Gaps = len(rep.Gaps)
 	sc.Credentials, sc.Harm = rep.Counts.Credentials, rep.Counts.SignsOfHarm
+	sc.Accepted = rep.Counts.Accepted
 	if sc.Repeat != "" {
 		sc.New, sc.Compared = len(fresh), compared
 	}

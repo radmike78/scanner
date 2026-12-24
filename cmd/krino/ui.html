@@ -104,7 +104,7 @@ details.prov[open] summary{margin-bottom:10px}
  <nav id="nav" aria-label="Sections" hidden>
   <a href="#scans" data-tab="scans">Scans</a>
   <a href="#activity" data-tab="activity" data-can="read_activity">Activity</a>
-  <a href="#admin" data-tab="admin" data-can="connect manage_people manage_roles manage_settings">Administration</a>
+  <a href="#admin" data-tab="admin" data-can="connect accept_risks manage_people manage_roles manage_settings">Administration</a>
  </nav>
 </div></div>
 <main>
@@ -152,6 +152,7 @@ details.prov[open] summary{margin-bottom:10px}
   <a href="#admin/providers" data-sub="providers" data-can="manage_settings">Identity providers</a>
   <a href="#admin/integrations" data-sub="integrations" data-can="connect">Integrations</a>
   <a href="#admin/alerts" data-sub="alerts" data-can="connect">Alerts and tickets</a>
+  <a href="#admin/accepted" data-sub="accepted" data-can="accept_risks">Accepted risks</a>
   <a href="#admin/settings" data-sub="settings" data-can="manage_settings">Settings</a>
  </div>
  <p class="card" id="solo" hidden>This console was started for one person and nobody signs in. To let other people use it, whoever runs Krino adds the first administrator and restarts it:<br><code>krino ui user add NAME --role admin</code></p>
@@ -253,6 +254,26 @@ details.prov[open] summary{margin-bottom:10px}
   <p class="small">An address or password typed here is kept in a file only the account Krino runs as can read. It is never shown again.</p>
   <button class="go" type="submit">Add</button>
   <p class="err" id="alerr" role="alert" hidden></p>
+ </form>
+ </div>
+
+ <div class="sub" id="a-accepted" hidden>
+ <h2 style="margin-top:6px">Accepted risks</h2>
+ <p class="small">A vulnerability somebody has decided to live with for now. From the next scan on it is left out of the plan and the counts, and listed in each report with who decided, why and until when. On that date it is counted again. Accepting a risk fixes nothing.</p>
+ <ul class="list" id="acclist"></ul>
+ <p class="empty" id="accempty">Nothing is accepted.</p>
+ <h2>Accept a risk</h2>
+ <form class="card" id="accform">
+  <div class="fields">
+   <label>Vulnerability<span>Its number, for example CVE-2026-1234</span><input id="accid" autocomplete="off" spellcheck="false" required maxlength="80"></label>
+   <label>Until<span>A year from now at most</span><input id="accuntil" type="date" required></label>
+   <label>Who answers for it<span>A person or a team</span><input id="accowner" autocomplete="off" required maxlength="120"></label>
+   <label class="wide">In which image<span>Its name without a tag, for example registry.example.com/team/app. Leave empty for everywhere</span><input id="accwhere" autocomplete="off" spellcheck="false" maxlength="255"></label>
+   <label class="wide">Why it is acceptable for now<span>An auditor will read this</span><textarea id="accreason" required rows="3" maxlength="1000" style="font:inherit"></textarea></label>
+  </div>
+  <details><summary>More</summary><div class="fields"><label>Only in this package<span>Leave empty for any</span><input id="accpkg" autocomplete="off" spellcheck="false" maxlength="200"></label></div></details>
+  <button class="go" type="submit">Accept until that date</button>
+  <p class="err" id="accerr" role="alert" hidden></p>
  </form>
  </div>
 
@@ -459,6 +480,21 @@ $('alform').addEventListener('submit',function(e){e.preventDefault();say('alerr'
  var body={kind:$('alkind').value,name:$('alname').value.trim(),on_urgent:$('alurgent').checked,on_new:$('alnew').checked};
  d.querySelectorAll('#alform [data-al]').forEach(function(i){if(i.value.trim())body[i.dataset.al]=i.value.trim();});
  post('/api/alerts',body).then(function(res){if(!res.ok){say('alerr',res.j.error);return;}$('alform').reset();alForm();loadAlerts();});});
+
+/* Accepted risks */
+function day(t){return new Date(t).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});}
+function accRow(a){var li=el('li',a.ended?'failed':'done'),act=el('div','a');li.appendChild(el('div','t',a.vulnerability+(a.package?' in '+a.package:'')));li.appendChild(act);
+ var days=Math.floor(Math.abs(Date.parse(a.until)-Date.now())/86400000);
+ li.appendChild(el('div','s',(a.where||'Everywhere')+' \u00b7 '+(a.ended?'ended '+day(a.until)+', and counted again':'until '+day(a.until)+' ('+days+(days===1?' day':' days')+' left)')+' \u00b7 '+a.owner+' answers for it \u00b7 recorded by '+a.accepted_by));
+ li.appendChild(el('div','s',a.reason));
+ act.appendChild(btn(a.ended?'Remove':'End it now',function(){confirmThen(a.ended?'Remove it from the list?':'End it now?',a.ended?'It already counts again. This only tidies the list.':a.vulnerability+' will be counted again from the next scan.',a.ended?'Remove':'End it',function(){post('/api/accepted/'+a.id+'/remove').then(loadAccepted);});}));
+ return li;}
+subLoad.accepted=function(){loadAccepted();};
+function loadAccepted(){if(!me.can.accept_risks)return;get('/api/accepted').then(function(j){var list=$('acclist');list.textContent='';j.accepted.forEach(function(a){list.appendChild(accRow(a));});$('accempty').hidden=j.accepted.length>0;
+  var iso=function(ms){return new Date(ms).toISOString().slice(0,10);};$('accuntil').min=iso(Date.now()+86400000);$('accuntil').max=iso(Date.now()+(j.longest_days-1)*86400000);});}
+$('accform').addEventListener('submit',function(e){e.preventDefault();say('accerr','');
+ post('/api/accepted',{vulnerability:$('accid').value.trim(),where:$('accwhere').value.trim(),'package':$('accpkg').value.trim(),reason:$('accreason').value.trim(),owner:$('accowner').value.trim(),until:$('accuntil').value})
+  .then(function(res){if(!res.ok){say('accerr',res.j.error);return;}$('accform').reset();loadAccepted();});});
 
 /* Signing out and changing a password */
 $('outbtn').addEventListener('click',function(){post('/auth/sign-out').then(function(){location.replace('/sign-in');});});

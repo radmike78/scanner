@@ -43,13 +43,14 @@ person more.
 | `cancel_scans` | Cancel other people's scans, and stop their repeating scans | yes | | |
 | `ask_model` | Ask the connected AI model about a report | yes | yes | |
 | `fix` | Carry out fixes | yes | | |
+| `accept_risks` | Record that a vulnerability is accepted until a date, and end that early | yes | | |
 | `connect` | Add, check and remove clusters and registries, and the places alerts and tickets go | yes | | |
 | `manage_people` | Add people, set roles, reset passwords; make and change groups | yes | | |
 | `manage_roles` | Make, change and remove roles | yes | | |
 | `manage_settings` | Set up identity providers; change sign-in settings | yes | | |
 | `read_activity` | Read the record of who did what | yes | | yes |
 
-`krino ui permissions` prints this list. Five of them, `fix`, `connect`,
+`krino ui permissions` prints this list. Six of them, `fix`, `accept_risks`, `connect`,
 `manage_people`, `manage_roles` and `manage_settings`, are marked "changes things" wherever
 they can be given out, so that giving one is a deliberate act.
 

@@ -178,6 +178,9 @@ func TestEachRoleCanDoOnlyWhatItIsFor(t *testing.T) {
 		{"carry out a fix", "POST", scanPath + "/fix", `{"rank":1}`, true, false, false},
 		{"set a scan to repeat", "POST", "/api/repeats", `{"kind":"image","target":"registry.example/shop/again:1","every":"week"}`, true, true, false},
 		{"list repeating scans", "GET", "/api/repeats", "", true, true, false},
+		{"read the accepted risks", "GET", "/api/accepted", "", true, true, true},
+		{"accept a risk", "POST", "/api/accepted", `{"vulnerability":"CVE-2026-0001","reason":"The vendor has no fix yet and the service is internal.","owner":"Payments team","until":"` + time.Now().UTC().Add(30*24*time.Hour).Format("2006-01-02") + `"}`, true, false, false},
+		{"end an acceptance", "POST", "/api/accepted/0123456789abcdef/remove", `{}`, true, false, false},
 		{"list the places alerts go", "GET", "/api/alerts", "", true, false, false},
 		{"add a place for alerts", "POST", "/api/alerts", `{"name":"chat","kind":"slack","secret":"https://chat.example/hook","on_urgent":true}`, true, false, false},
 		{"remove a place for alerts", "POST", "/api/alerts/chat/remove", `{}`, true, false, false},
@@ -231,7 +234,7 @@ func TestEachRoleCanDoOnlyWhatItIsFor(t *testing.T) {
 		}
 	}
 	// What each may do is what the page is told, so it can hide the rest.
-	for name, want := range map[string]string{"ada": "scan,scan_connected,cancel_scans,ask_model,fix,connect,manage_people,manage_roles,manage_settings,read_activity,read_reports,download_reports", "sam": "scan,scan_connected,ask_model,read_reports,download_reports", "eve": "read_activity,read_reports,download_reports"} {
+	for name, want := range map[string]string{"ada": "scan,scan_connected,cancel_scans,ask_model,fix,accept_risks,connect,manage_people,manage_roles,manage_settings,read_activity,read_reports,download_reports", "sam": "scan,scan_connected,ask_model,read_reports,download_reports", "eve": "read_activity,read_reports,download_reports"} {
 		b := map[string]*uiTest{"ada": ada, "sam": sam, "eve": eve}[name]
 		_, body := b.do("GET", "/api/state", "", nil)
 		var st struct {

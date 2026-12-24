@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	risks "github.com/radmike78/scanner/pkg/accept"
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/brief"
 	"github.com/radmike78/scanner/pkg/feed"
@@ -119,6 +120,10 @@ type Report struct {
 	// Left is what images hold that is not a vulnerability: credentials
 	// left in them, and signs that something was put there to do harm.
 	Left []LeftBehind `json:"left_in_images,omitempty"`
+	// Accepted are the vulnerabilities someone has decided to live with
+	// for now, and Lapsed those whose acceptance has ended.
+	Accepted []AcceptedRisk `json:"accepted_for_now,omitempty"`
+	Lapsed   []AcceptedRisk `json:"acceptance_ended,omitempty"`
 	// Model says which AI model was used and how it went. Nil when none
 	// was connected, which is the default.
 	Model *ModelUse `json:"ai_model,omitempty"`
@@ -148,6 +153,9 @@ type Counts struct {
 	// UnreadModels counts AI model files in a format that can run code
 	// which Krino could not read. What they would do is not known.
 	UnreadModels int `json:"model_files_not_checked,omitempty"`
+	// Accepted counts vulnerabilities left out of every other count
+	// because someone has accepted the risk for now.
+	Accepted int `json:"accepted_for_now,omitempty"`
 	// Credentials counts credentials found in images whose form leaves no
 	// doubt, PossibleCredentials values that only read like a password,
 	// and SignsOfHarm things that have no ordinary reason to be there.
@@ -351,6 +359,10 @@ type Input struct {
 	Graph    *asset.Graph
 	Plan     *plan.Plan
 	Feeds    []feed.State
+	// Accepted are findings left out of Findings because someone has
+	// accepted the risk for now, and Lapsed are findings still in it whose
+	// acceptance has ended.
+	Accepted, Lapsed []risks.Covered
 	// Gaps are things the caller could not read at all (an image that would
 	// not pull, a registry page that was refused), beyond the gaps recorded
 	// on each asset.
@@ -678,6 +690,19 @@ func Build(in Input) *Report {
 			plural(n, "AI model file is", "AI model files are"), map[bool]string{true: "it", false: "them"}[n == 1], map[bool]string{true: "it", false: "they"}[n == 1]))
 	}
 	r.Takeaways = append(leftTakeaways(r), r.Takeaways...)
+	r.Accepted, r.Lapsed = acceptedView(in.Accepted, in.Now), acceptedView(in.Lapsed, in.Now)
+	r.Counts.Accepted = distinct(r.Accepted)
+	if n := r.Counts.Accepted; n > 0 {
+		// "No known vulnerabilities found" would not be true, and "1
+		// found" would leave out what was found and set aside.
+		if r.Counts.Vulnerabilities == 0 {
+			r.Headline = fmt.Sprintf("%s: nothing to act on, and %s for now", r.Scope, plural(n, "vulnerability accepted", "vulnerabilities accepted"))
+			r.Takeaways = nil
+		} else {
+			r.Headline += fmt.Sprintf(", and %d more accepted for now", n)
+		}
+	}
+	r.Takeaways = append(r.Takeaways, acceptedTakeaways(r)...)
 	return r
 }
 

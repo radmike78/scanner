@@ -440,6 +440,20 @@ func WriteText(w io.Writer, r *Report, top int) error {
 		e.printf("  A value is never shown, here or in any file Krino writes. Krino looks for a short list of known signs; it is not an antivirus.\n")
 	}
 
+	if len(r.Accepted)+len(r.Lapsed) > 0 {
+		e.printf("\nACCEPTED RISKS\n")
+		for _, a := range r.Lapsed {
+			e.printf("  [Ended %s] %s %s in %s\n      Counted again. It was accepted by %s for %s: %s\n", a.Until.Format("2 Jan 2006"), a.Vulnerability, a.Package, a.Image, a.By, a.Owner, a.Reason)
+		}
+		for _, a := range r.Accepted {
+			mark := ""
+			if a.Exploited {
+				mark = " (used in real attacks)"
+			}
+			e.printf("  [Until %s] %s %s in %s%s\n      Not counted above. %s answers for it; recorded by %s: %s\n", a.Until.Format("2 Jan 2006"), a.Vulnerability, a.Package, a.Image, mark, a.Owner, a.By, a.Reason)
+		}
+	}
+
 	if len(r.AI) > 0 {
 		e.printf("\nAI WORKLOADS\n")
 		for _, w := range r.AI {

@@ -24,6 +24,7 @@ decides changes.
 | **Fix this now**, on a step of the plan | After you confirm, Krino builds an updated copy of the image, scans the copy to prove the fix, and tells you what it closed |
 | Choose **Now, and again every day** (or week) before scanning | Krino scans it again by itself. See [Scans that repeat](#scans-that-repeat) |
 | **Administration**, **Alerts and tickets** | Tell a Slack or Teams channel, or open Jira or ServiceNow tickets, when a scan finds something that needs someone. See [Alerts and tickets](#alerts-and-tickets) |
+| **Administration**, **Accepted risks** | Record that a vulnerability is accepted until a date, with a reason and a name. See [Accepted risks](#accepted-risks) |
 | Ask your own AI model | With `krino ui --model NAME`, each report has a box for asking the model about it. See [ai-model.md](ai-model.md) |
 
 Scans run one at a time. A scan can be cancelled while it runs.
@@ -98,6 +99,49 @@ that says it is safe to close.
 
 Every alert sent, ticket opened and failure is in the activity record.
 
+## Accepted risks
+
+Some vulnerabilities cannot be fixed this week: the vendor has no fix, or
+the fix breaks something. Under **Administration**, **Accepted risks**,
+someone with the `accept_risks` permission records the decision to live
+with one for now:
+
+| Field | |
+|---|---|
+| Vulnerability | Its number. One at a time: there is no "accept everything" |
+| Until | The date it ends. Needed, and at most a year away |
+| Who answers for it | A person or a team |
+| In which image | The image's name without a tag, so that a rebuild is still covered. Empty means everywhere |
+| Why it is acceptable for now | At least a sentence. It is what an auditor reads |
+
+What it does:
+
+- From the next scan on, the vulnerability is left out of the plan and the
+  counts, and listed in the report's **Accepted risks** tab with who
+  decided, why and until when. The report's first line says how many are
+  accepted. It never says "no known vulnerabilities found" when one was
+  found and set aside.
+- A vulnerability that is being used in real attacks is still marked so in
+  that list, and the summary says how many accepted ones are.
+- On the date it ends the vulnerability is counted again, and the report
+  says the acceptance has run out. Nobody has to remember.
+- Accepting, and ending an acceptance early, are in the activity record
+  with the reason.
+- Reports of scans made before the decision are as they were.
+
+What it does not do:
+
+- It does not fix anything, and it does not change what `krino admit`
+  refuses or what `--fail-on` fails. Those look at what is in the image.
+- It applies to vulnerabilities. A credential left in an image or a sign of
+  harm cannot be accepted.
+- It is not a VEX statement. If the software is not affected at all, say
+  so with VEX (`krino plan --vex`), which is a claim about the software.
+  An accepted risk is a decision about a real risk.
+
+From the command line, `krino assess IMAGE --accepted FILE` reads the same
+file the console keeps (`accepted.json`).
+
 ## What a fix does, and does not do
 
 A fix is offered on the steps Krino can carry out: updating operating system
@@ -162,7 +206,8 @@ been set up there. See [Signing in, and what each person may do](sign-in.md).
 
 Each scan is kept in `~/.local/state/krino/console/`, readable only by you:
 the scan's data, the report as you saw it, and the playbooks for its fixes.
-The same directory holds `repeats.json` (the scans that repeat),
+The same directory holds `accepted.json` (accepted risks),
+`repeats.json` (the scans that repeat),
 `alerts.json` (where alerts go and which tickets were opened) and
 `secrets/`.
 Scans are still listed the next time you start `krino ui`. Asking a model
@@ -208,6 +253,12 @@ Run as a non-root user, in a real browser:
   width. An address on the machine itself was refused. **Send a test** to
   an address that does not exist said "it could not be reached", without
   showing the address, and the failure was in the activity record.
+
+- Accepted a real vulnerability (in musl, in an Alpine image) for 45 days
+  from the page. A one-word reason was refused. The next scan's plan no
+  longer held it, its row read "nothing to act on, and 1 vulnerability
+  accepted for now", and the report listed it with the owner, the reason
+  and the end date.
 
 Not tested: sending to the real Slack, Teams, Jira or ServiceNow. The
 messages and tickets are tested against a stand-in server that checks their

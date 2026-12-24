@@ -17,6 +17,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/authn"
 
 	"github.com/radmike78/scanner/internal/fileguard"
+	"github.com/radmike78/scanner/pkg/accept"
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/bundle"
 	"github.com/radmike78/scanner/pkg/collect"
@@ -59,6 +60,7 @@ func assess(args []string, run assessRun) error {
 	fs := flag.NewFlagSet("assess", flag.ContinueOnError)
 	clusterName := fs.String("cluster", "", "assess every image running in this cluster integration (krino integrate list)")
 	registryName := fs.String("registry", "", "assess the images in this registry integration")
+	acceptedFile := fs.String("accepted", "", "a file of accepted risks, as krino ui keeps them: vulnerabilities somebody has decided to live with until a date")
 	includePolicies := fs.Bool("include-network-policies", false, "with --cluster, also read which network policies select each workload; the credential needs permission to list them, which the standard reader grant does not include")
 	path := fs.String("file", "", "integrations file")
 	reportPath := fs.String("report", "krino-report.html", "write the full explained report here as one HTML page (empty to skip)")
@@ -368,6 +370,19 @@ func assess(args []string, run assessRun) error {
 	scored := prioritize.Apply(corr.Apply(b.Findings), &b.Graph, prioritize.DefaultPolicy())
 	b.Findings, b.Feeds = scored, an.states()
 
+	// Vulnerabilities somebody has accepted for now are left out of the
+	// plan and the counts, and listed in the report on their own. The
+	// bundle keeps every finding: what was found does not depend on what
+	// was decided about it.
+	var risks []accept.Risk
+	if *acceptedFile != "" {
+		var err error
+		if risks, err = accept.Read(*acceptedFile); err != nil {
+			return fmt.Errorf("--accepted: %w", err)
+		}
+	}
+	scored, covered, lapsed := accept.Split(scored, risks, &b.Graph, now)
+
 	pol := plan.DefaultPolicy()
 	pol.Mission = *mission
 	p := plan.Build(plan.Input{Findings: scored, Graph: &b.Graph, Candidates: b.Candidates, Policy: pol, Now: now})
@@ -375,7 +390,7 @@ func assess(args []string, run assessRun) error {
 	if *clusterName != "" || *registryName != "" {
 		scope = fmt.Sprintf("%s (%s)", scope, pluralImages(countImages(&b.Graph)))
 	}
-	rep := plain.Build(plain.Input{Scope: scope, Findings: scored, Graph: &b.Graph, Plan: p, Feeds: b.Feeds, Gaps: preGaps, PoliciesRead: policiesRead, Now: now})
+	rep := plain.Build(plain.Input{Scope: scope, Findings: scored, Graph: &b.Graph, Plan: p, Feeds: b.Feeds, Gaps: preGaps, PoliciesRead: policiesRead, Now: now, Accepted: covered, Lapsed: lapsed})
 
 	// Krino's decisions are already made by this point; the model adds an
 	// explanation beside them.

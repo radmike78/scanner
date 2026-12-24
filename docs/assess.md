@@ -187,6 +187,7 @@ lead the summary. A value is never shown. See
 | `--fail-on fix_now\|fix_soon` | Exit non-zero for CI when anything is that urgent, or when the scan has gaps. An AI model file that would run commands, or that differs from its signature, counts as fix now. So does a credential stored in the image, or a sign that something was put there to do harm |
 | `--include-network-policies` | With `--cluster`, also read which network policies select each workload. The credential needs permission to list them, which the standard reader role does not include |
 | `--max-images N` | Limit how many images are assessed (a registry defaults to 20) |
+| `--accepted FILE` | Leave out of the plan and the counts the vulnerabilities somebody has accepted until a date, and list them in the report with who decided and why. The file is the one `krino ui` keeps; see [Accepted risks](browser.md#accepted-risks) |
 | `--offline` | Use only data already downloaded. Attack data comes from the copy an earlier online scan kept, and the report says how old it is |
 | `--ansible DIR` | Also write [Ansible playbooks](fix-options.md) for the fixes Krino can automate. Krino writes them; it does not run them |
 | `--model NAME --chat` | Open the report with a box for asking [your own AI model](ai-model.md) about what it shows. Nothing is sent until you ask |

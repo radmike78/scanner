@@ -156,7 +156,7 @@ func optionsFor(act *plan.Action, a *asset.Asset, fs []finding.Finding, lead *Vu
 				Needs: []string{"The application's Containerfile and build", "Knowledge of whether the application uses the package"}})
 		}
 		out = append(out, FixOption{Kind: "exception", Title: "Record a decision to accept it for now", Disruption: DisruptNone,
-			What:  "Write down who accepted the risk, why, and the date it must be looked at again, so it is a decision and not something forgotten. krino plan --vex FILE records it.",
+			What:  "Write down who accepted the risk, why, and the date it must be looked at again, so it is a decision and not something forgotten. In krino ui that is Administration, Accepted risks: the vulnerability then leaves the plan until that date and is listed in every report with the reason.",
 			Lasts: "Until the date you set."})
 
 	case osPackages(fs) && a != nil && (a.Kind == asset.KindContainerImage):

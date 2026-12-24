@@ -28,6 +28,7 @@ const (
 	CancelScans     Permission = "cancel_scans"     // cancel a scan somebody else started
 	AskModel        Permission = "ask_model"        // ask the connected AI model about a report
 	Fix             Permission = "fix"              // carry out a fix
+	AcceptRisks     Permission = "accept_risks"     // record that a vulnerability is accepted until a date, and end that early
 	Connect         Permission = "connect"          // add, check and remove clusters and registries
 	ManagePeople    Permission = "manage_people"    // add people and groups, set their roles, reset passwords
 	ManageRoles     Permission = "manage_roles"     // make, change and remove roles
@@ -36,7 +37,7 @@ const (
 )
 
 // Permissions lists every permission, in the order a page shows them.
-var Permissions = []Permission{ReadReports, DownloadReports, Scan, ScanConnected, CancelScans, AskModel, Fix, Connect, ManagePeople, ManageRoles, ManageSettings, ReadActivity}
+var Permissions = []Permission{ReadReports, DownloadReports, Scan, ScanConnected, CancelScans, AskModel, Fix, AcceptRisks, Connect, ManagePeople, ManageRoles, ManageSettings, ReadActivity}
 
 // Valid reports whether p is one of Krino's permissions.
 func (p Permission) Valid() bool {
@@ -65,6 +66,8 @@ func (p Permission) Label() string {
 		return "Ask the AI model about a report"
 	case Fix:
 		return "Carry out fixes"
+	case AcceptRisks:
+		return "Accept risks"
 	case Connect:
 		return "Manage integrations"
 	case ManagePeople:
@@ -97,6 +100,8 @@ func (p Permission) Doing() string {
 		return "ask the AI model"
 	case Fix:
 		return "carry out a fix"
+	case AcceptRisks:
+		return "accept a risk, or end an acceptance"
 	case Connect:
 		return "see or change connections"
 	case ManagePeople:
@@ -115,7 +120,7 @@ func (p Permission) Doing() string {
 // an image, a connection, or what other people may do. A page marks these,
 // so that giving one out is a deliberate act.
 func (p Permission) Changes() bool {
-	return p == Fix || p == Connect || p == ManagePeople || p == ManageRoles || p == ManageSettings
+	return p == Fix || p == AcceptRisks || p == Connect || p == ManagePeople || p == ManageRoles || p == ManageSettings
 }
 
 // Role names a set of permissions: one of the three built in, or one an
