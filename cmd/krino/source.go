@@ -52,7 +52,7 @@ func sourceOf(in integrate.Integration) (source, error) {
 			return source{}, fmt.Errorf("%q is not a path inside the repository", f)
 		}
 		if !depfix.Candidate(f) {
-			return source{}, fmt.Errorf("%s is not a file Krino changes. It changes requirements files, package.json and pom.xml", f)
+			return source{}, fmt.Errorf("%s is not a file Krino changes. It changes %s", f, depfix.Files)
 		}
 		s.files = append(s.files, f)
 	}

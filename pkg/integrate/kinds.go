@@ -142,7 +142,7 @@ var specs = map[Kind]spec{
 		Require: [][]string{{"repository"}, {"files"}, {"token"}},
 		Settings: map[string]string{
 			"repository":  "the repository, as owner/name",
-			"files":       "the dependency files in it that Krino may change, separated by commas: requirements.txt, package.json, pom.xml",
+			"files":       "the dependency files in it that Krino may change, separated by commas: requirements.txt, pyproject.toml, package.json, pom.xml, build.gradle, go.mod",
 			"base_branch": "the branch pull requests are opened against (default: the repository's default branch)",
 			"draft":       "true to open pull requests as drafts",
 			"ca_file":     "PEM CA for a GitHub Enterprise server with a private certificate authority",

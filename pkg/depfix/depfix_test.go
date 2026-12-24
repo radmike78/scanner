@@ -155,12 +155,13 @@ func TestAPomFileIsChangedWhereItStatesAVersion(t *testing.T) {
 
 func TestOnlyFilesItKnowsAreTouched(t *testing.T) {
 	for p, want := range map[string]bool{"requirements.txt": true, "app/requirements-dev.txt": true, "constraints.txt": true, "web/package.json": true, "svc/pom.xml": true,
-		"package-lock.json": false, "notes.txt": false, "Pipfile": false, "go.mod": false, "build.gradle": false} {
+		"pyproject.toml": true, "svc/build.gradle": true, "build.gradle.kts": true, "go.mod": true,
+		"package-lock.json": false, "notes.txt": false, "Pipfile": false, "go.sum": false, "poetry.lock": false, "settings.gradle": false} {
 		if Candidate(p) != want {
 			t.Errorf("Candidate(%s) = %v", p, !want)
 		}
 	}
-	if after, applied, notes := Apply("go.mod", "module x\n", wants()); after != "module x\n" || applied != nil || notes != nil {
+	if after, applied, notes := Apply("go.sum", "module x\n", wants()); after != "module x\n" || applied != nil || notes != nil {
 		t.Error("a file it does not know was changed")
 	}
 }
@@ -168,6 +169,9 @@ func TestOnlyFilesItKnowsAreTouched(t *testing.T) {
 func FuzzApply(f *testing.F) {
 	f.Add("requirements.txt", "urllib3==1.26.5\n")
 	f.Add("package.json", "{\"dependencies\":{\n\"lodash\": \"^4.17.15\"\n}}")
+	f.Add("pyproject.toml", "[project]\ndependencies = [\"urllib3==1.26.5\", 'lodash']\n[tool.poetry.dependencies]\nurllib3 = \"^1.26.5\"\n")
+	f.Add("build.gradle", "implementation 'org.apache.logging.log4j:log4j-core:2.14.1'\n")
+	f.Add("go.mod", "require (\n\tgolang.org/x/net v0.17.0 // indirect\n)\n")
 	f.Add("pom.xml", "<dependency><groupId>org.apache.logging.log4j</groupId><artifactId>log4j-core</artifactId><version>${a}</version></dependency><a>1</a>")
 	f.Fuzz(func(t *testing.T, name, contents string) {
 		after, applied, _ := Apply(name, contents, wants())

@@ -205,6 +205,12 @@ type Provenance struct {
 type Lifecycle struct {
 	Product string `json:"product"`
 	Cycle   string `json:"cycle"`
+	// Runtime is set when this is about a language runtime or toolchain
+	// in the image, and not about the operating system it is built on.
+	// Behind is set when the runtime is on a supported release line and
+	// is not that line's latest release.
+	Runtime bool `json:"runtime,omitempty"`
+	Behind  bool `json:"behind,omitempty"`
 	// Supported is false once security support has ended.
 	Supported bool `json:"supported"`
 	// SecurityUntil is when regular security support ends; EOL when all
@@ -369,6 +375,11 @@ const (
 )
 
 // Package is one installed component.
+// TypeRuntime is the type of a language runtime found by its own version
+// file, where no package manager installed it: Node.js, Python or Java
+// unpacked under /usr/local or /opt, or a Go toolchain.
+const TypeRuntime = "runtime"
+
 type Package struct {
 	ID      string `json:"id"` // unique within the asset
 	Name    string `json:"name"`
@@ -583,3 +594,8 @@ func (g *Graph) Ancestors(id string) []*Asset {
 	}
 	return out
 }
+
+// OS reports whether this is the lifecycle of the operating system
+// release an image is built on, as against a language runtime or a
+// toolchain inside it.
+func (l Lifecycle) OS() bool { return !l.Runtime && l.Product != "go" }

@@ -14,7 +14,7 @@
     "pkg/brief/cwe.go": "e17792e81c05bdac91b3c41afcc616591368279fa872d7f91e5c4fda96e67696",
     "pkg/collect/facts.go": "1446a9b45ebed09ba1ce987333d759e9ee2b3d0d0d75f9d981711710c743a7b0",
     "pkg/integrate/cloud.go": "baf12ae4a84ad5b2ff2c43631ab1d730cb1c3fd3998a13151e1200bc0e022095",
-    "pkg/integrate/kinds.go": "5451770d94628780930dc8958b6ef290bc12e7310b1f72ea3c5df8ca0abe2685",
+    "pkg/integrate/kinds.go": "d983f41e513b0d0209009877e8d9754be27823fbce69d91819f78bc9285cc1aa",
     "pkg/integrate/store.go": "fcb1c5d495550497919ce1bbe8af91fceba4adfbad33aa8e50d071d72698ab6b",
     "pkg/kubeclient/kubeconfig.go": "00ae35b6fba22a1ef6313174d2bc0424b80ca980e7c62310e79d3c04fbab7090",
     "pkg/provenance/provenance.go": "dded8fc0e888c510d867aaa3443496526b666c69910825858c275097fa156c15",

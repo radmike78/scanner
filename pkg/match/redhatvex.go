@@ -2,6 +2,7 @@ package match
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/redhatoval"
 	"github.com/radmike78/scanner/pkg/redhatvex"
 )
 
@@ -50,6 +52,72 @@ func FetchRedHatVEX(ctx context.Context, dir string, maxAge time.Duration, prior
 		st.LastChange = st.LastSuccess
 	}
 	return st
+}
+
+// Red Hat says what is unfixed a second time, in its OVAL definitions, and
+// more exactly: by binary package and by module stream, where VEX names
+// source packages. The two do not always agree. Where both speak about a
+// CVE, the definitions decide which of a source's packages it applies to;
+// and a CVE only the definitions have is reported from them.
+
+// UseRedHatOVAL attaches the unfixed definitions for one RHEL release.
+func (db *DB) UseRedHatOVAL(major string, ix *redhatoval.Index) {
+	if ix == nil {
+		return
+	}
+	if db.oval == nil {
+		db.oval = map[string]*redhatoval.Index{}
+	}
+	db.oval[major] = ix
+}
+
+// HasRedHatOVAL reports whether the definitions for a release are attached.
+func (db *DB) HasRedHatOVAL(major string) bool { return db.oval[major] != nil }
+
+// FetchRedHatOVAL refreshes the definitions index for one RHEL release in
+// dir and reports it as feed state, with the index to use: the new one,
+// or the one already there when the refresh failed.
+func FetchRedHatOVAL(ctx context.Context, dir, major string, maxAge time.Duration, prior []feed.State, log io.Writer) (*redhatoval.Index, feed.State) {
+	scope := "oval-" + major
+	var before feed.State
+	for _, s := range prior {
+		if s.SourceID == "redhat" && s.Scope == scope {
+			before = s
+		}
+	}
+	st := feed.State{SourceID: "redhat", Scope: scope, LastAttempt: time.Now().UTC()}
+	ix, err := redhatoval.Update(ctx, dir, major, redhatoval.Options{MaxAge: maxAge, Log: log})
+	if err != nil {
+		st.ConsecutiveFailures = before.ConsecutiveFailures + 1
+		st.LastError = err.Error()
+		st.LastSuccess, st.Snapshot, st.LastChange = before.LastSuccess, before.Snapshot, before.LastChange
+		return ix, st
+	}
+	st.LastSuccess = st.LastAttempt
+	st.Snapshot = fmt.Sprintf("%d definitions, %s", ix.Len(), ix.Stamp)
+	st.LastChange = before.LastChange
+	if st.Snapshot != before.Snapshot {
+		st.LastChange = st.LastSuccess
+	}
+	return ix, st
+}
+
+// RedHatMajor is the RHEL release an image of the Red Hat family is, or
+// "" for any other image.
+func RedHatMajor(a *asset.Asset) string {
+	if !redHatFamily(a.Platform.Distro) {
+		return ""
+	}
+	major, _, _ := strings.Cut(a.Platform.DistroVersion, ".")
+	return major
+}
+
+// ovalFor is the definitions index for an image's release, when there is one.
+func (db *DB) ovalFor(a *asset.Asset) *redhatoval.Index {
+	if db.oval == nil {
+		return nil
+	}
+	return db.oval[RedHatMajor(a)]
 }
 
 // vexBase is a variable so tests can serve VEX locally.
@@ -106,6 +174,8 @@ func (db *DB) matchVEX(p asset.Package, a *asset.Asset, products map[string]bool
 	type pick struct {
 		ref   redhatvex.Ref
 		score int
+		// byBinary is set when the row names this binary package itself.
+		byBinary bool
 	}
 	best := map[string]pick{}
 	consider := func(refs []redhatvex.Ref, byBinary bool) {
@@ -128,12 +198,14 @@ func (db *DB) matchVEX(p asset.Package, a *asset.Asset, products map[string]bool
 				score += 1000
 			}
 			if prev, ok := best[r.CVE]; !ok || score > prev.score {
-				best[r.CVE] = pick{r, score}
+				best[r.CVE] = pick{r, score, byBinary}
 			}
 		}
 	}
-	consider(db.vex.Lookup(p.Name), true)
-	if p.SourceName != "" {
+	if db.vex != nil {
+		consider(db.vex.Lookup(p.Name), true)
+	}
+	if db.vex != nil && p.SourceName != "" {
 		// Source rows (gawk.src), and binary rows named like the source
 		// (openssl for openssl-libs), which speak for the whole build.
 		consider(db.vex.Lookup(p.SourceName), false)
@@ -149,10 +221,50 @@ func (db *DB) matchVEX(p asset.Package, a *asset.Asset, products map[string]bool
 		}
 	}
 	var out []finding.Finding
+	if ov := db.ovalFor(a); ov != nil {
+		listed := map[string]redhatoval.Ref{}
+		for _, r := range ov.Lookup(p.Name, p.Module) {
+			listed[r.CVE] = r
+		}
+		for cve, pk := range best {
+			// VEX reached this package through its source's name. The
+			// definitions know the CVE and do not name this package:
+			// it is another build from a source of the same name.
+			if _, named := listed[cve]; !named && !pk.byBinary && ov.Has(cve) {
+				delete(best, cve)
+			}
+		}
+		for cve, r := range listed {
+			if _, have := best[cve]; !have && !settled[cve] {
+				out = append(out, ovalFinding(r, p, a))
+			}
+		}
+	}
 	for cve, pk := range best {
 		out = append(out, vexFinding(cve, pk.ref, p, a))
 	}
 	return out
+}
+
+// ovalFinding is an unfixed vulnerability that Red Hat's definitions list
+// for a package and its VEX does not.
+func ovalFinding(r redhatoval.Ref, p asset.Package, a *asset.Asset) finding.Finding {
+	state := redhatvex.Affected
+	switch r.State(p.SourceName, p.Name) {
+	case "Fix deferred":
+		state = redhatvex.FixDeferred
+	case "Will not fix":
+		state = redhatvex.WillNotFix
+	case "Out of support scope":
+		state = redhatvex.OutOfSupport
+	case "Under investigation":
+		state = redhatvex.UnderInvestigation
+	}
+	major, _, _ := strings.Cut(a.Platform.DistroVersion, ".")
+	f := vexFinding(r.CVE, redhatvex.Ref{CVE: r.CVE, Title: r.Title, Product: "enterprise_linux:" + major, Package: p.Name, Module: r.Module,
+		State: state, Impact: r.Impact, CVSS: r.CVSS}, p, a)
+	f.Feed = "redhat-oval"
+	return f
 }
 
 func vexFinding(cve string, r redhatvex.Ref, p asset.Package, a *asset.Asset) finding.Finding {

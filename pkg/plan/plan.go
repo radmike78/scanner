@@ -491,13 +491,22 @@ func supplyChain(in Input, p *Plan) []string {
 			out = append(out, a.Name+": signatures and provenance were not checked (an offline scan, or --provenance=false)")
 			p.Totals.Unsigned++
 		}
+		runtimes := false
 		for _, l := range a.Lifecycle {
 			line := l.Detail
-			if !l.Supported {
+			runtimes = runtimes || l.Runtime
+			switch {
+			case !l.Supported:
 				p.Totals.Unsupported++
 				line = "UNSUPPORTED: " + line + ". Every flaw found in it from now on will have no fix"
+			case l.Behind:
+				line = "BEHIND: " + line
 			}
 			out = append(out, line)
+		}
+		if runtimes {
+			// What is and is not checked about them, said once.
+			out = append(out, "A language runtime that no package manager installed is checked for two things: that its release line still gets fixes, and that it is the latest release of that line. Its vulnerabilities are not looked up one by one, so keep it on the latest release of a supported line")
 		}
 	}
 	if len(p.Actions) > 0 && p.Actions[0].Kind == remediate.KindBaseImage {
@@ -760,7 +769,7 @@ func consolidate(groups map[string]*group, order []string, idx map[string]*asset
 		all.title = fmt.Sprintf("Rebuild on a patched %s base image: updates %d packages", distro, len(all.steps))
 		if a != nil {
 			for _, l := range a.Lifecycle {
-				if l.Product != "go" && l.Latest != "" {
+				if l.OS() && l.Latest != "" {
 					all.title = fmt.Sprintf("Rebuild on a patched %s base image (current point release %s): updates %d packages", distro, l.Latest, len(all.steps))
 				}
 			}

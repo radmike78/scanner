@@ -40,6 +40,10 @@ of many.
   architecture.
 - **Every package the scan found**: operating system packages (deb, rpm,
   apk), and libraries for Python, Node.js, Java and Go.
+- **Language runtimes that no package manager installed**: Node.js,
+  Python and Java unpacked under `/usr/local` or `/opt`, as the official
+  images do it, and a Go toolchain. Each is found by the file in which the
+  runtime states its own version, and is listed as a platform.
 - **A package URL for each**, the standard name other tools look packages
   up by. For an operating system package it carries the distribution, the
   release and the source package it was built from, because that is what
@@ -81,8 +85,10 @@ The same scan always gives the same file, byte for byte.
   a product name for a package and searching the US National
   Vulnerability Database with it. That guess is Grype's own and is made
   when it reads an image, not a list. Grype also reports 46 for the
-  `node` program itself, which it recognises from the binary; Krino does
-  not list programs that no package manager installed.
+  `node` program itself, which it recognises from the binary. Krino lists
+  that runtime too, and says whether its release line is still supported,
+  but does not look up its vulnerabilities one by one: see
+  [Language runtimes](scanning.md#language-runtimes).
 
 ## What it does not do
 

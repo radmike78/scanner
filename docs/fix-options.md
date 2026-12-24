@@ -172,10 +172,24 @@ bin/krino fix-libraries --bundle scan.json --dir ./app           # show the chan
 bin/krino fix-libraries --bundle scan.json --dir ./app --write   # make it
 ```
 
-It changes `requirements*.txt` and `constraints*.txt` (lines such as
-`urllib3==1.26.5`), `package.json`, and `pom.xml`. For each change it
-prints the file and line, the library, the old and new version, the
-vulnerabilities that closes, and any it leaves open and why.
+It changes these files, and in each only a line that states one version:
+
+| File | What it changes |
+|---|---|
+| `requirements*.txt`, `constraints*.txt` | Lines such as `urllib3==1.26.5` |
+| `pyproject.toml` | Requirements in the project's `dependencies`, its optional dependencies and dependency groups, and Poetry's dependency tables (`urllib3 = "^1.26.5"`) |
+| `package.json` | Dependencies, keeping the `^` or `~` in front |
+| `pom.xml` | A dependency that states its version, or the one property that holds it |
+| `build.gradle`, `build.gradle.kts` | A dependency written out as `'group:name:version'` or as `group:`, `name:`, `version:` |
+| `go.mod` | Requirements, on the same major version |
+
+For each change it prints the file and line, the library, the old and new
+version, the vulnerabilities that closes, and any it leaves open and why.
+A version given as a range, held in a variable or a version catalog, or
+pinned by hash is left alone, and the output says so. Lock files
+(`package-lock.json`, `poetry.lock`, `go.sum`) are not changed: their
+contents come from running the tool that writes them, and the output says
+which to refresh.
 
 To have it proposed for review instead, name the repository and the files:
 
@@ -213,8 +227,10 @@ is listed under "Left for a person".
 
 - **Library updates in place for Java and Node.** The source change above
   covers them. The in-place playbook is for Python only.
-- **Other dependency files**: `pyproject.toml`, `poetry.lock`,
-  `build.gradle`, `go.mod`. The report lists the options.
+- **Lock files and version catalogs**: `package-lock.json`,
+  `poetry.lock`, `go.sum`, `Pipfile`, `gradle/libs.versions.toml`. Their
+  contents come from the tool that writes them. Krino changes the file
+  that tool reads and says which lock file to refresh.
 - **Images with no package manager** (distroless and similar). There is
   nothing to update in place: rebuild on the current base.
 - **Backported library builds**, for example from Red Hat and IBM's

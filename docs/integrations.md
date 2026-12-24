@@ -386,7 +386,7 @@ bin/krino integrate check shop     # reads the files named, changes nothing
 | Setting | What it is |
 |---|---|
 | `repository` | The repository, as owner/name |
-| `files` | The dependency files in it that Krino may change: `requirements.txt`, `package.json`, `pom.xml` |
+| `files` | The dependency files in it that Krino may change: `requirements.txt`, `pyproject.toml`, `package.json`, `pom.xml`, `build.gradle`, `go.mod` |
 | `base_branch` | The branch pull requests are opened against. Default: the repository's default branch |
 | `draft` | `true` to open pull requests as drafts |
 | `--endpoint` | Only for GitHub Enterprise: its API address. It must be HTTPS, because the token is sent to it |

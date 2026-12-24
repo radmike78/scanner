@@ -376,7 +376,9 @@ func whyNoPatch(a *asset.Asset, fs []finding.Finding) string {
 // longer an option. A supported release is never a reason to move.
 func moveRelease(a *asset.Asset, osName string) *FixOption {
 	for _, l := range a.Lifecycle {
-		if l.Supported {
+		// A language runtime past its support is its own matter, said
+		// with the supply-chain notes. This is about the operating system.
+		if l.Supported || !l.OS() {
 			continue
 		}
 		to := "a supported release"

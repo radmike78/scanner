@@ -39,7 +39,7 @@ func fixLibraries(args []string, out io.Writer) error {
 	path := fl.String("integrations", "", "with --repository, the integrations file")
 	ghRepo := fl.String("github", "", "propose the change as a pull request against this repository, as owner/name")
 	var files repeated
-	fl.Var(&files, "file", "with --github, a dependency file in the repository to change (repeatable): requirements.txt, package.json, pom.xml")
+	fl.Var(&files, "file", "with --github, a dependency file in the repository to change (repeatable): requirements.txt, pyproject.toml, package.json, pom.xml, build.gradle, go.mod")
 	ghBase := fl.String("base-branch", "", "branch to open the pull request against (default: the repository's default branch)")
 	ghTokenFile := fl.String("github-token-file", "", "file holding the GitHub token (default: $GITHUB_TOKEN or $GH_TOKEN)")
 	ghAPI := fl.String("github-api", "", "GitHub API base URL, for GitHub Enterprise")
@@ -130,7 +130,7 @@ func (l libFix) run(ctx context.Context, out io.Writer) (libResult, error) {
 	wants := depfix.Choose(l.b.Findings, l.allowMajor)
 	res.Wanted = len(wants)
 	if len(wants) == 0 {
-		fmt.Fprintln(out, "The scan found no Python, Node or Java library with a published fix. There is nothing to change.")
+		fmt.Fprintln(out, "The scan found no Python, Node, Java or Go library with a published fix. There is nothing to change.")
 		return res, nil
 	}
 
@@ -181,7 +181,7 @@ func (l libFix) run(ctx context.Context, out io.Writer) (libResult, error) {
 	} else {
 		for _, p := range l.files {
 			if !depfix.Candidate(p) {
-				return res, fmt.Errorf("%s is not a file Krino changes. It changes requirements files, package.json and pom.xml", p)
+				return res, fmt.Errorf("%s is not a file Krino changes. It changes %s", p, depfix.Files)
 			}
 		}
 		if baseName, baseSHA, err = client.Base(ctx, repo, l.base); err != nil {
@@ -270,6 +270,15 @@ func (l libFix) run(ctx context.Context, out io.Writer) (libResult, error) {
 	}
 	if kinds["package.json"] {
 		body.WriteString("- package-lock.json was not changed. Run `npm install` so it matches, and commit the result.\n")
+	}
+	if kinds["pyproject.toml"] {
+		body.WriteString("- A lock file such as poetry.lock or uv.lock was not changed. Refresh it with the tool that writes it, and commit the result.\n")
+	}
+	if kinds["go.mod"] {
+		body.WriteString("- go.sum was not changed. Run `go mod tidy` so it matches, and commit the result.\n")
+	}
+	if kinds["build.gradle"] || kinds["build.gradle.kts"] {
+		body.WriteString("- If the build locks its dependencies, refresh the lock files with `gradle dependencies --write-locks`, and commit the result.\n")
 	}
 	for k := range kinds {
 		if strings.HasSuffix(k, ".txt") {

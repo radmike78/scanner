@@ -246,6 +246,7 @@ func inventoryView(a *asset.Asset, v *view) (*asset.Asset, error) {
 	goPkgs, bins := v.goInventory()
 	a.Packages = append(a.Packages, goPkgs...)
 	javaInventory(a, v.files, owners)
+	runtimeInventory(a, v.files, owners)
 	modelInventory(a, v.files)
 	markManaged(a, owners)
 	a.Binaries = bins
@@ -766,7 +767,7 @@ func walkSource(count int, open func(int) (io.ReadCloser, error), maxBytes int64
 					}
 					continue
 				}
-				if interesting(clean) || nodeModule(clean) && hdr.Size <= maxNodeManifest {
+				if interesting(clean) || nodeModule(clean) && hdr.Size <= maxNodeManifest || runtimeMarker(clean) && hdr.Size <= maxRuntimeMarker {
 					if hdr.Size > maxKeptBytes {
 						return fmt.Errorf("%s is larger than Krino will read into memory", clean)
 					}

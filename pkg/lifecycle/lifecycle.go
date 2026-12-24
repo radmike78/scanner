@@ -59,12 +59,38 @@ func Check(ctx context.Context, a *asset.Asset, opt Options) ([]asset.Lifecycle,
 	if opt.Client == nil {
 		opt.Client = &http.Client{Timeout: 20 * time.Second}
 	}
-	type want struct{ product, cycle, label string }
+	type want struct {
+		product, cycle, label string
+		// runtime is set for a language runtime, with the version found.
+		runtime bool
+		version string
+	}
 	var wants []want
+	var gaps []string
 	if p, c := osProduct(a.Platform); p != "" {
-		wants = append(wants, want{p, c, a.Platform.Distro + " " + a.Platform.DistroVersion})
+		wants = append(wants, want{product: p, cycle: c, label: a.Platform.Distro + " " + a.Platform.DistroVersion})
 	}
 	seen := map[string]bool{}
+	// Language runtimes nobody's package manager installed: whether their
+	// release line still gets fixes, and what its latest release is.
+	for _, p := range a.Packages {
+		if p.Type != asset.TypeRuntime || p.ManagedBy != "" {
+			continue
+		}
+		product, cycle, label := runtimeProduct(p)
+		if product == "" {
+			gaps = append(gaps, fmt.Sprintf("support status of %s %s could not be checked: no source of support dates is known for it", p.Name, p.Version))
+			continue
+		}
+		if product == "go" {
+			seen[cycle] = true
+		}
+		where := ""
+		if len(p.Locations) > 0 {
+			where = " in " + p.Locations[0]
+		}
+		wants = append(wants, want{product, cycle, label + " " + p.Version + where, true, p.Version})
+	}
 	for _, b := range a.Binaries {
 		if b.Language != "go" {
 			continue
@@ -76,11 +102,10 @@ func Check(ctx context.Context, a *asset.Asset, opt Options) ([]asset.Lifecycle,
 		}
 		c := parts[0] + "." + parts[1]
 		seen[c] = true
-		wants = append(wants, want{"go", c, "Go " + c + " (built " + b.Path + ")"})
+		wants = append(wants, want{product: "go", cycle: c, label: "Go " + c + " (built " + b.Path + ")"})
 	}
 
 	var out []asset.Lifecycle
-	var gaps []string
 	for _, w := range wants {
 		cycles, err := load(ctx, w.product, opt)
 		if err != nil {
@@ -98,9 +123,68 @@ func Check(ctx context.Context, a *asset.Asset, opt Options) ([]asset.Lifecycle,
 			gaps = append(gaps, fmt.Sprintf("endoflife.date has no %s release %q, so its support status is unknown", w.product, w.cycle))
 			continue
 		}
-		out = append(out, judge(w.product, w.cycle, w.label, *found, opt.Now))
+		l := judge(w.product, w.cycle, w.label, *found, opt.Now)
+		if w.runtime {
+			l.Runtime = true
+			switch {
+			case !l.Supported:
+				l.Detail += ". Move to a release line that still gets fixes"
+			case l.Latest != "" && plainNumbering[w.product] && older(w.version, l.Latest):
+				// Supported, and not what that support has produced: the
+				// releases in between are where its security fixes are.
+				// Said only where the two numbers are counted the same
+				// way: each maker of a Java runtime numbers its releases
+				// in a way of its own.
+				l.Behind = true
+				l.Detail = fmt.Sprintf("%s is behind its own release line: the latest is %s, and the releases in between carry its security fixes", w.label, l.Latest)
+				if l.EOL != "" {
+					l.Detail += fmt.Sprintf(". The line is supported until %s", l.EOL)
+				}
+			}
+		}
+		out = append(out, l)
 	}
 	return out, gaps
+}
+
+// runtimeProduct maps a language runtime onto endoflife.date's product and
+// release names, and what to call it.
+func runtimeProduct(p asset.Package) (product, cycle, label string) {
+	parts := strings.Split(p.Version, ".")
+	major := parts[0]
+	minor := major
+	if len(parts) >= 2 {
+		minor = parts[0] + "." + parts[1]
+	}
+	switch p.Name {
+	case "node":
+		return "nodejs", major, "Node.js"
+	case "python":
+		return "python", minor, "Python"
+	case "go":
+		return "go", minor, "The Go toolchain"
+	case "openjdk":
+		// A Java runtime whose maker the release file does not name: there
+		// is nobody's support dates to look up.
+		return "", "", ""
+	}
+	if _, known := javaLabels[p.Name]; known {
+		// Java 8 calls itself 1.8.0.
+		if major == "1" && len(parts) >= 2 {
+			major = parts[1]
+		}
+		return p.Name, major, javaLabels[p.Name]
+	}
+	return "", "", ""
+}
+
+// javaLabels are the Java runtimes whose makers publish support dates,
+// by the name endoflife.date files them under.
+var javaLabels = map[string]string{
+	"eclipse-temurin": "Java (Eclipse Temurin)", "amazon-corretto": "Java (Amazon Corretto)", "azul-zulu": "Java (Azul Zulu)",
+	"microsoft-build-of-openjdk": "Java (Microsoft Build of OpenJDK)", "redhat-build-of-openjdk": "Java (Red Hat build of OpenJDK)",
+	"bellsoft-liberica": "Java (BellSoft Liberica)", "sapmachine": "Java (SapMachine)", "ibm-semeru-runtime": "Java (IBM Semeru)",
+	"graalvm-ce": "Java (GraalVM)", "oracle-jdk": "Java (Oracle JDK)",
 }
 
 func judge(product, cyc, label string, c cycle, now time.Time) asset.Lifecycle {
@@ -233,3 +317,33 @@ func readCycles(path string) ([]cycle, error) {
 	var cycles []cycle
 	return cycles, json.Unmarshal(raw, &cycles)
 }
+
+// older reports whether version a comes before b, comparing the numbers
+// between the dots. It is for release numbers such as 20.11.0 and 3.12.4,
+// which is all a runtime's version is.
+func older(a, b string) bool {
+	num := func(s string) []int {
+		var out []int
+		for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r < '0' || r > '9' }) {
+			n := 0
+			for _, c := range part {
+				if n < 1<<30 {
+					n = n*10 + int(c-'0')
+				}
+			}
+			out = append(out, n)
+		}
+		return out
+	}
+	x, y := num(a), num(b)
+	for i := 0; i < len(x) && i < len(y); i++ {
+		if x[i] != y[i] {
+			return x[i] < y[i]
+		}
+	}
+	return len(x) < len(y)
+}
+
+// plainNumbering are the runtimes whose latest release, as endoflife.date
+// gives it, is numbered the way the runtime numbers itself.
+var plainNumbering = map[string]bool{"nodejs": true, "python": true, "go": true}

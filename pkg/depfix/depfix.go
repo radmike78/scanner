@@ -23,7 +23,7 @@ import (
 
 // Want is one library to move to a version.
 type Want struct {
-	// Type is the kind of library: python, npm or java.
+	// Type is the kind of library: python, npm, java or golang.
 	Type string
 	// Name is the library's name as the scan recorded it. A Java library
 	// is group:artifact.
@@ -51,6 +51,12 @@ func Choose(findings []finding.Finding, allowMajor bool) []Want {
 		}
 		switch f.Package.Type {
 		case "python", "pypi", "npm", "java", "maven":
+		case "golang":
+			// The Go standard library comes with the compiler, not from
+			// a file that names a version of it.
+			if f.Package.Name == "stdlib" {
+				continue
+			}
 		default:
 			continue
 		}
@@ -119,9 +125,15 @@ type Applied struct {
 // change, by its name.
 func Candidate(p string) bool {
 	base := strings.ToLower(path.Base(p))
-	return base == "package.json" || base == "pom.xml" ||
-		strings.HasSuffix(base, ".txt") && (strings.HasPrefix(base, "requirements") || strings.HasPrefix(base, "constraints"))
+	switch base {
+	case "package.json", "pom.xml", "pyproject.toml", "build.gradle", "build.gradle.kts", "go.mod":
+		return true
+	}
+	return strings.HasSuffix(base, ".txt") && (strings.HasPrefix(base, "requirements") || strings.HasPrefix(base, "constraints"))
 }
+
+// Files says, for a message, which files this package changes.
+const Files = "requirements files, pyproject.toml, package.json, pom.xml, build.gradle and go.mod"
 
 // Apply makes the wanted changes to one file and returns the new contents.
 // notes say what was seen and left alone, and why.
@@ -132,6 +144,12 @@ func Apply(p, contents string, wants []Want) (after string, applied []Applied, n
 		return editLines(contents, wants, "npm", npmLine)
 	case base == "pom.xml":
 		return editPom(contents, wants)
+	case base == "pyproject.toml":
+		return editPyproject(contents, wants)
+	case base == "build.gradle", base == "build.gradle.kts":
+		return editGradle(contents, wants)
+	case base == "go.mod":
+		return editGoMod(contents, wants)
 	case strings.HasSuffix(base, ".txt"):
 		return editLines(contents, wants, "python", pipLine)
 	}

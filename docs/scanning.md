@@ -320,17 +320,67 @@ second and 28 MB: it is read record by record into interned tables, because
 Red Hat lists every binary of a build separately (2.3 million product and
 package pairs across 33,600 CVEs).
 
-**Checked against Trivy 0.76** (December 2026), unfixed rpm vulnerabilities
-as (package, CVE):
+Red Hat says the same thing a second time in its definitions (OVAL),
+which name binary packages where VEX names sources. Krino reads both and
+lets the definitions decide which of a source's packages a flaw is about:
+see [Red Hat: two publications, read together](data-sources.md#red-hat-two-publications-read-together).
+
+**Checked against Trivy 0.76** (December 2026, before the definitions
+were read as well), unfixed rpm vulnerabilities as (package, CVE):
 
 | Image | Krino | Trivy | Both | Notes |
 | --- | --- | --- | --- | --- |
 | `ubi9/ubi:9.4-947` | 509 | 508 | 506 | Trivy's other 2 have a fix in an RHSA newer than its database |
-| `ubi8/ubi:8.9-1028` | 598 | 582 | 582 | Krino's 16 extras are newer VEX statements (e.g. CVE-2026-4786, will not fix, in RHEL 8's Python libraries) |
+| `ubi8/ubi:8.9-1028` | 598 | 582 | 582 | Krino's 16 extras were VEX statements about the sources of Python module packages (e.g. CVE-2026-4786), which the definitions show are not about this image's packages. Krino no longer reports them |
 | `rockylinux:9.3` | 567 | none | | Trivy does not report unfixed flaws for Rocky |
 
 On the shared ones the states agree: Trivy reports Red Hat's "fix deferred"
 as plain "affected", where Krino keeps the distinction.
+
+## Language runtimes
+
+The official Node.js, Python and Java images do not install their runtime
+with a package manager. They build or unpack it under `/usr/local` or
+`/opt`, where no package database lists it. A scanner that reads only
+package databases has nothing to say about an image built on a runtime
+that stopped getting fixes years ago.
+
+Krino finds these runtimes by the file in which each states its own
+version:
+
+| Runtime | Read from |
+|---|---|
+| Node.js | `include/node/node_version.h` |
+| Python | `include/python3.X/patchlevel.h` |
+| Java | the `release` file in the runtime's directory, which also names who built it (Eclipse Temurin, Amazon Corretto, Azul Zulu, Microsoft, Red Hat, BellSoft, SAP, IBM, Oracle) |
+| Go toolchain | `/usr/local/go/VERSION` |
+
+Each one found is in the inventory and the
+[bill of materials](bill-of-materials.md), and the report says two things
+about it, from endoflife.date:
+
+- **Whether its release line still gets security fixes.** One that does
+  not is marked unsupported, with the date fixes stopped.
+- **Whether it is the latest release of its line**, for Node.js, Python
+  and Go. One that is not is marked behind, with the latest release. For
+  Java this is not said: each maker numbers its releases differently, and
+  the latest release is given for you to compare.
+
+```
+lifecycle: Node.js 20.20.2 in /usr/local stopped receiving security fixes on 2026-04-30
+```
+
+What it does not do: look up the runtime's own vulnerabilities one by
+one. Krino's advisory sources cover distribution packages and libraries,
+and none of them is a list of flaws in the Node.js, Python or Java
+runtime. Keeping a runtime on the latest release of a supported line is
+what closes them, and that is what the two checks tell you.
+
+A runtime the distribution installed is not listed this way. Its
+operating system package is in the inventory already, and the
+distribution's advisories are what it is judged by. A Java runtime whose
+`release` file does not say who built it is listed, and reported as a gap:
+there are nobody's support dates to look up.
 
 ## Known limits
 

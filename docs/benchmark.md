@@ -24,13 +24,13 @@ tables. They count different things and are not added together.
 | **Trivy** | 1,173 (99.3%) | 8 | 0 |
 
 **Red Hat, Ubuntu, SUSE, Oracle and AlmaLinux, CVE by CVE.** Ten images.
-The vendors' definitions say these images are vulnerable to 2,845 CVEs.
+The vendors' definitions say these images are vulnerable to 2,854 CVEs.
 
-| | Found, of the 2,845 | Missed | Reported, and the vendor says it is not vulnerable |
+| | Found, of the 2,854 | Missed | Reported, and the vendor says it is not vulnerable |
 |---|---|---|---|
-| **Krino** | 2,842 (99.9%) | 3 | 2 |
-| **Grype** | 2,811 (98.8%) | 34 | 132 |
-| **Trivy** | 2,792 (98.1%) | 53 | 0 |
+| **Krino** | 2,854 (100%) | 0 | 0 |
+| **Grype** | 2,811 (98.5%) | 43 | 132 |
+| **Trivy** | 2,796 (98.0%) | 58 | 0 |
 
 **Amazon Linux, by its own package manager.** One image. Amazon's
 repositories list fixes for 374 CVEs that the image does not have.
@@ -53,10 +53,11 @@ openSUSE Leap. So is `debian:11-slim`, which is past its end of life.
   [below](#what-the-benchmark-changed). Trivy and Grype are shown as
   their projects ship them.
 - **The three did not have data of the same hour.** Krino's was fetched
-  on the afternoon of the run. Trivy's was built at 19:14 UTC the day
-  before and Grype's at 06:22 UTC that morning, the newest each project
-  had published. A CVE a vendor added in between is a miss for them here
-  and would not be a day later.
+  at about 21:15 UTC, minutes before the run. Trivy's was built at 19:11
+  UTC the same day and Grype's at 06:22 UTC that morning, the newest each
+  project had published. A CVE a vendor added in between is a miss for
+  them here and would not be a day later. Two CVEs Red Hat listed that
+  day are 6 of Trivy's misses and 6 of Grype's for that reason.
 - **It measures agreement with the vendor, not truth.** Where a vendor's
   two publications disagree with each other, which happens, a scanner
   that follows the other one is marked down.
@@ -72,10 +73,10 @@ were any.
 |---|---|---|---|---|---|
 | Debian | 4 | 1,082 | 1,082 | 1,074 | 1,080 |
 | Alpine | 4 | 99 | 99 | 99 | 98 |
-| Ubuntu | 3 | 362 | 362 | 319 | 359 |
-| Red Hat (UBI) | 3 | 1,659 | 1,656 (2 wrong) | 1,659 | 1,628 (20 wrong) |
+| Ubuntu | 3 | 365 | 365 | 322 | 359 |
+| Red Hat (UBI) | 3 | 1,665 | 1,665 | 1,659 | 1,628 (20 wrong) |
 | SUSE Linux Enterprise | 2 | 473 | 473 | 467 | 473 (31 wrong) |
-| AlmaLinux | 1 | 344 | 344 | 340 | 344 |
+| AlmaLinux | 1 | 344 | 344 | 341 | 344 |
 | Oracle Linux | 1 | 7 | 7 | 7 | 7 (81 wrong) |
 | Amazon Linux | 1 | 374 | 374 | 373 | 374 |
 
@@ -100,24 +101,26 @@ What is behind the larger gaps:
 
 ## Krino's own misses and wrong answers
 
-All five are on Red Hat, and all come from Red Hat's two publications not
-agreeing with each other. Krino reads Red Hat's advisories and its VEX
-files. The benchmark checks against Red Hat's definitions (OVAL).
+None in this run.
+
+The run before it had five, all on Red Hat, and all from Red Hat's two
+publications not agreeing with each other. Krino read Red Hat's
+advisories and its VEX files, and the benchmark checks against Red Hat's
+definitions (OVAL):
 
 - **One CVE missed, on all three images.** CVE-2026-155100, in libsolv.
-  Red Hat's definitions list it as affecting RHEL with no fix yet. Red Hat
-  has published no VEX file for it, so Krino does not know of it. Grype
-  misses it too.
+  Red Hat's definitions list it as affecting RHEL with no fix yet. Red
+  Hat had published no VEX file for it, so Krino did not know of it.
 - **Two CVEs reported on the RHEL 8 image that Red Hat's definitions say
   are not there.** CVE-2021-28861 and CVE-2026-4786 are flaws in Python.
   Red Hat's VEX files say the source packages `python-six`,
   `python-requests` and others are affected in RHEL 8. Its definitions
-  say so only for the Python 3.8 and 3.9 module streams, which the image
-  does not have. The definitions are the more exact of the two, and Krino
-  is wrong to report them.
+  name the packages of the Python 3.8 and 3.9 module streams, which the
+  image does not have. The `python3-six` it does have is another build
+  from a source of the same name.
 
-Reading Red Hat's definitions as well would close both. It is not done
-yet.
+Krino now [reads Red Hat's definitions as well](data-sources.md#red-hat-two-publications-read-together),
+which closed all five.
 
 ## What the benchmark changed
 
@@ -140,6 +143,7 @@ and described in
 | Red Hat | An advisory was extended to packages Red Hat left out of it | 20 wrong on one image | 0 |
 | SUSE | A fix published under a newer compiler's name was not applied to the shared runtime | 5 missed on one image | 0 |
 | SUSE | One 19 MiB record was over Krino's limit for a record | Every SUSE scan stopped | Scans run |
+| Red Hat | What is unfixed was read from one of Red Hat's two publications, which names source packages | 3 missed and 2 wrong on three images | 0 and 0 |
 | Every image | A saved image named by a relative path was refused | `krino scan docker-archive:image.tar` failed | Works |
 
 The benchmark's own script was wrong twice as well, both times against
@@ -160,14 +164,14 @@ its fixes had said nothing about that package.
 | alpine 3.20 | Alpine 3.20 | 1 | 1 | 1 | 1 |
 | node 20 alpine | Alpine 3.23 | 46 | 46 | 46 | 46 |
 | redis 7.0 alpine | Alpine 3.20 | 30 | 30 | 30 | 29 |
-| ubuntu 22.04, January 2024 | Ubuntu 22.04 | 263 | 263 | 246 | 262 |
-| ubuntu 22.04 | Ubuntu 22.04 | 57 | 57 | 40 | 56 |
-| ubuntu 24.04 | Ubuntu 24.04 | 42 | 42 | 33 | 41 |
-| ubi 9.4 | RHEL 9.4 | 758 | 757 | 758 | 746 |
-| ubi 9 | RHEL 9.9 | 425 | 424 | 425 | 415 |
-| ubi 8 | RHEL 8.10 | 476 | 475 | 476 | 467 |
+| ubuntu 22.04, January 2024 | Ubuntu 22.04 | 264 | 264 | 247 | 262 |
+| ubuntu 22.04 | Ubuntu 22.04 | 58 | 58 | 41 | 56 |
+| ubuntu 24.04 | Ubuntu 24.04 | 43 | 43 | 34 | 41 |
+| ubi 9.4 | RHEL 9.4 | 760 | 760 | 758 | 746 |
+| ubi 9 | RHEL 9.9 | 427 | 427 | 425 | 415 |
+| ubi 8 | RHEL 8.10 | 478 | 478 | 476 | 467 |
 | oraclelinux 9 | Oracle Linux 9.9 | 7 | 7 | 7 | 7 |
-| almalinux 9.3 | AlmaLinux 9.3 | 344 | 344 | 340 | 344 |
+| almalinux 9.3 | AlmaLinux 9.3 | 344 | 344 | 341 | 344 |
 | SLE BCI 15.6 | SLES 15 SP6 | 244 | 244 | 239 | 244 |
 | SLE BCI 15.5 | SLES 15 SP5 | 229 | 229 | 228 | 229 |
 | amazonlinux 2023.5 | Amazon Linux 2023 | 374 | 374 | 373 | 374 |
@@ -214,11 +218,11 @@ counted for nobody.
 
 | | Debian and Alpine | Red Hat, Ubuntu, SUSE, Oracle, AlmaLinux |
 |---|---|---|
-| Krino | 0 | 483 |
+| Krino | 0 | 475 |
 | Trivy | 0 | 72 |
 | Grype | 26 | 683 |
 
-Nearly all of Krino's 483 are on the AlmaLinux image (471). AlmaLinux
+Nearly all of Krino's 475 are on the AlmaLinux image (472). AlmaLinux
 publishes its fixes only. For a flaw with no fix yet, Krino and Grype
 report what Red Hat says about the same package in RHEL, and AlmaLinux
 has no statement to check that against. Grype's are on AlmaLinux (460)
@@ -231,9 +235,9 @@ scanner's data already downloaded:
 
 | | Fastest image | Typical | Slowest image |
 |---|---|---|---|
-| Trivy | 0.1 s | 0.25 s | 0.5 s |
-| Krino | 0.8 s | 1.4 s | 3.1 s |
-| Grype | 2.8 s | 4.2 s | 5.8 s |
+| Trivy | 0.1 s | 0.2 s | 0.5 s |
+| Krino | 0.4 s | 0.9 s | 3.0 s |
+| Grype | 1.9 s | 3.2 s | 4.2 s |
 
 Krino used to be the slowest of the three on every image, taking up to
 10.6 seconds. Four things made it slow, and none of them was the

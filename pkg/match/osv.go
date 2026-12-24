@@ -19,6 +19,7 @@ import (
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/feed"
 	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/redhatoval"
 	"github.com/radmike78/scanner/pkg/redhatvex"
 )
 
@@ -313,6 +314,8 @@ type DB struct {
 	// whether the caller asked for it.
 	vex       *redhatvex.Index
 	vexWanted bool
+	// oval is Red Hat's definitions of what is unfixed, by RHEL release.
+	oval map[string]*redhatoval.Index
 }
 
 // Entry is the part of an OSV record this matcher uses.

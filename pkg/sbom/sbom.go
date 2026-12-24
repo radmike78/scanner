@@ -287,6 +287,10 @@ func cdxImage(a *asset.Asset, prefix string) (cdxComponent, []cdxComponent, cdxD
 	}
 	for n, p := range sorted(a.Packages) {
 		c := cdxComponent{Type: "library", Ref: fmt.Sprintf("%s-p%d", prefix, n), Name: p.Name, Version: p.Version, PURL: packageURL(p, a.Platform)}
+		if p.Type == asset.TypeRuntime {
+			// A language runtime runs the software; it is not a part of it.
+			c.Type = "platform"
+		}
 		for _, l := range p.Licenses {
 			if l = strings.TrimSpace(l); l != "" {
 				var lic cdxLicense

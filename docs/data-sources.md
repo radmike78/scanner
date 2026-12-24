@@ -97,6 +97,48 @@ with a vendor, and the vendor was right.
   record was 16 MiB, and that one record stopped every SUSE scan. The
   limit is now 64 MiB.
 
+## Red Hat: two publications, read together
+
+Red Hat says which packages are affected by a flaw it has not fixed in
+two places, and they do not always agree.
+
+- **VEX**, one document per CVE. It names what is affected mostly by
+  source package.
+- **Its definitions (OVAL)**, one file per RHEL release. They name the
+  exact binary packages, and the module stream where one applies.
+
+The difference matters when two builds share a source's name. A flaw in
+the Python 3.8 module is listed in VEX against the sources `python-six`,
+`python-requests` and others. The definitions name `python38-six` and
+`python38-requests`. The `python3-six` on every RHEL 8 system is built
+from another source that is also called `python-six`, and reading VEX
+alone reports the flaw on it. And a few flaws are in the definitions
+before any VEX document exists for them.
+
+Krino reads both, for RHEL and UBI, CentOS, Rocky and AlmaLinux images:
+
+- Where both know a CVE and VEX reached a package only through its
+  source's name, the definitions decide: if they do not name that
+  package, it is not reported.
+- A CVE the definitions list for a package, and VEX does not, is reported
+  from the definitions, with Red Hat's resolution for it (affected, fix
+  deferred, will not fix, out of support scope).
+- A package VEX names itself stands as VEX says. So does anything a fix
+  advisory has settled.
+- Red Hat publishes what is *not* affected in the same file, as
+  definitions written so they can never hold. Those are not read as
+  unfixed flaws.
+
+The file for one release is several hundred megabytes, and most of it is
+not wanted. Krino reads it once a day, the first time an image of that
+release is scanned (about 25 seconds for RHEL 8 and 50 for RHEL 9, nearly
+all of it unpacking), and keeps an index of one or two megabytes. If the
+file has not changed it is not downloaded again. Offline, the index
+already there is used.
+
+This closed the last five places where Krino disagreed with Red Hat in
+the [benchmark](benchmark.md#krinos-own-misses-and-wrong-answers).
+
 ## Backport blindness
 
 A distro backports a security fix into an old version without bumping it. A CPE

@@ -290,7 +290,7 @@ func checkTarLayer(src *io.LimitedReader, budget *extractionBudget) bool {
 		}
 		if budget != nil {
 			budget.entries--
-			if h.Typeflag == tar.TypeReg && (interesting(name) || buildinfoFile(name) || h.Mode&0111 != 0 && h.Size >= minBinaryBytes && h.Size <= MaxBinaryBytes) {
+			if h.Typeflag == tar.TypeReg && (interesting(name) || buildinfoFile(name) || runtimeMarker(name) && h.Size <= maxRuntimeMarker || h.Mode&0111 != 0 && h.Size >= minBinaryBytes && h.Size <= MaxBinaryBytes) {
 				budget.retained -= h.Size
 			}
 			if budget.entries < 0 || budget.retained < 0 {

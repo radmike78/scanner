@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<oval_definitions xmlns="http://oval.mitre.org/XMLSchema/oval-definitions-5">
+<generator>
+ <oval:product_name xmlns:oval="http://oval.mitre.org/XMLSchema/oval-common-5">Red Hat OVAL Patch Definition Merger</oval:product_name>
+</generator>
+<definitions>
+<definition class="patch" id="oval:com.redhat.rhsa:def:20261234" version="637">
+ <metadata>
+  <title>RHSA-2026:1234: openssl security update (Important)</title>
+  <reference ref_id="CVE-2026-0001" ref_url="https://access.redhat.com/security/cve/CVE-2026-0001" source="CVE"/>
+ </metadata>
+ <criteria operator="OR">
+  <criterion comment="openssl is installed" test_ref="oval:com.redhat.rhsa:tst:20261234001"/>
+ </criteria>
+</definition>
+<definition class="vulnerability" id="oval:com.redhat.cve:def:202128861" version="637">
+ <metadata>
+  <title>python: open redirection vulnerability in lib/http/server.py may lead to information disclosure (moderate)</title>
+  <reference ref_id="CVE-2021-28861" ref_url="https://access.redhat.com/security/cve/CVE-2021-28861" source="CVE"/>
+  <description>A flaw in python &amp; its http.server.</description>
+  <advisory from="secalert@redhat.com">
+   <severity>Moderate</severity>
+   <cve cvss3="7.4/CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:N/A:N" cwe="CWE-601" impact="moderate" public="20220822">CVE-2021-28861</cve>
+   <affected>
+    <resolution state="Affected">
+     <component>python-six</component>
+     <component>python38</component>
+    </resolution>
+    <resolution state="Will not fix">
+     <component>python27</component>
+    </resolution>
+   </affected>
+  </advisory>
+ </metadata>
+ <criteria operator="OR">
+  <criterion comment="Red Hat Enterprise Linux must be installed" test_ref="oval:com.redhat.cve:tst:20052541004"/>
+  <criteria operator="AND">
+   <criterion comment="Red Hat Enterprise Linux 8 is installed" test_ref="oval:com.redhat.cve:tst:20052541003"/>
+   <criteria operator="OR">
+    <criteria operator="AND">
+     <criterion comment="python38-six is installed" test_ref="oval:com.redhat.cve:tst:202128861001"/>
+     <criterion comment="python38-six is signed with Red Hat redhatrelease2 key" test_ref="oval:com.redhat.cve:tst:202128861002"/>
+    </criteria>
+    <criteria operator="AND">
+     <criterion comment="python38 is installed" test_ref="oval:com.redhat.cve:tst:202128861003"/>
+     <criterion comment="python38 is signed with Red Hat redhatrelease2 key" test_ref="oval:com.redhat.cve:tst:202128861004"/>
+    </criteria>
+   </criteria>
+  </criteria>
+  <criteria operator="AND">
+   <criterion comment="Red Hat Enterprise Linux 8 is installed" test_ref="oval:com.redhat.cve:tst:20052541003"/>
+   <criterion comment="Module python27:2.7 is enabled" test_ref="oval:com.redhat.cve:tst:20074559015"/>
+   <criteria operator="OR">
+    <criteria operator="AND">
+     <criterion comment="python2 is installed" test_ref="oval:com.redhat.cve:tst:20074559003"/>
+     <criterion comment="python2 is signed with Red Hat redhatrelease2 key" test_ref="oval:com.redhat.cve:tst:20074559004"/>
+    </criteria>
+   </criteria>
+  </criteria>
+ </criteria>
+</definition>
+<definition class="vulnerability" id="oval:com.redhat.cve:def:2026155100" version="637">
+ <metadata>
+  <title>libsolv: Integer overflow in libsolv solv_xmlparser (moderate)</title>
+  <reference ref_id="CVE-2026-155100" ref_url="https://access.redhat.com/security/cve/CVE-2026-155100" source="CVE"/>
+  <advisory from="secalert@redhat.com">
+   <severity>Moderate</severity>
+   <cve cvss3="6.5/CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H" impact="moderate">CVE-2026-155100</cve>
+   <affected>
+    <resolution state="Fix deferred">
+     <component>libsolv</component>
+    </resolution>
+   </affected>
+  </advisory>
+ </metadata>
+ <criteria operator="OR">
+  <criteria operator="AND">
+   <criterion comment="libsolv is installed" test_ref="oval:com.redhat.cve:tst:2026155100001"/>
+   <criterion comment="libsolv is signed with Red Hat redhatrelease2 key" test_ref="oval:com.redhat.cve:tst:2026155100002"/>
+  </criteria>
+ </criteria>
+</definition>
+<definition class="vulnerability" id="oval:com.redhat.unaffected:def:20173737" version="635">
+ <metadata>
+  <title>Unaffected components for: openssl: Read/write after SSL object in error state (moderate)</title>
+  <reference ref_id="CVE-2017-3737" ref_url="https://access.redhat.com/security/cve/CVE-2017-3737" source="CVE"/>
+ </metadata>
+ <criteria operator="OR">
+  <criteria operator="AND">
+   <criterion comment="openssl-libs is installed" test_ref="oval:com.redhat.cve:tst:20230464007"/>
+   <criterion comment="openssl-libs is not installed" test_ref="oval:com.redhat.unaffected:tst:19990428004"/>
+  </criteria>
+ </criteria>
+</definition>
+<definition class="vulnerability" id="oval:com.redhat.cve:def:2" version="1">
+ <metadata>
+  <title>a definition that can never hold, under another name</title>
+  <reference ref_id="CVE-2026-0003" source="CVE"/>
+ </metadata>
+ <criteria operator="OR">
+  <criteria operator="AND">
+   <criterion comment="zlib is installed" test_ref="a"/>
+   <criterion comment="zlib is not installed" test_ref="b"/>
+  </criteria>
+ </criteria>
+</definition>
+<definition class="vulnerability" id="oval:com.redhat.cve:def:1" version="1">
+ <metadata>
+  <title>a definition that names no package</title>
+  <reference ref_id="CVE-2026-0002" source="CVE"/>
+ </metadata>
+ <criteria operator="OR">
+  <criterion comment="Red Hat Enterprise Linux must be installed" test_ref="x"/>
+ </criteria>
+</definition>
+</definitions>
+<tests>
+ <rpminfo_test check="at least one" comment="this part is never read: &broken" id="x" version="1"/>
+</tests>
+</oval_definitions>

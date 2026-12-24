@@ -19,7 +19,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 107,
      "right": 107,
-     "seconds": 3.5,
+     "seconds": 2.2,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -32,7 +32,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 108,
      "right": 108,
-     "seconds": 1.1,
+     "seconds": 0.5,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -45,7 +45,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 108,
      "right": 108,
-     "seconds": 0.2,
+     "seconds": 0.1,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -71,7 +71,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 111,
      "right": 0,
-     "seconds": 3.6,
+     "seconds": 2.4,
      "vendor_has_no_answer": 111,
      "wrong": 0,
      "wrong_list": []
@@ -84,7 +84,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 0,
      "right": 0,
-     "seconds": 1.2,
+     "seconds": 0.7,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -97,7 +97,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 228,
      "right": 0,
-     "seconds": 0.2,
+     "seconds": 0.1,
      "vendor_has_no_answer": 228,
      "wrong": 0,
      "wrong_list": []
@@ -125,7 +125,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 563,
      "right": 563,
-     "seconds": 4.8,
+     "seconds": 3.4,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -138,7 +138,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 564,
      "right": 564,
-     "seconds": 1.1,
+     "seconds": 0.8,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -160,7 +160,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 556,
      "right": 556,
-     "seconds": 0.3,
+     "seconds": 0.5,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -186,7 +186,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 247,
      "right": 247,
-     "seconds": 4.2,
+     "seconds": 2.9,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -199,7 +199,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 247,
      "right": 247,
-     "seconds": 1.4,
+     "seconds": 0.8,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -212,7 +212,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 247,
      "right": 247,
-     "seconds": 0.3,
+     "seconds": 0.2,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -238,7 +238,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 163,
      "right": 163,
-     "seconds": 5.6,
+     "seconds": 3.7,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -251,7 +251,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 163,
      "right": 163,
-     "seconds": 1.4,
+     "seconds": 0.9,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -264,7 +264,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 163,
      "right": 163,
-     "seconds": 0.5,
+     "seconds": 0.4,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -290,7 +290,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 29,
      "right": 22,
-     "seconds": 3.4,
+     "seconds": 2.2,
      "vendor_has_no_answer": 7,
      "wrong": 0,
      "wrong_list": []
@@ -303,7 +303,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 22,
      "right": 22,
-     "seconds": 0.9,
+     "seconds": 0.4,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -342,7 +342,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 3,
      "right": 1,
-     "seconds": 3.3,
+     "seconds": 2.1,
      "vendor_has_no_answer": 2,
      "wrong": 0,
      "wrong_list": []
@@ -355,7 +355,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 1,
      "right": 1,
-     "seconds": 0.8,
+     "seconds": 0.4,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -394,7 +394,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 61,
      "right": 46,
-     "seconds": 5.8,
+     "seconds": 4.2,
      "vendor_has_no_answer": 15,
      "wrong": 0,
      "wrong_list": []
@@ -407,7 +407,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 46,
      "right": 46,
-     "seconds": 2.0,
+     "seconds": 1.3,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -420,7 +420,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 46,
      "right": 46,
-     "seconds": 0.2,
+     "seconds": 0.1,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -448,7 +448,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 31,
      "right": 29,
-     "seconds": 3.1,
+     "seconds": 2.3,
      "vendor_has_no_answer": 2,
      "wrong": 0,
      "wrong_list": []
@@ -461,7 +461,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 30,
      "right": 30,
-     "seconds": 1.0,
+     "seconds": 0.6,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -474,7 +474,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 30,
      "right": 30,
-     "seconds": 0.1,
+     "seconds": 0.2,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -484,9 +484,9 @@
    "vendor_says_vulnerable": 30
   },
   {
-   "definitions": 46144,
-   "definitions_not_decided": 23469,
-   "definitions_that_hold": 264,
+   "definitions": 46765,
+   "definitions_not_decided": 24022,
+   "definitions_that_hold": 265,
    "family": "ubuntu",
    "image": "ubuntu-22.04-2024-01",
    "judged_by": "the vendor's definitions, CVE by CVE",
@@ -497,15 +497,16 @@
    "scanners": {
     "grype": {
      "ids_that_are_not_cves": 0,
-     "missed": 1,
+     "missed": 2,
      "missed_list": [
+      " CVE-2026-120664",
       " CVE-2026-95209"
      ],
-     "missed_not_counting_unimportant": 1,
+     "missed_not_counting_unimportant": 2,
      "named_by_advisory_and_translated": 0,
      "reported": 262,
      "right": 262,
-     "seconds": 3.2,
+     "seconds": 2.3,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -517,9 +518,9 @@
      "missed_not_counting_unimportant": 0,
      "named_by_advisory_and_translated": 0,
      "reported": 264,
-     "right": 263,
-     "seconds": 2.1,
-     "vendor_has_no_answer": 1,
+     "right": 264,
+     "seconds": 1.7,
+     "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
     },
@@ -539,16 +540,16 @@
       " CVE-2026-114691",
       " CVE-2026-115455",
       " CVE-2026-115456",
+      " CVE-2026-120664",
       " CVE-2026-125709",
-      " CVE-2026-148716",
       " CVE-2026-54369",
       " CVE-2026-54370",
       " CVE-2026-95209"
      ],
      "missed_not_counting_unimportant": 17,
      "named_by_advisory_and_translated": 0,
-     "reported": 247,
-     "right": 246,
+     "reported": 248,
+     "right": 247,
      "seconds": 0.2,
      "vendor_has_no_answer": 1,
      "wrong": 0,
@@ -556,13 +557,13 @@
     }
    },
    "vendor_publishes": "a definition for each CVE",
-   "vendor_says_not_vulnerable": 22411,
-   "vendor_says_vulnerable": 263
+   "vendor_says_not_vulnerable": 22478,
+   "vendor_says_vulnerable": 264
   },
   {
-   "definitions": 46144,
-   "definitions_not_decided": 23469,
-   "definitions_that_hold": 58,
+   "definitions": 46765,
+   "definitions_not_decided": 24022,
+   "definitions_that_hold": 59,
    "family": "ubuntu",
    "image": "ubuntu-22.04",
    "judged_by": "the vendor's definitions, CVE by CVE",
@@ -573,15 +574,16 @@
    "scanners": {
     "grype": {
      "ids_that_are_not_cves": 0,
-     "missed": 1,
+     "missed": 2,
      "missed_list": [
+      " CVE-2026-120664",
       " CVE-2026-95209"
      ],
-     "missed_not_counting_unimportant": 1,
+     "missed_not_counting_unimportant": 2,
      "named_by_advisory_and_translated": 0,
      "reported": 56,
      "right": 56,
-     "seconds": 3.1,
+     "seconds": 2.2,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -593,9 +595,9 @@
      "missed_not_counting_unimportant": 0,
      "named_by_advisory_and_translated": 0,
      "reported": 58,
-     "right": 57,
-     "seconds": 2.2,
-     "vendor_has_no_answer": 1,
+     "right": 58,
+     "seconds": 1.5,
+     "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
     },
@@ -615,30 +617,30 @@
       " CVE-2026-114691",
       " CVE-2026-115455",
       " CVE-2026-115456",
+      " CVE-2026-120664",
       " CVE-2026-125709",
-      " CVE-2026-148716",
       " CVE-2026-54369",
       " CVE-2026-54370",
       " CVE-2026-95209"
      ],
      "missed_not_counting_unimportant": 17,
      "named_by_advisory_and_translated": 0,
-     "reported": 41,
-     "right": 40,
-     "seconds": 0.2,
+     "reported": 42,
+     "right": 41,
+     "seconds": 0.1,
      "vendor_has_no_answer": 1,
      "wrong": 0,
      "wrong_list": []
     }
    },
    "vendor_publishes": "a definition for each CVE",
-   "vendor_says_not_vulnerable": 22617,
-   "vendor_says_vulnerable": 57
+   "vendor_says_not_vulnerable": 22684,
+   "vendor_says_vulnerable": 58
   },
   {
-   "definitions": 42790,
-   "definitions_not_decided": 22532,
-   "definitions_that_hold": 43,
+   "definitions": 43411,
+   "definitions_not_decided": 23085,
+   "definitions_that_hold": 44,
    "family": "ubuntu",
    "image": "ubuntu-24.04",
    "judged_by": "the vendor's definitions, CVE by CVE",
@@ -649,15 +651,16 @@
    "scanners": {
     "grype": {
      "ids_that_are_not_cves": 0,
-     "missed": 1,
+     "missed": 2,
      "missed_list": [
+      " CVE-2026-120664",
       " CVE-2026-95209"
      ],
-     "missed_not_counting_unimportant": 1,
+     "missed_not_counting_unimportant": 2,
      "named_by_advisory_and_translated": 0,
      "reported": 41,
      "right": 41,
-     "seconds": 2.8,
+     "seconds": 2.1,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -669,9 +672,9 @@
      "missed_not_counting_unimportant": 0,
      "named_by_advisory_and_translated": 0,
      "reported": 43,
-     "right": 42,
-     "seconds": 2.2,
-     "vendor_has_no_answer": 1,
+     "right": 43,
+     "seconds": 1.6,
+     "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
     },
@@ -683,7 +686,7 @@
       " CVE-2016-2781",
       " CVE-2022-3219",
       " CVE-2024-10041",
-      " CVE-2026-148716",
+      " CVE-2026-120664",
       " CVE-2026-54369",
       " CVE-2026-54370",
       " CVE-2026-78410",
@@ -691,22 +694,22 @@
      ],
      "missed_not_counting_unimportant": 9,
      "named_by_advisory_and_translated": 0,
-     "reported": 34,
-     "right": 33,
-     "seconds": 0.2,
+     "reported": 35,
+     "right": 34,
+     "seconds": 0.1,
      "vendor_has_no_answer": 1,
      "wrong": 0,
      "wrong_list": []
     }
    },
    "vendor_publishes": "a definition for each CVE",
-   "vendor_says_not_vulnerable": 20215,
-   "vendor_says_vulnerable": 42
+   "vendor_says_not_vulnerable": 20282,
+   "vendor_says_vulnerable": 43
   },
   {
-   "definitions": 32433,
+   "definitions": 32470,
    "definitions_not_decided": 0,
-   "definitions_that_hold": 560,
+   "definitions_that_hold": 562,
    "family": "rhel",
    "image": "ubi-9.4",
    "judged_by": "the vendor's definitions, CVE by CVE",
@@ -718,12 +721,14 @@
    "scanners": {
     "grype": {
      "ids_that_are_not_cves": 0,
-     "missed": 12,
+     "missed": 14,
      "missed_list": [
       " CVE-2024-6232",
       " CVE-2024-8088",
+      " CVE-2026-154491",
       " CVE-2026-155100",
       " CVE-2026-155333",
+      " CVE-2026-155336",
       " CVE-2026-18839",
       " CVE-2026-90802",
       " CVE-2026-90803",
@@ -733,11 +738,11 @@
       " CVE-2026-90830",
       " CVE-2026-90831"
      ],
-     "missed_not_counting_unimportant": 12,
+     "missed_not_counting_unimportant": 14,
      "named_by_advisory_and_translated": 0,
      "reported": 767,
      "right": 746,
-     "seconds": 4.5,
+     "seconds": 3.7,
      "vendor_has_no_answer": 1,
      "wrong": 20,
      "wrong_list": [
@@ -765,41 +770,42 @@
     },
     "krino": {
      "ids_that_are_not_cves": 0,
-     "missed": 1,
-     "missed_list": [
-      " CVE-2026-155100"
-     ],
-     "missed_not_counting_unimportant": 1,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
      "named_by_advisory_and_translated": 0,
-     "reported": 760,
-     "right": 757,
-     "seconds": 2.8,
-     "vendor_has_no_answer": 3,
+     "reported": 761,
+     "right": 760,
+     "seconds": 2.9,
+     "vendor_has_no_answer": 1,
      "wrong": 0,
      "wrong_list": []
     },
     "trivy": {
      "ids_that_are_not_cves": 0,
-     "missed": 0,
-     "missed_list": [],
-     "missed_not_counting_unimportant": 0,
+     "missed": 2,
+     "missed_list": [
+      " CVE-2026-154491",
+      " CVE-2026-155336"
+     ],
+     "missed_not_counting_unimportant": 2,
      "named_by_advisory_and_translated": 0,
      "reported": 758,
      "right": 758,
-     "seconds": 0.4,
+     "seconds": 0.5,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
     }
    },
    "vendor_publishes": "a definition for each CVE",
-   "vendor_says_not_vulnerable": 32588,
-   "vendor_says_vulnerable": 758
+   "vendor_says_not_vulnerable": 32622,
+   "vendor_says_vulnerable": 760
   },
   {
-   "definitions": 32433,
+   "definitions": 32470,
    "definitions_not_decided": 0,
-   "definitions_that_hold": 399,
+   "definitions_that_hold": 401,
    "family": "rhel",
    "image": "ubi-9",
    "judged_by": "the vendor's definitions, CVE by CVE",
@@ -811,10 +817,12 @@
    "scanners": {
     "grype": {
      "ids_that_are_not_cves": 0,
-     "missed": 10,
+     "missed": 12,
      "missed_list": [
+      " CVE-2026-154491",
       " CVE-2026-155100",
       " CVE-2026-155333",
+      " CVE-2026-155336",
       " CVE-2026-18839",
       " CVE-2026-90802",
       " CVE-2026-90803",
@@ -824,52 +832,53 @@
       " CVE-2026-90830",
       " CVE-2026-90831"
      ],
-     "missed_not_counting_unimportant": 10,
+     "missed_not_counting_unimportant": 12,
      "named_by_advisory_and_translated": 0,
      "reported": 416,
      "right": 415,
-     "seconds": 4.4,
+     "seconds": 3.4,
      "vendor_has_no_answer": 1,
      "wrong": 0,
      "wrong_list": []
     },
     "krino": {
      "ids_that_are_not_cves": 0,
-     "missed": 1,
-     "missed_list": [
-      " CVE-2026-155100"
-     ],
-     "missed_not_counting_unimportant": 1,
+     "missed": 0,
+     "missed_list": [],
+     "missed_not_counting_unimportant": 0,
      "named_by_advisory_and_translated": 0,
-     "reported": 427,
-     "right": 424,
-     "seconds": 2.6,
-     "vendor_has_no_answer": 3,
+     "reported": 428,
+     "right": 427,
+     "seconds": 3.0,
+     "vendor_has_no_answer": 1,
      "wrong": 0,
      "wrong_list": []
     },
     "trivy": {
      "ids_that_are_not_cves": 0,
-     "missed": 0,
-     "missed_list": [],
-     "missed_not_counting_unimportant": 0,
+     "missed": 2,
+     "missed_list": [
+      " CVE-2026-154491",
+      " CVE-2026-155336"
+     ],
+     "missed_not_counting_unimportant": 2,
      "named_by_advisory_and_translated": 0,
      "reported": 425,
      "right": 425,
-     "seconds": 0.4,
+     "seconds": 0.3,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
     }
    },
    "vendor_publishes": "a definition for each CVE",
-   "vendor_says_not_vulnerable": 32921,
-   "vendor_says_vulnerable": 425
+   "vendor_says_not_vulnerable": 32955,
+   "vendor_says_vulnerable": 427
   },
   {
-   "definitions": 34150,
+   "definitions": 34186,
    "definitions_not_decided": 0,
-   "definitions_that_hold": 463,
+   "definitions_that_hold": 465,
    "family": "rhel",
    "image": "ubi-8",
    "judged_by": "the vendor's definitions, CVE by CVE",
@@ -881,10 +890,12 @@
    "scanners": {
     "grype": {
      "ids_that_are_not_cves": 0,
-     "missed": 9,
+     "missed": 11,
      "missed_list": [
+      " CVE-2026-154491",
       " CVE-2026-155100",
       " CVE-2026-155333",
+      " CVE-2026-155336",
       " CVE-2026-90802",
       " CVE-2026-90803",
       " CVE-2026-90804",
@@ -893,38 +904,36 @@
       " CVE-2026-90830",
       " CVE-2026-90831"
      ],
-     "missed_not_counting_unimportant": 9,
+     "missed_not_counting_unimportant": 11,
      "named_by_advisory_and_translated": 0,
      "reported": 468,
      "right": 467,
-     "seconds": 4.9,
+     "seconds": 3.2,
      "vendor_has_no_answer": 1,
      "wrong": 0,
      "wrong_list": []
     },
     "krino": {
      "ids_that_are_not_cves": 0,
-     "missed": 1,
-     "missed_list": [
-      " CVE-2026-155100"
-     ],
-     "missed_not_counting_unimportant": 1,
-     "named_by_advisory_and_translated": 0,
-     "reported": 480,
-     "right": 475,
-     "seconds": 2.7,
-     "vendor_has_no_answer": 3,
-     "wrong": 2,
-     "wrong_list": [
-      " CVE-2021-28861",
-      " CVE-2026-4786"
-     ]
-    },
-    "trivy": {
-     "ids_that_are_not_cves": 0,
      "missed": 0,
      "missed_list": [],
      "missed_not_counting_unimportant": 0,
+     "named_by_advisory_and_translated": 0,
+     "reported": 479,
+     "right": 478,
+     "seconds": 2.3,
+     "vendor_has_no_answer": 1,
+     "wrong": 0,
+     "wrong_list": []
+    },
+    "trivy": {
+     "ids_that_are_not_cves": 0,
+     "missed": 2,
+     "missed_list": [
+      " CVE-2026-154491",
+      " CVE-2026-155336"
+     ],
+     "missed_not_counting_unimportant": 2,
      "named_by_advisory_and_translated": 0,
      "reported": 476,
      "right": 476,
@@ -935,8 +944,8 @@
     }
    },
    "vendor_publishes": "a definition for each CVE",
-   "vendor_says_not_vulnerable": 37016,
-   "vendor_says_vulnerable": 476
+   "vendor_says_not_vulnerable": 37049,
+   "vendor_says_vulnerable": 478
   },
   {
    "definitions": 11527,
@@ -959,7 +968,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 88,
      "right": 7,
-     "seconds": 3.9,
+     "seconds": 3.2,
      "vendor_has_no_answer": 0,
      "wrong": 81,
      "wrong_list": [
@@ -1054,7 +1063,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 7,
      "right": 7,
-     "seconds": 1.1,
+     "seconds": 0.9,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -1098,7 +1107,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 804,
      "right": 344,
-     "seconds": 4.6,
+     "seconds": 3.4,
      "vendor_has_no_answer": 460,
      "wrong": 0,
      "wrong_list": []
@@ -1109,26 +1118,25 @@
      "missed_list": [],
      "missed_not_counting_unimportant": 0,
      "named_by_advisory_and_translated": 0,
-     "reported": 815,
+     "reported": 816,
      "right": 344,
-     "seconds": 2.9,
-     "vendor_has_no_answer": 471,
+     "seconds": 2.7,
+     "vendor_has_no_answer": 472,
      "wrong": 0,
      "wrong_list": []
     },
     "trivy": {
      "ids_that_are_not_cves": 0,
-     "missed": 4,
+     "missed": 3,
      "missed_list": [
       " CVE-2024-0397",
       " CVE-2024-7592",
-      " CVE-2026-152923",
       " CVE-2026-41411"
      ],
-     "missed_not_counting_unimportant": 4,
+     "missed_not_counting_unimportant": 3,
      "named_by_advisory_and_translated": 0,
-     "reported": 409,
-     "right": 340,
+     "reported": 410,
+     "right": 341,
      "seconds": 0.3,
      "vendor_has_no_answer": 69,
      "wrong": 0,
@@ -1160,7 +1168,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 358,
      "right": 244,
-     "seconds": 4.2,
+     "seconds": 3.3,
      "vendor_has_no_answer": 97,
      "wrong": 17,
      "wrong_list": [
@@ -1191,7 +1199,7 @@
      "named_by_advisory_and_translated": 19,
      "reported": 244,
      "right": 244,
-     "seconds": 1.2,
+     "seconds": 1.0,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -1241,7 +1249,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 366,
      "right": 229,
-     "seconds": 5.1,
+     "seconds": 3.3,
      "vendor_has_no_answer": 123,
      "wrong": 14,
      "wrong_list": [
@@ -1269,7 +1277,7 @@
      "named_by_advisory_and_translated": 19,
      "reported": 229,
      "right": 229,
-     "seconds": 1.4,
+     "seconds": 0.8,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -1284,7 +1292,7 @@
      "named_by_advisory_and_translated": 146,
      "reported": 228,
      "right": 228,
-     "seconds": 0.3,
+     "seconds": 0.2,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -1312,7 +1320,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 374,
      "right": 374,
-     "seconds": 4.1,
+     "seconds": 3.0,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -1325,7 +1333,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 378,
      "right": 374,
-     "seconds": 1.2,
+     "seconds": 0.7,
      "vendor_has_no_answer": 4,
      "wrong": 0,
      "wrong_list": []
@@ -1340,7 +1348,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 373,
      "right": 373,
-     "seconds": 0.3,
+     "seconds": 0.2,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -1398,7 +1406,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 809,
      "right": 402,
-     "seconds": 4.8,
+     "seconds": 3.2,
      "vendor_has_no_answer": 407,
      "wrong": 0,
      "wrong_list": []
@@ -1438,10 +1446,10 @@
      ],
      "missed_not_counting_unimportant": 28,
      "named_by_advisory_and_translated": 0,
-     "reported": 822,
+     "reported": 823,
      "right": 404,
-     "seconds": 3.1,
-     "vendor_has_no_answer": 418,
+     "seconds": 2.7,
+     "vendor_has_no_answer": 419,
      "wrong": 0,
      "wrong_list": []
     },
@@ -1459,7 +1467,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 427,
      "right": 427,
-     "seconds": 0.4,
+     "seconds": 0.2,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -1486,7 +1494,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 0,
      "right": 0,
-     "seconds": 2.9,
+     "seconds": 1.9,
      "vendor_has_no_answer": 0,
      "wrong": 0,
      "wrong_list": []
@@ -1499,7 +1507,7 @@
      "named_by_advisory_and_translated": 0,
      "reported": 4,
      "right": 0,
-     "seconds": 1.2,
+     "seconds": 0.7,
      "vendor_has_no_answer": 4,
      "wrong": 0,
      "wrong_list": []
@@ -1512,7 +1520,7 @@
      "named_by_advisory_and_translated": 8,
      "reported": 4,
      "right": 0,
-     "seconds": 0.2,
+     "seconds": 0.1,
      "vendor_has_no_answer": 4,
      "wrong": 0,
      "wrong_list": []
@@ -1522,13 +1530,13 @@
    "vendor_says_vulnerable": 0
   }
  ],
- "measured_at": "2026-12-24T18:21:41Z",
+ "measured_at": "2026-12-24T21:22:17Z",
  "tools": {
   "grype": "Version:             [not provided]; Supported DB Schema: 6",
   "grype_data_built": "2026-12-24T06:22:58Z",
   "krino": "0.0.1-dev",
-  "trivy": "Version: dev; Vulnerability DB:;   Version: 2;   UpdatedAt: 2026-12-23 19:14:37.767191551 +0000 UTC;   NextUpdate: 2026-12-24 19:14:37.767191151 +0000 UTC;   DownloadedAt: 2026-12-24 01:58:57.684809714 +0000 UTC; Java DB:;   Version: 1;   UpdatedAt: 2026-12-24 00:59:14.328681474 +0000 UTC;   NextUpdate: 2026-12-27 00:59:14.328680943 +0000 UTC;   DownloadedAt: 2026-12-24 17:58:04.604935997 +0000 UTC",
-  "trivy_data_updated": "2026-12-23T19:14:37.767191551Z"
+  "trivy": "Version: dev; Vulnerability DB:;   Version: 2;   UpdatedAt: 2026-12-24 19:11:03.116326841 +0000 UTC;   NextUpdate: 2026-12-25 19:11:03.116326419 +0000 UTC;   DownloadedAt: 2026-12-24 21:11:23.455402599 +0000 UTC; Java DB:;   Version: 1;   UpdatedAt: 2026-12-24 00:59:14.328681474 +0000 UTC;   NextUpdate: 2026-12-27 00:59:14.328680943 +0000 UTC;   DownloadedAt: 2026-12-24 17:58:04.604935997 +0000 UTC",
+  "trivy_data_updated": "2026-12-24T19:11:03.116326841Z"
  },
  "totals": {
   "not judged": {
@@ -1578,7 +1586,7 @@
     "missed_not_counting_unimportant": 28,
     "right": 778,
     "right_of_what_could_be_checked": 100.0,
-    "vendor_has_no_answer": 422,
+    "vendor_has_no_answer": 423,
     "wrong": 0
    },
    "trivy": {
@@ -1593,9 +1601,9 @@
   },
   "the vendor's definitions, CVE by CVE": {
    "grype": {
-    "found_of_what_the_vendor_lists": 98.8,
-    "missed": 34,
-    "missed_not_counting_unimportant": 34,
+    "found_of_what_the_vendor_lists": 98.5,
+    "missed": 43,
+    "missed_not_counting_unimportant": 43,
     "right": 2811,
     "right_of_what_could_be_checked": 95.5,
     "vendor_has_no_answer": 683,
@@ -1603,19 +1611,19 @@
    },
    "images": 10,
    "krino": {
-    "found_of_what_the_vendor_lists": 99.9,
-    "missed": 3,
-    "missed_not_counting_unimportant": 3,
-    "right": 2842,
-    "right_of_what_could_be_checked": 99.9,
-    "vendor_has_no_answer": 483,
-    "wrong": 2
+    "found_of_what_the_vendor_lists": 100.0,
+    "missed": 0,
+    "missed_not_counting_unimportant": 0,
+    "right": 2854,
+    "right_of_what_could_be_checked": 100.0,
+    "vendor_has_no_answer": 475,
+    "wrong": 0
    },
    "trivy": {
-    "found_of_what_the_vendor_lists": 98.1,
-    "missed": 53,
-    "missed_not_counting_unimportant": 53,
-    "right": 2792,
+    "found_of_what_the_vendor_lists": 98.0,
+    "missed": 58,
+    "missed_not_counting_unimportant": 58,
+    "right": 2796,
     "right_of_what_could_be_checked": 100.0,
     "vendor_has_no_answer": 72,
     "wrong": 0
@@ -1663,11 +1671,11 @@
   "https://secdb.alpinelinux.org/v3.20/main.json": "006511dfed3e828bcf08fa498f69710102496a03a2a2581466b88fd7323f8fd6",
   "https://secdb.alpinelinux.org/v3.23/community.json": "f91adad6c5a980191d1b28d19e4af2bfd57818cfcc81139b4b073a1d2e0ae884",
   "https://secdb.alpinelinux.org/v3.23/main.json": "f566ec6a6e8f207cade118b7823814b50ab26e39ea55cf08d8dc2ef7a3eb228e",
-  "https://security-metadata.canonical.com/oval/com.ubuntu.jammy.cve.oval.xml.bz2": "50d326c442e529517eaf25670406d41cdda61d61d20bc5d5b6a9ea57126f17f9",
-  "https://security-metadata.canonical.com/oval/com.ubuntu.noble.cve.oval.xml.bz2": "a17d312db121b626b7659affedd0b2dcc91a493d980e1a87add3e47bc2988672",
-  "https://security-tracker.debian.org/tracker/data/json": "96a3a3f2aa3d0a16e619e5d8fd8e695ee48f855862ab79e03f47604ade6781cb",
-  "https://security.access.redhat.com/data/oval/v2/RHEL8/rhel-8-including-unpatched.oval.xml.bz2": "289f776aae32666218861dd1e7326051f0c2ef6bd7674d5ec637931e3d9b66c3",
-  "https://security.access.redhat.com/data/oval/v2/RHEL9/rhel-9-including-unpatched.oval.xml.bz2": "cdf1069f694e263a286adfb2df60c3164593dadbb3e07406320f502fcf95165f",
+  "https://security-metadata.canonical.com/oval/com.ubuntu.jammy.cve.oval.xml.bz2": "ff4850f7667d215290173766cd689cbd145f91695b43e1cfc1566e1e5edde233",
+  "https://security-metadata.canonical.com/oval/com.ubuntu.noble.cve.oval.xml.bz2": "fdee27b9cbcfe4969da5a32efee4dd05638325f7d64e1828cc3230e0e8b683c9",
+  "https://security-tracker.debian.org/tracker/data/json": "b6848ea568046321c8be4766df4bb2e40ff53fc71e13a6f55465a30d27545cdb",
+  "https://security.access.redhat.com/data/oval/v2/RHEL8/rhel-8-including-unpatched.oval.xml.bz2": "e0295f695b71c3908ba3a4ca4d34aa4fb1b85ea9c917f3f73b6627da25e6d3db",
+  "https://security.access.redhat.com/data/oval/v2/RHEL9/rhel-9-including-unpatched.oval.xml.bz2": "030df8e01dae21fca79091a1769bd7f6f577211d021245340c09c8cbd9955483",
   "https://security.almalinux.org/oval/org.almalinux.alsa-9.xml.bz2": "0a33834fad85e7b4775d3914db6e205f5674f94756ce77b80c3a73dcfcccb66e"
  }
 }

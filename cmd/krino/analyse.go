@@ -20,6 +20,7 @@ import (
 	"github.com/radmike78/scanner/pkg/match"
 	"github.com/radmike78/scanner/pkg/provenance"
 	"github.com/radmike78/scanner/pkg/reach"
+	"github.com/radmike78/scanner/pkg/redhatoval"
 	"github.com/radmike78/scanner/pkg/redhatvex"
 	"github.com/radmike78/scanner/pkg/threat"
 )
@@ -42,6 +43,9 @@ type analyser struct {
 	// Red Hat-family images.
 	redhatVEX  bool
 	vexFetched bool
+	// ovalTried holds Red Hat's definitions for each release asked for in
+	// this run, nil where there were none to be had.
+	ovalTried map[string]*redhatoval.Index
 
 	dbs     map[string]*match.DB
 	fetched map[match.Ecosystem]bool
@@ -65,6 +69,27 @@ func (an *analyser) analyse(ctx context.Context, ref string, a *asset.Asset) ([]
 	db, err := an.db(ctx, ecos, releases)
 	if err != nil {
 		return nil, err
+	}
+	// Red Hat's definitions of what is unfixed, for this image's release:
+	// read once a day, and once per release in a run.
+	if major := match.RedHatMajor(a); major != "" && an.redhatVEX && !db.HasRedHatOVAL(major) {
+		if an.ovalTried == nil {
+			an.ovalTried = map[string]*redhatoval.Index{}
+		}
+		ix, tried := an.ovalTried[major]
+		if !tried {
+			if an.offline {
+				if ix, err = redhatoval.Load(an.dbDir, major); err != nil {
+					ix = nil
+				}
+			} else {
+				var st feed.State
+				ix, st = match.FetchRedHatOVAL(ctx, an.dbDir, major, an.maxAge, an.prior, an.log)
+				an.addFeed(st)
+			}
+			an.ovalTried[major] = ix
+		}
+		db.UseRedHatOVAL(major, ix)
 	}
 	if db.Count == 0 && len(ecos) > 0 {
 		why := "run without --offline, or point --db at a directory holding the archives"

@@ -69,17 +69,18 @@ with `become` only for the steps that need it, and only if you turn it on. See
 --step N` runs one for you, as the console's Fix this now does.
 
 For a vulnerable library, `krino fix-libraries` changes the version number
-where the application is built from, in `requirements.txt`, `package.json`
-or `pom.xml`, and can propose the change as a pull request. It does not
-merge, and does not move a library to a new major version unless asked.
+where the application is built from, in `requirements.txt`,
+`pyproject.toml`, `package.json`, `pom.xml`, `build.gradle` or `go.mod`,
+and can propose the change as a pull request. It does not merge, and does
+not move a library to a new major version unless asked.
 
 How accurate is it? Krino, Trivy and Grype were given the same 22 images,
 built on Debian, Alpine, Ubuntu, Red Hat, SUSE, Oracle, AlmaLinux and
 Amazon Linux, and checked against what each image's own vendor says.
-Krino found all but 3 of what the vendors list, and reported 2 things
-the vendors say are not there. Every place it disagreed with a
-vendor was looked into, and several were faults in Krino that are now
-fixed. The numbers, the method, and what they do not show are in
+On the 19 images a vendor's answer could judge, Krino found everything
+the vendors list and reported nothing the vendors say is not there.
+Every place it disagreed with a vendor in earlier runs was looked into,
+and several were faults in Krino that are now fixed. The numbers, the method, and what they do not show are in
 [the benchmark](docs/benchmark.md), and anyone can run it again.
 
 `krino bom` writes what a scan found installed as a software bill of

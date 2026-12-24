@@ -546,7 +546,7 @@ func (db *DB) matchRPM(p asset.Package, a *asset.Asset, scopes []rpmScope) []fin
 			seen[c] = true
 		}
 	}
-	if db.vex != nil && redHatFamily(a.Platform.Distro) {
+	if redHatFamily(a.Platform.Distro) && (db.vex != nil || db.ovalFor(a) != nil) {
 		out = append(out, db.matchVEX(p, a, db.vexProducts(a), seen)...)
 	}
 	return out

@@ -39,8 +39,10 @@ does not have your source.
 
 **Not covered yet:**
 
-- The Java runtime itself, when it was unpacked into the image and not
-  installed as an operating system package.
+- Vulnerabilities in the Java runtime itself, when it was unpacked into
+  the image and not installed as an operating system package. The runtime
+  is found and listed, and Krino says whether its release line is still
+  supported: see [Language runtimes](scanning.md#language-runtimes).
 - Libraries with no coordinates that are not on the list. They are reported
   as gaps.
 - Whether your application actually calls the vulnerable part of a library.
