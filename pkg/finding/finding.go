@@ -100,6 +100,12 @@ type Threat struct {
 	// records its use in ransomware campaigns.
 	KEVAddedAt    time.Time `json:"kev_added_at,omitempty"`
 	KEVRansomware bool      `json:"kev_ransomware,omitempty"`
+	// EUExploited marks a vulnerability the EU Vulnerability Database
+	// (ENISA) records as exploited. EUVDID is its number there, and
+	// EUExploitedAt the date the database gives for the exploitation.
+	EUExploited   bool      `json:"eu_exploited,omitempty"`
+	EUVDID        string    `json:"euvd_id,omitempty"`
+	EUExploitedAt time.Time `json:"eu_exploited_at,omitempty"`
 	// CVSSBase is recorded for reporting and for impact weighting only.
 	CVSSBase   float64 `json:"cvss_base,omitempty"`
 	CVSSVector string  `json:"cvss_vector,omitempty"`
@@ -118,6 +124,24 @@ type Threat struct {
 	// answer to three of the four SSVC questions when it exists, and is kept
 	// with its timestamp because exploitation status goes stale.
 	CISA *SSVCAssessment `json:"cisa_ssvc,omitempty"`
+}
+
+// Exploited reports whether a government catalogue records the
+// vulnerability as used in real attacks: CISA's in the United States or
+// ENISA's in the European Union.
+func (t Threat) Exploited() bool { return t.KEV || t.EUExploited }
+
+// ExploitedBy names the catalogues that record it as exploited.
+func (t Threat) ExploitedBy() string {
+	switch {
+	case t.KEV && t.EUExploited:
+		return "CISA KEV and the EU Vulnerability Database"
+	case t.KEV:
+		return "CISA KEV"
+	case t.EUExploited:
+		return "the EU Vulnerability Database"
+	}
+	return ""
 }
 
 // SSVCAssessment is one publisher's answer to the SSVC decision points that

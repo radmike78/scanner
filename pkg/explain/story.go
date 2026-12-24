@@ -626,6 +626,13 @@ func specifics(f finding.Finding, facts recordFacts, pkgType string, now time.Ti
 	if p := f.VulnPublished; !p.IsZero() && p.Before(now) {
 		add("Publicly known since", p.Format("January 2006")+" ("+ago(now.Sub(p))+")", false)
 	}
+	if f.Threat.EUExploited && !f.Threat.KEV {
+		s := "Yes, according to the EU Vulnerability Database"
+		if a := f.Threat.EUExploitedAt; !a.IsZero() {
+			s += ", since " + a.Format("January 2006")
+		}
+		add("Used in real attacks", s, false)
+	}
 	if f.Threat.KEV {
 		s := "Yes, according to CISA"
 		if a := f.Threat.KEVAddedAt; !a.IsZero() {

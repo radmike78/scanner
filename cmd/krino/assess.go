@@ -313,7 +313,7 @@ func assess(args []string, run assessRun) error {
 		targets = targets[:*maxImages]
 	}
 
-	intel := threat.LoadPinned(ctx, threat.KEVURL, threat.EPSSURL, "", "", *offline)
+	intel := threat.LoadWith(ctx, threat.Options{KEV: threat.KEVURL, EPSS: threat.EPSSURL, EUVD: threat.EUVDURL, Offline: *offline, Dir: *dbDir})
 	fmt.Fprintln(log, intel.Summary())
 	an := &analyser{dbDir: *dbDir, offline: *offline, maxAge: 24 * time.Hour, intel: intel, cveRecords: true,
 		provenance: *checkProvenance, keychain: shared, log: log, redhatVEX: *redhatUnfixed}

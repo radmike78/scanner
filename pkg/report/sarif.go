@@ -168,6 +168,9 @@ func result(f finding.Finding) Result {
 	if f.Threat.KEV {
 		props["kev"] = true
 	}
+	if f.Threat.EUExploited {
+		props["euExploited"], props["euvdId"] = true, f.Threat.EUVDID
+	}
 	if f.Threat.CVSSBase > 0 {
 		props["cvssBase"] = f.Threat.CVSSBase
 	}

@@ -35,6 +35,10 @@ type State struct {
 
 	ConsecutiveFailures int    `json:"consecutive_failures,omitempty"`
 	LastError           string `json:"last_error,omitempty"`
+	// Saved is set when the data came from a copy kept on disk by an
+	// earlier scan, because this one had no connection or the source did
+	// not answer. LastSuccess then says how old that copy is.
+	Saved bool `json:"saved_copy,omitempty"`
 }
 
 // Status is the freshness verdict for one source.

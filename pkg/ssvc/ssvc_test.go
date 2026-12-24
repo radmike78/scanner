@@ -96,3 +96,11 @@ func TestExploitEvidenceFromV4AndReferences(t *testing.T) {
 		t.Errorf("v4 attacked: %+v", d)
 	}
 }
+
+func TestTheEUDatabaseSayingExploitedIsActiveExploitation(t *testing.T) {
+	f := finding.Finding{Threat: finding.Threat{EUExploited: true, EUVDID: "EUVD-2026-5002"}}
+	d := Decide(f, Context{Mission: "high", MissionSource: "label"})
+	if d.Exploitation.Value != "active" || !strings.Contains(d.Exploitation.Source, "EU Vulnerability Database (EUVD-2026-5002)") {
+		t.Errorf("exploitation = %+v", d.Exploitation)
+	}
+}

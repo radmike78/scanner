@@ -170,6 +170,8 @@ func exploitation(f finding.Finding) Input {
 		return Input{Value: "active", Source: "malicious package: the package is the attack, and it runs wherever it is installed"}
 	case t.KEV:
 		return Input{Value: "active", Source: "listed in CISA's Known Exploited Vulnerabilities catalog"}
+	case t.EUExploited:
+		return Input{Value: "active", Source: "marked as exploited in the EU Vulnerability Database (" + t.EUVDID + ")"}
 	case t.CISA != nil && t.CISA.Exploitation == "active":
 		return Input{Value: "active", Source: cisaSource(t.CISA)}
 	case v4["E"] == "A":

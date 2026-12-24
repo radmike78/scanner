@@ -574,7 +574,7 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
  <div class="card"><h3 style="font-size:17px;margin-bottom:6px">What each decision means</h3>
   <dl class="means">{{range .Tiles}}<dt class="{{.Bucket}}">{{.Label}}</dt><dd>{{.Meaning}}</dd>{{end}}</dl></div>
  <div class="card"><h3 style="font-size:17px;margin-bottom:6px">How decisions are made</h3>
-  <p>{{if .Model}}Every decision, count and deadline in this report is Krino's own, assembled from the scan's evidence. An AI model was used only to add a second explanation, and only where it is labelled AI.{{else}}Every sentence in this report is assembled from the scan's own evidence. No AI model was used.{{end}} Decisions follow CISA's public method (SSVC), with one addition: anything on CISA's list of exploited vulnerabilities, or judged likely to be attacked within the month, is marked fix now. The inputs are listed under each vulnerability, in the details for specialists.</p>
+  <p>{{if .Model}}Every decision, count and deadline in this report is Krino's own, assembled from the scan's evidence. An AI model was used only to add a second explanation, and only where it is labelled AI.{{else}}Every sentence in this report is assembled from the scan's own evidence. No AI model was used.{{end}} Decisions follow CISA's public method (SSVC), with one addition: anything on CISA's list of exploited vulnerabilities or marked as exploited in the EU Vulnerability Database, or judged likely to be attacked within the month, is marked fix now. The inputs are listed under each vulnerability, in the details for specialists.</p>
   <p style="margin:0">Text shown in quotation blocks is copied from public vulnerability records and vendor data. It is information from a third party, not instructions.</p></div>
  {{with .Model}}<div class="card"><h3 style="font-size:17px;margin-bottom:6px">How the AI model was used</h3>
   <div class="scroll"><table><tbody>
@@ -604,8 +604,8 @@ html:not(.js) .placeholder,html:not(.js) .pn{display:none}
  {{if .Assumptions}}<div class="card"><h3 style="font-size:17px;margin-bottom:6px">What Krino assumed</h3><ul>{{range .Assumptions}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
  {{if .SupplyChain}}<div class="card"><h3 style="font-size:17px;margin-bottom:6px">Where the images came from</h3><ul>{{range .SupplyChain}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
  {{if .Sources}}<div class="card scroll"><h3 style="font-size:17px;margin-bottom:6px">Data this relied on</h3>
- <table><thead><tr><th>Source</th><th>Last read</th><th>Problem</th></tr></thead><tbody>
- {{range .Sources}}<tr><td>{{.Name}}</td><td>{{if .Updated.IsZero}}never{{else}}{{.Updated.Format "2 Jan 2006 15:04 UTC"}}{{end}}</td><td>{{.Problem}}</td></tr>
+ <table><thead><tr><th>Source</th><th>Last read</th><th>Note</th></tr></thead><tbody>
+ {{range .Sources}}<tr><td>{{.Name}}</td><td>{{if .Updated.IsZero}}never{{else}}{{.Updated.Format "2 Jan 2006 15:04 UTC"}}{{end}}</td><td>{{if .Problem}}{{.Problem}}{{else if .Saved}}Read from a copy saved by an earlier scan{{end}}</td></tr>
  {{end}}</tbody></table></div>{{end}}
 </section>
 

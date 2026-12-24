@@ -14,6 +14,7 @@ weighed.
 | Distro advisories | Alpine secdb, Debian/Ubuntu OVAL, SUSE, Amazon ALAS, Wolfi/Chainguard | Vendors know their own backports. |
 | `govulncheck` vulndb | Go | Symbol-level reachability — real reachability, not heuristic. |
 | CISA KEV, EPSS | prioritization only | Never detection inputs. |
+| EU Vulnerability Database (ENISA) | prioritization only | The vulnerabilities it marks as exploited, with their EUVD numbers. Counts as CISA's list does. See below. |
 | OSSF malicious-packages | supply chain | A genuine gap in Trivy and Grype. |
 | EOL/support data | unsupported components | An unsupported runtime is a finding in its own right. |
 | NVD/CPE | fallback only | Enrichment backlog makes it unreliable as a primary source. |
@@ -79,7 +80,41 @@ than to agree loudly ([consensus.md](consensus.md)):
   reachability statement, not a coverage gap.
 - **osv-scanner** — an independent read on language ecosystems.
 
+## The EU Vulnerability Database
+
+ENISA, the EU's cybersecurity agency, runs a vulnerability database at
+[euvd.enisa.europa.eu](https://euvd.enisa.europa.eu). Krino reads the list
+of vulnerabilities it marks as exploited.
+
+- **It counts as CISA's list does.** A vulnerability either catalogue
+  records as used in real attacks is marked fix now, unless it is proven
+  unused where it runs. The report says which catalogue said so, and gives
+  the EUVD number.
+- **It is mostly the same list, and not only that.** On 24 December 2026
+  the EU list held all 1,867 of CISA's entries and 35 more.
+- **It is read once a morning.** The database has no single file of the
+  list, so reading it takes about twenty requests. Krino keeps what it read
+  and asks again after twelve hours.
+- `--euvd ""` on `krino scan` turns it off.
+
+Krino does not read the rest of the EU database: its descriptions, scores
+and product names for vulnerabilities that are not marked as exploited.
+
 ## Offline
+
+Krino keeps a copy of the three attack-data sources (CISA KEV, EPSS and the
+EU list) each time it reads them, in `attack-data` under the advisory
+directory. A scan with `--offline`, or one where a source does not answer,
+uses the copy.
+
+- A copy up to 30 days old is used. Older than that it is left out, and the
+  report says attack data is missing.
+- The report always says when a copy was used. When the copy is three days
+  old or more, the summary says how old, and that attacks reported since
+  are not in it.
+- To carry attack data to a machine with no connection, copy the
+  `attack-data` directory with the rest of the advisory directory.
+- A scan that has never had a connection has no copy, and says so.
 
 A local cached vulnerability database is a requirement, not an optimisation:
 air-gapped clusters are common in exactly the regulated environments that run

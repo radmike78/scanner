@@ -652,8 +652,14 @@ krino scan registry.internal/team/app:1.4 --db ./osv --offline \
   advisory directory of a machine that has run an online scan of a Red
   Hat-family image (`~/.cache/krino/db`). Without it an offline scan of such
   an image reports a gap.
-- `--kev` and `--epss` take local files as well as web addresses. Pass `""`
-  to skip either one; ranking is weaker without them, and the report says so.
+- Attack data (CISA KEV, EPSS and the EU's list of exploited
+  vulnerabilities) is kept in `attack-data` under the advisory directory
+  each time an online scan reads it. An `--offline` scan uses that copy, for
+  up to 30 days, and the report says how old it is. Copy the directory
+  along with the rest.
+- `--kev`, `--epss` and `--euvd` take local files as well as web addresses.
+  Pass `""` to skip one; ranking is weaker without them, and the report
+  says so.
 - An `--offline` scan cannot tell how old its data is, so
   `triage --fail-on-stale` cannot check it.
 

@@ -267,6 +267,7 @@ Everything else:
   krino integrate add KIND NAME [--endpoint URL] [--set k=v]... [--secret role=env:VAR|file:PATH]... [--secret-stdin role]
   krino integrate list | check NAME | grant NAME [--include-rbac] | remove NAME | kinds
   krino scan      IMAGE [--platform linux/amd64] [--db DIR] [--offline] [--format text|json|sarif] [--output FILE]
+                  [--kev SRC] [--epss SRC] [--euvd SRC]
   krino autofix   IMAGE --candidate IMAGE --containerfile PATH
                   [--write DIR | --github owner/repo [--dry-run]] [--no-proof]
   krino rebase-oci --tenant TEAM --input INPUTDIR --authority ED25519_PUBLIC_HEX [--profile-sha256 HEX] --output NEWDIR
@@ -457,6 +458,7 @@ func autofixCmd(args []string) error {
 	offline := fs.Bool("offline", false, "use only the archives already in --db")
 	kevSrc := fs.String("kev", threat.KEVURL, "CISA KEV catalogue: a URL or a local file, empty to skip")
 	epssSrc := fs.String("epss", threat.EPSSURL, "EPSS scores: a URL or a local file, empty to skip")
+	euvdSrc := fs.String("euvd", threat.EUVDURL, "the EU Vulnerability Database's exploited list: a URL or a file saved by Krino, empty to skip")
 	authFile := fs.String("auth-file", "", "Docker config.json or Podman auth.json")
 	pullSecret := fs.String("pull-secret", "", "Kubernetes image pull secret")
 	ghRepo := fs.String("github", "", "open a pull request against this repository, as owner/name")
@@ -501,7 +503,7 @@ func autofixCmd(args []string) error {
 		}
 		graph := asset.Graph{Assets: []asset.Asset{*a}}
 		corr := correlate.Correlate(&graph, nil)
-		intel := threat.LoadPinned(ctx, *kevSrc, *epssSrc, "", "", *offline)
+		intel := threat.LoadWith(ctx, threat.Options{KEV: *kevSrc, EPSS: *epssSrc, EUVD: *euvdSrc, Offline: *offline, Dir: *dbDir})
 		fmt.Fprintln(os.Stderr, intel.Summary())
 		scored := prioritize.Apply(corr.Apply(intel.Apply(db.Match(a))), &graph, prioritize.DefaultPolicy())
 		fmt.Fprintf(os.Stderr, "scanned %s: %d package(s), %d finding(s)\n", ref, len(a.Packages), len(scored))
@@ -690,6 +692,7 @@ func rebaseCmd(args []string) error {
 	maxAge := fs.Duration("max-db-age", 24*time.Hour, "re-download an advisory archive older than this")
 	kevSrc := fs.String("kev", threat.KEVURL, "CISA KEV catalogue: a URL or a local file, empty to skip")
 	epssSrc := fs.String("epss", threat.EPSSURL, "EPSS scores: a URL or a local file, empty to skip")
+	euvdSrc := fs.String("euvd", threat.EUVDURL, "the EU Vulnerability Database's exploited list: a URL or a file saved by Krino, empty to skip")
 	authFile := fs.String("auth-file", "", "Docker config.json or Podman auth.json")
 	pullSecret := fs.String("pull-secret", "", "Kubernetes image pull secret")
 	format := fs.String("format", "text", "text or json")
@@ -739,7 +742,7 @@ func rebaseCmd(args []string) error {
 		}
 		graph := asset.Graph{Assets: []asset.Asset{*a}}
 		corr := correlate.Correlate(&graph, nil)
-		intel := threat.LoadPinned(ctx, *kevSrc, *epssSrc, "", "", *offline)
+		intel := threat.LoadWith(ctx, threat.Options{KEV: *kevSrc, EPSS: *epssSrc, EUVD: *euvdSrc, Offline: *offline, Dir: *dbDir})
 		fmt.Fprintln(os.Stderr, intel.Summary())
 		scored := prioritize.Apply(corr.Apply(intel.Apply(db.Match(a))), &graph, prioritize.DefaultPolicy())
 		fmt.Fprintf(os.Stderr, "scanned %s: %d package(s), %d finding(s)\n", ref, len(a.Packages), len(scored))
@@ -981,6 +984,7 @@ func reevalCmd(args []string) error {
 	maxAge := fs.Duration("max-db-age", time.Hour, "re-download an advisory archive older than this")
 	kevSrc := fs.String("kev", threat.KEVURL, "CISA KEV catalogue: a URL or a local file, empty to skip")
 	epssSrc := fs.String("epss", threat.EPSSURL, "EPSS scores: a URL or a local file, empty to skip")
+	euvdSrc := fs.String("euvd", threat.EUVDURL, "the EU Vulnerability Database's exploited list: a URL or a file saved by Krino, empty to skip")
 	format := fs.String("format", "text", "text or json")
 	dryRun := fs.Bool("dry-run", false, "report what changed without updating the stored results")
 	failOnUrgent := fs.Bool("fail-on-urgent", false, "exit non-zero when something became known-exploited or sharply more likely to be")
@@ -1042,7 +1046,7 @@ func reevalCmd(args []string) error {
 	// whichever archive happened to be downloaded.
 	feeds = match.Reconcile(feeds, db, prior, now)
 
-	intel := threat.LoadPinned(ctx, *kevSrc, *epssSrc, "", "", *offline)
+	intel := threat.LoadWith(ctx, threat.Options{KEV: *kevSrc, EPSS: *epssSrc, EUVD: *euvdSrc, Offline: *offline, Dir: *dbDir})
 	fmt.Fprintf(os.Stderr, "%s\n", intel.Summary())
 	feeds = append(feeds, intel.States(now)...)
 
@@ -1139,6 +1143,7 @@ func scan(args []string) error {
 	skipTLS := fs.Bool("insecure-skip-tls-verify", false, "retired, configure a trusted registry CA instead")
 	kevSrc := fs.String("kev", threat.KEVURL, "CISA KEV catalogue: a URL or a local file, empty to skip")
 	epssSrc := fs.String("epss", threat.EPSSURL, "EPSS scores: a URL or a local file, empty to skip")
+	euvdSrc := fs.String("euvd", threat.EUVDURL, "the EU Vulnerability Database's exploited list: a URL or a file saved by Krino, empty to skip")
 	checkProvenance := fs.Bool("provenance", true, "look for signatures, provenance attestations and SBOMs in the registry (skipped with --offline)")
 	redhatUnfixed := fs.Bool("redhat-unfixed", true, "for RHEL, UBI, CentOS, Rocky and Alma images, also report what Red Hat has not fixed, deferred or will not fix (its VEX data; the first run downloads several hundred megabytes once)")
 	signedBy := fs.String("signed-by", "", "expected keyless signer identity (regular expression), to verify the signature with cosign")
@@ -1233,7 +1238,7 @@ func scan(args []string) error {
 	}
 
 	// Exploitation data ranks what was found; it never finds anything.
-	intel := threat.LoadPinned(ctx, *kevSrc, *epssSrc, "", "", *offline)
+	intel := threat.LoadWith(ctx, threat.Options{KEV: *kevSrc, EPSS: *epssSrc, EUVD: *euvdSrc, Offline: *offline, Dir: *dbDir})
 	fmt.Fprintf(os.Stderr, "%s\n\n", intel.Summary())
 
 	an := &analyser{

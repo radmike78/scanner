@@ -178,9 +178,9 @@ func Score(f finding.Finding, t Target, p Policy) finding.Score {
 	// applied after the score and always explain themselves.
 	expedited := p.FastLane.Effective().HighEPSSExposed(f, t.Exposure)
 	switch {
-	case f.Threat.KEV && f.Reachability != finding.ReachabilityInstalled:
+	case f.Threat.Exploited() && f.Reachability != finding.ReachabilityInstalled:
 		action = finding.ActionAct
-		reasons = append(reasons, "in CISA KEV and not proven unused: acting regardless of score")
+		reasons = append(reasons, "in "+f.Threat.ExploitedBy()+" and not proven unused: acting regardless of score")
 	case p.DemoteNVDOnlyDistroMatches && nvdOnlyVendorManaged(f):
 		if action == finding.ActionAct {
 			action = finding.ActionSchedule
@@ -254,8 +254,8 @@ func suppress(f finding.Finding, p Policy) (finding.Score, bool) {
 // every score into noise. The log transform keeps the interesting range
 // (0.001..0.5) spread out: 0.01 -> 0.34, 0.1 -> 0.50, 0.5 -> 0.85.
 func exploitFactor(t finding.Threat) (float64, string) {
-	if t.KEV {
-		return 1.0, "listed in CISA KEV: known exploited in the wild"
+	if t.Exploited() {
+		return 1.0, "listed in " + t.ExploitedBy() + ": known exploited in the wild"
 	}
 	if t.EPSS <= 0 {
 		return 0.2, "no EPSS score available: treated as low-but-unknown exploitation likelihood"

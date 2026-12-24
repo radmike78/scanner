@@ -274,7 +274,7 @@ func Select(findings []finding.Finding, g *asset.Graph, ledger Ledger, p Policy,
 // HighEPSSExposed reports whether the prediction and exposure meet the
 // fast-lane threshold. KEV entries have their own trigger.
 func (p Policy) HighEPSSExposed(f finding.Finding, e asset.Exposure) bool {
-	return !f.Threat.KEV && e == asset.ExposureInternet && p.EPSSThreshold > 0 && f.Threat.EPSS >= p.EPSSThreshold
+	return !f.Threat.Exploited() && e == asset.ExposureInternet && p.EPSSThreshold > 0 && f.Threat.EPSS >= p.EPSSThreshold
 }
 
 // classify decides whether a finding belongs in the lane, and why.
@@ -287,7 +287,7 @@ func classify(f finding.Finding, a *asset.Asset, p Policy) ([]Trigger, []string)
 		f.Reachability == finding.ReachabilityLoaded ||
 		f.Reachability == finding.ReachabilityExposed
 
-	if f.Threat.KEV {
+	if f.Threat.Exploited() {
 		// Proven-unused code is the one exemption, and it requires positive
 		// evidence: an unobserved asset does not qualify, because nobody looked.
 		if f.Reachability == finding.ReachabilityInstalled {
@@ -295,10 +295,10 @@ func classify(f finding.Finding, a *asset.Asset, p Policy) ([]Trigger, []string)
 		}
 		if running {
 			triggers = append(triggers, TriggerExploitedAndRunning)
-			reasons = append(reasons, "listed in CISA KEV, and an agent saw this code running")
+			reasons = append(reasons, "listed in "+f.Threat.ExploitedBy()+", and an agent saw this code running")
 		} else {
 			triggers = append(triggers, TriggerKEV)
-			reasons = append(reasons, "listed in CISA KEV: exploitation is being reported, not predicted")
+			reasons = append(reasons, "listed in "+f.Threat.ExploitedBy()+": exploitation is being reported, not predicted")
 		}
 	}
 

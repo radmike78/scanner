@@ -29,7 +29,7 @@ vulnerability, once, however many packages and images carry it:
 | **In plain terms** | One sentence: who could do what, and what they would need |
 | **What is the weakness?** | What the affected software is, the kind of mistake in everyday terms, and the official description, quoted |
 | **How an attacker would use it** | The attack one stage at a time: how they find you, how they get in, how they set the flaw off, and what they do next |
-| **Is anyone doing this?** | CISA's list of exploited vulnerabilities, CISA's own assessment, and the EPSS prediction |
+| **Is anyone doing this?** | CISA's list of exploited vulnerabilities, the EU Vulnerability Database's, CISA's own assessment, and the EPSS prediction |
 | **Could it happen here?** | Each thing an attack needs, and whether it is in place for this image where it runs |
 | **What could it cost us?** | What the attacker gets, what that means for the organisation, and what about this deployment makes it worse or better |
 | **How urgent is it?** | The decision, with what makes it urgent and what holds it back |
@@ -187,7 +187,7 @@ lead the summary. A value is never shown. See
 | `--fail-on fix_now\|fix_soon` | Exit non-zero for CI when anything is that urgent, or when the scan has gaps. An AI model file that would run commands, or that differs from its signature, counts as fix now. So does a credential stored in the image, or a sign that something was put there to do harm |
 | `--include-network-policies` | With `--cluster`, also read which network policies select each workload. The credential needs permission to list them, which the standard reader role does not include |
 | `--max-images N` | Limit how many images are assessed (a registry defaults to 20) |
-| `--offline` | Use only advisory data already downloaded |
+| `--offline` | Use only data already downloaded. Attack data comes from the copy an earlier online scan kept, and the report says how old it is |
 | `--ansible DIR` | Also write [Ansible playbooks](fix-options.md) for the fixes Krino can automate. Krino writes them; it does not run them |
 | `--model NAME --chat` | Open the report with a box for asking [your own AI model](ai-model.md) about what it shows. Nothing is sent until you ask |
 | `--model NAME --model-explain` | Save the model's explanation of the most urgent vulnerabilities in the report, below Krino's own |

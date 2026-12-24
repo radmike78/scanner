@@ -545,7 +545,8 @@ bundles you can run.
 for rpm images (RHEL and UBI, CentOS, Rocky, AlmaLinux, Oracle Linux, Amazon
 Linux 2 and 2023, Fedora, SUSE, openSUSE), plus
 npm and Python packages and Go programs inside them, matched against OSV and
-enriched with KEV, EPSS and CVE records carrying CISA's SSVC assessments.
+enriched with KEV, EPSS, the EU Vulnerability Database's list of exploited
+vulnerabilities, and CVE records carrying CISA's SSVC assessments.
 `krino plan` turns the result into a plan of attack. `krino scan --cluster`
 scans everything running in a cluster through a read-only integration; see
 [integrations.md](docs/integrations.md). `krino scan --registry` scans

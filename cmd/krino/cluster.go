@@ -114,7 +114,7 @@ func clusterScan(args []string) error {
 	if err != nil {
 		return err
 	}
-	intel := threat.LoadPinned(ctx, threat.KEVURL, threat.EPSSURL, "", "", *offline)
+	intel := threat.LoadWith(ctx, threat.Options{KEV: threat.KEVURL, EPSS: threat.EPSSURL, EUVD: threat.EUVDURL, Offline: *offline, Dir: *dbDir})
 	fmt.Fprintln(os.Stderr, intel.Summary())
 	an := &analyser{dbDir: *dbDir, offline: *offline, maxAge: 24 * time.Hour, intel: intel, cveRecords: true,
 		provenance: *checkProvenance, keychain: keychain, log: os.Stderr, redhatVEX: *redhatUnfixed}

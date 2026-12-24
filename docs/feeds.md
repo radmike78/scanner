@@ -24,6 +24,7 @@ staleness budget:
 | OSV.dev | 1h | 1d | per-ecosystem archives with ETag |
 | GHSA | 1h | 1d | language ecosystems |
 | CISA KEV | 2h | 2d | a KEV addition promotes findings to act_now immediately |
+| EU Vulnerability Database, exploited list | 12h | 2d | counts as KEV does; read by paging, so kept for twelve hours |
 | NVD | 2h | 7d | fallback only; unkeyed sync is rate-limited into hours |
 | MSRC | 6h | 2d | monthly cadence, but out-of-band fixes cannot wait a month |
 | EPSS | 6h | 3d | rescored daily; ranking input only |

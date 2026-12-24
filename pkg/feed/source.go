@@ -165,6 +165,12 @@ func DefaultSources() []Source {
 			Notes: "a KEV addition promotes findings to act_now immediately, so lag here directly delays response",
 		},
 		{
+			ID: "euvd", Name: "EU Vulnerability Database (ENISA), exploited vulnerabilities", Kind: KindThreat, Authority: AuthorityGovernment,
+			URL:     "https://euvdservices.enisa.europa.eu/api/",
+			Cadence: 12 * hour, MaxStaleness: 2 * day,
+			Notes: "the vulnerabilities ENISA marks as exploited, with their EUVD numbers; ranking input only, never a detection source",
+		},
+		{
 			ID: "cve-records", Name: "CVE records with CISA vulnrichment (SSVC, CWE, CVSS)", Kind: KindThreat, Authority: AuthorityGovernment,
 			URL:     "https://cveawg.mitre.org/api/cve/",
 			Cadence: day, MaxStaleness: 7 * day,

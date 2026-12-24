@@ -339,6 +339,9 @@ type Source struct {
 	Name    string    `json:"name"`
 	Updated time.Time `json:"updated,omitempty"`
 	Problem string    `json:"problem,omitempty"`
+	// Saved is set when the source was read from a copy kept by an
+	// earlier scan, not from the publisher.
+	Saved bool `json:"saved_copy,omitempty"`
 }
 
 // Input is what a report is built from.
@@ -648,7 +651,7 @@ func Build(in Input) *Report {
 	r.Assumptions = assumptions(p)
 	r.SupplyChain = p.SupplyChain
 	for _, s := range in.Feeds {
-		src := Source{Name: strings.Trim(s.SourceID+" "+s.Scope, " "), Updated: s.LastSuccess}
+		src := Source{Name: strings.Trim(s.SourceID+" "+s.Scope, " "), Updated: s.LastSuccess, Saved: s.Saved}
 		if s.LastError != "" {
 			src.Problem = s.LastError
 		} else if s.LastSuccess.IsZero() {
@@ -811,8 +814,13 @@ func inTheWild(f finding.Finding, b brief.Brief) string {
 	switch b.Exploited.Level {
 	case "active":
 		s = "Yes. Attackers are using this flaw in real attacks."
-		if f.Threat.KEV {
+		switch {
+		case f.Threat.KEV && f.Threat.EUExploited:
+			s += " It is on CISA's list of known exploited vulnerabilities, and the EU Vulnerability Database marks it as exploited (" + f.Threat.EUVDID + ")."
+		case f.Threat.KEV:
 			s += " It is on CISA's list of known exploited vulnerabilities."
+		case f.Threat.EUExploited:
+			s += " The EU Vulnerability Database marks it as exploited (" + f.Threat.EUVDID + ")."
 		}
 	case "poc":
 		s = "Not seen in real attacks yet, but working exploit code is public, which makes an attack easy to start."
@@ -873,6 +881,8 @@ func why(bucket Bucket, f finding.Finding, b brief.Brief, ex *plan.Excluded, has
 	}
 	if f.Threat.KEV {
 		more = append(more, "it is on CISA's list of flaws under active attack")
+	} else if f.Threat.EUExploited {
+		more = append(more, "the EU Vulnerability Database marks it as under active attack")
 	}
 	if e := f.Threat.EPSS; e >= 0.10 {
 		more = append(more, fmt.Sprintf("attack attempts are judged likely (%.0f%% chance in 30 days)", e*100))
@@ -1185,7 +1195,15 @@ func summarize(r *Report) (string, []string) {
 		break
 	}
 	for _, s := range r.Sources {
-		if s.Problem != "" && (strings.HasPrefix(s.Name, "cisa-kev") || strings.HasPrefix(s.Name, "epss")) {
+		attack := strings.HasPrefix(s.Name, "cisa-kev") || strings.HasPrefix(s.Name, "epss") || strings.HasPrefix(s.Name, "euvd")
+		if s.Problem == "" && s.Saved && attack && !s.Updated.IsZero() {
+			// Used, and said: a list of what is under attack that is some
+			// days old cannot name what has come under attack since.
+			if days := int(r.GeneratedAt.Sub(s.Updated).Hours() / 24); days >= 3 {
+				t = append(t, fmt.Sprintf("Attack data from %s came from a copy saved by an earlier scan, and is %d days old. Attacks reported since are not in it, so urgency may be understated.", s.Name, days))
+			}
+		}
+		if s.Problem != "" && attack {
 			t = append(t, fmt.Sprintf("Attack data from %s could not be used (%s), so urgency may be understated.", s.Name, s.Problem))
 		}
 	}

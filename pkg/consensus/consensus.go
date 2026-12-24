@@ -196,6 +196,9 @@ func merge(group []EngineFinding) finding.Finding {
 			best.Threat.CVSSVector = f.Threat.CVSSVector
 		}
 		best.Threat.KEV = best.Threat.KEV || f.Threat.KEV
+		if f.Threat.EUExploited && !best.Threat.EUExploited {
+			best.Threat.EUExploited, best.Threat.EUVDID, best.Threat.EUExploitedAt = true, f.Threat.EUVDID, f.Threat.EUExploitedAt
+		}
 		if severityRank(f.Severity) > severityRank(best.Severity) {
 			best.Severity = f.Severity
 		}

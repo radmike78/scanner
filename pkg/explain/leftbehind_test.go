@@ -5,9 +5,13 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/radmike78/scanner/pkg/asset"
 	"github.com/radmike78/scanner/pkg/contentscan"
+	"github.com/radmike78/scanner/pkg/feed"
+	"github.com/radmike78/scanner/pkg/finding"
+	"github.com/radmike78/scanner/pkg/plan"
 )
 
 func leaky(a *asset.Asset) {
@@ -104,5 +108,45 @@ func TestOnePossiblePasswordIsAQuestionNotAnAlarm(t *testing.T) {
 	}
 	if len(r.Takeaways) == 0 || !strings.Contains(r.Takeaways[0], "1 value reads like a password") {
 		t.Errorf("takeaways = %q", r.Takeaways)
+	}
+}
+
+// A list of what is under attack that came from a copy saved days ago is
+// used, and the report says how old it is.
+func TestASavedCopyOfAttackDataIsSaidWithItsAge(t *testing.T) {
+	feeds := func(days int, saved bool) []feed.State {
+		return []feed.State{{SourceID: "cisa-kev", Records: 1800, LastSuccess: now.Add(-time.Duration(days) * 24 * time.Hour), Saved: saved}}
+	}
+	one := vuln("CVE-2026-0001", "openssl-libs", "3.0.7-1.el9", "3.0.7-9.el9", nil)
+	g := &asset.Graph{Assets: []asset.Asset{{ID: img, Kind: asset.KindContainerImage, Name: "registry.example/shop/web:1.0"}}}
+	say := func(fs []feed.State) string {
+		p := plan.Build(plan.Input{Findings: []finding.Finding{one}, Graph: g, Policy: plan.DefaultPolicy(), Now: now})
+		return strings.Join(Build(Input{Scope: "x", Findings: []finding.Finding{one}, Graph: g, Plan: p, Now: now, Feeds: fs}).Takeaways, " | ")
+	}
+	if got := say(feeds(9, true)); !strings.Contains(got, "Attack data from cisa-kev came from a copy saved by an earlier scan, and is 9 days old.") {
+		t.Errorf("nine days, saved: %s", got)
+	}
+	if got := say(feeds(1, true)); strings.Contains(got, "saved by an earlier scan") {
+		t.Errorf("a day-old copy is not worth a warning: %s", got)
+	}
+	if got := say(feeds(9, false)); strings.Contains(got, "saved by an earlier scan") {
+		t.Errorf("a fresh read of a list that has not changed in nine days is not a saved copy: %s", got)
+	}
+}
+
+func TestExploitedAccordingToTheEUIsSaidInTheReport(t *testing.T) {
+	r := buildOn(t, nil, vuln("CVE-2026-0002", "openssl-libs", "3.0.7-1.el9", "3.0.7-9.el9", func(f *finding.Finding) {
+		f.Threat = finding.Threat{EUExploited: true, EUVDID: "EUVD-2026-5002", EUExploitedAt: now.Add(-48 * time.Hour), CVSSBase: 7.5}
+		f.Score = &finding.Score{Value: 90, Action: finding.ActionAct}
+	}))
+	var page bytes.Buffer
+	if err := WriteHTML(&page, r, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page.String(), "The EU Vulnerability Database marks it as exploited (EUVD-2026-5002).") || !strings.Contains(page.String(), "Yes, according to the EU Vulnerability Database, since ") || strings.Contains(page.String(), "CISA's list of known exploited") {
+		t.Error("the report does not say the EU database marks it as exploited")
+	}
+	if r.Counts.ByBucket[FixNow] != 1 {
+		t.Errorf("buckets = %+v", r.Counts.ByBucket)
 	}
 }

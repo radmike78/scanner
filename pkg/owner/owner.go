@@ -205,7 +205,7 @@ func Route(findings []finding.Finding, assets map[string]*asset.Asset, r Resolve
 		item.Findings = appendUnique(item.Findings, f.RuleID)
 		item.Assets = appendUnique(item.Assets, f.Asset)
 		item.Clears++
-		if f.Threat.KEV {
+		if f.Threat.Exploited() {
 			item.KnownExploited = true
 		}
 		if a != nil && a.Workload != nil && a.Workload.Exposure == asset.ExposureInternet {

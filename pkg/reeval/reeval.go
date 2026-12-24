@@ -232,7 +232,7 @@ func (c Change) Urgent() bool {
 	case ChangeExploited, ChangeEscalated:
 		return true
 	case ChangeAppeared:
-		return c.Finding.Threat.KEV
+		return c.Finding.Threat.Exploited()
 	}
 	return false
 }
@@ -281,8 +281,8 @@ func Diff(before, after []finding.Finding) []Change {
 func compare(prev, f finding.Finding) []Change {
 	var out []Change
 
-	if !prev.Threat.KEV && f.Threat.KEV {
-		out = append(out, change(ChangeExploited, f, "not listed", "listed in CISA KEV",
+	if !prev.Threat.Exploited() && f.Threat.Exploited() {
+		out = append(out, change(ChangeExploited, f, "not listed", "listed in "+f.Threat.ExploitedBy(),
 			"exploitation of this is now being reported rather than predicted"))
 	}
 	if d := f.Threat.EPSS - prev.Threat.EPSS; d >= EscalationStep {

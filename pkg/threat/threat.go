@@ -15,6 +15,7 @@ package threat
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -59,6 +60,9 @@ type Intel struct {
 	Loaded []string
 	// Missing records sources that could not be loaded, with the reason.
 	Missing []string
+	// EU maps a CVE to its entry in the EU Vulnerability Database, for the
+	// vulnerabilities that database marks as exploited.
+	EU      map[string]EUEntry
 	sources map[string]*sourceRead
 }
 
@@ -87,6 +91,11 @@ type sourceRead struct {
 	expired           bool
 	issued, attempted time.Time
 	digest, method    string
+	// keep, when set, receives the bytes as they are read, so that a copy
+	// that passed every check can be saved for a scan with no connection.
+	keep *bytes.Buffer
+	// saved is set when what was read is such a copy.
+	saved bool
 }
 
 // staleBudget is how old a source's own publication date may be.
@@ -100,6 +109,9 @@ type sourceRead struct {
 // quiet. A local copy keeps the short budget, because for a file its date is
 // the only evidence of how old the copy is.
 func staleBudget(id, method string) time.Duration {
+	if strings.HasPrefix(method, savedCopy) {
+		return savedMax
+	}
 	budget := feed.SourceByID(feed.DefaultSources())[id].MaxStaleness
 	if id == "cisa-kev" && strings.HasPrefix(method, "HTTPS") && budget < kevQuiet {
 		budget = kevQuiet
@@ -123,52 +135,7 @@ var (
 // LoadPinned checks optional operator-provided SHA-256 pins over source
 // bytes (including gzip framing) before publishing either set of scores.
 func LoadPinned(ctx context.Context, kevSrc, epssSrc, kevPin, epssPin string, offline bool) *Intel {
-	in := &Intel{KEV: map[string]KEVEntry{}, EPSS: map[string]float64{}, sources: map[string]*sourceRead{}}
-	for _, f := range []struct{ id, name, src, pin string }{
-		{"cisa-kev", "CISA KEV", kevSrc, kevPin}, {"epss", "EPSS", epssSrc, epssPin},
-	} {
-		if f.src == "" && f.pin == "" {
-			continue
-		}
-		if offline && (strings.HasPrefix(f.src, "https://") || strings.HasPrefix(f.src, "http://")) {
-			in.Missing = append(in.Missing, f.name+" (remote feed disabled in offline mode)")
-			continue
-		}
-		m := &sourceRead{method: "local file"}
-		if strings.HasPrefix(f.src, "https://") {
-			m.method = "HTTPS"
-		}
-		in.sources[f.id] = m
-		err := in.read(ctx, f.id, f.src, f.pin, m)
-		m.attempted = time.Now().UTC()
-		if err != nil {
-			msg := "source unavailable or invalid"
-			switch err {
-			case stale, undated, future, mismatch:
-				msg = err.Error()
-			default:
-				var status httpFailure
-				if errors.As(err, &status) {
-					msg = status.Error()
-				}
-			}
-			if err == stale {
-				m.expired = true
-			}
-			in.Missing = append(in.Missing, f.name+" ("+msg+")")
-			continue
-		}
-		n := len(in.KEV)
-		if f.id == "epss" {
-			n = len(in.EPSS)
-		}
-		line := fmt.Sprintf("%s (%d records)", f.name, n)
-		if m.issued.IsZero() {
-			line += " [undated local input, freshness unknown]"
-		}
-		in.Loaded = append(in.Loaded, line)
-	}
-	return in
+	return LoadWith(ctx, Options{KEV: kevSrc, EPSS: epssSrc, KEVPin: kevPin, EPSSPin: epssPin, Offline: offline})
 }
 
 // SourceSummary never echoes URLs, paths, query parameters or parser errors.
@@ -197,7 +164,11 @@ func (in *Intel) read(ctx context.Context, id, src, pin string, m *sourceRead) e
 		return err
 	}
 	defer rc.Close()
-	raw := &io.LimitedReader{R: rc, N: 128<<20 + 1}
+	var body io.Reader = rc
+	if m.keep != nil {
+		body = io.TeeReader(rc, m.keep)
+	}
+	raw := &io.LimitedReader{R: body, N: 128<<20 + 1}
 	h := sha256.New()
 	input := bufio.NewReaderSize(io.TeeReader(raw, h), 4096)
 	var tmp Intel
@@ -346,6 +317,9 @@ func (in *Intel) loadEPSS(rc *bufio.Reader, m *sourceRead) error {
 	return nil
 }
 
+// transport is nil outside tests, which gives the usual one.
+var transport http.RoundTripper
+
 // Never print an untrusted status phrase, private URL or caller path.
 type httpFailure int
 
@@ -364,7 +338,7 @@ func open(ctx context.Context, src string) (io.ReadCloser, error) {
 	if req.URL.Scheme != "https" || req.URL.User != nil {
 		return nil, errors.New("expected HTTPS threat feed")
 	}
-	client := http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(next *http.Request, via []*http.Request) error {
+	client := http.Client{Timeout: 2 * time.Minute, Transport: transport, CheckRedirect: func(next *http.Request, via []*http.Request) error {
 		if len(via) > 4 || next.URL.Scheme != "https" || next.URL.User != nil || !strings.EqualFold(next.URL.Host, req.URL.Host) {
 			return http.ErrUseLastResponse
 		}
@@ -402,6 +376,9 @@ func (in *Intel) Apply(findings []finding.Finding) []finding.Finding {
 		}
 		if score, ok := in.EPSS[cve]; ok {
 			out[i].Threat.EPSS = score
+		}
+		if e, ok := in.EU[cve]; ok {
+			out[i].Threat.EUExploited, out[i].Threat.EUVDID, out[i].Threat.EUExploitedAt = true, e.ID, e.Since
 		}
 	}
 	return out
@@ -471,10 +448,29 @@ func (in *Intel) States(now time.Time) []State {
 		out = append(out, State{SourceID: "epss", LastAttempt: now,
 			ConsecutiveFailures: 1, LastError: strings.Join(in.Missing, "; ")})
 	}
+	if len(in.EU) > 0 {
+		cves := make([]string, 0, len(in.EU))
+		for cve := range in.EU {
+			cves = append(cves, cve)
+		}
+		sort.Strings(cves)
+		h := sha256.New()
+		for _, cve := range cves {
+			fmt.Fprintf(h, "%s\n", cve)
+		}
+		out = append(out, State{
+			SourceID: "euvd", Snapshot: fmt.Sprintf("sha256:%x", h.Sum(nil)),
+			LastSuccess: now, LastAttempt: now, Records: len(cves),
+		})
+	} else if in.wanted(euName) {
+		out = append(out, State{SourceID: "euvd", LastAttempt: now,
+			ConsecutiveFailures: 1, LastError: strings.Join(in.Missing, "; ")})
+	}
 	for i := range out {
 		st := &out[i]
 		if m := in.sources[st.SourceID]; m != nil {
 			st.LastAttempt = m.attempted
+			st.Saved = m.saved
 			// A dated source which passed decoding and pin checks but
 			// exceeded its age limit stays stale, with no usable snapshot.
 			if st.Records > 0 || m.expired {

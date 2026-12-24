@@ -260,3 +260,18 @@ func TestCustomFastLaneAndInvalidExclusions(t *testing.T) {
 		}
 	}
 }
+
+// The EU's list of exploited vulnerabilities counts as CISA's does: a flaw
+// either catalogue records as used in attacks is acted on.
+func TestExploitedAccordingToTheEUIsActNowToo(t *testing.T) {
+	f := base()
+	f.Threat = finding.Threat{EUExploited: true, EUVDID: "EUVD-2026-5002", EPSS: 0.02, CVSSBase: 6}
+	f.Reachability = finding.ReachabilityLoaded
+	s := Score(f, target(asset.ExposureCluster), DefaultPolicy())
+	if s.Action != finding.ActionAct {
+		t.Fatalf("action = %q", s.Action)
+	}
+	if why := strings.Join(s.Reason, "; "); !strings.Contains(why, "the EU Vulnerability Database") || strings.Contains(why, "CISA") {
+		t.Errorf("reasons = %s", why)
+	}
+}
