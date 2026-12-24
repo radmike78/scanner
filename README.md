@@ -70,9 +70,9 @@ with `become` only for the steps that need it, and only if you turn it on. See
 
 For a vulnerable library, `krino fix-libraries` changes the version number
 where the application is built from, in `requirements.txt`,
-`pyproject.toml`, `package.json`, `pom.xml`, `build.gradle` or `go.mod`,
-and can propose the change as a pull request. It does not merge, and does
-not move a library to a new major version unless asked.
+`pyproject.toml`, `package.json`, `pom.xml`, `build.gradle` or `go.mod`, and can propose the change as a pull request, from the
+command line or from the console. It does not merge, and does not move a
+library to a new major version unless asked.
 
 How accurate is it? Krino, Trivy and Grype were given the same 22 images,
 built on Debian, Alpine, Ubuntu, Red Hat, SUSE, Oracle, AlmaLinux and

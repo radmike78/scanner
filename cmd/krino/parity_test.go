@@ -30,6 +30,7 @@ var consoleWays = map[string]string{
 	"POST /scan/{id}/fix":                 "krino fix IMAGE --step N",
 	"GET /scan/{id}/fix/{rank}":           "krino fix IMAGE --step N",
 	"GET /scan/{id}/fixes":                "krino fix IMAGE",
+	"POST /api/scans/{id}/libraries":      "krino fix-libraries --bundle FILE --repository NAME",
 	"GET /api/repeats":                    "krino ui repeat list",
 	"POST /api/repeats":                   "krino ui repeat add IMAGE --every week",
 	"POST /api/repeats/{id}/remove":       "krino ui repeat remove ID",

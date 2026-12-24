@@ -84,7 +84,7 @@ dialog input{width:100%}
 .srcrow,.rulerow{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0;align-items:center}
 .srcrow select,.rulerow select{flex:0 1 130px;min-width:0}.srcrow input,.rulerow input{flex:1 1 110px;min-width:0}.srcrow .btn,.rulerow .btn{flex:0 0 auto}
 .small a,.note a{color:var(--accent)}
-dialog{max-height:92vh;overflow:auto}
+dialog{max-height:92vh;overflow:auto}dialog.wide{max-width:min(680px,94vw)}dialog select{width:100%}dialog .out{max-height:46vh;overflow:auto}
 pre.reg{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border-radius:8px;padding:10px 12px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;margin:8px 0 0}
 .warnline{color:var(--now);font-weight:600}
 details.more{margin-top:10px}details.more .fields{margin-bottom:0}.t .with{font-weight:400;color:var(--soft);font-size:14px}
@@ -225,7 +225,7 @@ details.prov[open] summary{margin-bottom:10px}
 
  <div class="sub" id="a-integrations" hidden>
  <h2 style="margin-top:6px">Integrations</h2>
- <p class="small">A connected cluster or registry can be scanned as a whole. Krino only ever reads from it. A connected GitHub repository is where <code>krino fix-libraries --repository NAME</code> proposes library updates as a pull request; Krino never merges one. The permissions each needs are granted on the platform, by that platform's administrator: <code>krino integrate grant NAME</code> prints exactly what to apply.</p>
+ <p class="small">A connected cluster or registry can be scanned as a whole. Krino only ever reads from it. A connected GitHub repository is where Krino proposes library updates as a pull request; it never merges one. The permissions each needs are granted on the platform, by that platform's administrator: <code>krino integrate grant NAME</code> prints exactly what to apply.</p>
  <ul class="list" id="connlist"></ul>
  <p class="empty" id="connempty">Nothing connected yet.</p>
  <h2>Connect a cluster, a registry or a repository</h2>
@@ -352,6 +352,14 @@ details.prov[open] summary{margin-bottom:10px}
   <p class="err" id="roleerr" role="alert" hidden></p>
   <div class="dlg"><button type="button" class="btn" id="roleno">Cancel</button><button type="submit" class="go">Save</button></div>
  </form></dialog>
+<dialog id="libdlg" class="wide"><h3>Update libraries</h3><p class="small" id="libp" style="margin-top:6px"></p>
+ <form id="libform">
+  <div id="libpick"><label for="librepo">Where the application is built from</label><select id="librepo"></select></div>
+  <div class="checks" id="libmajorbox"><label><input type="checkbox" id="libmajor"><span>Also take new major versions<span class="small" style="display:block">Off unless you tick it: a new major version can change how a library behaves.</span></span></label></div>
+  <pre class="out" id="libout" hidden></pre>
+  <p class="err" id="liberr" role="alert" hidden></p>
+  <div class="dlg"><button type="button" class="btn" id="libno">Close</button><button type="submit" class="go" id="libgo">Open a pull request</button></div>
+ </form></dialog>
 <dialog id="moredlg"><h3 id="moreh"></h3><p class="small" id="morep" style="margin-top:6px"></p>
  <form id="moreform"><div class="checks" id="morecan"></div>
   <p class="err" id="moreerr" role="alert" hidden></p>
@@ -446,6 +454,7 @@ function row(s){
    .forEach(function(o){var op=el('option','',o[1]);op.value=o[0];dl.appendChild(op);});
   dl.onchange=function(){if(dl.value){location.href='/scan/'+s.id+'/download/'+dl.value;}dl.selectedIndex=0;};
   a.appendChild(dl);}
+ if(s.state==='done'&&s.kind==='image'&&s.libraries&&me.can.fix)a.appendChild(btn('Update libraries',function(){libOpen(s);}));
  if((s.state==='queued'||s.state==='running')&&(me.can.cancel_scans||(s.by===me.name&&(me.can.scan||me.can.scan_connected)))){
   a.appendChild(btn('Cancel',function(){post('/api/scans/'+s.id+'/cancel').then(load);}));}
  li.appendChild(a);li.appendChild(line);return li;}
@@ -508,6 +517,26 @@ function repRow(r){var li=el('li',r.stopped?'failed':'done'),a=el('div','a');li.
  if(r.can_stop)a.appendChild(btn(r.stopped?'Remove':'Stop',function(){post('/api/repeats/'+r.id+'/remove').then(loadRepeats);}));return li;}
 function loadRepeats(){if(!(me.can.scan||me.can.scan_connected)){$('repbox').hidden=true;return;}
  get('/api/repeats').then(function(j){var l=$('replist');l.textContent='';j.repeats.forEach(function(r){l.appendChild(repRow(r));});$('repbox').hidden=!j.repeats.length;});}
+
+/* Library updates: what a scan's library fixes would change where the
+   application is built from, and the pull request that proposes it. */
+var libScan=null;
+function libOpen(s){libScan=s;var sel=$('librepo'),repos=st.repositories||[];sel.textContent='';repos.forEach(function(n){var o=el('option','',n);o.value=n;sel.appendChild(o);});
+ $('libmajor').checked=false;say('liberr','');$('libout').hidden=true;$('libout').textContent='';
+ $('libpick').hidden=repos.length<2;$('libmajorbox').hidden=!repos.length;$('libgo').hidden=!repos.length;$('libgo').disabled=true;$('libgo').textContent='Open a pull request';
+ $('libp').textContent=repos.length?(s.libraries===1?'1 library':s.libraries+' libraries')+' in '+s.target+' can be updated. Krino changes version numbers only, in a pull request for people to review. It never merges one.'
+  :(me.can.connect?'Connect the GitHub repository the application is built from first, under Administration, Integrations.':'An administrator connects the GitHub repository the application is built from first.')+' From a terminal, krino fix-libraries does the same in a directory.';
+ $('libdlg').showModal();if(repos.length)libAsk(false);}
+function libAsk(propose){say('liberr','');$('libgo').disabled=true;if(!propose){$('libout').hidden=false;$('libout').textContent='Reading the repository\u2026';}
+ post('/api/scans/'+libScan.id+'/libraries',{repository:$('librepo').value,propose:propose,allow_major:$('libmajor').checked}).then(function(res){
+  if(!res.ok){say('liberr',res.j.error||'That did not work.');if(!propose)$('libout').hidden=true;$('libgo').disabled=propose?false:true;return;}
+  var j=res.j;$('libout').hidden=false;$('libout').textContent=j.text;
+  if(propose&&j.url){$('libout').textContent=(j.note?j.note+'\n':'Opened ')+j.url+'\n\nKrino does not merge it. Review it, let your tests run, and merge it yourself.';$('libgo').hidden=true;return;}
+  $('libgo').disabled=!j.files;})
+ .catch(function(e){if(e!==0)say('liberr','Krino is not answering. It may have been stopped.');});}
+$('librepo').addEventListener('change',function(){libAsk(false);});$('libmajor').addEventListener('change',function(){libAsk(false);});
+$('libno').addEventListener('click',function(){$('libdlg').close();});
+$('libform').addEventListener('submit',function(e){e.preventDefault();libAsk(true);});
 
 /* Alerts and tickets */
 var alFields={slack:[['secret','Webhook address','In Slack: add an incoming webhook to the channel, and paste its address',1]],

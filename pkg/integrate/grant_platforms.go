@@ -188,8 +188,9 @@ func modelGrant(in Integration) string {
 func githubGrant(in Integration) string {
 	repo := in.Setting("repository")
 	return `# A source repository is optional. With one connected, Krino can propose
-# library updates as a pull request:
+# library updates as a pull request: from the command line with
 #   krino fix-libraries --bundle FILE --repository ` + in.Name + `
+# and from the console, by anyone whose role lets them run fixes.
 #
 # What Krino does with the token:
 #   - reads the files named in this connection: ` + in.Setting("files") + `
